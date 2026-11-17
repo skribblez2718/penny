@@ -83,9 +83,9 @@ Choose an authoring order that resolves the actual dependencies:
 - Establish why orchestration is warranted and record state/order → failure-mode rationale in README.
 - Resolve shared decisions before their consumers; place required approval before consequences.
 - Assign agents by capability. The roster below is generated from catalog frontmatter:
-  <!-- BEGIN GENERATED: role_semantics -->
-  (`annie` analyzes, `carren` critiques, `echo` explores, `synthia` synthesizes, `vera` verifies, `demetri` decides, `ida` ideates, `piper` plans, `rhea` specifies, `skribble` generates, `tabitha` taskifies)
-   <!-- END GENERATED -->
+    <!-- BEGIN GENERATED: role_semantics -->
+  (`annie` analyzes, `carren` critiques, `emma` experiments, `echo` explores, `synthia` synthesizes, `vera` verifies, `demetri` decides, `ida` ideates, `piper` plans, `rhea` specifies, `skribble` generates, `tabitha` taskifies)
+  <!-- END GENERATED -->
 - Co-design closed phase contracts, registered repair/budget routes, playbook, resources, and prompts.
   Use [Flow Diagrams](flow-diagrams.md) when producing the required `resources/flow.html` from the
   safe template. The descriptor is topology authority; diagram-first is optional, final drift and

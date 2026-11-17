@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { SQLOutputValue } from "node:sqlite";
 
+import type { ArtifactHostStore } from "../artifact-store.js";
 import { canonicalJson, sha256 } from "../canonical-json.js";
 import { OwnerSqliteDatabase } from "../state/owner-sqlite.js";
 import {
@@ -105,12 +106,13 @@ function randomUint32(): number {
   return randomBytes(4).readUInt32BE(0);
 }
 
-/** Durable transactional reservation authority for one caller-selected image artifact partition. */
+/** State-root-global capacity authority; physical artifact partitions own their digest debits. */
 export class SqliteImagegenStorageAdmission implements ImagegenStorageAdmission, Disposable {
   private readonly store: OwnerSqliteDatabase;
   private readonly ceilingBytes: number;
   private readonly warningThresholdBytes: number;
   private readonly now: () => number;
+  private readonly partitions = new Map<string, ArtifactHostStore>();
 
   constructor(input: {
     readonly directory: string;
@@ -141,8 +143,190 @@ export class SqliteImagegenStorageAdmission implements ImagegenStorageAdmission,
     this.assertSchemaAndPolicy();
   }
 
+  /**
+   * All immutable run objects, including worker corrections and generic owner evidence,
+   * debit by content digest before writes. Legacy object estimates become zero-debit
+   * intent receipts. Explicit reference-cache precharges remain conservative debits:
+   * 2*N+1024 bounds their fixed-envelope JSON plus 4*ceil(N/3) base64 bytes.
+   * Other generic caches, SQLite/WAL, sessions and exported copies have separate
+   * owners/limits; they are not immutable artifact payloads covered by this ceiling.
+   * Failed writes retain their debit; recovery never refunds absent/unproven objects.
+   */
+  bindArtifactStore(store: ArtifactHostStore): void {
+    if (
+      store.bindRunWriteAdmission === undefined ||
+      store.writeAdmissionPartition === undefined ||
+      store.writeAdmissionSnapshot === undefined ||
+      store.requireRunWriteAdmission === undefined
+    )
+      throw new Error("imagegen storage requires the concrete before-write artifact seam");
+    const partition = store.writeAdmissionPartition();
+    this.assertCorrespondence(store, partition);
+    const rows = this.store.db.prepare("SELECT * FROM imagegen_storage_reservations").all();
+    for (const value of rows) {
+      const row = parseReservationRow(value);
+      const owner = this.partitionFor(row.reservation_id);
+      if (owner === undefined) {
+        // Historical evidence is not write authority. Do not adopt, charge or rewrite it
+        // while constructing a playbook for status/terminal reads.
+        store.requireRunWriteAdmission(row.run_id);
+        continue;
+      }
+      if (owner !== partition) continue;
+      this.requiredReservation(row.reservation_id);
+      if (!this.isGuarded(row.reservation_id))
+        throw new Error("retained imagegen storage requires explicit object reconciliation");
+      store.bindRunWriteAdmission(row.run_id, this.bindingFor(row), (ref) => {
+        if (ref.run_id !== row.run_id) throw new Error("imagegen storage run binding drift");
+        this.store.transaction(() =>
+          this.commitObject(row.reservation_id, ref.content_digest, ref.byte_length)
+        );
+      });
+    }
+    this.partitions.set(partition, store);
+  }
+
+  private bindingFor(row: ReservationRow): string {
+    return sha256(
+      canonicalJson({
+        reservation_id: row.reservation_id,
+        admission_sha256: row.admission_sha256,
+        storage: this.store.databasePath,
+      })
+    );
+  }
+
+  private partitionFor(reservationId: string): string | undefined {
+    const rows = this.store.db
+      .prepare(
+        "SELECT commit_key FROM imagegen_storage_commits WHERE reservation_id = ? AND commit_key LIKE 'artifact-partition-%'"
+      )
+      .all(reservationId);
+    if (rows.length === 0) return undefined;
+    const row = rows[0];
+    if (rows.length !== 1 || !isSqliteRow(row))
+      throw new Error("imagegen storage artifact partition drift");
+    const partition = rowText(row, "commit_key").slice("artifact-partition-".length);
+    if (!/^[a-f0-9]{64}$/u.test(partition))
+      throw new Error("imagegen storage artifact partition drift");
+    return partition;
+  }
+
+  /** Read only: missing linkage never reconstructs capacity or changes historical receipts. */
+  private assertCorrespondence(
+    store: ArtifactHostStore,
+    partition: string,
+    requireOwned = false
+  ): void {
+    if (store.writeAdmissionSnapshot === undefined)
+      throw new Error("imagegen storage requires artifact correspondence evidence");
+    for (const snapshot of store.writeAdmissionSnapshot([
+      "imagegen-request",
+      "imagegen-profile-snapshot",
+      "image-storage-reservation-receipt",
+    ])) {
+      if (snapshot.marker === null) {
+        store.requireRunWriteAdmission?.(snapshot.run_id);
+        if (requireOwned)
+          throw new Error("retained imagegen storage requires explicit object reconciliation");
+        continue;
+      }
+      const value = this.store.db
+        .prepare("SELECT * FROM imagegen_storage_reservations WHERE run_id = ?")
+        .get(snapshot.marker.run_id);
+      if (value === undefined)
+        throw new Error("retained artifact guard has no live imagegen storage reservation");
+      const row = this.requiredReservation(parseReservationRow(value).reservation_id);
+      if (
+        this.partitionFor(row.reservation_id) !== partition ||
+        !this.isGuarded(row.reservation_id)
+      )
+        throw new Error("retained artifact guard accounting correspondence is missing");
+      if (
+        store.readById(snapshot.marker.artifact_id).toString("utf8") !==
+        canonicalJson({ schema_version: 1, binding: this.bindingFor(row) })
+      )
+        throw new Error("artifact write admission binding drift");
+      for (const ref of snapshot.objects)
+        this.objectDebit(partition, ref.content_digest, ref.byte_length, true);
+    }
+  }
+
+  private assertAccounting(requireOwned: boolean): void {
+    for (const value of this.store.db
+      .prepare("SELECT * FROM imagegen_storage_reservations")
+      .all()) {
+      const row = this.requiredReservation(parseReservationRow(value).reservation_id);
+      const partition = this.partitionFor(row.reservation_id);
+      if (requireOwned && (partition === undefined || !this.isGuarded(row.reservation_id)))
+        throw new Error("retained imagegen storage requires explicit object reconciliation");
+      if (partition === undefined) continue;
+      for (const commit of this.store.db
+        .prepare(
+          "SELECT commit_key, byte_length FROM imagegen_storage_commits WHERE reservation_id = ? AND commit_key LIKE 'retained-%'"
+        )
+        .all(row.reservation_id)) {
+        if (!isSqliteRow(commit)) throw new Error("imagegen retained object row malformed");
+        this.objectDebit(
+          partition,
+          rowText(commit, "commit_key").slice("retained-".length),
+          rowInteger(commit, "byte_length") ?? 0,
+          true
+        );
+      }
+    }
+    for (const [partition, store] of this.partitions)
+      this.assertCorrespondence(store, partition, requireOwned);
+  }
+
+  /** One live debit per physical partition/digest; duplicate run references are zero-debit receipts. */
+  private objectDebit(partition: string, digest: string, bytes: number, required = false): boolean {
+    const rows = this.store.db
+      .prepare(
+        `SELECT c.*, r.reservation_id AS live_reservation FROM imagegen_storage_commits c
+       JOIN imagegen_storage_commits p ON p.reservation_id = c.reservation_id AND p.commit_key = ?
+       JOIN imagegen_storage_reservations r ON r.reservation_id = c.reservation_id
+       WHERE c.commit_key = ?`
+      )
+      .all("artifact-partition-" + partition, "retained-" + digest);
+    if (rows.length === 0) {
+      if (required) throw new Error("imagegen retained object has no live debit owner");
+      return false;
+    }
+    let owners = 0;
+    for (const value of rows) {
+      if (!isSqliteRow(value) || rowInteger(value, "byte_length") !== bytes)
+        throw new Error("imagegen retained object debit conflicts with exact bytes");
+      if (!this.isGuarded(rowText(value, "live_reservation")))
+        throw new Error("imagegen retained object guard accounting correspondence is missing");
+      const receipt = validateSkillSchema(
+        ImagegenStorageCommitReceiptV1Schema,
+        parseJson(rowText(value, "receipt_jcs"), "imagegen retained object receipt"),
+        "ImagegenStorageCommitReceiptV1"
+      );
+      if (
+        receipt.reservation_id !== rowText(value, "live_reservation") ||
+        receipt.commit_key !== rowText(value, "commit_key") ||
+        receipt.commit_id !== rowText(value, "commit_id")
+      )
+        throw new Error("imagegen retained object receipt correspondence drift");
+      if (receipt.committed_delta_bytes === bytes) owners++;
+      else if (receipt.committed_delta_bytes !== 0)
+        throw new Error("imagegen retained object debit conflicts with exact bytes");
+    }
+    if ((bytes !== 0 && owners !== 1) || (bytes === 0 && owners === 0))
+      throw new Error("imagegen retained object has no unique live debit owner");
+    return true;
+  }
+
   reserve(input: ImagegenStorageReservationInputV1): ImagegenStorageReservationReceiptV1 {
     assertOpaqueId(input.run_id, "imagegen storage reservation run_id");
+    if (
+      input.artifact_partition !== undefined &&
+      (!/^[a-f0-9]{64}$/u.test(input.artifact_partition) ||
+        !this.partitions.has(input.artifact_partition))
+    )
+      throw new Error("imagegen reservation requires its explicitly bound artifact partition");
     if (!/^[a-f0-9]{64}$/u.test(input.admission_sha256)) {
       throw new Error("imagegen storage admission digest is invalid");
     }
@@ -159,6 +343,7 @@ export class SqliteImagegenStorageAdmission implements ImagegenStorageAdmission,
       throw new Error("imagegen requested seed is not an unsigned 32-bit integer");
     }
     return this.store.transaction(() => {
+      this.assertAccounting(input.artifact_partition !== undefined);
       const existingValue = this.store.db
         .prepare("SELECT * FROM imagegen_storage_reservations WHERE run_id = ?")
         .get(input.run_id);
@@ -168,7 +353,8 @@ export class SqliteImagegenStorageAdmission implements ImagegenStorageAdmission,
           existing.state !== "active" ||
           existing.admission_sha256 !== input.admission_sha256 ||
           existing.reserved_bytes !== input.requested_bytes ||
-          existing.requested_seed !== input.requested_seed
+          existing.requested_seed !== input.requested_seed ||
+          this.partitionFor(existing.reservation_id) !== input.artifact_partition
         ) {
           throw new Error("imagegen storage reservation conflicts with durable admission");
         }
@@ -178,6 +364,9 @@ export class SqliteImagegenStorageAdmission implements ImagegenStorageAdmission,
       if (used + input.requested_bytes > this.ceilingBytes) {
         throw new Error("imagegen storage partition is saturated");
       }
+      // Even callers of the older reservation-only API cannot admit new work while
+      // any retained reservation has unknown physical ownership/footprint.
+      this.assertAccounting(true);
       const baseSeed = input.requested_seed ?? randomUint32();
       const reservationId = `imgres_${sha256(
         canonicalJson({
@@ -223,6 +412,18 @@ export class SqliteImagegenStorageAdmission implements ImagegenStorageAdmission,
           createdAt,
           createdAt
         );
+      if (input.artifact_partition !== undefined) {
+        this.commitInTransaction({
+          reservation_id: reservationId,
+          commit_key: "artifact-partition-" + input.artifact_partition,
+          byte_length: 0,
+        });
+        this.commitInTransaction({
+          reservation_id: reservationId,
+          commit_key: "artifact-accounting-v1",
+          byte_length: 0,
+        });
+      }
       return receipt;
     });
   }
@@ -234,79 +435,158 @@ export class SqliteImagegenStorageAdmission implements ImagegenStorageAdmission,
   }): ImagegenStorageCommitReceiptV1 {
     assertOpaqueId(input.reservation_id, "imagegen storage reservation ID");
     assertOpaqueId(input.commit_key, "imagegen storage commit key");
+    if (/^(?:retained-|artifact-)/u.test(input.commit_key))
+      throw new Error("imagegen storage commit key uses the internal accounting namespace");
     safeInteger(input.byte_length, "imagegen storage committed bytes");
-    return this.store.transaction(() => {
-      const reservation = this.requiredReservation(input.reservation_id);
-      if (reservation.state !== "active") {
-        throw new Error("imagegen storage reservation is no longer active");
-      }
-      const existing = this.store.db
-        .prepare(
-          `SELECT receipt_jcs, byte_length FROM imagegen_storage_commits
-           WHERE reservation_id = ? AND commit_key = ?`
-        )
-        .get(input.reservation_id, input.commit_key);
-      if (existing !== undefined) {
-        if (!isSqliteRow(existing) || rowInteger(existing, "byte_length") !== input.byte_length) {
-          throw new Error("imagegen storage commit key conflicts with durable bytes");
-        }
-        return validateSkillSchema(
-          ImagegenStorageCommitReceiptV1Schema,
-          parseJson(rowText(existing, "receipt_jcs"), "imagegen storage commit receipt"),
-          "ImagegenStorageCommitReceiptV1"
-        );
-      }
-      const committedTotal = reservation.committed_bytes + input.byte_length;
-      if (committedTotal > reservation.reserved_bytes) {
-        throw new Error("imagegen storage commit exceeds its reserved bytes");
-      }
-      const committedAt = new Date(this.now()).toISOString();
-      const commitId = `imgcommit_${sha256(
-        canonicalJson({
-          reservation_id: input.reservation_id,
-          commit_key: input.commit_key,
-          byte_length: input.byte_length,
-        })
-      )}`;
-      const receipt = validateSkillSchema(
-        ImagegenStorageCommitReceiptV1Schema,
-        {
-          schema_id: "penny.image-storage-commit-receipt.v1",
-          schema_version: 1,
-          commit_id: commitId,
-          reservation_id: input.reservation_id,
-          commit_key: input.commit_key,
-          committed_delta_bytes: input.byte_length,
-          committed_total_bytes: committedTotal,
-          reserved_bytes: reservation.reserved_bytes,
-          committed_at: committedAt,
-        },
-        "ImagegenStorageCommitReceiptV1"
-      );
+    return this.store.transaction(() =>
+      this.commitInTransaction(
+        input,
+        this.isGuarded(input.reservation_id) &&
+          !/^(?:revision|input)-cache-/u.test(input.commit_key)
+          ? 0
+          : input.byte_length
+      )
+    );
+  }
+
+  private isGuarded(reservationId: string): boolean {
+    return (
       this.store.db
         .prepare(
-          `INSERT INTO imagegen_storage_commits(
+          "SELECT 1 FROM imagegen_storage_commits WHERE reservation_id = ? AND commit_key = 'artifact-accounting-v1'"
+        )
+        .get(reservationId) !== undefined
+    );
+  }
+
+  private commitObject(
+    reservationId: string,
+    digest: string,
+    bytes: number,
+    finishing = false
+  ): void {
+    const reservation = this.requiredReservation(reservationId);
+    const partition = this.partitionFor(reservationId);
+    if (partition === undefined || !this.isGuarded(reservationId))
+      throw new Error("imagegen object requires explicit artifact partition ownership");
+    const key = "retained-" + digest;
+    if (this.objectDebit(partition, digest, bytes)) {
+      // Preserve the run's dependence on the original debit owner. Losing that owner
+      // must not turn a surviving duplicate reference into newly available capacity.
+      this.commitInTransaction(
+        { reservation_id: reservationId, commit_key: key, byte_length: bytes },
+        0,
+        true
+      );
+      return;
+    }
+    if (!finishing && reservation.state === "active") {
+      // A proof-based finishing reserve: both counters at their maximum digit length
+      // upper-bound the exact release JSON, including its fixed-width ID and timestamp.
+      const finishingBytes = Buffer.byteLength(
+        canonicalJson({
+          schema_id: "penny.image-storage-release-receipt.v1",
+          schema_version: 1,
+          release_id: "imgrelease_" + "0".repeat(64),
+          reservation_id: reservationId,
+          committed_bytes_retained: reservation.reserved_bytes,
+          unused_bytes_released: reservation.reserved_bytes,
+          released_at: new Date(this.now()).toISOString(),
+        }),
+        "utf8"
+      );
+      if (reservation.committed_bytes + bytes + finishingBytes > reservation.reserved_bytes)
+        throw new Error("imagegen object exceeds reserved bytes including release evidence");
+    }
+    this.commitInTransaction(
+      { reservation_id: reservationId, commit_key: key, byte_length: bytes },
+      bytes,
+      true
+    );
+  }
+
+  private commitInTransaction(
+    input: {
+      readonly reservation_id: string;
+      readonly commit_key: string;
+      readonly byte_length: number;
+    },
+    debit = input.byte_length,
+    allowReleased = false
+  ): ImagegenStorageCommitReceiptV1 {
+    const reservation = this.requiredReservation(input.reservation_id);
+    const existing = this.store.db
+      .prepare(
+        `SELECT receipt_jcs, byte_length FROM imagegen_storage_commits
+           WHERE reservation_id = ? AND commit_key = ?`
+      )
+      .get(input.reservation_id, input.commit_key);
+    if (existing !== undefined) {
+      if (!isSqliteRow(existing) || rowInteger(existing, "byte_length") !== input.byte_length) {
+        throw new Error("imagegen storage commit key conflicts with durable bytes");
+      }
+      return validateSkillSchema(
+        ImagegenStorageCommitReceiptV1Schema,
+        parseJson(rowText(existing, "receipt_jcs"), "imagegen storage commit receipt"),
+        "ImagegenStorageCommitReceiptV1"
+      );
+    }
+    if (reservation.state !== "active" && !allowReleased)
+      throw new Error("imagegen storage reservation is no longer active");
+    // Later evidence is not funded by the immutable release snapshot. Admit it anew
+    // against BOTH the original run ceiling and current partition use before writing.
+    if (reservation.state === "released" && this.accountedBytes() + debit > this.ceilingBytes)
+      throw new Error("imagegen retained object exceeds the partition ceiling");
+    const committedTotal = reservation.committed_bytes + debit;
+    if (committedTotal > reservation.reserved_bytes) {
+      throw new Error("imagegen storage commit exceeds its reserved bytes");
+    }
+    const committedAt = new Date(this.now()).toISOString();
+    const commitId = `imgcommit_${sha256(
+      canonicalJson({
+        reservation_id: input.reservation_id,
+        commit_key: input.commit_key,
+        byte_length: input.byte_length,
+      })
+    )}`;
+    const receipt = validateSkillSchema(
+      ImagegenStorageCommitReceiptV1Schema,
+      {
+        schema_id: "penny.image-storage-commit-receipt.v1",
+        schema_version: 1,
+        commit_id: commitId,
+        reservation_id: input.reservation_id,
+        commit_key: input.commit_key,
+        committed_delta_bytes: debit,
+        committed_total_bytes: committedTotal,
+        reserved_bytes: reservation.reserved_bytes,
+        committed_at: committedAt,
+      },
+      "ImagegenStorageCommitReceiptV1"
+    );
+    this.store.db
+      .prepare(
+        `INSERT INTO imagegen_storage_commits(
              commit_id, reservation_id, commit_key, byte_length, receipt_jcs, committed_at
            ) VALUES (?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          commitId,
-          input.reservation_id,
-          input.commit_key,
-          input.byte_length,
-          canonicalJson(receipt),
-          committedAt
-        );
-      const updated = this.store.db
-        .prepare(
-          `UPDATE imagegen_storage_reservations
+      )
+      .run(
+        commitId,
+        input.reservation_id,
+        input.commit_key,
+        input.byte_length,
+        canonicalJson(receipt),
+        committedAt
+      );
+    const updated = this.store.db
+      .prepare(
+        `UPDATE imagegen_storage_reservations
            SET committed_bytes = ?, updated_at = ?
-           WHERE reservation_id = ? AND state = 'active' AND committed_bytes = ?`
-        )
-        .run(committedTotal, committedAt, input.reservation_id, reservation.committed_bytes);
-      if (Number(updated.changes) !== 1) throw new Error("imagegen storage commit lost its CAS");
-      return receipt;
-    });
+           WHERE reservation_id = ? AND committed_bytes = ?`
+      )
+      .run(committedTotal, committedAt, input.reservation_id, reservation.committed_bytes);
+    if (Number(updated.changes) !== 1) throw new Error("imagegen storage commit lost its CAS");
+    return receipt;
   }
 
   release(reservationId: string): ImagegenStorageReleaseReceiptV1 {
@@ -328,26 +608,45 @@ export class SqliteImagegenStorageAdmission implements ImagegenStorageAdmission,
         throw new Error("released imagegen storage reservation lacks its exact receipt");
       }
       const releasedAt = new Date(this.now()).toISOString();
-      const unused = reservation.reserved_bytes - reservation.committed_bytes;
-      const releaseId = `imgrelease_${sha256(
-        canonicalJson({
-          reservation_id: reservationId,
-          committed_bytes: reservation.committed_bytes,
-        })
-      )}`;
-      const receipt = validateSkillSchema(
-        ImagegenStorageReleaseReceiptV1Schema,
-        {
-          schema_id: "penny.image-storage-release-receipt.v1",
-          schema_version: 1,
-          release_id: releaseId,
-          reservation_id: reservationId,
-          committed_bytes_retained: reservation.committed_bytes,
-          unused_bytes_released: unused,
-          released_at: releasedAt,
-        },
-        "ImagegenStorageReleaseReceiptV1"
-      );
+      let retained = reservation.committed_bytes;
+      // The receipt is itself a covered object. Solve its decimal-length fixed point
+      // before release so there is no post-release uncharged write or stale byte total.
+      const guarded = this.isGuarded(reservationId);
+      const receiptFor = (committed: number) =>
+        validateSkillSchema(
+          ImagegenStorageReleaseReceiptV1Schema,
+          {
+            schema_id: "penny.image-storage-release-receipt.v1",
+            schema_version: 1,
+            release_id:
+              "imgrelease_" +
+              sha256(canonicalJson({ reservation_id: reservationId, committed_bytes: committed })),
+            reservation_id: reservationId,
+            committed_bytes_retained: committed,
+            unused_bytes_released: reservation.reserved_bytes - committed,
+            released_at: releasedAt,
+          },
+          "ImagegenStorageReleaseReceiptV1"
+        );
+      if (guarded) {
+        let previous = -1;
+        const seen = new Set<number>();
+        while (retained !== previous) {
+          if (seen.has(retained))
+            throw new Error("imagegen release byte plan has no stable representation");
+          seen.add(retained);
+          previous = retained;
+          retained =
+            reservation.committed_bytes +
+            Buffer.byteLength(canonicalJson(receiptFor(retained)), "utf8");
+          if (retained > reservation.reserved_bytes)
+            throw new Error("imagegen storage release receipt exceeds reserved bytes");
+        }
+        const content = canonicalJson(receiptFor(retained));
+        this.commitObject(reservationId, sha256(content), Buffer.byteLength(content, "utf8"), true);
+      }
+      const receipt = receiptFor(retained);
+      const releaseId = receipt.release_id;
       const updated = this.store.db
         .prepare(
           `UPDATE imagegen_storage_reservations SET state = 'released', updated_at = ?
@@ -477,7 +776,31 @@ export class SqliteImagegenStorageAdmission implements ImagegenStorageAdmission,
       .prepare("SELECT * FROM imagegen_storage_reservations WHERE reservation_id = ?")
       .get(reservationId);
     if (value === undefined) throw new Error("imagegen storage reservation does not exist");
-    return parseReservationRow(value);
+    const row = parseReservationRow(value);
+    this.reservationReceipt(row);
+    const commits = this.store.db
+      .prepare("SELECT * FROM imagegen_storage_commits WHERE reservation_id = ?")
+      .all(reservationId);
+    const debit = commits.reduce((sum, commit) => {
+      if (!isSqliteRow(commit)) throw new Error("imagegen storage commit row malformed");
+      const receipt = validateSkillSchema(
+        ImagegenStorageCommitReceiptV1Schema,
+        parseJson(rowText(commit, "receipt_jcs"), "imagegen storage commit"),
+        "ImagegenStorageCommitReceiptV1"
+      );
+      if (
+        receipt.reservation_id !== row.reservation_id ||
+        receipt.commit_id !== rowText(commit, "commit_id") ||
+        receipt.commit_key !== rowText(commit, "commit_key") ||
+        receipt.reserved_bytes !== row.reserved_bytes ||
+        (receipt.committed_delta_bytes !== 0 &&
+          receipt.committed_delta_bytes !== rowInteger(commit, "byte_length"))
+      )
+        throw new Error("imagegen storage commit receipt correspondence drift");
+      return sum + receipt.committed_delta_bytes;
+    }, 0);
+    if (debit !== row.committed_bytes) throw new Error("imagegen storage accounting drift");
+    return row;
   }
 
   private reservationReceipt(row: ReservationRow): ImagegenStorageReservationReceiptV1 {

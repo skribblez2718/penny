@@ -18,7 +18,7 @@ When the opening prompt includes owner-resolved research context, use only the d
 
 - `web_search` / `web_fetch` for normal discovery and source capture.
 - `youtube_transcript` when a relevant talk's substance is not text-indexed.
-- `playwright_*` when a source needs browser rendering.
+- `browser_*` when a source needs browser rendering.
 
 Choose tools because they reduce uncertainty, never to tick a box.
 

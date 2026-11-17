@@ -30,7 +30,7 @@ increment:
 
 ```
 filesystem.read  ⊂  filesystem.observe  ⊂  filesystem.write
-browser.observe  ⊂  browser.reveal  ⊂  browser.interact  ⊂  browser.execute
+browser.observe  ⊂  browser.reveal  ⊂  browser.interact  ⊂  browser.evaluate  ⊂  browser.execute
 ```
 
 That shape is deliberate. It makes "how much authority does this role have?" a question
@@ -50,6 +50,19 @@ The middle rung avoids granting dedicated fill/upload/evaluate interfaces just t
 a tabbed page. It does not make browser activity read-only: a click or key can submit a form
 or change remote state. The target and consequences still need inspection and any required
 authorization.
+
+## Page evaluation is not unrestricted Node execution
+
+`browser.evaluate` adds only page-context JavaScript to `browser.interact`. Emma needs that
+interface for page-scoped experiments, not arbitrary Playwright Node code. Page code can
+still change DOM, storage and application state and make credentialed requests. This rung
+is neither read-only nor OS/process isolation; authorization and effective runtime controls
+still govern its use.
+
+The cumulative `browser.execute` surface is unchanged. Unsafe Node execution remains
+forbidden to every catalog agent, and tracing stays on that unassigned rung. Existing
+agents keep exactly their prior expanded tools; read/inspect roles remain capped at
+`browser.reveal`. Emma's shell access remains unbounded and is not a containment boundary.
 
 ## Why the shell profile is called `shell.unbounded`
 

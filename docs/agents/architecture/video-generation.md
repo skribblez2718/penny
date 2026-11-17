@@ -279,3 +279,56 @@ CPU/network controls remain prerequisites; neither this CLI nor configuration
 checking starts/restarts services, installs policy or enables a film manifest.
 Offline tests cover protocol behavior and actual fake-engine IPC loading, not
 real GPU residency or production qualification.
+
+## Bounded Workbench voice consumer
+
+`createWorkbenchProvider` is an explicit trusted-constructor opt-in, exported with
+its closed Workbench schemas from the orchestration package. It does not change
+manifest defaults, install capacity policy or activate a deployment. Retained legacy
+Voice contracts and registrations remain separate.
+
+An approved Workbench plan binds the exact script, backend capability/revisions,
+saved voice/reference/take versions, caller unit IDs, speakers, delivery defaults and
+overrides, selected unchanged takes and superseded retakes. The adapter supports
+synthesis operations (`design`, `clone`, `generate`) only when the exact current
+capability advertises them. It rejects processing execution; selected saved takes
+can retain their processing provenance. Unsupported controls and identities fail
+before submission rather than falling back to another route.
+
+The original host operation ID is the remote request ID. Lost submission responses
+are reconciled only through that original request; unknown acceptance never causes
+a second submit. Exact take WAVs are hash-, length- and PCM-metadata-checked before
+owner caching, receipt custody and per-unit source materialization. Internal chunks
+may pack or split caller units; membership and counts establish neither alignment
+nor completion. Complete caller takes and explicit completion evidence are required.
+The consumer does not concatenate units or choose film placement: the caller supplies
+each unit's rational placement, and Penny retains editing and mixing ownership.
+
+Trusted-local HTTP credentials are constructor-private, not manifest or artifact
+fields. Only concrete capability/job/reconciliation and exact asset-export routes
+are available; returned service URLs are inert metadata. Managed mode uses the
+existing peer-verified relay and drain boundary, with a 12,000,000-byte WAV ceiling
+inside its existing private frame. Recovery-bearer save commands are deliberately
+not part of this consumer. HTTP observations never become managed exclusion or
+physical cancellation-drain proof.
+
+The provider-free Workbench suite exercises engine approval, rights, fenced
+capacity, allocation metering, immutable capture, per-unit materialization and
+reopened SQLite/cache recovery. Separate opt-in HTTP-owner and managed-owner
+suites require explicit private fixture configuration; absent bindings report
+NOT RUN. The managed fixture uses the actual relay, executable/process pins,
+private peer, catalog grant and downstream dispatcher/fixed CPU worker. It checks
+distinct exact takes, malformed/partial/pin/digest refusals, current-job cancellation,
+lease revocation and fetched recovery/materialization without another submission.
+Its test-only grant issuer and allocation meter are not a production native meter
+or GPU/external-work exclusion proof.
+
+Managed fetched recovery validates the existing exact owner cache without opening
+a new private grant. Before that milestone, assets from a former private lease are
+not automatically accessible to a new lease. Saved-asset recovery needs a separately
+authorized bearer/rebinding contract; this consumer neither invents credentials nor
+falls back to HTTP. Owner-triggered cleanup currently makes the capacity hold
+non-active before private cancellation admission; that path retains quarantine,
+even if the observed CPU child exits. Current-grant exact cancellation is tested
+separately. These bounded source-interoperability fixtures establish neither full
+saved-asset recovery nor live-model, acoustic, GPU-drain or whole-videogen qualification.

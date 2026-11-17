@@ -16,6 +16,11 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { isCompactionProgress } from "../../lib/compaction-policy.mjs";
 import { spawn } from "node:child_process";
+import { Duplex } from "node:stream";
+import type {
+  BrowserDispatcher,
+  BrowserDispatchLease,
+} from "@penny/orchestration/browser-dispatcher";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -520,7 +525,9 @@ export interface SingleResult {
   stopReason?: string;
   errorMessage?: string;
   step?: number;
-  processState?: "pending" | "running" | ChildLifecycleTerminalState;
+  processState?: "pending" | "running" | "cancelled_before_spawn" | ChildLifecycleTerminalState;
+  /** Browser retirement failed; terminal truth must not claim clean cancellation/completion. */
+  browserCleanupFailed?: boolean;
   processExitObserved?: boolean;
   processCloseObserved?: boolean;
   wasAborted?: boolean;
@@ -1081,7 +1088,8 @@ export async function runSingleAgent(
   progressEmitter?: ProgressEmitter,
   modelOverride?: string,
   ownerEnvironment?: NodeJS.ProcessEnv,
-  lifecycleScope?: ChildLifecycleScope
+  lifecycleScope?: ChildLifecycleScope,
+  browserDispatcher?: BrowserDispatcher
 ): Promise<SingleResult> {
   const agent = agents.find((a) => a.name === agentName);
 
@@ -1250,7 +1258,45 @@ export async function runSingleAgent(
     }
   };
 
+  let browserLease: BrowserDispatchLease | null = null;
+  let browserChannel: Duplex | null = null;
+  let browserHandshake: Promise<void> | null = null;
+  let browserHandshakeError: string | null = null;
+  let browserCleanupAttempted = false;
+  let childSpawned = false;
+  const retireBrowserLease = async () => {
+    if (browserCleanupAttempted) return;
+    browserCleanupAttempted = true;
+    browserChannel?.destroy();
+    await browserHandshake;
+    try {
+      await browserLease?.close();
+    } catch {
+      currentResult.browserCleanupFailed = true;
+      currentResult.stderr += `${currentResult.stderr ? "\n" : ""}BROWSER_ATTACHMENT_CLEANUP_UNCONFIRMED`;
+      currentResult.exitCode = 1;
+      currentResult.stopReason = "error";
+      currentResult.errorMessage = "BROWSER_ATTACHMENT_CLEANUP_UNCONFIRMED";
+    }
+  };
   try {
+    if (signal?.aborted) throw new Error("BROWSER_EXECUTION_CANCELLED");
+    if (
+      browserDispatcher !== undefined &&
+      agent.tools.some((tool) => tool.startsWith("browser_"))
+    ) {
+      browserLease = await browserDispatcher(
+        {
+          callerId: randomUUID(),
+          invocationId: workerEnvironment.PENNY_SUBAGENT_INVOCATION_ID,
+          name: agent.name,
+          tools: [...agent.tools],
+          catalogFile: agent.filePath,
+        },
+        signal
+      );
+      if (signal?.aborted) throw new Error("BROWSER_EXECUTION_CANCELLED");
+    }
     const prompt = buildCatalogPrompt({
       projectRoot: sessionState.canonicalProjectRoot,
       agentName: agent.name,
@@ -1294,13 +1340,30 @@ export async function runSingleAgent(
     // observes trusted Pi activity; cancellation has a bounded graceful/forced
     // termination lifecycle and waits for actual exit plus stream closure.
     let proc: AgentChildProcess;
+    if (signal?.aborted) throw new Error("BROWSER_EXECUTION_CANCELLED");
     try {
-      proc = spawn(invocation.command, invocation.args, {
-        cwd: cwd ?? defaultCwd,
-        env: workerEnvironment,
-        shell: false,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const spawned =
+        browserLease === null
+          ? spawn(invocation.command, invocation.args, {
+              cwd: cwd ?? defaultCwd,
+              env: workerEnvironment,
+              shell: false,
+              stdio: ["ignore", "pipe", "pipe"],
+            })
+          : spawn(invocation.command, invocation.args, {
+              cwd: cwd ?? defaultCwd,
+              env: workerEnvironment,
+              shell: false,
+              stdio: ["ignore", "pipe", "pipe", "pipe"],
+            });
+      childSpawned = true;
+      if (spawned.stdout === null || spawned.stderr === null)
+        throw new Error("Owned child output unavailable");
+      proc = Object.assign(spawned, { stdout: spawned.stdout, stderr: spawned.stderr });
+      if (browserLease !== null) {
+        const channel = spawned.stdio[3];
+        if (channel instanceof Duplex) browserChannel = channel;
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       currentResult.processState = "spawn_error";
@@ -1310,6 +1373,7 @@ export async function runSingleAgent(
       currentResult.stopReason = "error";
       currentResult.errorMessage = `Agent process failed to spawn: ${message}`;
       currentResult.stderr = currentResult.errorMessage;
+      await retireBrowserLease();
       sealWorkerTerminalOutcome(currentResult);
       return currentResult;
     }
@@ -1463,6 +1527,15 @@ export async function runSingleAgent(
       let stderrAttached = false;
       let closeAttached = false;
       try {
+        if (browserLease !== null) {
+          if (browserChannel === null) throw new Error("BROWSER_CHILD_CHANNEL_MISSING");
+          browserHandshake = browserLease
+            .serve(browserChannel, executionController.signal)
+            .catch(() => {
+              browserHandshakeError = "BROWSER_CHILD_HANDSHAKE_FAILED";
+              executionController.abort(new Error(browserHandshakeError));
+            });
+        }
         proc.stdout.on("data", onStdoutData);
         stdoutAttached = true;
         proc.stderr.on("data", onStderrData);
@@ -1504,6 +1577,8 @@ export async function runSingleAgent(
       flushOutputQueue();
     }
 
+    browserChannel?.destroy();
+    await browserHandshake;
     currentResult.processState = lifecycle.state;
     currentResult.processExitObserved = lifecycle.exitObserved;
     currentResult.processCloseObserved = lifecycle.closeObserved;
@@ -1536,6 +1611,14 @@ export async function runSingleAgent(
       currentResult.errorMessage = currentResult.errorMessage ?? "Agent was aborted";
     }
 
+    // An internal readiness refusal uses the termination machinery but is not caller
+    // cancellation. Preserve actual process exit evidence while failing admission.
+    if (browserHandshakeError !== null && !signal?.aborted && !currentResult.inactivityExpired) {
+      currentResult.processState = "admission_rejected";
+      currentResult.errorMessage = browserHandshakeError;
+      currentResult.stopReason = "error";
+    }
+
     // A structured assistant message_end plus a clean process exit is the
     // current success contract. agent_end remains diagnostic legacy metadata,
     // not a required marker and never a text heuristic.
@@ -1561,6 +1644,7 @@ export async function runSingleAgent(
       currentResult.stopReason = currentResult.stopReason || "incomplete";
     }
 
+    await retireBrowserLease();
     sealWorkerTerminalOutcome(currentResult);
     if (currentResult.exitCode !== 0) {
       logger.warn("Agent process exited with non-zero code", {
@@ -1583,19 +1667,30 @@ export async function runSingleAgent(
     // a bounded diagnostic rather than masking the primary outcome.
     const message = error instanceof Error ? error.message : String(error);
     if (currentResult.terminalOutcome === undefined) {
-      currentResult.processState = "setup_failed";
+      const cancelledBeforeSpawn = !childSpawned && signal?.aborted === true;
+      const acquisitionCleanupFailed =
+        isRecord(error) && error.code === "BROWSER_ATTACHMENT_CLEANUP_UNCONFIRMED";
+      if (acquisitionCleanupFailed) currentResult.browserCleanupFailed = true;
+      currentResult.processState = cancelledBeforeSpawn ? "cancelled_before_spawn" : "setup_failed";
       currentResult.processExitObserved = false;
       currentResult.processCloseObserved = false;
       currentResult.exitCode = 1;
-      currentResult.stopReason = "error";
-      currentResult.errorMessage = `Agent setup failed: ${message}`;
+      currentResult.wasAborted = cancelledBeforeSpawn;
+      currentResult.stopReason = cancelledBeforeSpawn ? "aborted" : "error";
+      currentResult.errorMessage = acquisitionCleanupFailed
+        ? "BROWSER_ATTACHMENT_CLEANUP_UNCONFIRMED"
+        : cancelledBeforeSpawn
+          ? "Agent was aborted before spawn"
+          : `Agent setup failed: ${message}`;
       currentResult.stderr += `${currentResult.stderr ? "\n" : ""}${currentResult.errorMessage}`;
+      await retireBrowserLease();
       sealWorkerTerminalOutcome(currentResult);
     } else {
       currentResult.stderr += `${currentResult.stderr ? "\n" : ""}Post-terminal diagnostic: ${message.slice(0, 240)}`;
     }
     return currentResult;
   } finally {
+    await retireBrowserLease();
     try {
       hardenDurableSubagentSessions(durableSessionDir);
       const removed = pruneDurableSubagentSessions(durableSessionDir);

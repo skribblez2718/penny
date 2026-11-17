@@ -37,6 +37,8 @@ export class ManifestVideogenFixture extends FoundationFixture {
     });
     const repository = path.resolve(import.meta.dirname, "../../../..");
     symlinkSync(path.join(repository, ".pi"), path.join(this.root, ".pi"), "dir");
+    // Keep the real providers' entrypoint-relative compiled dependencies available to Pi.
+    symlinkSync(path.join(repository, "apps"), path.join(this.root, "apps"), "dir");
     symlinkSync(path.join(repository, "docs"), path.join(this.root, "docs"), "dir");
     writeFileSync(path.join(this.root, "AGENTS.md"), "# Offline manifest test project\n", {
       mode: 0o600,

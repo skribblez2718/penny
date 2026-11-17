@@ -1,3 +1,11 @@
+import {
+  WorkbenchJobRequestSchema,
+  WorkbenchProfileSchema,
+  WorkbenchPlanSchema,
+  WORKBENCH_ADAPTER_ID,
+} from "./voice-workbench-contracts.js";
+import { workbenchInputs } from "./voice-workbench-authority.js";
+import { materializeRuntimeWorkbench } from "./runtime-voice-workbench.js";
 import { AudioSourceV1Schema } from "./audio-sources.js";
 import { VoiceStudioChunkPlanV1Schema } from "./voice-studio-contracts.js";
 import { prepareSingleShotEdit } from "./runtime-single-shot.js";
@@ -825,23 +833,39 @@ export class VideogenRuntime {
             ...script.scenes.flatMap((scene) => scene.ordered_lines),
             ...script.narration_lines,
           ];
-        const plan = this.seal(
-          c,
-          "voice-studio-chunk-plan",
-          {
-            schema_id: "penny.videogen-voice-studio-chunk-plan.v1",
-            schema_version: 1,
-            script_ref: scriptRef,
-            source_text: lines.map((line) => line.text).join("\n"),
-            chunks: lines.map((line, i) => ({
-              chunk_id: `line_${i + 1}`,
-              line_ids: [line.line_id],
-              text: line.text,
-            })),
-          },
-          [scriptRef],
-          VoiceStudioChunkPlanV1Schema
+        const workbench =
+          this.providers.effects.get("voice_job")?.declaration.adapter_id === WORKBENCH_ADAPTER_ID;
+        const suppliedPlans = asset.input_refs.filter(
+          (ref) => ref.content_schema?.schema_id === "penny.videogen-voice-workbench-plan.v1"
         );
+        if (
+          workbench &&
+          (suppliedPlans.length !== 1 ||
+            !suppliedPlans[0] ||
+            !sameRef(this.read(suppliedPlans[0], WorkbenchPlanSchema).script_ref, scriptRef))
+        )
+          throw new Error("VIDEOGEN_WORKBENCH_EXACT_PLAN_REQUIRED");
+        const suppliedPlan = suppliedPlans[0];
+        const plan =
+          workbench && suppliedPlan
+            ? suppliedPlan
+            : this.seal(
+                c,
+                "voice-studio-chunk-plan",
+                {
+                  schema_id: "penny.videogen-voice-studio-chunk-plan.v1",
+                  schema_version: 1,
+                  script_ref: scriptRef,
+                  source_text: lines.map((line) => line.text).join("\n"),
+                  chunks: lines.map((line, i) => ({
+                    chunk_id: `line_${i + 1}`,
+                    line_ids: [line.line_id],
+                    text: line.text,
+                  })),
+                },
+                [scriptRef],
+                VoiceStudioChunkPlanV1Schema
+              );
         setSlot(c, s, `chunk_plan-${asset.asset_id}`, plan);
         input_refs = [...input_refs, scriptRef, plan];
       }
@@ -1803,15 +1827,19 @@ export class VideogenRuntime {
       throw new Error("duplicate effect input port");
     const fields: Record<string, unknown> = { ...recipe.fields };
     for (const row of recipe.operands) fields[row.field] = slot(s, row.slot);
-    if (fields.schema_id === "penny.videogen-voice-job-request.v1") {
+    if (
+      fields.schema_id === "penny.videogen-voice-job-request.v1" ||
+      fields.schema_id === "penny.videogen-voice-workbench-job-request.v1"
+    ) {
       fields.script_ref = slot(s, "script");
       fields.script_rights_ref = slot(s, "script_rights");
       fields.chunk_plan_ref = slot(s, `chunk_plan-${subject}`);
       fields.asset_intent_ref = slot(s, `intent-${subject}`);
-      fields.expected_chunk_ids = this.read(
-        slot(s, `chunk_plan-${subject}`),
-        VoiceStudioChunkPlanV1Schema
-      ).chunks.map((chunk) => chunk.chunk_id);
+      if (fields.schema_id === "penny.videogen-voice-job-request.v1")
+        fields.expected_chunk_ids = this.read(
+          slot(s, `chunk_plan-${subject}`),
+          VoiceStudioChunkPlanV1Schema
+        ).chunks.map((chunk) => chunk.chunk_id);
     }
     if (
       (kind === "timeline_master" || kind === "kdenlive_build_verify") &&
@@ -1853,14 +1881,17 @@ export class VideogenRuntime {
         for (const input of inputs) if (sameRef(input.ref, old)) input.ref = next;
       }
     }
-    if (fields.schema_id === "penny.videogen-voice-job-request.v1") {
+    if (
+      fields.schema_id === "penny.videogen-voice-job-request.v1" ||
+      fields.schema_id === "penny.videogen-voice-workbench-job-request.v1"
+    ) {
       fields.budget_reservation_ref = budget;
       fields.gate_decision_ref = gate;
       fields.selected_ledger_ref = slot(s, "L");
       const budgetValue = this.read(budget, BudgetReservationV1Schema);
       const profile = this.read(
         validateContract(ArtifactRefSchema, fields.profile_ref, "voice recipe profile"),
-        Type.Union([VoiceStudioProfileV1Schema, VoiceApiProfileSchema])
+        Type.Union([VoiceStudioProfileV1Schema, VoiceApiProfileSchema, WorkbenchProfileSchema])
       );
       fields.policy_refs = {
         schema_id: "penny.videogen-policy-binding.v1",
@@ -1883,12 +1914,24 @@ export class VideogenRuntime {
           quarantine_requires_operator_proof: true,
         },
       };
-      const request = validateContract(
-        VoiceStudioJobRequestV1Schema,
-        { ...fields, operation_id: "pending" },
-        "current voice recipe"
-      );
-      inputs = voiceStudioInputs(request, profile);
+      inputs =
+        fields.schema_id === "penny.videogen-voice-workbench-job-request.v1"
+          ? workbenchInputs(
+              validateContract(
+                WorkbenchJobRequestSchema,
+                { ...fields, operation_id: "pending" },
+                "current Workbench recipe"
+              ),
+              profile
+            )
+          : voiceStudioInputs(
+              validateContract(
+                VoiceStudioJobRequestV1Schema,
+                { ...fields, operation_id: "pending" },
+                "current voice recipe"
+              ),
+              profile
+            );
       for (const { ref } of inputs)
         if (!c.selectedArtifacts.some((x) => sameRef(x, ref))) c.selectedArtifacts.push(ref);
     }
@@ -1918,7 +1961,8 @@ export class VideogenRuntime {
       input_refs: inputs.map((x) => x.ref),
       budget_reservation_ref: budget,
       expected_output_contract_ref: recipe.output_contract_ref,
-      ...(fields.schema_id === "penny.videogen-voice-job-request.v1"
+      ...(fields.schema_id === "penny.videogen-voice-job-request.v1" ||
+      fields.schema_id === "penny.videogen-voice-workbench-job-request.v1"
         ? {
             profile_snapshot_ref: validateContract(
               ArtifactRefSchema,
@@ -2084,6 +2128,14 @@ export class VideogenRuntime {
             );
         }
       }
+      if (schema === "penny.videogen-voice-workbench-raw-result.v1")
+        materializeRuntimeWorkbench(
+          this,
+          c,
+          record.operation_record_id,
+          registration_sha256,
+          subject
+        );
       if (schema === "penny.videogen-voice-api-raw-result.v1")
         materializeRuntimeVoice(this, c, record.operation_record_id, registration_sha256, subject);
       if (schema === "penny.videogen-native-media-result.v1")

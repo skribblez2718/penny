@@ -31,19 +31,24 @@ Penny uses the simplest option that fits the task. Skill results pass directly b
 
 Agents are named for the kind of work they do, not for a subject area. The same agent can work on software, finance, travel, security, or another topic.
 
-| Agent      | Use it to                                                                      |
-| ---------- | ------------------------------------------------------------------------------ |
-| `annie`    | Analyze supplied material and explain its structure, relationships, or causes. |
-| `carren`   | Review the quality of a work product and explain how it should improve.        |
-| `demetri`  | Choose or rank known options using stated goals, limits, and uncertainties.    |
-| `echo`     | Explore an unfamiliar topic, codebase, document set, or external source.       |
-| `ida`      | Generate a varied set of ideas, options, or hypotheses.                        |
-| `piper`    | Plan how to move from the current state to a goal.                             |
-| `rhea`     | Turn a bounded brief and admitted evidence into a complete specification.      |
-| `skribble` | Create files or other requested work products from a clear specification.      |
-| `synthia`  | Combine several sources or findings into one clear account.                    |
-| `tabitha`  | Turn an approved plan or specification into dependency-ordered tasks.          |
-| `vera`     | Check whether something meets a stated standard and explain why.               |
+<!-- BEGIN GENERATED: roster -->
+
+| Capability   | Agent      | Family       | Authority | Transformation                                                                                                                |
+| ------------ | ---------- | ------------ | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `analyze`    | `annie`    | epistemic    | `read`    | evidence/material → structured understanding                                                                                  |
+| `critique`   | `carren`   | epistemic    | `read`    | work product + quality criteria → improvement judgment                                                                        |
+| `experiment` | `emma`     | epistemic    | `write`   | bounded question + evidence + authorized interventions → experimental observations, interpretations and remaining uncertainty |
+| `explore`    | `echo`     | epistemic    | `read`    | unknown area → relevant evidence/context                                                                                      |
+| `synthesize` | `synthia`  | epistemic    | `read`    | multiple evidence sets → integrated understanding                                                                             |
+| `verify`     | `vera`     | epistemic    | `inspect` | target + standard → evidence-backed validity verdict                                                                          |
+| `decide`     | `demetri`  | deliberative | `read`    | alternatives + objectives + uncertainty → justified choice + sensitivity                                                      |
+| `ideate`     | `ida`      | deliberative | `read`    | problem + constraints → diverse candidate possibilities                                                                       |
+| `plan`       | `piper`    | deliberative | `read`    | goal + state + constraints → strategy                                                                                         |
+| `specify`    | `rhea`     | deliberative | `read`    | bounded brief + evidence + constraints → specification                                                                        |
+| `generate`   | `skribble` | operational  | `write`   | specification → materialized artifact                                                                                         |
+| `taskify`    | `tabitha`  | operational  | `read`    | strategy/specification → executable task graph                                                                                |
+
+<!-- END GENERATED -->
 
 See the [Capability Registry](docs/humans/agents/capability-registry.md) for full descriptions and the process for adding an agent.
 

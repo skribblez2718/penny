@@ -27,7 +27,9 @@ A playbook registration may add a closed `host_operations` authority. Each decla
 - one backend-binding ID and a non-empty capability-class set;
 - a digest-bound fenced-lease profile, finite queue-inactivity interval, and renewable operation-inactivity interval;
 - request, exact-input count/byte, output-artifact, output-byte, progress-event, and pre-acceptance retry ceilings;
-- an optional result-selection policy (`selected` by default) that governs whether the owner selects its operation result, platform result, and receipt as the current revision of their `(run, phase, branch, kind)` coordinate, with `unselected` persisting them durably without selecting them so distinct per-item results of one kind can coexist under one state; and
+- an optional result-selection policy (`selected` by default) that governs whether the owner selects its operation result, platform result, and receipt as the current revision of their `(run, phase, branch, kind)` coordinate, with `unselected` persisting them durably without selecting them so distinct per-item results of one kind can coexist under one state;
+- an independent optional adapter-output selection opt-out (`output_selection_policy: unselected`),
+  which retains exact outputs without selecting them; absence preserves first-of-kind selection; and
 - fixed recovery and cancellation semantics.
 
 The canonical declaration participates in `runtimeRegistrationSha256`. To preserve historical registrations, an absent `host_operations` field contributes no new canonical member. Unknown, duplicate, stale, drifted, task-selected, model-selected, or trust-selected authority fails before adapter execution.

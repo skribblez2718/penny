@@ -8,6 +8,7 @@ import { canonicalJson, sha256 } from "../dist/canonical-json.js";
 import { Checkpointer } from "../dist/checkpointer.js";
 import type {
   ArtifactRef,
+  HostOperationArtifactContractV1,
   Directive,
   InvokeHostOperationDirectiveV1,
   JsonValue,
@@ -306,7 +307,10 @@ function prepareRun(
   return directive;
 }
 
-function successfulAdapter(calls: { count: number }): HostOperationAdapterV1 {
+function successfulAdapter(
+  calls: { count: number },
+  outputContract?: HostOperationArtifactContractV1
+): HostOperationAdapterV1 {
   return {
     adapter_id: "fixture-adapter",
     inspectRequest: ({ directive }) => ({
@@ -347,6 +351,17 @@ function successfulAdapter(calls: { count: number }): HostOperationAdapterV1 {
           media_type: "application/json",
           content: resultContent,
         },
+        ...(outputContract === undefined
+          ? {}
+          : {
+              outputs: [
+                {
+                  contract: outputContract,
+                  media_type: "application/json",
+                  content: resultContent,
+                },
+              ],
+            }),
       });
       return {
         disposition: {
@@ -391,14 +406,15 @@ afterEach(() => {
 async function driveOneOperation(
   active: Fixture,
   calls: { count: number },
-  runId: string
+  runId: string,
+  outputContract?: HostOperationArtifactContractV1
 ): Promise<InvokeHostOperationDirectiveV1> {
   const owner = new HostOperationRuntimeOwner({
     projectId: active.projectId,
     checkpointer: active.checkpointer,
     artifacts: active.artifacts,
     leaseAuthority: active.leases,
-    adapters: new Map([["fixture-adapter", successfulAdapter(calls)]]),
+    adapters: new Map([["fixture-adapter", successfulAdapter(calls, outputContract)]]),
   });
   const directive = prepareRun(active, runId);
   const noWorkerClient: ModelClient = {
@@ -624,6 +640,82 @@ describe("generic registered asynchronous host-operation owner", () => {
     ).toThrow();
     // The absent policy changes no canonical declaration digest for existing operations.
     expect(validateHostOperationDeclaration(declaration())).toEqual(validated);
+  });
+
+  it.each([false, true])(
+    "preserves first-of-kind adapter output selection unless opted out: %s",
+    async (unselected) => {
+      const outputContract = {
+        ...RESULT_CONTRACT,
+        port_name: "output",
+        artifact_kind: "fixture-output",
+      };
+      const activeDeclaration = validateHostOperationDeclaration({
+        ...declaration(),
+        output_contracts: [outputContract],
+        ...(unselected ? { output_selection_policy: "unselected" } : {}),
+      });
+      const active = fixture("adapter-output-selection", activeDeclaration);
+      try {
+        const directive = await driveOneOperation(
+          active,
+          { count: 0 },
+          "run-output-selection",
+          outputContract
+        );
+        const record = requireValue(
+          active.checkpointer.hostOperationCallForDirective(
+            directive.identity.run_id,
+            directive.state_id,
+            directive.attempt,
+            directive.operation_id
+          ),
+          "output record"
+        );
+        expect(record.output_artifacts).toHaveLength(1);
+        const output = requireValue(record.output_artifacts[0], "exact adapter output");
+        expect(active.artifacts.readById(output.artifact_id).byteLength).toBe(output.byte_length);
+        expect(
+          active.artifacts.selected(
+            directive.identity.run_id,
+            directive.state_id,
+            null,
+            output.kind
+          )
+        ).toEqual(unselected ? undefined : output);
+        expect(
+          active.artifacts.selected(
+            directive.identity.run_id,
+            directive.state_id,
+            null,
+            RESULT_CONTRACT.artifact_kind
+          )
+        ).toBeDefined();
+      } finally {
+        active.leases.close();
+        active.artifacts.close();
+        active.checkpointer.close();
+      }
+    }
+  );
+
+  it("validates and digest-binds the output-selection opt-out without changing old declarations", () => {
+    const original = declaration();
+    expect(validateHostOperationDeclaration(original)).toEqual(original);
+    expect(validateHostOperationDeclaration(original).output_selection_policy).toBeUndefined();
+    const changed = validateHostOperationDeclaration({
+      ...original,
+      output_selection_policy: "unselected",
+    });
+    expect(runtimeRegistrationSha256(registration(changed))).not.toBe(
+      runtimeRegistrationSha256(registration(original))
+    );
+    expect(hostOperationPolicyBinding(changed, "a".repeat(64))).not.toEqual(
+      hostOperationPolicyBinding(original, "a".repeat(64))
+    );
+    expect(() =>
+      validateHostOperationDeclaration({ ...original, output_selection_policy: "sometimes" })
+    ).toThrow();
   });
 
   it("renews host-operation inactivity while productive work exceeds the former duration", async () => {

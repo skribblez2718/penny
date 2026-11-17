@@ -1,4 +1,10 @@
 import {
+  WorkbenchProfileSchema,
+  WorkbenchPlanSchema,
+  WorkbenchJobRequestSchema,
+  WorkbenchRawSchema,
+} from "./voice-workbench-contracts.js";
+import {
   VoiceApiCoverageSchema,
   VoiceApiCorrelationSchema,
   VoiceApiProfileSchema,
@@ -67,6 +73,10 @@ import { validateVideogenStageSemantics } from "./stage-validation.js";
 import { validateEditDecision } from "./edit-decision.js";
 import { parseVoiceWireJson } from "./voice-json.js";
 const schemas: readonly [string, TSchema][] = [
+  ["voice-workbench-profile", WorkbenchProfileSchema],
+  ["voice-workbench-plan", WorkbenchPlanSchema],
+  ["voice-workbench-job-request", WorkbenchJobRequestSchema],
+  ["voice-workbench-raw-result", WorkbenchRawSchema],
   ["voice-api-coverage", VoiceApiCoverageSchema],
   ["voice-api-correlation", VoiceApiCorrelationSchema],
   ["voice-api-profile", VoiceApiProfileSchema],

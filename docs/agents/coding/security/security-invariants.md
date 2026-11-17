@@ -33,6 +33,16 @@ do not require introducing a server into a local architecture.
 - An exception must name the invariant, rationale, residual risk, compensating control, verification gap, accountable owner, and removal condition. An agent cannot self-authorize it.
 - Distinguish implementation from review/diagnosis/recommendation: implementations run suitable checks; reviews report available evidence and gaps; plans specify required controls and evidence without claiming they exist.
 
+## Trace composed enforcement
+
+Treat identity proof, request-to-session binding, and action/object policy as separate, connected claims. A component may enforce its local rule while consuming the wrong identity or stale state supplied by another component. For an apparent authorization failure, compare the verified actor, session association, intended policy and authoritative decision before attributing the root cause. Success at one boundary does not qualify the whole chain, and failure at one does not establish unrestricted compromise. [Threat modeling](threat-model.md) owns the composed assumptions and failure paths; [authentication](authentication.md), [session security](session-security.md), and [authorization](authorization.md) own their controls.
+
+## Reachable native and numeric boundaries
+
+Applicability follows the reachable implementation, not the web-facing language. When an affected request, parser, media handler or worker reaches native code or a foreign-function interface, include that boundary in the model and evidence. A native dependency merely being installed does not prove an attacker-controlled path. Establish the actual call path and input influence; examine interface signatures, numeric width/sign and units, length conversion, buffer size/termination, ownership/lifetime, and whether external data becomes a format string where relevant. Representation validity before a conversion does not prove validity after narrowing, sign changes or byte/character-count changes.
+
+These are applications of interpreter separation, input/resource boundedness and evidence-backed completion, not a mandate for a new sandbox or a universal native-testing suite. Use maintained language/component guidance and controlled, authorized checks suited to the reachable operation. A crash is evidence of a failure, not by itself proof of memory corruption or code execution; root cause, capabilities and effective mitigations determine the supported impact. [Dependencies](dependencies.md) owns component identity; [security verification](security-verification.md) owns evidence selection. Keep unestablished reachability, root cause or exploitability explicit rather than converting them into a finding or a pass.
+
 ## Failure modes
 
 - Treating an authenticated client, client-side role, hidden field, cache, or offline state as authority.
@@ -57,3 +67,5 @@ do not require introducing a server into a local architecture.
 
 - [OWASP Application Security Verification Standard (ASVS) 5.0.0](https://owasp.org/www-project-application-security-verification-standard/) is the shared external coverage spine for these guides, not a substitute for task-specific design and evidence. Record versioned ASVS identifiers only when they materially clarify a selected control.
 - Reconfirm version-sensitive protocol, browser, and library guidance from primary sources before choosing concrete settings or APIs.
+- [SEI CERT INT31-C](https://wiki.sei.cmu.edu/confluence/display/c/INT31-C.+Ensure+that+integer+conversions+do+not+result+in+lost+or+misinterpreted+data) supports reasoning about lost or misinterpreted integer values; inspect actual types, ranges and platform assumptions rather than inferring exploitability.
+- [CWE-120](https://cwe.mitre.org/data/definitions/120.html) and [CWE-134](https://cwe.mitre.org/data/definitions/134.html) describe buffer-copy and externally controlled format-string mechanisms and possible consequences, not findings in a particular application.

@@ -69,7 +69,7 @@ REQUIRED = [
 ENUMS: Dict[str, set] = {
     "family": {"epistemic", "deliberative", "operational"},
     "authority": {"read", "inspect", "write"},
-    "side_effects": {"none", "artifacts"},
+    "side_effects": {"none", "artifacts", "external"},
     "gathers": {"no", "limited", "yes"},
     "evaluates": {"no", "yes", "quality", "validity", "integrative", "self_check", "limited"},
     "selects": {"no", "yes", "strategy_only"},

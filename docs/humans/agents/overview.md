@@ -10,12 +10,12 @@ independent judgment earns the handoff; otherwise she works directly.
 
 ## The roster
 
-Ten capabilities in three families. Family is descriptive, not a pipeline — nothing has to
+Capabilities belong to three families. Family is descriptive, not a pipeline — nothing has to
 pass through an intermediate family.
 
 <!-- BEGIN GENERATED: families -->
 
-- **Epistemic** — transform information into knowledge or judgment: `analyze`, `critique`, `explore`, `synthesize`, `verify`
+- **Epistemic** — transform information into knowledge or judgment: `analyze`, `critique`, `experiment`, `explore`, `synthesize`, `verify`
 - **Deliberative** — determine what should be defined or happen: `decide`, `ideate`, `plan`, `specify`
 - **Operational** — convert intent into externalizable work: `generate`, `taskify`
 
@@ -23,30 +23,33 @@ pass through an intermediate family.
 
 <!-- BEGIN GENERATED: roster -->
 
-| Capability   | Agent      | Family       | Authority | Transformation                                                           |
-| ------------ | ---------- | ------------ | --------- | ------------------------------------------------------------------------ |
-| `analyze`    | `annie`    | epistemic    | `read`    | evidence/material → structured understanding                             |
-| `critique`   | `carren`   | epistemic    | `read`    | work product + quality criteria → improvement judgment                   |
-| `explore`    | `echo`     | epistemic    | `read`    | unknown area → relevant evidence/context                                 |
-| `synthesize` | `synthia`  | epistemic    | `read`    | multiple evidence sets → integrated understanding                        |
-| `verify`     | `vera`     | epistemic    | `inspect` | target + standard → evidence-backed validity verdict                     |
-| `decide`     | `demetri`  | deliberative | `read`    | alternatives + objectives + uncertainty → justified choice + sensitivity |
-| `ideate`     | `ida`      | deliberative | `read`    | problem + constraints → diverse candidate possibilities                  |
-| `plan`       | `piper`    | deliberative | `read`    | goal + state + constraints → strategy                                    |
-| `specify`    | `rhea`     | deliberative | `read`    | bounded brief + evidence + constraints → specification                   |
-| `generate`   | `skribble` | operational  | `write`   | specification → materialized artifact                                    |
-| `taskify`    | `tabitha`  | operational  | `read`    | strategy/specification → executable task graph                           |
+| Capability   | Agent      | Family       | Authority | Transformation                                                                                                                |
+| ------------ | ---------- | ------------ | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `analyze`    | `annie`    | epistemic    | `read`    | evidence/material → structured understanding                                                                                  |
+| `critique`   | `carren`   | epistemic    | `read`    | work product + quality criteria → improvement judgment                                                                        |
+| `experiment` | `emma`     | epistemic    | `write`   | bounded question + evidence + authorized interventions → experimental observations, interpretations and remaining uncertainty |
+| `explore`    | `echo`     | epistemic    | `read`    | unknown area → relevant evidence/context                                                                                      |
+| `synthesize` | `synthia`  | epistemic    | `read`    | multiple evidence sets → integrated understanding                                                                             |
+| `verify`     | `vera`     | epistemic    | `inspect` | target + standard → evidence-backed validity verdict                                                                          |
+| `decide`     | `demetri`  | deliberative | `read`    | alternatives + objectives + uncertainty → justified choice + sensitivity                                                      |
+| `ideate`     | `ida`      | deliberative | `read`    | problem + constraints → diverse candidate possibilities                                                                       |
+| `plan`       | `piper`    | deliberative | `read`    | goal + state + constraints → strategy                                                                                         |
+| `specify`    | `rhea`     | deliberative | `read`    | bounded brief + evidence + constraints → specification                                                                        |
+| `generate`   | `skribble` | operational  | `write`   | specification → materialized artifact                                                                                         |
+| `taskify`    | `tabitha`  | operational  | `read`    | strategy/specification → executable task graph                                                                                |
 
 <!-- END GENERATED -->
 
-Why these ten and not others, and why adding an eleventh is deliberately hard:
+Why these roles and not others, and why adding another is deliberately hard:
 [Capability Registry](capability-registry.md).
 
 ## Catalog and remote presence
 
-`.pi/agents/*.md` frontmatter is the local project catalog. Pi snapshots it when
-registering the subagent tool and requires reload if the catalog changes. The
-catalog does not query memory or prove that a remote service exists.
+`.pi/agents/*.md` frontmatter is the local project catalog. Direct invocation captures it
+fresh for each tool call, so additions such as Emma are available on the next invocation.
+Reload refreshes the provider-visible routing description; already dispatched workers keep
+their captured configuration. Registered skill phases retain their independent binding and
+drift checks. The catalog does not query memory or prove that a remote service exists.
 
 Remote harness and service availability belongs to a separate harness/service
 registry. Local roles and remote service presence are different concepts.

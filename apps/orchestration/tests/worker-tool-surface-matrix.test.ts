@@ -20,7 +20,7 @@ interface SessionCapture {
   readonly thinkingLevel: unknown;
   readonly systemPrompt: string;
   registeredBrowserAllowlist?: readonly string[];
-  playwrightExtensionLoaded?: boolean;
+  browserExtensionLoaded?: boolean;
   prompt?: string;
 }
 
@@ -56,8 +56,8 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
       const carrier = carrierModule.currentRegisteredBrowserPolicyCarrier();
       if (carrier !== undefined) {
         capture.registeredBrowserAllowlist = carrier.allowlist;
-        capture.playwrightExtensionLoaded = created.extensionsResult.extensions.some((extension) =>
-          extension.resolvedPath.includes("/playwright/")
+        capture.browserExtensionLoaded = created.extensionsResult.extensions.some((extension) =>
+          extension.resolvedPath.includes("/browser/")
         );
       }
       sessionCaptures.push(capture);
@@ -429,7 +429,7 @@ describe("TypeScript skill worker exact tool surfaces", () => {
       expect(capture.requested).toEqual(declared);
       expect([...capture.active].sort()).toEqual([...declared].sort());
       expect(capture.registeredBrowserAllowlist).toEqual(["https://allowed.example:443"]);
-      expect(capture.playwrightExtensionLoaded).toBe(true);
+      expect(capture.browserExtensionLoaded).toBe(true);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -12,6 +12,7 @@ import type {
 } from "../playbooks/registry.js";
 import {
   IMAGEGEN_MAX_RUN_STORAGE_BYTES,
+  IMAGEGEN_MAX_CANDIDATES,
   imagegenAcceptedJobCeiling,
   materializeImagegenRequest,
   parseImagegenRequestIntent,
@@ -27,7 +28,13 @@ import {
 } from "./activation.js";
 import type { ImagegenStartAdmissionProvidersV1, ResolvedImagegenProfileV1 } from "./types.js";
 
+// An initial allowance, NOT a proof of total metadata size: the store guard enforces
+// the admitted ceiling on every later worker/owner/host object, including corrections.
 const FIXED_RUN_ARTIFACT_ALLOWANCE_BYTES = 1_048_576;
+export const IMAGEGEN_EXPORT_INPUT_LIMITS = {
+  max_input_artifacts: IMAGEGEN_MAX_CANDIDATES + 2,
+  max_input_bytes: 268_435_456,
+} as const;
 
 function providers(host: StartAdmissionReadOnlyHostV1): ImagegenStartAdmissionProvidersV1 {
   if (host.imagegen === undefined) {
@@ -111,17 +118,6 @@ function resolvedAdmission(input: {
       throw new Error("fresh call cannot use revision profile");
   } else if (resolved.profile.revision_capability !== undefined)
     throw new Error("revision requires separately typed consented asset ingress");
-  // Fail-closed activation gate: runs before any effect, reservation, or artifact write. Disabled
-  // denies every new start, canary consumes its one bound capability, and enabled admits ordinary
-  // starts. Absence, drift, replay, and custody failures all deny here.
-  const activation = host.activation.admit({
-    run_id: input.request.identity.run_id,
-    request_sha256: imagegenActivationRequestSha256({
-      goal: input.request.goal,
-      constraints: input.request.constraints,
-    }),
-    profile_sha256: resolved.profile.profile_sha256,
-  });
   if (
     intent.dimensions !== null &&
     !profilePermitsDimensions(resolved.profile, intent.dimensions)
@@ -147,6 +143,19 @@ function resolvedAdmission(input: {
   ) {
     throw new Error("imagegen request exceeds the approved worst-case run storage limit");
   }
+  if (exportDestination !== null) {
+    const files = intent.count + 2;
+    // Metadata objects are constrained by the guarded run ceiling; charge every PNG
+    // again here because export copies duplicate pixels even when the CAS deduplicates.
+    const bytes = reservedBytes + intent.count * resolved.profile.limits.max_image_bytes;
+    if (
+      files > exportDestination.max_files ||
+      files > IMAGEGEN_EXPORT_INPUT_LIMITS.max_input_artifacts ||
+      bytes > exportDestination.max_bytes ||
+      bytes > IMAGEGEN_EXPORT_INPUT_LIMITS.max_input_bytes
+    )
+      throw new Error("imagegen complete-set export exceeds admitted file or byte limits");
+  }
   const admissionSha256 = sha256(
     canonicalJson({
       schema_version: 1,
@@ -158,6 +167,16 @@ function resolvedAdmission(input: {
       reserved_bytes: reservedBytes,
     })
   );
+  // Consume one-shot authority only after every pure validation. A later reservation or
+  // persistence failure remains retryable solely with this exact run/request/profile.
+  const activation = host.activation.admit({
+    run_id: input.request.identity.run_id,
+    request_sha256: imagegenActivationRequestSha256({
+      goal: input.request.goal,
+      constraints: input.request.constraints,
+    }),
+    profile_sha256: resolved.profile.profile_sha256,
+  });
   return {
     intent,
     resolved,
@@ -200,12 +219,17 @@ function materializeInitialArtifacts(
   if (store === undefined) throw new Error("imagegen start admission requires an artifact store");
   const registries = providers(host);
   const admission = resolvedAdmission({ request: prepared.request, host });
+  // Register and inspect the concrete partition before reserving global capacity.
+  registries.storage.bindArtifactStore?.(store);
+  const partition = store.writeAdmissionPartition?.();
   const reservation = registries.storage.reserve({
+    ...(partition === undefined ? {} : { artifact_partition: partition }),
     run_id: host.run_id,
     admission_sha256: admission.admission_sha256,
     requested_bytes: admission.reserved_bytes,
     requested_seed: admission.intent.requested_seed,
   });
+  registries.storage.bindArtifactStore?.(store);
   const request = validateImagegenRequest(
     materializeImagegenRequest({
       intent: admission.intent,

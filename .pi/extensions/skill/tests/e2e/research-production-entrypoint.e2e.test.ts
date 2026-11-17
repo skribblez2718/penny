@@ -461,6 +461,8 @@ function researchProject(prefix: string) {
     "dir"
   );
   symlinkSync(path.join(PROJECT_ROOT, ".pi", "lib"), path.join(projectRoot, ".pi", "lib"), "dir");
+  // Pi resolves entrypoint-relative compiled imports from the discovered fixture path.
+  symlinkSync(path.join(PROJECT_ROOT, "apps"), path.join(projectRoot, "apps"), "dir");
   cpSync(path.join(PROJECT_ROOT, ".pi", "SYSTEM.md"), path.join(projectRoot, ".pi", "SYSTEM.md"));
   writeFileSync(path.join(projectRoot, "AGENTS.md"), "# Provider-free command fixture\n");
   installCanonicalWritingDocs(projectRoot);

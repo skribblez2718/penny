@@ -264,8 +264,8 @@ export function continuationFixture(mode: ContinuationMode, cancel: AbortControl
             if (event.type === "compaction_start") observation.reasons.push(event.reason);
             if (event.type === "compaction_end") {
               observation.restoredOpening = "";
-              observation.handoffBytes = "";
-              handoffRange = undefined;
+              // An in-flight exact read survives compaction. Finish its original ID
+              // before reading a newly issued continuity record; never splice IDs.
               if (mode === "cancel")
                 cancel.abort(new Error("fixture cancellation after compaction"));
             }
@@ -318,9 +318,16 @@ export function continuationFixture(mode: ContinuationMode, cancel: AbortControl
               !nativeMode &&
               observation.restoredOpening === ""
             ) {
-              const handoff = /Before doing more work, read `(art_[a-f0-9]{64})`/u.exec(text)?.[1];
-              if (handoff === undefined) throw new Error("Missing exact continuity pointer");
-              observation.handoffId = handoff;
+              const currentHandoff = /Before doing more work, read `(art_[a-f0-9]{64})`/u.exec(
+                text
+              )?.[1];
+              if (currentHandoff === undefined) throw new Error("Missing exact continuity pointer");
+              if (handoffCall === "" && observation.handoffId !== currentHandoff) {
+                observation.handoffId = currentHandoff;
+                observation.handoffBytes = "";
+                handoffRange = undefined;
+              }
+              const handoff = observation.handoffId;
               const response = [...context.messages]
                 .reverse()
                 .find(
@@ -331,8 +338,14 @@ export function continuationFixture(mode: ContinuationMode, cancel: AbortControl
                 if (response.isError || block?.type !== "text")
                   throw new Error("Continuity read failed");
                 const payload: unknown = JSON.parse(block.text);
-                if (!isRecord(payload) || typeof payload.content !== "string")
-                  throw new Error("Invalid continuity envelope");
+                if (
+                  !isRecord(payload) ||
+                  typeof payload.content !== "string" ||
+                  !isRecord(payload.artifact_ref) ||
+                  payload.artifact_ref.artifact_id !== handoff
+                )
+                  throw new Error("Invalid continuity envelope or changed exact ID");
+                handoffCall = "";
                 observation.handoffBytes += payload.content;
                 observation.rangeReads++;
                 if (payload.truncated === false) {
@@ -350,6 +363,12 @@ export function continuationFixture(mode: ContinuationMode, cancel: AbortControl
                     throw new Error("Continuity exact input refs changed");
                   observation.restoredOpening = body.assignment.compaction_continuity.opening;
                   observation.handoffReads.set(handoff, observation.handoffBytes);
+                  if (handoff !== currentHandoff) {
+                    observation.handoffId = currentHandoff;
+                    observation.handoffBytes = "";
+                    observation.restoredOpening = "";
+                    handoffRange = undefined;
+                  }
                 } else {
                   if (
                     !isRecord(payload.next_range) ||
@@ -366,7 +385,7 @@ export function continuationFixture(mode: ContinuationMode, cancel: AbortControl
                   fauxToolCall(
                     "artifact_read",
                     {
-                      artifact: handoff,
+                      artifact: observation.handoffId,
                       ...(handoffRange === undefined ? {} : { range: handoffRange }),
                     },
                     { id: handoffCall }

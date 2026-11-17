@@ -77,8 +77,8 @@ Run the browser-backed structural, geometry, accessibility-oriented, and
 network-denial check at all standard viewports:
 
 ```bash
-bun .pi/extensions/playwright/scripts/validate-flow-html.ts
-bun .pi/extensions/playwright/scripts/validate-flow-html.ts --skill research
+bun .pi/extensions/browser/scripts/validate-flow-html.ts
+bun .pi/extensions/browser/scripts/validate-flow-html.ts --skill research
 ```
 
 It writes screenshots only for failures below `/tmp/penny-flow-html-validation/`.
@@ -94,10 +94,10 @@ python scripts/system/checks/check_skill_structure.py
 
 ## Files
 
-| File                                                      | Purpose                                               |
-| --------------------------------------------------------- | ----------------------------------------------------- |
-| `scripts/tools/templates/skill-flow.html`                 | Canonical self-contained frame and safe renderer      |
-| `scripts/tools/scaffold-skill.py`                         | Narrow scaffolder integration                         |
-| `.pi/skills/<skill>/resources/flow.html`                  | Skill-specific strict-JSON visual mirror              |
-| `apps/orchestration/tests/flow-diagrams.test.ts`          | All-skill static and descriptor drift guard           |
-| `.pi/extensions/playwright/scripts/validate-flow-html.ts` | Browser geometry and accessibility-oriented validator |
+| File                                                   | Purpose                                               |
+| ------------------------------------------------------ | ----------------------------------------------------- |
+| `scripts/tools/templates/skill-flow.html`              | Canonical self-contained frame and safe renderer      |
+| `scripts/tools/scaffold-skill.py`                      | Narrow scaffolder integration                         |
+| `.pi/skills/<skill>/resources/flow.html`               | Skill-specific strict-JSON visual mirror              |
+| `apps/orchestration/tests/flow-diagrams.test.ts`       | All-skill static and descriptor drift guard           |
+| `.pi/extensions/browser/scripts/validate-flow-html.ts` | Browser geometry and accessibility-oriented validator |

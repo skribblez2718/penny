@@ -39,6 +39,9 @@ interface BundledProbeRecord {
   readonly external_calls: number;
   readonly prompt_invocations: number;
   readonly provider_requests: number;
+  readonly cancelled_resource_registrations: number;
+  readonly cancelled_model_resolutions: number;
+  readonly cancelled_session_creations: number;
   readonly state_entries: readonly string[];
   readonly agent_entries: readonly string[];
 }
@@ -107,6 +110,9 @@ function requireBundledProbeRecord(value: unknown): BundledProbeRecord {
     external_calls: requireNumber(value, "external_calls"),
     prompt_invocations: requireNumber(value, "prompt_invocations"),
     provider_requests: requireNumber(value, "provider_requests"),
+    cancelled_resource_registrations: requireNumber(value, "cancelled_resource_registrations"),
+    cancelled_model_resolutions: requireNumber(value, "cancelled_model_resolutions"),
+    cancelled_session_creations: requireNumber(value, "cancelled_session_creations"),
     state_entries: requireStringArray(value, "state_entries"),
     agent_entries: requireStringArray(value, "agent_entries"),
   };
@@ -245,17 +251,30 @@ try {
 const missing = requestedTools.filter((name) => !activeTools.includes(name));
 const added = activeTools.filter((name) => !requestedTools.includes(name));
 
-const counters = { model_turns: 0, tool_calls: 0 };
+const counters = {
+  model_turns: 0,
+  tool_calls: 0,
+  cancelled_resource_registrations: 0,
+  cancelled_model_resolutions: 0,
+  cancelled_session_creations: 0,
+};
 const scenarios = [];
 for (const trustProfile of ["trusted-interactive", "hardened-untrusted"]) {
   for (const contextAndInputPresent of [false, true]) {
     const controller = new AbortController();
-    controller.abort(new Error("agent invocation aborted before prompt"));
+    controller.abort(new Error("synthetic cancellation before worker startup"));
     let errorMessage = null;
     try {
       await new PiAgentClient({
-        testOnlySessionManagerFactory: (invocation) =>
-          SessionManager.inMemory(invocation.projectRoot),
+        workerExtensions: [() => { counters.cancelled_resource_registrations += 1; }],
+        resolveModel: () => {
+          counters.cancelled_model_resolutions += 1;
+          throw new Error("cancelled worker reached model resolution");
+        },
+        testOnlySessionManagerFactory: (invocation) => {
+          counters.cancelled_session_creations += 1;
+          return SessionManager.inMemory(invocation.projectRoot);
+        },
       }).runAgent({
         agent: "echo",
         stateId: "researching",
@@ -315,6 +334,9 @@ process.stdout.write(JSON.stringify({
   external_calls: 0,
   prompt_invocations: 0,
   provider_requests: 0,
+  cancelled_resource_registrations: counters.cancelled_resource_registrations,
+  cancelled_model_resolutions: counters.cancelled_model_resolutions,
+  cancelled_session_creations: counters.cancelled_session_creations,
   state_entries: readdirSync(path.join(tempRoot, "state")),
   agent_entries: readdirSync(path.join(tempRoot, "agent")),
 }));
@@ -390,26 +412,28 @@ describe("bundled Node artifact provider", () => {
       expect(record.sca_extension_loaded).toBe(true);
       expect(record.missing).toEqual([]);
       expect(record.added).toEqual([]);
+      // Browser caller admission now fences cancellation before loading any worker resources.
+      // The explicit loader/session above still proves the complete production provider surface.
       expect(record.scenarios).toEqual([
         {
           trust_profile: "trusted-interactive",
           context_and_input_present: false,
-          error: "agent invocation aborted before prompt",
+          error: "agent invocation aborted before resource loading",
         },
         {
           trust_profile: "trusted-interactive",
           context_and_input_present: true,
-          error: "agent invocation aborted before prompt",
+          error: "agent invocation aborted before resource loading",
         },
         {
           trust_profile: "hardened-untrusted",
           context_and_input_present: false,
-          error: "agent invocation aborted before prompt",
+          error: "agent invocation aborted before resource loading",
         },
         {
           trust_profile: "hardened-untrusted",
           context_and_input_present: true,
-          error: "agent invocation aborted before prompt",
+          error: "agent invocation aborted before resource loading",
         },
       ]);
       expect(record.model_turns).toBe(0);
@@ -417,6 +441,9 @@ describe("bundled Node artifact provider", () => {
       expect(record.external_calls).toBe(0);
       expect(record.prompt_invocations).toBe(0);
       expect(record.provider_requests).toBe(0);
+      expect(record.cancelled_resource_registrations).toBe(0);
+      expect(record.cancelled_model_resolutions).toBe(0);
+      expect(record.cancelled_session_creations).toBe(0);
       expect(record.state_entries).toEqual([]);
       expect(record.agent_entries).not.toContain("penny");
       expect(readFileSync(bundle).length).toBeGreaterThan(0);

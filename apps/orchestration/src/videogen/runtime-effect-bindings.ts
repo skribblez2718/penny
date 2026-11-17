@@ -37,6 +37,7 @@ export function effectPredecessor(
     case "penny.videogen-native-media-request.v1":
       derived = ref("media_ref");
       break;
+    case "penny.videogen-voice-workbench-job-request.v1":
     case "penny.videogen-voice-job-request.v1":
       derived = ref("asset_intent_ref");
       break;

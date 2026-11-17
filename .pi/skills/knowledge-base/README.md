@@ -62,6 +62,6 @@ machine and is available only through `penny-kb-gate promotion-*` host commands.
 ## Flow diagram
 
 `resources/flow.html` is the strict-JSON visual mirror of `KB_FLOW`, validated
-by the shared drift test and `bun .pi/extensions/playwright/scripts/validate-flow-html.ts --skill knowledge-base`.
+by the shared drift test and `bun .pi/extensions/browser/scripts/validate-flow-html.ts --skill knowledge-base`.
 It documents the omitted uniform cancellation seam while retaining the
 host-only review and promotion-authority boundaries in the drawn topology.

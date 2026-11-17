@@ -228,8 +228,8 @@ child-workflow cohort, `apps/orchestration/vitest.child-workflow-model-smoke.con
 through `test:child-workflow-model-smoke:aggregate` when
 `PENNY_CHILD_WORKFLOW_MODEL_SMOKE=1`. Each variable opts into only its declared bounded cohort and
 requires separate authorization for its model call; default and offline gates never silently opt in.
-Browser-backed Playwright suites and live YouTube transcript checks are likewise external: set
-`PENNY_PLAYWRIGHT_BROWSER_TESTS=1` or `PENNY_YOUTUBE_NETWORK_TESTS=1` only when their Chromium or
+Browser-backed suites and live YouTube transcript checks are likewise external: set
+`PENNY_BROWSER_TESTS=1` or `PENNY_YOUTUBE_NETWORK_TESTS=1` only when their Chromium or
 network dependency is deliberately authorized.
 
 ## Delivery checklist

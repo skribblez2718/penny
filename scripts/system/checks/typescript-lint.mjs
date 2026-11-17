@@ -22,7 +22,7 @@ const extensionTargets = [
   "lib",
   "memory",
   "observability",
-  "playwright",
+  "browser",
   "powerpoint",
   "questionnaire",
   "search",

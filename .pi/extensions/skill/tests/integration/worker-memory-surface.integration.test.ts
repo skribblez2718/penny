@@ -107,8 +107,18 @@ function expectReadOnlyOwners(loader: Awaited<ReturnType<typeof load>>): void {
     expect(registered, `worker must not expose ${name}`).not.toContain(name);
   }
   expect(registered.filter((name) => !read.includes(name))).toEqual(["nonmemory_sentinel"]);
+  // The shared settlement guard adds no tools, commands, or memory lifecycle hooks.
+  const guards = loaded.extensions.filter((extension) =>
+    extension.handlers.has("agent_before_settle")
+  );
+  expect(guards).toHaveLength(1);
+  const guard = guards[0];
+  if (guard === undefined) throw new Error("requested-read settlement guard missing");
+  expect([...guard.handlers.keys()]).toEqual(["agent_before_settle"]);
+  expect(guard.tools.size).toBe(0);
+  expect(guard.commands.size).toBe(0);
   // No ambient memory factory (and therefore no primary writes or hooks) survives.
-  expect(loaded.extensions).toHaveLength(2);
+  expect(loaded.extensions.filter((extension) => extension !== guard)).toHaveLength(2);
   expect(
     loaded.extensions
       .filter((extension) => !extension.path.startsWith("<inline:"))

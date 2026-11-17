@@ -192,3 +192,30 @@ and accepted picture, rather than old test media or a prebuilt edit.
 Host-supplied story and script choices do not replace reviewers or create approval
 receipts. The five gates, independent final playback, current legal clearance and
 seven completion checks still apply. A complete configuration is not a completed film.
+
+## Workbench voice handoff
+
+A separately configured Workbench consumer preserves each script unit's speaker,
+delivery and selected take. It can generate selected retakes while reusing saved
+unchanged takes. It checks the selected WAV bytes and decoded sample metadata,
+then exposes separate audio sources at explicitly supplied placements. Backend
+chunk counts never stand in for completion or word alignment, and Penny still owns
+film editing and mixing.
+
+This path is an explicit host-constructor choice, not a new default or a service
+activation. Legacy Voice bindings remain separate. Lost acceptance is reconciled
+under the original request rather than duplicated. Trusted-local HTTP retains its
+weaker assurance; managed custody still requires the existing private relay and
+drain controls. Optional private-configured tests now join the real owner and relay
+to a pinned private peer and downstream CPU test worker, checking exact distinct
+takes, capture/materialization, refusal, cancellation and restart without duplicate
+work. Their test-only grants and allocation meter prove neither native GPU usage
+nor exclusion of unrelated jobs. Without private bindings these tests report NOT RUN.
+
+Fetched audio can recover from the exact Penny cache without a new remote grant.
+Saved assets from an older private lease still need an authorized recovery contract;
+Penny does not invent recovery credentials or switch to HTTP. Owner-abort cleanup
+currently cannot admit private cancellation once the hold is no longer active, so
+it keeps capacity quarantined rather than treating CPU exit as GPU drain. Full saved-
+asset recovery, live-model interoperability, audible quality and production readiness
+remain unqualified.

@@ -9,7 +9,7 @@ prose in docs/agents/agents/tool-profiles.md is generated from PROFILES via
 
 Rules enforced:
   1. CONFORMANCE  — set(tools) == expansion(tool_profiles), exactly. No drift.
-  2. NO ARBITRARY EXECUTION — playwright_run_code_unsafe is granted to no agent.
+  2. NO ARBITRARY EXECUTION — browser_run_code_unsafe is granted to no agent.
   3. AUTHORITY CEILING — an agent whose declared `authority` is read or inspect
      may not hold a browser rung above browser.reveal.
   4. LADDER INTEGRITY — each browser/filesystem rung is a strict superset of the
@@ -37,63 +37,64 @@ AGENTS_DIR = PROJECT_ROOT / ".pi" / "agents"
 # plus every tool of the rung below it (strict superset, enforced by rule 4).
 
 _BROWSER_OBSERVE = [
-    "playwright_navigate",
-    "playwright_navigate_back",
-    "playwright_navigate_forward",
-    "playwright_reload",
-    "playwright_get_current_url",
-    "playwright_get_title",
-    "playwright_snapshot",
-    "playwright_screenshot",
-    "playwright_close",
-    "playwright_resize",
-    "playwright_new_page",
-    "playwright_close_page",
-    "playwright_switch_tab",
-    "playwright_list_tabs",
-    "playwright_wait_for",
-    "playwright_console_messages",
-    "playwright_network_requests",
-    "playwright_network_request",
-    "playwright_pdf",
-    "playwright_verify_element_visible",
-    "playwright_verify_text_visible",
-    "playwright_verify_value",
-    "playwright_highlight",
-    "playwright_hide_highlight",
-    "playwright_mouse_move_xy",
-    "playwright_mouse_wheel",
+    "browser_navigate",
+    "browser_navigate_back",
+    "browser_navigate_forward",
+    "browser_reload",
+    "browser_get_current_url",
+    "browser_get_title",
+    "browser_snapshot",
+    "browser_screenshot",
+    "browser_close",
+    "browser_resize",
+    "browser_new_page",
+    "browser_close_page",
+    "browser_switch_tab",
+    "browser_list_tabs",
+    "browser_wait_for",
+    "browser_console_messages",
+    "browser_network_requests",
+    "browser_network_request",
+    "browser_pdf",
+    "browser_verify_element_visible",
+    "browser_verify_text_visible",
+    "browser_verify_value",
+    "browser_highlight",
+    "browser_hide_highlight",
+    "browser_mouse_move_xy",
+    "browser_mouse_wheel",
 ]
 _BROWSER_REVEAL = [
-    "playwright_click",
-    "playwright_double_click",
-    "playwright_hover",
-    "playwright_press_key",
+    "browser_click",
+    "browser_double_click",
+    "browser_hover",
+    "browser_press_key",
 ]
 _BROWSER_INTERACT = [
-    "playwright_type",
-    "playwright_fill",
-    "playwright_fill_form",
-    "playwright_select_option",
-    "playwright_check",
-    "playwright_uncheck",
-    "playwright_drag",
-    "playwright_drop",
-    "playwright_file_upload",
-    "playwright_mouse_click_xy",
-    "playwright_mouse_drag_xy",
-    "playwright_handle_dialog",
-    "playwright_route",
-    "playwright_unroute",
-    "playwright_cookies",
-    "playwright_local_storage",
-    "playwright_session_storage",
+    "browser_type",
+    "browser_fill",
+    "browser_fill_form",
+    "browser_select_option",
+    "browser_check",
+    "browser_uncheck",
+    "browser_drag",
+    "browser_drop",
+    "browser_file_upload",
+    "browser_mouse_click_xy",
+    "browser_mouse_drag_xy",
+    "browser_handle_dialog",
+    "browser_route",
+    "browser_unroute",
+    "browser_cookies",
+    "browser_local_storage",
+    "browser_session_storage",
 ]
+# Page-context evaluation is distinct from unrestricted host/Node execution.
+_BROWSER_EVALUATE = ["browser_evaluate"]
 _BROWSER_EXECUTE = [
-    "playwright_evaluate",
-    "playwright_run_code_unsafe",
-    "playwright_start_tracing",
-    "playwright_stop_tracing",
+    "browser_run_code_unsafe",
+    "browser_start_tracing",
+    "browser_stop_tracing",
 ]
 
 # Ordered rungs per family; index = authority level.
@@ -107,6 +108,7 @@ LADDERS: Dict[str, List[Tuple[str, List[str]]]] = {
         ("browser.observe", _BROWSER_OBSERVE),
         ("browser.reveal", _BROWSER_REVEAL),
         ("browser.interact", _BROWSER_INTERACT),
+        ("browser.evaluate", _BROWSER_EVALUATE),
         ("browser.execute", _BROWSER_EXECUTE),
     ],
 }
@@ -152,7 +154,7 @@ READONLY_BROWSER_CEILING = "browser.reveal"
 
 # Never granted to any agent in the roster (rule 2). A future grant requires an
 # explicit, dated, recorded exception.
-FORBIDDEN_TOOLS = {"playwright_run_code_unsafe"}
+FORBIDDEN_TOOLS = {"browser_run_code_unsafe"}
 
 NON_MODIFYING_AUTHORITIES = {"read", "inspect"}
 

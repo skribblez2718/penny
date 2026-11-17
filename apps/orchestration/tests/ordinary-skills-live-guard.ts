@@ -100,6 +100,8 @@ export function enrollWorkerGuard(repository: string, project: string): string {
     if (lstatSync(source).isDirectory()) symlinkSync(source, path.join(directory, entry), "dir");
   }
   symlinkSync(path.join(repository, ".pi/lib"), path.join(project, ".pi/lib"), "dir");
+  // Provider entrypoints also import the canonical compiled workspace relative to discovery.
+  symlinkSync(path.join(repository, "apps"), path.join(project, "apps"), "dir");
   const guard = path.join(directory, WORKER_GUARD_NAME);
   // Jiti resolves relative imports from a file symlink's discovery path, not its target.
   // A normal single-file extension entry importing the original module preserves its dependencies.

@@ -53,6 +53,7 @@ import {
 import {
   hostOperationPolicyBinding,
   validateHostOperationResult,
+  validateHostOperationReceipt,
 } from "../host-operations/contracts.js";
 import {
   COMFY_IMAGEGEN_OPERATION_KIND,
@@ -111,7 +112,10 @@ import {
   type ImagegenManifestV1,
 } from "../skill-contracts/imagegen.js";
 import { validateSkillSchema } from "../skill-contracts/common.js";
-import { IMAGEGEN_START_ADMISSION } from "../imagegen/start-admission.js";
+import {
+  IMAGEGEN_START_ADMISSION,
+  IMAGEGEN_EXPORT_INPUT_LIMITS,
+} from "../imagegen/start-admission.js";
 import { buildOutputArtifactMetadata } from "./artifact-metadata.js";
 import {
   type CompletionReceiptPredicateV1,
@@ -291,8 +295,7 @@ const IMAGEGEN_EXPORT_DECLARATION = createImagegenExportDeclaration({
   queue_inactivity_ms: 120_000,
   operation_inactivity_ms: 5 * 60_000,
   max_request_bytes: 1_048_576,
-  max_input_artifacts: 10,
-  max_input_bytes: 268_435_456,
+  ...IMAGEGEN_EXPORT_INPUT_LIMITS,
   max_output_bytes: 131_072,
   max_progress_events: 64,
 });
@@ -733,9 +736,9 @@ function taskForState(state: ImagegenWorkerState, playbookData: ImagegenPlaybook
   }
   const candidates = canonicalJson(currentCandidates(playbookData.ledger));
   if (state === "critiquing_candidates_vera") {
-    return `${commonTask()}${referenceReview}\n\nMECHANICALLY_PROJECTED_CURRENT_CANDIDATES:${candidates}\nVerify visual validity and exact brief compliance for every current candidate. Return one ImageValidityReportV1 for review_epoch=${playbookData.ledger.review_epoch}. Candidate coverage must be exact. Every blocking finding must be assigned to its slot and approval is true exactly when that candidate has no blocking finding. Uncertainty becomes a bounded finding; do not ask the user questions. Do not claim to replace host PNG validation.`;
+    return `${commonTask()}${referenceReview}\n\nMECHANICALLY_PROJECTED_CURRENT_CANDIDATES:${candidates}\nVerify visual validity and exact brief compliance for every current candidate. Return one ImageValidityReportV1 for review_epoch=${playbookData.ledger.review_epoch}. Candidate coverage must be exact. Every finding must name its exact current slot/revision and be listed exactly once in that candidate's finding_ids, including nonblocking findings. Approval is true exactly when that candidate has no blocking finding. Uncertainty becomes a bounded finding; do not ask the user questions. Do not claim to replace host PNG validation.`;
   }
-  return `${commonTask()}${referenceReview}\n\nMECHANICALLY_PROJECTED_CURRENT_CANDIDATES:${candidates}\nCritique aesthetic quality and brief fidelity for every current candidate. Return one ImageQualityReportV1 for review_epoch=${playbookData.ledger.review_epoch}, with exact candidate coverage and a total ranking containing every current candidate exactly once. Every blocking finding must be assigned to its slot and approval is true exactly when that candidate has no blocking finding. Uncertainty becomes a bounded finding; do not ask the user questions.`;
+  return `${commonTask()}${referenceReview}\n\nMECHANICALLY_PROJECTED_CURRENT_CANDIDATES:${candidates}\nCritique aesthetic quality and brief fidelity for every current candidate. Return one ImageQualityReportV1 for review_epoch=${playbookData.ledger.review_epoch}, with exact candidate coverage and a total ranking containing every current candidate exactly once. Every finding must name its exact current slot/revision and be listed exactly once in that candidate's finding_ids, including nonblocking findings. Approval is true exactly when that candidate has no blocking finding. Uncertainty becomes a bounded finding; do not ask the user questions.`;
 }
 
 function persistVersionedJson(input: {
@@ -803,12 +806,17 @@ function terminalArtifacts(context: RunContext, positive: boolean): ArtifactRef[
   const state = data(context);
   if (!positive) {
     return uniqueRefs([
-      ...generatedImages(context),
-      state.readiness_receipt_ref,
       state.ledger_ref,
+      state.release_receipt_ref,
       state.vera_report_ref,
       state.carren_report_ref,
-      state.release_receipt_ref,
+      latestRef(context, (ref) => ref.kind === "host-operation-result"),
+      latestRef(context, (ref) => ref.kind === "host-operation-receipt"),
+      state.readiness_receipt_ref,
+      ...generatedImages(context),
+      ...context.selectedArtifacts.filter((ref) =>
+        ["host-operation-result", "host-operation-receipt"].includes(ref.kind)
+      ),
     ]).slice(0, 128);
   }
   return uniqueRefs([
@@ -834,7 +842,7 @@ function terminalArtifacts(context: RunContext, positive: boolean): ArtifactRef[
     state.release_receipt_ref,
     ...state.ledger.slots.flatMap((slot) => [
       slot.submitted_graph_ref ?? undefined,
-      slot.image_ref ?? undefined,
+      // Other candidate PNGs remain exact ledger/manifest operands, not terminal products.
       slot.validation_receipt_ref ?? undefined,
       slot.operation_receipt_ref ?? undefined,
       slot.disposition_receipt_ref ?? undefined,
@@ -855,7 +863,9 @@ export class ImagegenPlaybook
     private readonly revisions?: ArtifactRevisionLookup,
     private readonly store?: ArtifactHostStore,
     private readonly providers?: ImagegenStartAdmissionProvidersV1
-  ) {}
+  ) {
+    if (store !== undefined) providers?.storage.bindArtifactStore?.(store);
+  }
 
   initialize(context: RunContext): Directive {
     if (context.identity.playbook !== IMAGEGEN_PLAYBOOK_NAME) {
@@ -962,7 +972,10 @@ export class ImagegenPlaybook
       platformResult.operation_result_ref.kind !== "imagegen-readiness-receipt" ||
       platformResult.output_artifacts.length !== 0
     ) {
-      return this.terminal(context, "incomplete", false, ["imagegen backend readiness failed"]);
+      return this.terminal(context, "incomplete", false, [
+        "imagegen readiness:" +
+          (platformResult.disposition.reason_code ?? "result_contract_mismatch"),
+      ]);
     }
     const receipt = exactArtifact({
       store,
@@ -1722,7 +1735,7 @@ export class ImagegenPlaybook
       store,
       phase: "critiquing_candidates",
       kind: "image-validity-report",
-      operationId: `imagegen-validity-epoch-${state.ledger.review_epoch}`,
+      operationId: "imagegen-validity",
       producer: "host:imagegen-review-admission",
       schemaId: "penny.image-validity-report.v1",
       value: validity,
@@ -1733,7 +1746,7 @@ export class ImagegenPlaybook
       store,
       phase: "critiquing_candidates",
       kind: "image-quality-report",
-      operationId: `imagegen-quality-epoch-${state.ledger.review_epoch}`,
+      operationId: "imagegen-quality",
       producer: "host:imagegen-review-admission",
       schemaId: "penny.image-quality-report.v1",
       value: quality,
@@ -2275,7 +2288,52 @@ export class ImagegenPlaybook
       context.terminalDirective = next;
       return next;
     }
-    return this.terminal(context, "cancelled", false, [reason]);
+    const state = data(context);
+    const settled = this.settledDiagnostic(context);
+    const slot =
+      state.pending_slot === undefined ? undefined : state.ledger.slots[state.pending_slot];
+    if (
+      slot !== undefined &&
+      settled !== undefined &&
+      settled.result.state_id === context.stateId &&
+      settled.result.operation_kind === COMFY_IMAGEGEN_OPERATION_KIND &&
+      settled.result.operation_id === "imagegen-slot-" + slot.slot + "-revision-" + slot.revision
+    ) {
+      const disposition = settled.result.disposition;
+      const image = settled.result.output_artifacts.find((ref) => ref.kind === "generated-image");
+      const validation = settled.result.output_artifacts.find(
+        (ref) => ref.kind === "image-validation-receipt"
+      );
+      state.ledger = transitionImageSlotGeneration(state.ledger, {
+        slot: slot.slot,
+        to: disposition.lease_disposition === "quarantined" ? "remote_unknown" : "cancelled",
+        operation_receipt_ref: settled.result.operation_result_ref ?? settled.resultRef,
+        disposition_receipt_ref: settled.receiptRef,
+        ...(image === undefined ? {} : { image_ref: image }),
+        ...(validation === undefined ? {} : { validation_receipt_ref: validation }),
+        reason_code: disposition.reason_code ?? "caller_cancelled_after_settlement",
+        lease_disposition: disposition.lease_disposition,
+        remote_may_continue:
+          disposition.remote_disposition === "may_continue" ||
+          disposition.remote_disposition === "unknown_acceptance",
+      });
+      delete state.pending_slot;
+      delete state.pending_generated_before;
+      setData(context, state);
+    }
+    const unsettled = context.pendingDirective?.action === "invoke_host_operation";
+    return this.terminal(
+      context,
+      "cancelled",
+      false,
+      [reason],
+      unsettled
+        ? {
+            cancellation_reconciliation: "unsettled",
+            remote_may_continue: true,
+          }
+        : {}
+    );
   }
 
   rebindPendingDirective(context: RunContext): Directive | null {
@@ -2355,6 +2413,39 @@ export class ImagegenPlaybook
     return next;
   }
 
+  private settledDiagnostic(context: RunContext) {
+    if (this.store === undefined) return undefined;
+    const resultRef = latestRef(context, (ref) => ref.kind === "host-operation-result");
+    const receiptRef = latestRef(context, (ref) => ref.kind === "host-operation-receipt");
+    if (resultRef === undefined || receiptRef === undefined) return undefined;
+    const result = exactArtifact({
+      store: this.store,
+      ref: resultRef,
+      label: "imagegen settled result",
+      validate: validateHostOperationResult,
+    });
+    const receipt = exactArtifact({
+      store: this.store,
+      ref: receiptRef,
+      label: "imagegen owner receipt",
+      validate: validateHostOperationReceipt,
+    });
+    if (
+      canonicalJson(result.identity) !== canonicalJson(context.identity) ||
+      canonicalJson(receipt.identity) !== canonicalJson(result.identity) ||
+      result.operation_kind !== receipt.operation_kind ||
+      result.registration_sha256 !== receipt.registration_sha256 ||
+      result.operation_record_id !== receipt.operation_record_id ||
+      result.operation_id !== receipt.operation_id ||
+      result.request_sha256 !== receipt.request_sha256 ||
+      result.state_id !== receipt.state_id ||
+      result.attempt !== receipt.attempt ||
+      canonicalJson(result.disposition) !== canonicalJson(receipt.disposition)
+    )
+      throw new Error("imagegen settled diagnostic evidence conflicts");
+    return { result, resultRef, receiptRef };
+  }
+
   private terminal(
     context: RunContext,
     action: "complete" | "incomplete" | "cancelled",
@@ -2364,6 +2455,7 @@ export class ImagegenPlaybook
   ): Directive {
     const state = data(context);
     const terminalIssues = [...unresolved];
+    const settled = met ? undefined : this.settledDiagnostic(context);
     if (this.store !== undefined) {
       state.ledger_ref = persistVersionedJson({
         context,
@@ -2439,7 +2531,25 @@ export class ImagegenPlaybook
         manifest_ref: state.manifest_ref ?? null,
         product_envelope_ref: state.envelope_ref ?? null,
         review_epoch: state.ledger.review_epoch,
-        remote_may_continue: state.ledger.slots.some((slot) => slot.remote_may_continue),
+        remote_may_continue:
+          state.ledger.slots.some((slot) => slot.remote_may_continue) ||
+          settled?.result.disposition.lease_disposition === "quarantined",
+        ...(settled === undefined
+          ? {}
+          : {
+              operation_diagnostic: {
+                stage: settled.result.state_id,
+                operation_kind: settled.result.operation_kind,
+                reason_code: settled.result.disposition.reason_code,
+                outcome: settled.result.disposition.outcome,
+                retryable: settled.result.disposition.retryable,
+                remote_disposition: settled.result.disposition.remote_disposition,
+                lease_disposition: settled.result.disposition.lease_disposition,
+                platform_result_ref: settled.resultRef,
+                owner_receipt_ref: settled.receiptRef,
+                operation_result_ref: settled.result.operation_result_ref,
+              },
+            }),
         ...extra,
       },
       artifacts: terminalArtifacts(context, met),
@@ -2648,6 +2758,7 @@ export function evaluateImagegenCurrentReviewedProductDod(
     ];
     if (
       requiredLineage.some((ref) => !lineageIds.has(ref.artifact_id)) ||
+      manifest.review_epoch !== ledger.review_epoch ||
       canonicalJson(manifest.request_ref) !== canonicalJson(state.request_ref) ||
       canonicalJson(manifest.profile_snapshot_ref) !== canonicalJson(state.profile_snapshot_ref) ||
       canonicalJson(manifest.ledger_ref) !== canonicalJson(state.ledger_ref) ||
@@ -2728,6 +2839,14 @@ export function evaluateImagegenCurrentReviewedProductDod(
     const rankedWinner = reports.quality.ranking[0];
     const selected = state.ledger.slots[selection.selected.slot];
     if (
+      selection.review_epoch !== ledger.review_epoch ||
+      canonicalJson(selection.validity_source_ref) !== canonicalJson(state.vera_report_ref) ||
+      canonicalJson(selection.ranking_source_ref) !== canonicalJson(state.carren_report_ref) ||
+      ledger.slots.some(
+        (slot) =>
+          canonicalJson(slot.vera_report_ref) !== canonicalJson(state.vera_report_ref) ||
+          canonicalJson(slot.carren_report_ref) !== canonicalJson(state.carren_report_ref)
+      ) ||
       canonicalJson(selectionCandidates) !== canonicalJson(expectedCandidates) ||
       rankedWinner === undefined ||
       canonicalJson(selection.selected) !== canonicalJson(rankedWinner) ||

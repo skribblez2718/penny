@@ -153,6 +153,8 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
 });
 
 import { ArtifactStore } from "../dist/artifact-store.js";
+import { BrowserCaller, currentBrowserCaller } from "../dist/browser-caller.js";
+import type { BrowserDispatcher } from "../dist/browser-dispatcher.js";
 import { TEST_RECEIPT_AUTHORITY } from "./fixtures/test-receipt-authority.js";
 import { initializePennyState } from "../dist/state/setup.js";
 import { OrchestrationService } from "../dist/service.js";
@@ -198,6 +200,8 @@ function temporaryProject(catalog: "linked" | "copied" | "absent" = "linked"): {
   mkdirSync(sessionRoot, { recursive: true, mode: 0o700 });
   if (catalog === "linked") {
     symlinkSync(path.join(PROJECT_ROOT, ".pi"), path.join(projectRoot, ".pi"), "dir");
+    // Compiled sibling imports require the matching shipping tree, not a dangling .pi-only fixture.
+    symlinkSync(path.join(PROJECT_ROOT, "apps"), path.join(projectRoot, "apps"), "dir");
   } else if (catalog === "copied") {
     const piRoot = path.join(projectRoot, ".pi");
     mkdirSync(piRoot, { recursive: true, mode: 0o700 });
@@ -370,6 +374,72 @@ afterEach(() => {
 });
 
 describe("PiAgentClient created-session lifecycle", () => {
+  it.each(["loader", "model", "session", "unresolved"] as const)(
+    "retires pre-loader browser custody on %s failure and preserves cleanup failure",
+    async (stage) => {
+      const { projectRoot } = temporaryProject("copied");
+      let caller: BrowserCaller | undefined;
+      const cleanupFailure = new Error("synthetic browser cleanup unresolved");
+      const executionFailure = new Error("synthetic model resolution failure");
+      const close = vi.fn(async () => {
+        await caller?.close();
+        if (stage === "unresolved") throw cleanupFailure;
+      });
+      const dispatcher: BrowserDispatcher = async (request) => {
+        expect(request.registered).toEqual({ browserPolicy: null });
+        caller = BrowserCaller.failed("BROWSER_HOST_NOT_READY", request.tools, {
+          maxFileBytes: 1024,
+          maxRetainedBytes: 2048,
+          chunkBytes: 512,
+        });
+        const captured = caller;
+        return {
+          channel: { maxFrameBytes: 4096, maxNesting: 16, requestMs: 1000, idleMs: 1000 },
+          join: () => ({ caller: captured, ready: async () => {} }),
+          serve: async () => {
+            throw new Error("No child transport permitted");
+          },
+          close,
+        };
+      };
+      const load = vi.fn(() => {
+        expect(currentBrowserCaller()).toBe(caller);
+        if (stage === "loader") throw new Error("synthetic loader failure");
+      });
+      const client = new PiAgentClient({
+        browserDispatcher: dispatcher,
+        workerExtensions: [load],
+        sessionRuntime: offlineSessionRuntime(),
+        ...(stage === "model" || stage === "unresolved"
+          ? {
+              resolveModel: () => {
+                throw executionFailure;
+              },
+            }
+          : {}),
+        testOnlySessionManagerFactory: () => {
+          throw new Error("synthetic session construction failure");
+        },
+      });
+      let failure: unknown;
+      try {
+        await client.runAgent(invocation(projectRoot, `browser-${stage}`));
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(Error);
+      expect(load).toHaveBeenCalledOnce();
+      expect(caller?.retired).toBe(true);
+      expect(close).toHaveBeenCalledOnce();
+      expect(lifecycleHarness.promptCalls).toBe(0);
+      if (stage === "unresolved") {
+        if (!(failure instanceof AggregateError)) throw new Error("Cleanup cause was lost");
+        expect(failure.errors).toContain(executionFailure);
+        expect(failure.errors).toContain(cleanupFailure);
+      }
+    }
+  );
+
   it.each(["phase", "routing_repair"] as const)(
     "refuses throwing and duplicate factories before model/session creation for %s",
     async (purpose) => {
@@ -681,10 +751,14 @@ describe("PiAgentClient created-session lifecycle", () => {
     expect(customTools).not.toHaveLength(0);
 
     lifecycleHarness.outcomes.push("private_success");
-    const client = new PiAgentClient();
+    const browserDispatcher = vi.fn<BrowserDispatcher>(async () => {
+      throw new Error("Anonymous private sessions must not receive catalog custody");
+    });
+    const client = new PiAgentClient({ browserDispatcher });
     await expect(client.runAgent(privateInvocation)).resolves.toEqual({
       text: "typed private result",
     });
+    expect(browserDispatcher).not.toHaveBeenCalled();
 
     expect(lifecycleHarness.sessionOptions).toEqual([
       {

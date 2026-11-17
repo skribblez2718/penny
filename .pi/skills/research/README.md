@@ -97,6 +97,6 @@ Deterministic PG3 does not claim live-model reliability or golden-template certi
 
 `resources/flow.html` is the strict-JSON visual mirror of `RESEARCH_FLOW`. It
 uses the shared flow template and passes the descriptor drift test plus
-`bun .pi/extensions/playwright/scripts/validate-flow-html.ts --skill research`.
+`bun .pi/extensions/browser/scripts/validate-flow-html.ts --skill research`.
 The footer documents the intentionally omitted uniform cancellation/abort seams
 and out-of-band error outcome; it does not add them to the descriptor graph.

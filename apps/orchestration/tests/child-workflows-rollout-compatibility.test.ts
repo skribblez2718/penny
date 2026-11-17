@@ -25,17 +25,18 @@ const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const temporaryRoots: string[] = [];
 
 // Current pins include source-SUMMARY preservation, exact-fingerprint opt-ins, the closed
-// UNVERIFIABLE variant and changed review prompts. Produce retains its stronger review-core
-// policy; Knowledge Base is unchanged. These are not qualification or historical-state migration.
+// UNVERIFIABLE variant and requested-read prompt hardening. Produce retains its stronger
+// review-core policy. All bound prompt digests change, including Knowledge Base; this is
+// not provider qualification, changed tool authority, or historical-state migration.
 const CURRENT_BOUND_REGISTRATION_DIGESTS = {
-  assess: "d11684e4d7ab2852f0e5c10e77c647d8df5b20b0bc85deff3ba43c97e9f80868",
-  decide: "dc679ff08d0ee0ce0b9b37070f1041f20d8abf12b25915f8daeb5a87cc2128b9",
-  define: "8c2034bb2fe39524a6a3c19a9b896e58dae553761c232afeb3476c5b61174545",
-  diagnose: "49d5786bc474285ace7c1b4d7f6319b26a0431b9ea536a649eec4f3491791317",
-  "knowledge-base": "3eac9690352d2894c13c1763873f141a21551b6c20154bccf5f24d159973315c",
-  plan: "0379a875c84be0c5deb0a2844ec37940114daa60f95ae32ba19bcb40a33433e7",
-  produce: "23e62d408a10a4eb6a3ee0b4e7f8f43ba46201c02f7cd71afa126f28979f6b8b",
-  research: "93c94a2cedde719cb1a7158c843ea8cda975756b7f2c856d98d80d9db779be9a",
+  assess: "c94e82a8086d60abb192e20caec9f941f67a6189fb60d0545f39ab4c9553edb6",
+  decide: "67355f9c9088a04cc71110b9b02fbdb609d876b364db41eb34092470426dc55f",
+  define: "0d162f5f761ebe2f26b4f565c6e0bddeaac86ca4d607c0f7700b9c4677806a9e",
+  diagnose: "099447c94bd32e728a2b3e5071a0166c05b2f19d86cbec65e5fc400214424d42",
+  "knowledge-base": "510346c902d184c79031786dbf430fb6f91a6bf8c2954abc75f72ed0910bdf8c",
+  plan: "c9f6625a7e80ff0a7e6246cdd414c2160b9faca13040d743c99264573dd5e715",
+  produce: "4a057a58bb3dd5229404e7afeef32b0fb1d8f8efe01b5ef3a69667d55e015ea1",
+  research: "eb45d349ab083f63aa12990487b5d1ad2141edac0ec3bce519cb8f86695946d6",
 } as const;
 
 const SOURCE_SUMMARY_PHASES = {

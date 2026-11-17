@@ -85,6 +85,7 @@ import {
 } from "./playbooks/registry.js";
 
 export interface OrchestrationServiceOptions {
+  readonly browserDispatcher?: import("./browser-dispatcher.js").BrowserDispatcher;
   /** Trusted private construction only. Never a skill/model-selected runtime or qualification. */
   readonly videogen?: VideogenRuntimeProvidersV1;
   readonly projectRoot: string;
@@ -181,6 +182,7 @@ export class OrchestrationService implements Disposable {
         ? loadImagegenRuntimeFromEnvironment({
             env,
             state_root: this.config.stateRoot,
+            cache_results: options.hostOperationResultCache !== undefined,
           })
         : undefined;
     const imagegen = options.imagegen ?? this.loadedImagegenRuntime?.providers;
@@ -288,6 +290,9 @@ export class OrchestrationService implements Disposable {
     const client =
       options.modelClient ??
       new PiAgentClient({
+        ...(options.browserDispatcher === undefined
+          ? {}
+          : { browserDispatcher: options.browserDispatcher }),
         ...(options.workerExtensionReplacements === undefined
           ? {}
           : { workerExtensionReplacements: options.workerExtensionReplacements }),

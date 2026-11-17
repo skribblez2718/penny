@@ -21,6 +21,10 @@ import { registerTool } from "../../lib/pi-tool-registration.js";
  * caller through the skill tool's partial updates.
  */
 
+import {
+  requestBrowserDispatcher,
+  type BrowserDispatcher,
+} from "@penny/orchestration/browser-dispatcher";
 import * as path from "path";
 import { createHash, randomUUID } from "crypto";
 import type {
@@ -576,6 +580,9 @@ async function executeTypeScriptSkillUnchecked(
     env: process.env,
     ...(params.model === undefined ? {} : { modelOverride: params.model }),
     workerExtensionReplacements,
+    ...(hostRuntime.browserDispatcher === undefined
+      ? {}
+      : { browserDispatcher: hostRuntime.browserDispatcher }),
     playbookName: skillName,
     ...(skillName === "videogen" && hostRuntime.videogen !== undefined
       ? { videogen: hostRuntime.videogen }
@@ -1829,6 +1836,7 @@ export interface SkillExtensionRuntimeOptions {
 }
 
 interface SkillInvocationRuntime extends SkillExtensionRuntimeOptions {
+  readonly browserDispatcher?: BrowserDispatcher;
   readonly ui?: PlaybookUiOwner;
 }
 
@@ -1849,7 +1857,6 @@ export default function skillExtension(
   hostRuntime: SkillExtensionRuntimeOptions = {}
 ): void {
   const ui = new PlaybookUiOwner();
-  const invocationRuntime: SkillInvocationRuntime = { ...hostRuntime, ui };
   pi.on("session_shutdown", () => ui.close());
   config = {
     skillsDir:
@@ -4365,6 +4372,12 @@ export default function skillExtension(
     ].join("\n"),
     parameters: SkillParams,
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
+      const browserDispatcher = requestBrowserDispatcher(pi.events, ctx.sessionManager);
+      const invocationRuntime: SkillInvocationRuntime = {
+        ...hostRuntime,
+        ui,
+        ...(browserDispatcher === undefined ? {} : { browserDispatcher }),
+      };
       // Every final public result, including early errors, crosses the shared
       // parser before formatting/readback. Rejection is a communication failure;
       // never truncate or return a permissive replacement. Durable engine and

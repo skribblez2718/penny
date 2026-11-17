@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ArtifactStore } from "../dist/artifact-store.js";
+import { currentBrowserExecutionCleanup } from "../dist/browser-dispatcher.js";
 import { canonicalJson, Checkpointer } from "../dist/checkpointer.js";
 import type { RunIdentity } from "../dist/contracts.js";
 import { OrchestrationEngine } from "../dist/engine.js";
@@ -83,6 +84,7 @@ class CancellableResearchClient implements ModelClient {
 }
 
 class GraceExpiryResearchClient implements ModelClient {
+  constructor(private readonly unresolvedBrowser = false) {}
   readonly states: string[] = [];
   private releaseDelayed: (() => void) | undefined;
   private releaseNeverStart: (() => void) | undefined;
@@ -129,6 +131,12 @@ class GraceExpiryResearchClient implements ModelClient {
       };
     }
     if (invocation.stateId === "researching" && invocation.task.includes("never third")) {
+      if (this.unresolvedBrowser) {
+        const cleanup = currentBrowserExecutionCleanup();
+        if (cleanup === undefined) throw new Error("worker-owned cleanup scope missing");
+        const joined = await cleanup.acquire(async () => null);
+        joined.caller.onClose(() => new Promise<void>(() => undefined));
+      }
       this.releaseNeverStart?.();
       this.releaseNeverStart = undefined;
       await new Promise<void>(() => undefined);
@@ -428,8 +436,8 @@ describe("cooperative worker cancellation", () => {
     const countAtTerminal = progress.length;
 
     client.releaseDelayedBranch();
-    await artifacts.firstPersisted;
     await vi.advanceTimersByTimeAsync(0);
+    expect(artifacts.persistedResearchBranches).toEqual(["sq2"]);
     expect(progress).toHaveLength(countAtTerminal);
     expect(progress.at(-1)).toMatchObject({
       event: "boundary_reached",
@@ -440,7 +448,7 @@ describe("cooperative worker cancellation", () => {
     checkpointer.close();
   });
 
-  it("accepts stable completed fan results before cancellation when grace expires", async () => {
+  it("accepts stable completed fan results before cancellation when browser cleanup outlives grace", async () => {
     vi.useFakeTimers();
     const root = temporaryDirectory();
     const checkpointer = new Checkpointer(path.join(root, "orchestration-v2.db"));
@@ -451,7 +459,7 @@ describe("cooperative worker cancellation", () => {
       receiptAuthority: TEST_RECEIPT_AUTHORITY,
       artifactRevisions: artifacts,
     });
-    const client = new GraceExpiryResearchClient();
+    const client = new GraceExpiryResearchClient(true);
     const workers = new WorkerExecutor(client, artifacts, {
       projectRoot: root,
       parallelConcurrency: 3,
@@ -481,6 +489,10 @@ describe("cooperative worker cancellation", () => {
     expect(terminal.action).toBe("cancelled");
     if (terminal.action !== "cancelled") throw new Error("expected cancelled terminal");
     expect(artifacts.persistedResearchBranches).toEqual(["sq2", "sq1"]);
+    expect(terminal.result.browser_cleanup).toEqual([
+      expect.objectContaining({ status: "unresolved", reason: "pending" }),
+    ]);
+    expect(terminal.unresolved.join(" ")).toContain("cleanup-unresolved");
 
     const first = artifacts.selected(runIdentity.run_id, "researching", "sq1");
     const second = artifacts.selected(runIdentity.run_id, "researching", "sq2");

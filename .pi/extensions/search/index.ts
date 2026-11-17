@@ -130,8 +130,8 @@ export type FetchFailureScope =
   | "cancelled"
   | "url_fetch";
 
-export interface PlaywrightRetry {
-  readonly tool: "playwright_navigate";
+export interface BrowserRetry {
+  readonly tool: "browser_navigate";
   readonly arguments: { readonly url: string };
   readonly available: boolean;
   readonly reason: string;
@@ -144,7 +144,7 @@ export interface WebFetchToolFailure extends SearchToolFailure {
   readonly primary_provider_status?: number;
   readonly diagnostic?: string;
   readonly github_api_fallback?: GithubFallbackFailure;
-  readonly retry_with?: PlaywrightRetry;
+  readonly retry_with?: BrowserRetry;
 }
 
 export type SearchToolResult =
@@ -332,8 +332,8 @@ export interface GithubFallbackFailure {
 
 interface FetchFailureContext {
   readonly requestedUrl: string;
-  readonly playwrightAvailable: boolean;
-  readonly recommendPlaywright: boolean;
+  readonly browserAvailable: boolean;
+  readonly recommendBrowser: boolean;
   readonly primaryProviderStatus?: number;
   readonly githubFallback?: GithubFallbackFailure;
 }
@@ -407,18 +407,18 @@ function errorResult(tool: string, e: unknown, fetchContext?: FetchFailureContex
     diagnostic: fetchDiagnostic(e),
     github_api_fallback: fetchContext.githubFallback,
   };
-  if (!fetchContext.recommendPlaywright) return textResult(failure);
+  if (!fetchContext.recommendBrowser) return textResult(failure);
 
-  const playwrightReason = fetchContext.playwrightAvailable
+  const browserReason = fetchContext.browserAvailable
     ? "Browser navigation may succeed when the text-fetch provider blocks or cannot extract the page."
-    : "Playwright is not active in this context; retry with a browser-capable agent or enable the Playwright tools.";
+    : "Browser is not active in this context; retry with a browser-capable agent or enable the Browser tools.";
   return textResult({
     ...failure,
     retry_with: {
-      tool: "playwright_navigate",
+      tool: "browser_navigate",
       arguments: { url: fetchContext.requestedUrl },
-      available: fetchContext.playwrightAvailable,
-      reason: playwrightReason,
+      available: fetchContext.browserAvailable,
+      reason: browserReason,
     },
   });
 }
@@ -432,7 +432,7 @@ function shouldTryGithubApiFallback(value: unknown): boolean {
   );
 }
 
-function shouldRecommendPlaywright(value: unknown): boolean {
+function shouldRecommendBrowser(value: unknown): boolean {
   return !(
     value instanceof SearchApiError &&
     (value.reason === "cancelled" || (value.reason === "fetch_response" && value.status === 451))
@@ -522,7 +522,7 @@ export default function searchExtension(pi: ExtensionAPI): void {
       "Fetch a single HTTP(S) page by URL using Ollama's Web Fetch API.",
       "Returns the page title, extracted text content, and links found on the page.",
       "Common GitHub HTML and raw URLs automatically retry through api.github.com when they can be translated safely.",
-      "If fetching still fails, follow the returned playwright_navigate retry when that tool is available.",
+      "If fetching still fails, follow the returned browser_navigate retry when that tool is available.",
       "Use to read a relevant result discovered through web_search or a known URL; do not use it as a broad discovery tool.",
       `Content beyond ${MAX_FETCH_CONTENT_CHARS} characters is truncated.`,
       "Example: web_fetch({url: 'https://docs.ollama.com/capabilities/web-search'})",
@@ -561,8 +561,8 @@ export default function searchExtension(pi: ExtensionAPI): void {
           const cancellation = cancelledWebFetchError(params.url);
           return errorResult("web_fetch", cancellation, {
             requestedUrl: params.url,
-            playwrightAvailable: pi.getActiveTools().includes("playwright_navigate"),
-            recommendPlaywright: false,
+            browserAvailable: pi.getActiveTools().includes("browser_navigate"),
+            recommendBrowser: false,
           });
         }
         const githubFallback = githubApiFallbackForUrl(params.url);
@@ -573,8 +573,8 @@ export default function searchExtension(pi: ExtensionAPI): void {
               const cancellation = cancelledWebFetchError(params.url);
               return errorResult("web_fetch", cancellation, {
                 requestedUrl: params.url,
-                playwrightAvailable: pi.getActiveTools().includes("playwright_navigate"),
-                recommendPlaywright: false,
+                browserAvailable: pi.getActiveTools().includes("browser_navigate"),
+                recommendBrowser: false,
                 primaryProviderStatus:
                   primaryError instanceof SearchApiError ? primaryError.status : undefined,
                 githubFallback: {
@@ -588,8 +588,8 @@ export default function searchExtension(pi: ExtensionAPI): void {
             if (!normalized.success) {
               return errorResult("web_fetch", primaryError, {
                 requestedUrl: params.url,
-                playwrightAvailable: pi.getActiveTools().includes("playwright_navigate"),
-                recommendPlaywright: true,
+                browserAvailable: pi.getActiveTools().includes("browser_navigate"),
+                recommendBrowser: true,
                 primaryProviderStatus:
                   primaryError instanceof SearchApiError ? primaryError.status : undefined,
                 githubFallback: {
@@ -626,13 +626,13 @@ export default function searchExtension(pi: ExtensionAPI): void {
             const finalError =
               signal?.aborted === true
                 ? cancelledWebFetchError(params.url)
-                : shouldRecommendPlaywright(fallbackError)
+                : shouldRecommendBrowser(fallbackError)
                   ? primaryError
                   : fallbackError;
             return errorResult("web_fetch", finalError, {
               requestedUrl: params.url,
-              playwrightAvailable: pi.getActiveTools().includes("playwright_navigate"),
-              recommendPlaywright: shouldRecommendPlaywright(finalError),
+              browserAvailable: pi.getActiveTools().includes("browser_navigate"),
+              recommendBrowser: shouldRecommendBrowser(finalError),
               primaryProviderStatus:
                 primaryError instanceof SearchApiError ? primaryError.status : undefined,
               githubFallback: {
@@ -647,8 +647,8 @@ export default function searchExtension(pi: ExtensionAPI): void {
         }
         return errorResult("web_fetch", primaryError, {
           requestedUrl: params.url,
-          playwrightAvailable: pi.getActiveTools().includes("playwright_navigate"),
-          recommendPlaywright: shouldRecommendPlaywright(primaryError),
+          browserAvailable: pi.getActiveTools().includes("browser_navigate"),
+          recommendBrowser: shouldRecommendBrowser(primaryError),
         });
       }
     },

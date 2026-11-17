@@ -7,6 +7,11 @@ import { dirname, join } from "node:path";
 
 import { memoryExtensionSource } from "@penny/memory-extension";
 import {
+  BROWSER_DISPATCHER_EVENT,
+  acceptBrowserDispatcherRequest,
+  type BrowserDispatcher,
+} from "@penny/orchestration/browser-dispatcher";
+import {
   PLAYBOOK_REGISTRY,
   encodeCanonicalPng,
   initializePennyState,
@@ -347,6 +352,41 @@ afterEach(() => {
 });
 
 describe("TypeScript-only skill engine path", () => {
+  it("carries only the actual invoking session's browser port through single, parallel and chain service construction", async () => {
+    const host = pi();
+    const session = {};
+    const dispatcher = vi.fn<BrowserDispatcher>(async () => null);
+    host.events.on(BROWSER_DISPATCHER_EVENT, (value) =>
+      acceptBrowserDispatcherRequest(value, session, dispatcher)
+    );
+    const extension = await import("../../index.js");
+    extension.default(host);
+    const ctx = { ...context(), sessionManager: session };
+    for (const params of [
+      { skill_name: "research", goal: "single" },
+      { skills: [{ skill_name: "research", goal: "parallel" }] },
+      { chain: [{ skill_name: "research", goal: "chain" }] },
+    ]) {
+      mockServiceOptions.length = 0;
+      await skillTool().execute("browser-port", params, undefined, undefined, ctx);
+      expect(mockServiceOptions.length).toBeGreaterThan(0);
+      for (const options of mockServiceOptions)
+        expect(options.browserDispatcher).toBeTypeOf("function");
+      expect(JSON.stringify(mockTypeScriptExecute.mock.calls)).not.toContain("browserDispatcher");
+    }
+    mockServiceOptions.length = 0;
+    await skillTool().execute(
+      "foreign-port",
+      { skill_name: "research", goal: "foreign" },
+      undefined,
+      undefined,
+      { ...ctx, sessionManager: {} }
+    );
+    expect(mockServiceOptions.length).toBeGreaterThan(0);
+    for (const options of mockServiceOptions) expect(options.browserDispatcher).toBeUndefined();
+    expect(dispatcher).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     "publishes exact single/parallel/chain clarification continuations, native=%s",
     async (native) => {

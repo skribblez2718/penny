@@ -1,7 +1,7 @@
 /**
  * Every skill flow is a strict-JSON, self-contained visual mirror. Playbook
  * descriptors own topology; this suite owns all-skill static template checks.
- * Browser geometry is deliberately kept in the Playwright validator because it
+ * Browser geometry is deliberately kept in the Browser validator because it
  * needs a real rendering engine.
  */
 

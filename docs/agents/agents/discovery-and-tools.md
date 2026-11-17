@@ -63,15 +63,15 @@ extension code from loading. Anonymous host-private tool matrices remain a separ
 
 ## Categories
 
-| Category       | Profiles                                  | Purpose                                                   |
-| -------------- | ----------------------------------------- | --------------------------------------------------------- |
-| Exact artifact | `artifact`                                | Read any supplied exact immutable ID with bounded ranges. |
-| Filesystem     | `filesystem.read/observe/write`           | Read, search, or mutate according to role.                |
-| Shell          | `shell.unbounded`                         | Full `bash`; not a sandbox.                               |
-| Web            | `web.search`, `web.transcript`            | External evidence.                                        |
-| Browser        | `browser.observe/reveal/interact/execute` | Increasing rendered-page authority.                       |
-| Generation     | `docgen`                                  | Requested Word/PowerPoint outputs.                        |
-| Recall         | `memory.read`                             | Advisory durable recall; never artifact handoff.          |
+| Category       | Profiles                                           | Purpose                                                   |
+| -------------- | -------------------------------------------------- | --------------------------------------------------------- |
+| Exact artifact | `artifact`                                         | Read any supplied exact immutable ID with bounded ranges. |
+| Filesystem     | `filesystem.read/observe/write`                    | Read, search, or mutate according to role.                |
+| Shell          | `shell.unbounded`                                  | Full `bash`; not a sandbox.                               |
+| Web            | `web.search`, `web.transcript`                     | External evidence.                                        |
+| Browser        | `browser.observe/reveal/interact/evaluate/execute` | Increasing rendered-page authority.                       |
+| Generation     | `docgen`                                           | Requested Word/PowerPoint outputs.                        |
+| Recall         | `memory.read`                                      | Advisory durable recall; never artifact handoff.          |
 
 Tool visibility is the complete model action surface for that session. Artifact IDs themselves
 are not permissions; `artifact_read` performs direct exact manifest lookup, byte verification,

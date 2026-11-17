@@ -17,7 +17,8 @@ import {
   validateImagegenReadinessRequest,
 } from "../skill-contracts/imagegen.js";
 import type { ImagegenProfileRegistry } from "./types.js";
-import { ComfyHttpClient, type ComfyClientLimitsV1 } from "./comfy-client.js";
+import { ComfyClientError, ComfyHttpClient, type ComfyClientLimitsV1 } from "./comfy-client.js";
+import { imagegenInventoryDisposition } from "./inventory.js";
 
 export const COMFY_IMAGEGEN_READINESS_OPERATION_KIND = "imagegen.comfyui-readiness.v1" as const;
 export const COMFY_IMAGEGEN_READINESS_ADAPTER_ID = "imagegen.comfyui-readiness-adapter.v1" as const;
@@ -127,12 +128,12 @@ function completedDisposition(): HostOperationDispositionV1 {
   };
 }
 
-function failedDisposition(reasonCode: string): HostOperationDispositionV1 {
+function failedDisposition(reasonCode: string, retryable = false): HostOperationDispositionV1 {
   return {
     outcome: "failed",
     remote_disposition: "proven_not_accepted",
     lease_disposition: "released",
-    retryable: true,
+    retryable,
     reason_code: reasonCode,
   };
 }
@@ -230,82 +231,72 @@ export class ComfyImagegenReadinessAdapter implements HostOperationAdapterV1 {
         throw new Error("revision readiness requires concrete asset authority");
     };
     checkAsset();
+    const profile = resolved.profile;
+    const client = this.clientFactory(profile.endpoint, clientLimits(profile));
+    // A fetched recovery may re-observe only the exact same immutable readiness receipt.
+    if (context.journal.lifecycle !== "fetched") context.beginSubmission();
+    let stage = "readiness";
+    let inventory: Awaited<ReturnType<ComfyHttpClient["inventory"]>>;
     try {
-      const profile = resolved.profile;
-      const client = this.clientFactory(profile.endpoint, clientLimits(profile));
-      context.beginSubmission();
       await client.ready({
         signal: context.signal,
         report_activity: context.reportActivity,
       });
       checkAsset();
-      const inventory = await client.inventory({
+      stage = "inventory";
+      inventory = await client.inventory({
         signal: context.signal,
         report_activity: context.reportActivity,
       });
-      checkAsset();
-      const missingClasses = profile.required_inventory.class_types.filter(
-        (classType) => !inventory.class_types.has(classType)
-      );
-      const missingModels = profile.required_inventory.model_ids.filter(
-        (modelId) => !inventory.scalar_strings.has(modelId)
-      );
-      const primaryReady =
-        inventory.sha256 === profile.required_inventory.object_info_sha256 &&
-        missingClasses.length === 0 &&
-        missingModels.length === 0;
-      const fallback = profile.fallback;
-      const fallbackReady =
-        !primaryReady &&
-        fallback !== null &&
-        inventory.sha256 === fallback.object_info_sha256 &&
-        missingClasses.length === 0 &&
-        missingModels.length > 0 &&
-        missingModels.every((modelId) => fallback.when_model_ids_absent.includes(modelId)) &&
-        fallback.required_model_ids.every((modelId) => inventory.scalar_strings.has(modelId));
-      if (!primaryReady && !fallbackReady) {
-        return terminalWithoutArtifacts(failedDisposition("backend_inventory_drift"));
-      }
-      const receipt = validateImagegenReadinessReceipt({
-        schema_id: "penny.imagegen-readiness-receipt.v1",
-        schema_version: 1,
-        status: "ready",
-        profile_id: request.profile_id,
-        profile_sha256: request.profile_sha256,
-        profile_snapshot_ref: request.profile_snapshot_ref,
-        inventory_sha256: inventory.sha256,
-        fallback_disposition: fallbackReady
-          ? { status: "applied", fallback_id: fallback.fallback_id }
-          : { status: "not_applied" },
-      });
-      const receiptContent = canonicalJson(receipt);
-      if (this.options.cache_results === true)
-        await context.cacheResult(Buffer.from(receiptContent));
-      checkAsset();
-      context.recordFetched({
-        schema_version: 1,
-        content_sha256: sha256(receiptContent),
-        byte_length: Buffer.byteLength(receiptContent, "utf8"),
-        item_count: 1,
-        poll_count: 1,
-      });
-      const disposition = completedDisposition();
-      const persisted = context.persist({
-        disposition,
-        operation_result: {
-          contract: IMAGEGEN_READINESS_RECEIPT_CONTRACT,
-          media_type: "application/json",
-          content: receiptContent,
-        },
-      });
-      return {
-        disposition,
-        operation_result_ref: persisted.operation_result_ref,
-        output_artifacts: persisted.output_artifacts,
-      };
     } catch (error) {
-      if (context.signal.aborted) throw error;
-      return terminalWithoutArtifacts(failedDisposition("readiness_failed"));
+      if (context.signal.aborted || !(error instanceof ComfyClientError)) throw error;
+      // Only typed transport/format failures become safe backend diagnostics. Owner lifecycle,
+      // asset-authority and persistence failures must retain their original owner semantics.
+      return terminalWithoutArtifacts(
+        failedDisposition(
+          `${stage}_${error.code.replace(/^BACKEND_/u, "").toLowerCase()}`,
+          error.code === "BACKEND_CONNECTION_FAILED" || error.code === "BACKEND_TIMEOUT"
+        )
+      );
     }
+    checkAsset();
+    const fallbackDisposition = imagegenInventoryDisposition(profile, inventory);
+    if (fallbackDisposition === null) {
+      return terminalWithoutArtifacts(failedDisposition("backend_inventory_drift"));
+    }
+    const receipt = validateImagegenReadinessReceipt({
+      schema_id: "penny.imagegen-readiness-receipt.v1",
+      schema_version: 1,
+      status: "ready",
+      profile_id: request.profile_id,
+      profile_sha256: request.profile_sha256,
+      profile_snapshot_ref: request.profile_snapshot_ref,
+      inventory_sha256: inventory.sha256,
+      fallback_disposition: fallbackDisposition,
+    });
+    const receiptContent = canonicalJson(receipt);
+    if (this.options.cache_results === true) await context.cacheResult(Buffer.from(receiptContent));
+    checkAsset();
+    context.recordFetched({
+      schema_version: 1,
+      content_sha256: sha256(receiptContent),
+      byte_length: Buffer.byteLength(receiptContent, "utf8"),
+      item_count: 1,
+      poll_count: 1,
+    });
+    const disposition = completedDisposition();
+    const persisted = context.persist({
+      disposition,
+      operation_result: {
+        contract: IMAGEGEN_READINESS_RECEIPT_CONTRACT,
+        media_type: "application/json",
+        content: receiptContent,
+      },
+    });
+    return {
+      disposition,
+      operation_result_ref: persisted.operation_result_ref,
+      output_artifacts: persisted.output_artifacts,
+    };
   }
 }

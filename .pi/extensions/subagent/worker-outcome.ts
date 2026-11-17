@@ -85,6 +85,18 @@ function isCancellationReason(reason: string | undefined): boolean {
  * successfully computed terminal outcome.
  */
 export function deriveWorkerTerminalOutcome(result: SingleResult): WorkerTerminalClassification {
+  if (result.browserCleanupFailed === true)
+    return { schema_version: 1, status: "failed", reason: "process_lifecycle" };
+
+  // No child existed: cancellation is real, but exit/close observations must remain false.
+  if (result.processState === "cancelled_before_spawn") {
+    return result.wasAborted === true &&
+      result.processExitObserved === false &&
+      result.processCloseObserved === false
+      ? { schema_version: 1, status: "cancelled", reason: "caller_cancelled" }
+      : { schema_version: 1, status: "failed", reason: "process_lifecycle" };
+  }
+
   if (
     result.processState === "pending" ||
     result.processState === "running" ||

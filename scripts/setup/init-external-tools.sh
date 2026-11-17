@@ -6,7 +6,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-PLAYWRIGHT_BIN="$PROJECT_ROOT/node_modules/.bin/playwright"
+BROWSER_PROVISIONING_CLI="$PROJECT_ROOT/node_modules/.bin/playwright"
 DRY_RUN=false
 
 usage() {
@@ -34,17 +34,17 @@ for argument in "$@"; do
     esac
 done
 
-if [[ ! -x "$PLAYWRIGHT_BIN" ]]; then
-    echo "ERROR: lockfile-installed Playwright executable is absent: $PLAYWRIGHT_BIN" >&2
+if [[ ! -x "$BROWSER_PROVISIONING_CLI" ]]; then
+    echo "ERROR: lockfile-installed Playwright executable is absent: $BROWSER_PROVISIONING_CLI" >&2
     echo "Run the frozen JavaScript install before setup-browser." >&2
     exit 1
 fi
 
 if [[ "$DRY_RUN" == true ]]; then
-    printf 'Would run repository-local Playwright: %s install chromium\n' "$PLAYWRIGHT_BIN"
+    printf 'Would run repository-local Playwright: %s install chromium\n' "$BROWSER_PROVISIONING_CLI"
     exit 0
 fi
 
-"$PLAYWRIGHT_BIN" install chromium
+"$BROWSER_PROVISIONING_CLI" install chromium
 printf 'Optional Playwright Chromium is ready.\n'
 printf 'System browser libraries are never installed automatically; use the documented host procedure if required.\n'

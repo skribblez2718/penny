@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 
-/** Wire-contract version shared by the orchestration host and Playwright consumer. */
+/** Wire-contract version shared by the orchestration host and Browser consumer. */
 export const BROWSER_POLICY_CONTRACT_VERSION = 1;
 export const BROWSER_POLICY_CARRIER_SOURCE = "orchestration-registration";
 export const BROWSER_POLICY_STORAGE_SYMBOL_KEY = "penny.browser-network-policy-carrier.v1";

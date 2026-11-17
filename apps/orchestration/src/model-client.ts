@@ -26,6 +26,17 @@ import {
 } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { getCurrentTools } from "@earendil-works/pi-ai";
+import { BrowserCaller, runWithBrowserCaller } from "./browser-caller.js";
+import {
+  BrowserExecutionCleanup,
+  currentBrowserExecutionCleanup,
+  type BrowserDispatcher,
+  type BrowserInProcessJoin,
+} from "./browser-dispatcher.js";
+import { exactBrowserTools } from "./browser-child-handshake.js";
 import {
   DefaultPackageManager,
   DefaultResourceLoader,
@@ -41,14 +52,20 @@ import {
   resolveCliModel,
   type AgentSessionEvent,
   type InlineExtension,
+  type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 export type { InlineExtension };
 
 import { canonicalJson, sha256 } from "./checkpointer.js";
+import {
+  artifactReadContinuationExtension,
+  assertArtifactReadsComplete,
+} from "./artifact-read-continuation.js";
 import type { WorkerActivityClassV1 } from "./child-workflows/contracts.js";
 import {
   assertRegisteredBrowserPolicyCarrier,
+  currentRegisteredBrowserPolicyCarrier,
   registeredBrowserPolicyOwnerScopeId,
 } from "./browser-policy-carrier.js";
 import {
@@ -729,6 +746,8 @@ export interface WorkerExtensionSourceReplacement {
 }
 
 export interface PiAgentClientOptions {
+  /** Session-owned host capability; never serialized into invocation metadata. */
+  readonly browserDispatcher?: BrowserDispatcher;
   /** Host-only SDK instrumentation. Omitted ordinary clients retain their existing defaults. */
   readonly sessionRuntime?: {
     readonly settingsManager: SettingsManager;
@@ -1043,6 +1062,7 @@ export async function createWorkerResourceLoader(
       );
     }
     const factories = [
+      artifactReadContinuationExtension,
       ...extensionFactories,
       ...replacements.map((replacement) => replacement.extension),
     ];
@@ -1384,6 +1404,15 @@ export class RemoteModelOutcomeUnknownError extends Error {
   }
 }
 
+function assertCleanupSucceeded(errors: readonly unknown[], executionFailure?: unknown): void {
+  if (errors.length === 0) return;
+  if (executionFailure === undefined && errors.length === 1) throw errors[0];
+  throw new AggregateError(
+    executionFailure === undefined ? errors : [executionFailure, ...errors],
+    "Agent execution or browser cleanup unresolved"
+  );
+}
+
 export class PiAgentClient implements ModelClient {
   constructor(private readonly options: PiAgentClientOptions = {}) {}
 
@@ -1568,376 +1597,495 @@ export class PiAgentClient implements ModelClient {
     }
     if (
       browserNetworkAllowlist !== undefined &&
-      !allowed.some((tool) => tool.startsWith("playwright_"))
+      !allowed.some((tool) => tool.startsWith("browser_"))
     ) {
       throw new Error(
-        `agent '${invocation.agent}' state '${invocation.stateId}' browser policy has no active Playwright tool`
+        `agent '${invocation.agent}' state '${invocation.stateId}' browser policy has no active Browser tool`
       );
     }
-    const isolatedResources =
-      isolatedSystemPrompt === undefined
-        ? undefined
-        : await createPrivateSessionResourceLoader({
-            projectRoot: invocation.projectRoot,
-            systemPrompt: isolatedSystemPrompt,
-          });
-    // The loader and actual SDK factory MUST share this exact enforced manager.
-    const settingsManager =
-      isolatedResources?.settingsManager ??
-      enforceNativeAutoCompaction(
-        this.options.sessionRuntime?.settingsManager ??
-          SettingsManager.create(invocation.projectRoot, getAgentDir())
-      );
-    const compactionEvents = createEventBus();
-    const compactionProgress = createCompactionProgressObserver((progress) =>
-      invocation.liveness?.({ kind: "activity", ...progress })
-    );
-    const resourceLoader =
-      isolatedResources?.resourceLoader ??
-      (await createWorkerResourceLoader(
-        invocation.projectRoot,
-        this.options.workerExtensions ?? [],
-        buildCatalogPrompt({
-          projectRoot: invocation.projectRoot,
-          agentName: invocation.agent,
-          role: agentGuidance,
-          domainGuidance: routingRepair ? (invocation.routingRepairGuidance ?? "") : domainGuidance,
-          documentation,
-        }).systemPrompt,
-        this.options.sessionRuntime,
-        settingsManager,
-        compactionEvents,
-        compactionProgress,
-        this.options.workerExtensionReplacements
-      ));
-    let resolvedModel: PiModel | undefined;
-    let resolvedRuntime: CreateSessionOptions["modelRuntime"];
-    // Anonymous host-private sessions retain their separate model/settings contract.
-    if (!isolated || invocation.modelOverride !== undefined) {
-      const configuredModel = isolated ? undefined : ssotModel(agentGuidance);
-      const configuredProvider = isolated ? undefined : ssotProvider(agentGuidance);
-      if (
-        invocation.modelOverride === undefined &&
-        (configuredModel === undefined || configuredProvider === undefined)
-      ) {
-        throw new Error(
-          `agent '${invocation.agent}' requires both 'model:' and 'provider:' in its SSOT frontmatter; refusing the global session default`
+    const browserCleanup = currentBrowserExecutionCleanup() ?? new BrowserExecutionCleanup();
+    let browserJoin: BrowserInProcessJoin | undefined;
+    let browserCaller: BrowserCaller | undefined;
+    let executionFailure: unknown;
+    const fenceBrowser = () => {
+      void browserCleanup.close().catch(() => {});
+    };
+    invocation.signal?.addEventListener("abort", fenceBrowser, { once: true });
+    try {
+      if (invocation.signal?.aborted)
+        throw new Error("agent invocation aborted before resource loading");
+      if (!isolated && allowed.some((tool) => tool.startsWith("browser_"))) {
+        const policy = currentRegisteredBrowserPolicyCarrier();
+        browserJoin = await browserCleanup.acquire(
+          async () =>
+            (await this.options.browserDispatcher?.(
+              {
+                callerId: policy?.owner_scope_id ?? randomUUID(),
+                invocationId:
+                  policy?.invocation_id ?? invocation.workflowSession?.worker_id ?? randomUUID(),
+                name: invocation.agent,
+                catalogFile: path.join(
+                  invocation.projectRoot,
+                  ".pi",
+                  "agents",
+                  `${invocation.agent}.md`
+                ),
+                tools: [...allowed],
+                registered: { browserPolicy: policy ?? null },
+              },
+              invocation.signal
+            )) ?? null
         );
+        browserCaller = browserJoin.caller;
       }
-      const requestedModel = invocation.modelOverride ?? configuredModel;
-      if (requestedModel === undefined || requestedModel.trim().length === 0) {
-        throw new Error(`agent '${invocation.agent}' has no non-empty model identity to resolve`);
-      }
-      const separator = requestedModel.indexOf("/");
-      const explicitProvider = invocation.modelOverride !== undefined && separator > 0;
-      const provider = explicitProvider ? requestedModel.slice(0, separator) : configuredProvider;
-      const modelId = explicitProvider ? requestedModel.slice(separator + 1) : requestedModel;
-      if (modelId.trim().length === 0 || provider?.trim().length === 0) {
-        throw new Error(`agent '${invocation.agent}' has an invalid configured model identity`);
-      }
-      if (this.options.resolveModel !== undefined) {
-        // Preserve the existing composite-override resolver seam. Defaults carry their provider
-        // separately so aliases resolve within the declared provider, not the global session.
-        resolvedModel = await this.options.resolveModel(requestedModel, provider);
-      } else {
-        const runtime = await ModelRuntime.create();
-        const extensions = resourceLoader.getExtensions().runtime;
-        for (const entry of extensions.pendingNativeProviderRegistrations) {
-          runtime.registerNativeProvider(entry.provider);
-        }
-        for (const entry of extensions.pendingProviderRegistrations) {
-          runtime.registerProvider(entry.name, entry.config);
-        }
-        await runtime.refresh({ allowNetwork: false });
-        const resolved = resolveCliModel({
-          cliModel: modelId,
-          ...(provider === undefined ? {} : { cliProvider: provider }),
-          modelRuntime: runtime,
-        });
-        if (
-          resolved.model === undefined ||
-          resolved.error !== undefined ||
-          resolved.warning !== undefined
-        ) {
-          throw new Error(
-            `agent '${invocation.agent}' model '${requestedModel}' is unavailable or not configured`
+      const execute = async (): Promise<AgentCompletion> => {
+        const isolatedResources =
+          isolatedSystemPrompt === undefined
+            ? undefined
+            : await createPrivateSessionResourceLoader({
+                projectRoot: invocation.projectRoot,
+                systemPrompt: isolatedSystemPrompt,
+              });
+        // The loader and actual SDK factory MUST share this exact enforced manager.
+        const settingsManager =
+          isolatedResources?.settingsManager ??
+          enforceNativeAutoCompaction(
+            this.options.sessionRuntime?.settingsManager ??
+              SettingsManager.create(invocation.projectRoot, getAgentDir())
           );
+        const compactionEvents = createEventBus();
+        const compactionProgress = createCompactionProgressObserver((progress) =>
+          invocation.liveness?.({ kind: "activity", ...progress })
+        );
+        const resourceLoader =
+          isolatedResources?.resourceLoader ??
+          (await createWorkerResourceLoader(
+            invocation.projectRoot,
+            [
+              ...(this.options.workerExtensions ?? []),
+              ...(browserCaller === undefined
+                ? []
+                : [
+                    (pi: ExtensionAPI) => {
+                      pi.on("session_shutdown", async () => {
+                        await browserCleanup.close();
+                      });
+                    },
+                  ]),
+            ],
+            buildCatalogPrompt({
+              projectRoot: invocation.projectRoot,
+              agentName: invocation.agent,
+              role: agentGuidance,
+              domainGuidance: routingRepair
+                ? (invocation.routingRepairGuidance ?? "")
+                : domainGuidance,
+              documentation,
+            }).systemPrompt,
+            this.options.sessionRuntime,
+            settingsManager,
+            compactionEvents,
+            compactionProgress,
+            this.options.workerExtensionReplacements
+          ));
+        // Public SDK reload may be called outside the prompting async chain. Pin loading
+        // to this invocation's caller even after retirement; it must never become PRIMARY/local.
+        if (browserCaller !== undefined) {
+          const capturedCaller = browserCaller;
+          const reload = resourceLoader.reload.bind(resourceLoader);
+          resourceLoader.reload = () => runWithBrowserCaller(capturedCaller, reload);
         }
-        const selectedModel = resolved.model;
-        resolvedModel = selectedModel;
-        const available = await runtime.getAvailable(
-          provider,
-          invocation.signal === undefined ? {} : { signal: invocation.signal }
-        );
-        if (
-          !available.some(
-            (model) => model.provider === selectedModel.provider && model.id === selectedModel.id
-          )
-        ) {
-          throw new Error(`agent '${invocation.agent}' model '${requestedModel}' is unavailable`);
-        }
-        resolvedRuntime = runtime;
-      }
-      // Pi deliberately supports fuzzy CLI matching and synthesized custom IDs. Catalog workers
-      // must instead use an exact configured ID or display-name alias, never a near match.
-      if (
-        (provider !== undefined && resolvedModel.provider !== provider) ||
-        (resolvedModel.id !== modelId && resolvedModel.name !== modelId)
-      ) {
-        throw new Error(
-          `agent '${invocation.agent}' resolved model '${resolvedModel.provider}/${resolvedModel.id}' does not match configured identity '${provider === undefined ? "" : `${provider}/`}${modelId}'`
-        );
-      }
-    }
-
-    let imageCapabilityEvidence = invocation.requiredImageCapability;
-    if (invocation.registration.requires_image_input === true && resolvedModel !== undefined) {
-      // An explicit override is known before createAgentSession. Resolve positive evidence from
-      // Pi's model metadata now; the final session identity is still rechecked before prompt.
-      imageCapabilityEvidence = admitImageInputModel(resolvedModel);
-    } else if (imageCapabilityEvidence !== undefined && resolvedModel !== undefined) {
-      // An explicit override is known before createAgentSession, so deny unsupported/drifted
-      // models before a session is created or a prompt is dispatched.
-      recheckImageInputModel(imageCapabilityEvidence, resolvedModel);
-    }
-
-    if (invocation.admitResolvedModel !== undefined) {
-      const provider = typeof resolvedModel?.provider === "string" ? resolvedModel.provider : "";
-      const id = typeof resolvedModel?.id === "string" ? resolvedModel.id : "";
-      if (provider.length === 0 || id.length === 0) {
-        throw new Error(
-          `agent '${invocation.agent}' state '${invocation.stateId}': no resolved model identity to admit; refusing to create a session`
-        );
-      }
-      const observed = { provider, model: id };
-      if (requiredModel !== undefined) {
-        assertResolvedModelIdentity(requiredModel, observed, "Pi resolved model");
-      }
-      // Throws on denial. Nothing below this line may create a session.
-      invocation.admitResolvedModel(observed);
-    }
-
-    const sessionManager = isolated
-      ? SessionManager.inMemory(invocation.projectRoot)
-      : (this.options.testOnlySessionManagerFactory?.(invocation) ??
-        (() => {
-          const catalogSessions = this.options.catalogSessions;
-          const correlation = invocation.workflowSession;
-          if (catalogSessions === undefined || correlation === undefined) {
+        let resolvedModel: PiModel | undefined;
+        let resolvedRuntime: CreateSessionOptions["modelRuntime"];
+        // Anonymous host-private sessions retain their separate model/settings contract.
+        if (!isolated || invocation.modelOverride !== undefined) {
+          const configuredModel = isolated ? undefined : ssotModel(agentGuidance);
+          const configuredProvider = isolated ? undefined : ssotProvider(agentGuidance);
+          if (
+            invocation.modelOverride === undefined &&
+            (configuredModel === undefined || configuredProvider === undefined)
+          ) {
             throw new Error(
-              `catalog agent '${invocation.agent}' requires the existing project session partition and workflow correlation`
+              `agent '${invocation.agent}' requires both 'model:' and 'provider:' in its SSOT frontmatter; refusing the global session default`
             );
           }
-          return createDurableCatalogSession({
-            projectRoot: invocation.projectRoot,
-            projectId: catalogSessions.projectId,
-            sessionRoot: catalogSessions.root,
-            agent: invocation.agent,
-            stateId: invocation.stateId,
-            correlation,
-          });
-        })());
-    const sessionOptions: CreateSessionOptions = {
-      cwd: invocation.projectRoot,
-      sessionManager,
-      resourceLoader,
-      settingsManager,
-      ...(isolated && spec?.noTools !== undefined ? { noTools: spec.noTools } : {}),
-      tools: allowed,
-      ...(isolated && spec?.customTools !== undefined
-        ? { customTools: [...spec.customTools] }
-        : {}),
-      ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
-      ...(resolvedModel === undefined ? {} : { model: resolvedModel }),
-      ...(resolvedRuntime === undefined ? {} : { modelRuntime: resolvedRuntime }),
-    };
-
-    let created: Awaited<ReturnType<typeof createAgentSession>>;
-    try {
-      created = await createAgentSession(sessionOptions);
-    } catch (error) {
-      finalizeDurableCatalogSession(sessionManager);
-      throw error;
-    }
-    const { session } = created;
-    if (
-      resolvedModel !== undefined &&
-      (session.model?.provider !== resolvedModel.provider || session.model.id !== resolvedModel.id)
-    ) {
-      await closeCreatedSession(session, sessionManager);
-      throw new Error(
-        `agent '${invocation.agent}' Pi session model does not match the resolved configured identity`
-      );
-    }
-    if (requiredModel !== undefined) {
-      const provider = typeof session.model?.provider === "string" ? session.model.provider : "";
-      const model = typeof session.model?.id === "string" ? session.model.id : "";
-      try {
-        assertResolvedModelIdentity(requiredModel, { provider, model }, "Pi session model");
-      } catch (error) {
-        await closeCreatedSession(session, sessionManager);
-        throw error;
-      }
-    }
-    if (
-      invocation.registration.requires_image_input === true ||
-      imageCapabilityEvidence !== undefined
-    ) {
-      try {
-        // The session model is Pi's final active identity. Establish positive evidence when the
-        // runtime default was not knowable earlier, or recheck the already-admitted identity.
-        imageCapabilityEvidence =
-          imageCapabilityEvidence === undefined
-            ? admitImageInputModel(session.model)
-            : recheckImageInputModel(imageCapabilityEvidence, session.model);
-      } catch (error) {
-        await closeCreatedSession(session, sessionManager);
-        throw error;
-      }
-    }
-    if (invocation.bindResolvedSessionModel !== undefined) {
-      const provider = typeof session.model?.provider === "string" ? session.model.provider : "";
-      const id = typeof session.model?.id === "string" ? session.model.id : "";
-      if (provider.length === 0 || id.length === 0) {
-        await closeCreatedSession(session, sessionManager);
-        throw new Error(
-          `agent '${invocation.agent}' state '${invocation.stateId}': created session has no model identity to bind before prompt`
-        );
-      }
-      try {
-        invocation.bindResolvedSessionModel({ provider, model: id });
-      } catch (error) {
-        await closeCreatedSession(session, sessionManager);
-        throw error;
-      }
-    }
-    const activeTools = [...session.getActiveToolNames()].sort();
-    const expectedTools = [...allowed].sort();
-    if (
-      activeTools.length !== expectedTools.length ||
-      activeTools.some((tool, index) => tool !== expectedTools[index])
-    ) {
-      await closeCreatedSession(session, sessionManager);
-      const missing = expectedTools.filter((tool) => !activeTools.includes(tool));
-      const added = activeTools.filter((tool) => !expectedTools.includes(tool));
-      throw new Error(
-        `agent '${invocation.agent}' tool surface mismatch before model invocation; missing=[${missing.join(",")}], added=[${added.join(",")}]`
-      );
-    }
-    const traceToolNames = new Set(allowed);
-    const livenessProjection = createContentFreeSessionLivenessProjectionState();
-    const unsubscribeLiveness =
-      invocation.liveness === undefined
-        ? undefined
-        : session.subscribe((event) => {
-            const charge = contentFreeSessionLivenessEvent(
-              event,
-              traceToolNames,
-              livenessProjection
+          const requestedModel = invocation.modelOverride ?? configuredModel;
+          if (requestedModel === undefined || requestedModel.trim().length === 0) {
+            throw new Error(
+              `agent '${invocation.agent}' has no non-empty model identity to resolve`
             );
-            if (charge !== undefined) invocation.liveness?.(charge);
-          });
-    const traceSinks = [this.options.sessionTrace, spec?.trace].filter(
-      (sink): sink is AgentSessionTraceSink => sink !== undefined
-    );
-    const unsubscribeTrace =
-      traceSinks.length === 0
-        ? undefined
-        : session.subscribe((event) => {
-            const record = contentFreeSessionTraceRecord(event, traceToolNames);
-            if (record === undefined) return;
-            for (const sink of traceSinks) {
-              try {
-                sink(record);
-              } catch {
-                // Diagnostics are observational and may not alter session authority
-                // or completion semantics.
-              }
+          }
+          const separator = requestedModel.indexOf("/");
+          const explicitProvider = invocation.modelOverride !== undefined && separator > 0;
+          const provider = explicitProvider
+            ? requestedModel.slice(0, separator)
+            : configuredProvider;
+          const modelId = explicitProvider ? requestedModel.slice(separator + 1) : requestedModel;
+          if (modelId.trim().length === 0 || provider?.trim().length === 0) {
+            throw new Error(`agent '${invocation.agent}' has an invalid configured model identity`);
+          }
+          if (this.options.resolveModel !== undefined) {
+            // Preserve the existing composite-override resolver seam. Defaults carry their provider
+            // separately so aliases resolve within the declared provider, not the global session.
+            resolvedModel = await this.options.resolveModel(requestedModel, provider);
+          } else {
+            const runtime = await ModelRuntime.create();
+            const extensions = resourceLoader.getExtensions().runtime;
+            for (const entry of extensions.pendingNativeProviderRegistrations) {
+              runtime.registerNativeProvider(entry.provider);
             }
-          });
-    let releaseRuntime: (() => void) | undefined;
-    let releaseCompactionProgress: (() => void) | undefined;
-    const abort = (): void => {
-      void session.abort();
-    };
-    invocation.signal?.addEventListener("abort", abort, { once: true });
-    try {
-      if (invocation.signal?.aborted) {
-        throw new Error("agent invocation aborted before prompt");
-      }
-      const providerOpeningAppendix = invocation.providerOpeningAppendix?.();
-      const opening =
-        spec?.opening ??
-        buildAgentOpening({
-          invocation,
-          registration,
-          agentGuidance,
-          domainGuidance,
-          activeToolNames: activeTools,
-          ...(providerOpeningAppendix === undefined ? {} : { providerOpeningAppendix }),
-        });
-      if (!isolated && this.options.catalogSessions !== undefined) {
-        appendCatalogWorkerContinuity({
-          manager: sessionManager,
-          projectId: this.options.catalogSessions.projectId,
-          invocation,
-          registeredGuidance: routingRepair
-            ? (invocation.routingRepairGuidance ?? "")
-            : domainGuidance,
-          opening,
-        });
-      }
-      releaseRuntime = this.options.sessionRuntime?.attach(session, invocation);
-      if (invocation.liveness !== undefined) {
-        releaseCompactionProgress = compactionProgress.observe(session, invocation.signal);
-      }
-      invocation.guardModelDispatch?.(opening);
-      try {
-        await session.prompt(opening, { expandPromptTemplates: false, source: "rpc" });
-      } catch (error) {
-        throw new RemoteModelOutcomeUnknownError(
-          `agent '${invocation.agent}' state '${invocation.stateId}' provider outcome is remote_unknown; automatic replay is prohibited`,
-          { cause: error }
-        );
-      }
-      // Even a typed private result cannot turn a failed/aborted provider terminal into
-      // success. Durable catalog JSONL is finalized below and retains the original turn.
-      assertAssistantTerminalSucceeded(
-        finalAssistantMessage(session.messages),
-        spec?.sensitiveOutput === true
-      );
-      if (spec?.readResult !== undefined) {
-        const body = spec.readResult();
-        if (body === undefined) {
-          // Fail loudly. Accepting prose here would silently convert a contract
-          // violation into a result the workflow would then act on.
-          const message =
-            spec.requireResultMessage ??
-            `agent '${invocation.agent}' ended without submitting a typed result`;
-          if (spec.sensitiveOutput === true) {
-            throw new Error(`${message}. Private assistant output omitted.`);
+            for (const entry of extensions.pendingProviderRegistrations) {
+              runtime.registerProvider(entry.name, entry.config);
+            }
+            await runtime.refresh({ allowNetwork: false });
+            const resolved = resolveCliModel({
+              cliModel: modelId,
+              ...(provider === undefined ? {} : { cliProvider: provider }),
+              modelRuntime: runtime,
+            });
+            if (
+              resolved.model === undefined ||
+              resolved.error !== undefined ||
+              resolved.warning !== undefined
+            ) {
+              throw new Error(
+                `agent '${invocation.agent}' model '${requestedModel}' is unavailable or not configured`
+              );
+            }
+            const selectedModel = resolved.model;
+            resolvedModel = selectedModel;
+            const available = await runtime.getAvailable(
+              provider,
+              invocation.signal === undefined ? {} : { signal: invocation.signal }
+            );
+            if (
+              !available.some(
+                (model) =>
+                  model.provider === selectedModel.provider && model.id === selectedModel.id
+              )
+            ) {
+              throw new Error(
+                `agent '${invocation.agent}' model '${requestedModel}' is unavailable`
+              );
+            }
+            resolvedRuntime = runtime;
           }
-          let tail = "(no assistant text)";
-          try {
-            tail = canonicalAssistantText(session.messages).slice(0, 400);
-          } catch {
-            /* diagnostics only */
+          // Pi deliberately supports fuzzy CLI matching and synthesized custom IDs. Catalog workers
+          // must instead use an exact configured ID or display-name alias, never a near match.
+          if (
+            (provider !== undefined && resolvedModel.provider !== provider) ||
+            (resolvedModel.id !== modelId && resolvedModel.name !== modelId)
+          ) {
+            throw new Error(
+              `agent '${invocation.agent}' resolved model '${resolvedModel.provider}/${resolvedModel.id}' does not match configured identity '${provider === undefined ? "" : `${provider}/`}${modelId}'`
+            );
           }
-          throw new Error(`${message}. Assistant tail: ${tail}`);
         }
-        return { text: body };
-      }
-      return { text: canonicalAssistantText(session.messages) };
+
+        let imageCapabilityEvidence = invocation.requiredImageCapability;
+        if (invocation.registration.requires_image_input === true && resolvedModel !== undefined) {
+          // An explicit override is known before createAgentSession. Resolve positive evidence from
+          // Pi's model metadata now; the final session identity is still rechecked before prompt.
+          imageCapabilityEvidence = admitImageInputModel(resolvedModel);
+        } else if (imageCapabilityEvidence !== undefined && resolvedModel !== undefined) {
+          // An explicit override is known before createAgentSession, so deny unsupported/drifted
+          // models before a session is created or a prompt is dispatched.
+          recheckImageInputModel(imageCapabilityEvidence, resolvedModel);
+        }
+
+        if (invocation.admitResolvedModel !== undefined) {
+          const provider =
+            typeof resolvedModel?.provider === "string" ? resolvedModel.provider : "";
+          const id = typeof resolvedModel?.id === "string" ? resolvedModel.id : "";
+          if (provider.length === 0 || id.length === 0) {
+            throw new Error(
+              `agent '${invocation.agent}' state '${invocation.stateId}': no resolved model identity to admit; refusing to create a session`
+            );
+          }
+          const observed = { provider, model: id };
+          if (requiredModel !== undefined) {
+            assertResolvedModelIdentity(requiredModel, observed, "Pi resolved model");
+          }
+          // Throws on denial. Nothing below this line may create a session.
+          invocation.admitResolvedModel(observed);
+        }
+
+        const sessionManager = isolated
+          ? SessionManager.inMemory(invocation.projectRoot)
+          : (this.options.testOnlySessionManagerFactory?.(invocation) ??
+            (() => {
+              const catalogSessions = this.options.catalogSessions;
+              const correlation = invocation.workflowSession;
+              if (catalogSessions === undefined || correlation === undefined) {
+                throw new Error(
+                  `catalog agent '${invocation.agent}' requires the existing project session partition and workflow correlation`
+                );
+              }
+              return createDurableCatalogSession({
+                projectRoot: invocation.projectRoot,
+                projectId: catalogSessions.projectId,
+                sessionRoot: catalogSessions.root,
+                agent: invocation.agent,
+                stateId: invocation.stateId,
+                correlation,
+              });
+            })());
+        const sessionOptions: CreateSessionOptions = {
+          cwd: invocation.projectRoot,
+          sessionManager,
+          resourceLoader,
+          settingsManager,
+          ...(isolated && spec?.noTools !== undefined ? { noTools: spec.noTools } : {}),
+          tools: allowed,
+          ...(isolated && spec?.customTools !== undefined
+            ? { customTools: [...spec.customTools] }
+            : {}),
+          ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+          ...(resolvedModel === undefined ? {} : { model: resolvedModel }),
+          ...(resolvedRuntime === undefined ? {} : { modelRuntime: resolvedRuntime }),
+        };
+
+        let created: Awaited<ReturnType<typeof createAgentSession>>;
+        try {
+          if (invocation.signal?.aborted) throw new Error("agent invocation aborted during setup");
+          created = await createAgentSession(sessionOptions);
+        } catch (error) {
+          finalizeDurableCatalogSession(sessionManager);
+          throw error;
+        }
+        const { session } = created;
+        let sessionFailure: unknown;
+        try {
+          if (invocation.signal?.aborted) throw new Error("agent invocation aborted during setup");
+          if (
+            resolvedModel !== undefined &&
+            (session.model?.provider !== resolvedModel.provider ||
+              session.model.id !== resolvedModel.id)
+          ) {
+            throw new Error(
+              `agent '${invocation.agent}' Pi session model does not match the resolved configured identity`
+            );
+          }
+          if (requiredModel !== undefined) {
+            const provider =
+              typeof session.model?.provider === "string" ? session.model.provider : "";
+            const model = typeof session.model?.id === "string" ? session.model.id : "";
+            assertResolvedModelIdentity(requiredModel, { provider, model }, "Pi session model");
+          }
+          if (
+            invocation.registration.requires_image_input === true ||
+            imageCapabilityEvidence !== undefined
+          ) {
+            // The session model is Pi's final active identity. Establish positive evidence when the
+            // runtime default was not knowable earlier, or recheck the already-admitted identity.
+            imageCapabilityEvidence =
+              imageCapabilityEvidence === undefined
+                ? admitImageInputModel(session.model)
+                : recheckImageInputModel(imageCapabilityEvidence, session.model);
+          }
+          if (invocation.bindResolvedSessionModel !== undefined) {
+            const provider =
+              typeof session.model?.provider === "string" ? session.model.provider : "";
+            const id = typeof session.model?.id === "string" ? session.model.id : "";
+            if (provider.length === 0 || id.length === 0) {
+              throw new Error(
+                `agent '${invocation.agent}' state '${invocation.stateId}': created session has no model identity to bind before prompt`
+              );
+            }
+            invocation.bindResolvedSessionModel({ provider, model: id });
+          }
+          const activeTools = [...session.getActiveToolNames()].sort();
+          const expectedTools = [...allowed].sort();
+          if (
+            activeTools.length !== expectedTools.length ||
+            activeTools.some((tool, index) => tool !== expectedTools[index])
+          ) {
+            const missing = expectedTools.filter((tool) => !activeTools.includes(tool));
+            const added = activeTools.filter((tool) => !expectedTools.includes(tool));
+            throw new Error(
+              `agent '${invocation.agent}' tool surface mismatch before model invocation; missing=[${missing.join(",")}], added=[${added.join(",")}]`
+            );
+          }
+          if (!isolated) {
+            const summaryScope = new AsyncLocalStorage<true>();
+            const guardActive = (signal?: AbortSignal) => {
+              if (invocation.signal?.aborted || signal?.aborted)
+                throw new Error("agent invocation aborted before model invocation");
+              if (browserCaller?.retired) throw new Error("BROWSER_DISPATCH_REVOKED");
+              if (!exactBrowserTools(allowed, session.getActiveToolNames()))
+                throw new Error("registered agent tool surface mismatch before model invocation");
+            };
+            const summarize = session.summarizeForBugReport.bind(session);
+            session.summarizeForBugReport = (options) => {
+              guardActive(options.signal);
+              return summaryScope.run(true, () => summarize(options));
+            };
+            const prepare = session.agent.prepareRequest;
+            session.agent.prepareRequest = async (request, signal) => {
+              guardActive(signal);
+              return (await prepare?.(request, signal)) ?? undefined;
+            };
+            const stream = session.agent.streamFunction;
+            session.agent.streamFunction = async (model, context, options) => {
+              guardActive(options?.signal);
+              const declarations = () => {
+                const names = getCurrentTools(context.messages).map((tool) => tool.name);
+                if (
+                  (session.isCompacting || summaryScope.getStore() === true) &&
+                  names.length === 0
+                )
+                  return false;
+                if (!exactBrowserTools(allowed, names))
+                  throw new Error(
+                    "registered agent provider declaration mismatch before model invocation"
+                  );
+                return true;
+              };
+              if (declarations() && browserJoin !== undefined) {
+                await browserJoin.ready(session.getActiveToolNames(), options?.signal);
+                guardActive(options?.signal);
+                declarations();
+              }
+              return stream(model, context, options);
+            };
+          }
+          const traceToolNames = new Set(allowed);
+          const livenessProjection = createContentFreeSessionLivenessProjectionState();
+          const unsubscribeLiveness =
+            invocation.liveness === undefined
+              ? undefined
+              : session.subscribe((event) => {
+                  const charge = contentFreeSessionLivenessEvent(
+                    event,
+                    traceToolNames,
+                    livenessProjection
+                  );
+                  if (charge !== undefined) invocation.liveness?.(charge);
+                });
+          const traceSinks = [this.options.sessionTrace, spec?.trace].filter(
+            (sink): sink is AgentSessionTraceSink => sink !== undefined
+          );
+          const unsubscribeTrace =
+            traceSinks.length === 0
+              ? undefined
+              : session.subscribe((event) => {
+                  const record = contentFreeSessionTraceRecord(event, traceToolNames);
+                  if (record === undefined) return;
+                  for (const sink of traceSinks) {
+                    try {
+                      sink(record);
+                    } catch {
+                      // Diagnostics are observational and may not alter session authority
+                      // or completion semantics.
+                    }
+                  }
+                });
+          let releaseRuntime: (() => void) | undefined;
+          let releaseCompactionProgress: (() => void) | undefined;
+          const abort = (): void => {
+            void session.abort();
+          };
+          invocation.signal?.addEventListener("abort", abort, { once: true });
+          try {
+            if (invocation.signal?.aborted) {
+              throw new Error("agent invocation aborted before prompt");
+            }
+            const providerOpeningAppendix = invocation.providerOpeningAppendix?.();
+            const opening =
+              spec?.opening ??
+              buildAgentOpening({
+                invocation,
+                registration,
+                agentGuidance,
+                domainGuidance,
+                activeToolNames: activeTools,
+                ...(providerOpeningAppendix === undefined ? {} : { providerOpeningAppendix }),
+              });
+            if (!isolated && this.options.catalogSessions !== undefined) {
+              appendCatalogWorkerContinuity({
+                manager: sessionManager,
+                projectId: this.options.catalogSessions.projectId,
+                invocation,
+                registeredGuidance: routingRepair
+                  ? (invocation.routingRepairGuidance ?? "")
+                  : domainGuidance,
+                opening,
+              });
+            }
+            releaseRuntime = this.options.sessionRuntime?.attach(session, invocation);
+            if (invocation.liveness !== undefined) {
+              releaseCompactionProgress = compactionProgress.observe(session, invocation.signal);
+            }
+            invocation.guardModelDispatch?.(opening);
+            try {
+              await session.prompt(opening, { expandPromptTemplates: false, source: "rpc" });
+            } catch (error) {
+              throw new RemoteModelOutcomeUnknownError(
+                `agent '${invocation.agent}' state '${invocation.stateId}' provider outcome is remote_unknown; automatic replay is prohibited`,
+                { cause: error }
+              );
+            }
+            // Even a typed private result cannot turn a failed/aborted provider terminal into
+            // success. Durable catalog JSONL is finalized below and retains the original turn.
+            assertAssistantTerminalSucceeded(
+              finalAssistantMessage(session.messages),
+              spec?.sensitiveOutput === true
+            );
+            if (!isolated && providerOpeningGuard === undefined) {
+              assertArtifactReadsComplete(sessionManager);
+            }
+            if (spec?.readResult !== undefined) {
+              const body = spec.readResult();
+              if (body === undefined) {
+                // Fail loudly. Accepting prose here would silently convert a contract
+                // violation into a result the workflow would then act on.
+                const message =
+                  spec.requireResultMessage ??
+                  `agent '${invocation.agent}' ended without submitting a typed result`;
+                if (spec.sensitiveOutput === true) {
+                  throw new Error(`${message}. Private assistant output omitted.`);
+                }
+                let tail = "(no assistant text)";
+                try {
+                  tail = canonicalAssistantText(session.messages).slice(0, 400);
+                } catch {
+                  /* diagnostics only */
+                }
+                throw new Error(`${message}. Assistant tail: ${tail}`);
+              }
+              return { text: body };
+            }
+            return { text: canonicalAssistantText(session.messages) };
+          } finally {
+            invocation.signal?.removeEventListener("abort", abort);
+            unsubscribeLiveness?.();
+            unsubscribeTrace?.();
+            releaseCompactionProgress?.();
+            releaseRuntime?.();
+          }
+        } catch (error) {
+          sessionFailure = error;
+          throw error;
+        } finally {
+          try {
+            await closeCreatedSession(session, sessionManager);
+          } catch (error) {
+            assertCleanupSucceeded([error], sessionFailure);
+          }
+        }
+      };
+      return await (browserCaller === undefined
+        ? execute()
+        : runWithBrowserCaller(browserCaller, execute));
+    } catch (error) {
+      executionFailure = error;
+      throw error;
     } finally {
-      invocation.signal?.removeEventListener("abort", abort);
-      unsubscribeLiveness?.();
-      unsubscribeTrace?.();
-      try {
-        releaseCompactionProgress?.();
-        releaseRuntime?.();
-      } finally {
-        await closeCreatedSession(session, sessionManager);
-      }
+      invocation.signal?.removeEventListener("abort", fenceBrowser);
+      const cleanup = await Promise.allSettled([browserCleanup.close()]);
+      const errors: unknown[] = [];
+      for (const result of cleanup) if (result.status === "rejected") errors.push(result.reason);
+      assertCleanupSucceeded(errors, executionFailure);
     }
   }
 }

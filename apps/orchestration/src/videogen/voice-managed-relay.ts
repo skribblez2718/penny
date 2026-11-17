@@ -1,3 +1,16 @@
+import {
+  WorkbenchReplySchema,
+  type WorkbenchRequest,
+  type WorkbenchVersionRef,
+  type WorkbenchCommand,
+} from "./voice-workbench-contracts.js";
+import { validateContract } from "../contracts.js";
+import {
+  WorkbenchSavedAssetMaintenance,
+  type WorkbenchRecoveryCredentialStore,
+  type WorkbenchRecoveryPolicy,
+  type WorkbenchSavedSelection,
+} from "./voice-workbench-recovery.js";
 import { randomBytes } from "node:crypto";
 import { readFileSync, readlinkSync, unlinkSync } from "node:fs";
 import { Type } from "typebox";
@@ -43,6 +56,9 @@ export class VoiceManagedRelay {
   #validate: (() => void) | undefined;
   #active = false;
   #approved: { source_text: string; voice_id: string } | undefined;
+  #workbench: { request: WorkbenchRequest; pins: WorkbenchVersionRef[] } | undefined;
+  #workbenchSubmitted = false;
+  #saveTail: Promise<void> = Promise.resolve();
   #narration: string | undefined;
   #job: string | undefined;
   #counterStart = 0;
@@ -196,7 +212,14 @@ export class VoiceManagedRelay {
     );
   }
   async closedState(): Promise<void> {
+    const active = this.#active;
     const s = await this.healthy().snapshot();
+    // An idle renewal may overlap enter(). Its pre-entry snapshot cannot close the
+    // newly opened grant or attest that work admitted since that snapshot drained.
+    if (this.#active !== active) {
+      if (!active) return;
+      throw new Error("voice drain window changed during observation");
+    }
     if (
       s.admission.mode !== "host_exclusive" ||
       s.admission.backend_binding_id !== this.backend ||
@@ -214,7 +237,8 @@ export class VoiceManagedRelay {
   async prepare(
     context: HostOperationExecutionContextV1,
     validate: () => void,
-    approved?: { source_text: string; voice_id: string }
+    approved?: { source_text: string; voice_id: string },
+    workbench?: { request: WorkbenchRequest; pins: WorkbenchVersionRef[] }
   ): Promise<void> {
     await this.acquire();
     if (this.#active || !["lease_acquired", "fetched"].includes(context.journal.lifecycle))
@@ -223,7 +247,9 @@ export class VoiceManagedRelay {
     this.#context = context;
     this.#validate = validate;
     this.#approved = approved === undefined ? undefined : structuredClone(approved);
-    this.#preparation = approved === undefined;
+    this.#workbench = workbench && structuredClone(workbench);
+    this.#workbenchSubmitted = false;
+    this.#preparation = approved === undefined && workbench === undefined;
     this.#preloaded = false;
     this.#narration = undefined;
     this.#job = undefined;
@@ -301,6 +327,88 @@ export class VoiceManagedRelay {
       narration_item_id: result.narration_item_id,
       status: result.status,
     };
+  }
+  /** The relay authorizes only the exact prepared request, its exact job and selected pins.
+   * Recovery bearer commands are intentionally absent from this ordinary capture surface. */
+  async workbench(command: WorkbenchCommand) {
+    const approved = this.#workbench;
+    if (!approved) throw new Error("Workbench exact relay approval missing");
+    if (command.kind === "submit") {
+      if (
+        this.#workbenchSubmitted ||
+        canonicalJson(command.request) !== canonicalJson(approved.request)
+      )
+        throw new Error("Workbench relay request drift/replay");
+      this.#workbenchSubmitted = true; // ambiguity never reopens the mutation window
+    } else if (command.kind === "reconcile_job") {
+      if (command.request_id !== approved.request.request_id)
+        throw new Error("Workbench wrong original request");
+    } else if (command.kind === "job" || command.kind === "cancel_job") {
+      if (command.job_id !== this.#job) throw new Error("Workbench wrong owned job");
+    } else if (command.kind === "asset" || command.kind === "audio") {
+      if (
+        !approved.pins.some((p) => p.id === command.asset_id && p.version === command.version) ||
+        command.purpose !== "export"
+      )
+        throw new Error("Workbench unselected asset");
+    }
+    const reply = await this.command({ op: "workbench", request: { schema_version: 1, command } });
+    if (reply.kind !== "workbench") throw new Error("Workbench reply envelope mismatch");
+    const value = validateContract(WorkbenchReplySchema, reply.value, "Workbench relay reply");
+    const job = value.kind === "job" ? value : value.kind === "job_lookup" ? value.job : null;
+    if (job) {
+      if (job.request_id !== approved.request.request_id || (this.#job && this.#job !== job.job_id))
+        throw new Error("Workbench relay job correlation drift");
+      this.#job = job.job_id;
+      for (const take of job.result?.takes ?? [])
+        if (!approved.pins.some((p) => canonicalJson(p) === canonicalJson(take.take)))
+          approved.pins.push(take.take);
+    }
+    return value;
+  }
+  /** Explicit private maintenance while the actual generation owner still holds custody.
+   * Not part of WorkbenchClient, its tool schemas, captures, artifacts or result cache.
+   * Only selected prepared/generated pins may be roots. Backend closure/possession rules
+   * remain authoritative. Replacement-lease recovery uses the separate no-compute
+   * WorkbenchSavedAssetMaintenance with a freshly verified owner connection. */
+  saveWorkbenchSelection(
+    selected: WorkbenchVersionRef,
+    roots: WorkbenchVersionRef[],
+    store: WorkbenchRecoveryCredentialStore,
+    policy: WorkbenchRecoveryPolicy,
+    signal: AbortSignal
+  ): Promise<WorkbenchSavedSelection> {
+    const context = this.#context;
+    const approved = this.#workbench;
+    const selectedPin = structuredClone(selected),
+      rootPins = structuredClone(roots);
+    const result = this.#saveTail.then(async () => {
+      this.requireCurrent();
+      if (
+        !context ||
+        this.#context !== context ||
+        !approved ||
+        this.#workbench !== approved ||
+        [selectedPin, ...rootPins].some(
+          (root) => !approved.pins.some((p) => canonicalJson(p) === canonicalJson(root))
+        )
+      )
+        throw new Error("Workbench private save requires exact current selected roots");
+      try {
+        return await new WorkbenchSavedAssetMaintenance(this.healthy(), store, policy).save(
+          selectedPin,
+          rootPins,
+          signal
+        );
+      } finally {
+        this.flushTransfer();
+      }
+    });
+    this.#saveTail = result.then(
+      () => undefined,
+      () => undefined
+    );
+    return result;
   }
   async cancel(job_id: string): Promise<void> {
     if (job_id !== this.#job) throw new Error("voice cancel job mismatch");

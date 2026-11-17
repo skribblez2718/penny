@@ -1,5 +1,6 @@
 export * from "./catalog-prompt.js";
 export * from "./artifact-store.js";
+export * from "./artifact-read-continuation.js";
 export * from "./checkpointer.js";
 export * from "./child-workflows/contracts.js";
 export * from "./child-workflows/gates.js";
@@ -164,6 +165,8 @@ export * from "./sca/ordinary-offline-runner.js";
 
 export * from "./playbooks/videogen.js";
 export * from "./videogen/runtime-config.js";
+export * from "./videogen/voice-workbench-contracts.js";
+export * from "./videogen/voice-workbench-provider.js";
 export * from "./videogen/execution-state.js";
 
 export * from "./videogen/capability-status.js";

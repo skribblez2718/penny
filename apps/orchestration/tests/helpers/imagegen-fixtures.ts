@@ -46,10 +46,10 @@ export const SYNTHETIC_NODE_POLICIES: readonly ImagegenNodeClassSafetyPolicyV1[]
 
 export function syntheticInventory(assetId = "asset-primary"): Record<string, unknown> {
   return {
-    PromptNode: { inputs: { positive: ["STRING"], negative: ["STRING"] } },
-    SamplerNode: { inputs: { seed: ["INT"] } },
-    CanvasNode: { inputs: { width: ["INT"], height: ["INT"], batch: ["INT"] } },
-    OutputNode: { inputs: { prefix: ["STRING"], asset: [[assetId]] } },
+    PromptNode: { input: { required: { positive: ["STRING"], negative: ["STRING"] } } },
+    SamplerNode: { input: { required: { seed: ["INT"] } } },
+    CanvasNode: { input: { required: { width: ["INT"], height: ["INT"], batch: ["INT"] } } },
+    OutputNode: { input: { required: { prefix: ["STRING"], asset: [[assetId]] } } },
   };
 }
 

@@ -300,6 +300,8 @@ function parseManifest(filename: string): RuntimeManifestV1 {
 export function loadImagegenRuntimeFromEnvironment(input: {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly state_root: string;
+  /** Host-only composition flag matching the generic owner's optional exact-result cache. */
+  readonly cache_results?: boolean;
 }): LoadedImagegenRuntimeV1 | undefined {
   const manifestFile = input.env[RUNTIME_MANIFEST_ENV]?.trim();
   if (!manifestFile) return undefined;
@@ -327,8 +329,18 @@ export function loadImagegenRuntimeFromEnvironment(input: {
   });
   const providers: ImagegenStartAdmissionProvidersV1 = { profiles, exports, storage, activation };
   const adapters = new Map<string, HostOperationAdapterV1>([
-    [COMFY_IMAGEGEN_READINESS_ADAPTER_ID, new ComfyImagegenReadinessAdapter({ profiles })],
-    [COMFY_IMAGEGEN_ADAPTER_ID, new ComfyImagegenOperationAdapter({ profiles, storage })],
+    [
+      COMFY_IMAGEGEN_READINESS_ADAPTER_ID,
+      new ComfyImagegenReadinessAdapter({ profiles, cache_results: input.cache_results === true }),
+    ],
+    [
+      COMFY_IMAGEGEN_ADAPTER_ID,
+      new ComfyImagegenOperationAdapter({
+        profiles,
+        storage,
+        cache_results: input.cache_results === true,
+      }),
+    ],
     [IMAGEGEN_EXPORT_ADAPTER_ID, new ImagegenExportOperationAdapter(exports)],
   ]);
   let closed = false;

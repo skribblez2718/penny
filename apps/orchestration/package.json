@@ -19,9 +19,33 @@
       "types": "./dist/artifact-store.d.ts",
       "default": "./dist/artifact-store.js"
     },
+    "./browser-dispatcher": {
+      "types": "./dist/browser-dispatcher.d.ts",
+      "default": "./dist/browser-dispatcher.js"
+    },
+    "./browser-child-handshake": {
+      "types": "./dist/browser-child-handshake.d.ts",
+      "default": "./dist/browser-child-handshake.js"
+    },
+    "./browser-caller": {
+      "types": "./dist/browser-caller.d.ts",
+      "default": "./dist/browser-caller.js"
+    },
+    "./browser-owner-client": {
+      "types": "./dist/browser-owner-client.d.ts",
+      "default": "./dist/browser-owner-client.js"
+    },
+    "./browser-owner-wire": {
+      "types": "./dist/browser-owner-wire.d.ts",
+      "default": "./dist/browser-owner-wire.js"
+    },
     "./browser-policy-contract": {
       "types": "./dist/browser-policy-contract.d.ts",
       "default": "./dist/browser-policy-contract.js"
+    },
+    "./browser-policy-carrier": {
+      "types": "./dist/browser-policy-carrier.d.ts",
+      "default": "./dist/browser-policy-carrier.js"
     },
     "./canonical-json": {
       "types": "./dist/canonical-json.d.ts",
@@ -210,6 +234,10 @@
     "./skill-contracts/common": {
       "types": "./dist/skill-contracts/common.d.ts",
       "default": "./dist/skill-contracts/common.js"
+    },
+    "./state/owner-sqlite": {
+      "types": "./dist/state/owner-sqlite.d.ts",
+      "default": "./dist/state/owner-sqlite.js"
     },
     "./state/paths": {
       "types": "./dist/state/paths.d.ts",

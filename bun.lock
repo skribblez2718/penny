@@ -103,8 +103,8 @@
         "typebox": "*",
       },
     },
-    ".pi/extensions/playwright": {
-      "name": "@penny/playwright-extension",
+    ".pi/extensions/browser": {
+      "name": "@penny/browser-extension",
       "version": "1.0.0",
       "dependencies": {
         "playwright": "^1.52.0",
@@ -514,7 +514,7 @@
 
     "@penny/orchestration": ["@penny/orchestration@workspace:apps/orchestration"],
 
-    "@penny/playwright-extension": ["@penny/playwright-extension@workspace:.pi/extensions/playwright"],
+    "@penny/browser-extension": ["@penny/browser-extension@workspace:.pi/extensions/browser"],
 
     "@penny/powerpoint-extension": ["@penny/powerpoint-extension@workspace:.pi/extensions/powerpoint"],
 

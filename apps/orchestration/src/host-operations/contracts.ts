@@ -94,6 +94,8 @@ export const HostOperationDeclarationV1Schema = Type.Object(
     result_selection_policy: Type.Optional(
       Type.Union([Type.Literal("selected"), Type.Literal("unselected")])
     ),
+    /** Absent preserves first-of-kind output selection; opt-out retains exact per-item outputs. */
+    output_selection_policy: Type.Optional(Type.Literal("unselected")),
     max_output_artifacts: Type.Integer({ minimum: 1, maximum: 1_024 }),
     max_output_bytes: Type.Integer({ minimum: 1, maximum: 4_294_967_296 }),
     max_progress_events: Type.Integer({ minimum: 1, maximum: 65_536 }),

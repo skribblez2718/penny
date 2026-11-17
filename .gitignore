@@ -13,6 +13,10 @@
 # Static local candidate enablement (never runtime-created or committed)
 .pi/candidate-enablement.json
 
+# Locally provisioned JSA rules and provenance; not distributed with Penny.
+/.pi/skills/jsa/resources/semgrep-rules/
+/.pi/skills/jsa/resources/secret-rules/
+
 # Environment & Secrets
 .env
 .env.*

@@ -13,8 +13,10 @@ import {
 import {
   ImagegenExportReceiptV1Schema,
   validateImagegenExportOperationRequest,
+  type ImagegenExportReceiptV1,
 } from "../skill-contracts/imagegen.js";
 import { validateSkillSchema } from "../skill-contracts/common.js";
+import { ImagegenExportPrePublicationError } from "./export-registry.js";
 import type { ImagegenExportRegistry } from "./types.js";
 
 export const IMAGEGEN_EXPORT_OPERATION_KIND = "imagegen.atomic-export.v1" as const;
@@ -108,13 +110,16 @@ function completedDisposition(): HostOperationDispositionV1 {
   };
 }
 
-function failedDisposition(): HostOperationDispositionV1 {
+function failedDisposition(
+  reasonCode = "export_failed",
+  remoteDisposition: "proven_not_accepted" | "proven_terminal" = "proven_not_accepted"
+): HostOperationDispositionV1 {
   return {
     outcome: "failed",
-    remote_disposition: "proven_not_accepted",
+    remote_disposition: remoteDisposition,
     lease_disposition: "released",
     retryable: false,
-    reason_code: "export_failed",
+    reason_code: reasonCode,
   };
 }
 
@@ -167,60 +172,127 @@ export class ImagegenExportOperationAdapter implements HostOperationAdapterV1 {
       return terminalWithoutArtifacts(failedDisposition());
     }
     if (context.signal.aborted) throw context.signal.reason;
+    // Re-check exact request/input custody before any effect. Owner lifecycle callbacks
+    // stay outside domain-refusal catches: interruption and persistence errors must
+    // preserve their journal milestone, not become fictitious non-publication proof.
+    const exactFiles = request.files.map((file, index) => {
+      const input = context.readInput(`file-${index}`);
+      if (
+        canonicalJson(input.ref) !== canonicalJson(file.source_ref) ||
+        input.bytes.byteLength !== file.source_ref.byte_length ||
+        sha256(input.bytes) !== file.source_ref.content_digest
+      )
+        throw new Error("imagegen export exact input drifted");
+      return { file, bytes: input.bytes };
+    });
+    const publish = this.exports.exportOperation;
+    if (publish === undefined) return terminalWithoutArtifacts(failedDisposition());
+    const publication = {
+      operation_record_id: context.journal.operation_record_id,
+      request_sha256: context.directive.request_sha256,
+    };
+    if (sha256(context.request_bytes) !== publication.request_sha256) {
+      throw new Error("imagegen export request bytes drifted");
+    }
+    // The correlation records acceptance of this exact LOCAL publication intent,
+    // not proof of completed publication. The backing receipt supplies that proof.
+    const correlation = `imagegen-export:${sha256(canonicalJson(publication))}`;
+    if (
+      context.journal.remote_correlation_id !== null &&
+      context.journal.remote_correlation_id !== correlation
+    ) {
+      throw new Error("imagegen export publication correlation drifted");
+    }
+    let cacheAvailable = true;
+    let cached: Awaited<ReturnType<HostOperationExecutionContextV1["readCachedResult"]>> = null;
     try {
-      const exactFiles = request.files.map((file, index) => {
-        const input = context.readInput(`file-${index}`);
-        if (
-          canonicalJson(input.ref) !== canonicalJson(file.source_ref) ||
-          sha256(input.bytes) !== file.source_ref.content_digest
-        ) {
-          throw new Error("imagegen export exact input drifted");
-        }
-        return { file, bytes: input.bytes };
-      });
+      cached = await context.readCachedResult();
+    } catch (error) {
+      // This is the public context API's explicit no-cache boundary. Any actual cache
+      // failure, cancellation or owner interruption remains a failure, never a bypass.
+      if (
+        !(error instanceof Error) ||
+        error.message !== "host-operation durable result cache is unavailable"
+      )
+        throw error;
+      cacheAvailable = false;
+    }
+    context.signal.throwIfAborted();
+    const freshPublication = context.journal.remote_correlation_id === null;
+    if (freshPublication) {
       context.beginSubmission();
-      const receipt = validateSkillSchema(
-        ImagegenExportReceiptV1Schema,
-        this.exports.export({
-          intent: request.export,
-          files: request.files,
-          selected_filename: request.selected_filename,
-          readArtifact: (ref) => {
-            const exact = exactFiles.find(
-              (candidate) => canonicalJson(candidate.file.source_ref) === canonicalJson(ref)
-            );
-            if (exact === undefined)
-              throw new Error("imagegen export requested an unbound artifact");
-            return exact.bytes;
-          },
-        }),
-        "ImagegenExportReceiptV1"
-      );
-      const receiptContent = canonicalJson(receipt);
-      context.recordFetched({
-        schema_version: 1,
-        content_sha256: sha256(receiptContent),
-        byte_length: Buffer.byteLength(receiptContent, "utf8"),
-        item_count: receipt.files.length,
-        poll_count: 1,
-      });
-      const disposition = completedDisposition();
-      const persisted = context.persist({
-        disposition,
-        operation_result: {
-          contract: IMAGEGEN_EXPORT_OPERATION_RECEIPT_CONTRACT,
-          media_type: "application/json",
-          content: receiptContent,
+      context.recordRemoteAccepted(correlation);
+    }
+    let receiptValue: ImagegenExportReceiptV1;
+    try {
+      receiptValue = publish.call(this.exports, {
+        intent: request.export,
+        files: request.files,
+        selected_filename: request.selected_filename,
+        publication,
+        require_existing: context.journal.fetched !== null,
+        readArtifact: (ref) => {
+          const exact = exactFiles.find(
+            (candidate) => canonicalJson(candidate.file.source_ref) === canonicalJson(ref)
+          );
+          if (exact === undefined) throw new Error("imagegen export requested an unbound artifact");
+          return exact.bytes;
         },
       });
-      return {
-        disposition,
-        operation_result_ref: persisted.operation_result_ref,
-        output_artifacts: persisted.output_artifacts,
-      };
     } catch (error) {
-      if (context.signal.aborted) throw error;
-      return terminalWithoutArtifacts(failedDisposition());
+      // Only the registry's read-only preparation boundary can prove no publication
+      // for a fresh operation. An interrupted/reopened operation may already have
+      // published; it must retain owner uncertainty even if today's target conflicts.
+      if (
+        freshPublication &&
+        !context.signal.aborted &&
+        error instanceof ImagegenExportPrePublicationError
+      ) {
+        // The exact local intent was accepted by the lease owner, but the registry
+        // proves it ended before any publication write. Release as terminal, not as
+        // non-acceptance of that already-checkpointed intent.
+        return terminalWithoutArtifacts(
+          failedDisposition("export_refused_before_publication", "proven_terminal")
+        );
+      }
+      throw error;
     }
+    const receipt = validateSkillSchema(
+      ImagegenExportReceiptV1Schema,
+      receiptValue,
+      "ImagegenExportReceiptV1"
+    );
+    const receiptContent = canonicalJson(receipt);
+    const receiptBytes = Buffer.from(receiptContent);
+    if (
+      cached !== null &&
+      (cached.request_sha256 !== publication.request_sha256 ||
+        cached.content_sha256 !== sha256(receiptBytes) ||
+        cached.byte_length !== receiptBytes.byteLength ||
+        !Buffer.from(cached.bytes).equals(receiptBytes))
+    )
+      throw new Error("imagegen export cached receipt conflicts with publication evidence");
+    if (cacheAvailable && cached === null) await context.cacheResult(receiptBytes);
+    context.recordFetched({
+      schema_version: 1,
+      content_sha256: sha256(receiptContent),
+      byte_length: receiptBytes.byteLength,
+      item_count: receipt.files.length,
+      poll_count: 1,
+    });
+    const disposition = completedDisposition();
+    const persisted = context.persist({
+      disposition,
+      operation_result: {
+        contract: IMAGEGEN_EXPORT_OPERATION_RECEIPT_CONTRACT,
+        media_type: "application/json",
+        content: receiptContent,
+      },
+    });
+    return {
+      disposition,
+      operation_result_ref: persisted.operation_result_ref,
+      output_artifacts: persisted.output_artifacts,
+    };
   }
 }

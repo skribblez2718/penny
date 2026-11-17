@@ -158,7 +158,7 @@ export function isExternalCallTool(toolName: string): boolean {
     toolName === "web_fetch" ||
     toolName === "youtube_transcript" ||
     toolName === "bash" ||
-    toolName.startsWith("playwright_")
+    toolName.startsWith("browser_")
   );
 }
 

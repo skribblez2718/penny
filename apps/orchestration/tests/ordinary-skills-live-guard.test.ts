@@ -328,7 +328,7 @@ async function fixture(options: FixtureOptions = {}) {
     "artifacts",
     "word",
     "powerpoint",
-    "playwright",
+    "browser",
     "sca",
   ])
     expect(

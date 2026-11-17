@@ -3,6 +3,11 @@ import { PhaseResultProjectionV1Schema } from "./phase-result-projection.js";
 
 import { ArtifactStore } from "./artifact-store.js";
 import {
+  BrowserExecutionCleanup,
+  runWithBrowserExecutionCleanup,
+  type BrowserCleanupObservation,
+} from "./browser-dispatcher.js";
+import {
   registeredBrowserPolicyOwnerScopeId,
   runWithRegisteredBrowserPolicy,
 } from "./browser-policy-carrier.js";
@@ -26,6 +31,7 @@ import type { HostOperationProgressV1 } from "./host-operations/contracts.js";
 import type { HostOperationRuntimeOwner } from "./host-operations/owner.js";
 import {
   RemoteModelOutcomeUnknownError,
+  AgentTerminalError,
   buildAgentOpening,
   requireNonEmptyStageOutput,
   type ActiveWorkerRegistrationMetadataV1,
@@ -78,6 +84,29 @@ function workerAbortError(signal: AbortSignal): Error {
     : new Error("worker execution was cancelled before completion");
 }
 
+/** Cleanup aggregation must not erase the original typed no-replay/cancellation cause. */
+function executionCauses(errors: readonly unknown[]): unknown[] {
+  const causes: unknown[] = [];
+  const seen = new Set<unknown>();
+  for (const error of errors) {
+    if (!seen.has(error)) {
+      seen.add(error);
+      causes.push(error);
+    }
+  }
+  for (const error of causes) {
+    const aggregated: readonly unknown[] = error instanceof AggregateError ? error.errors : [];
+    const nested = [...aggregated];
+    if (error instanceof Error && error.cause !== undefined) nested.push(error.cause);
+    for (const cause of nested)
+      if (!seen.has(cause)) {
+        seen.add(cause);
+        causes.push(cause);
+      }
+  }
+  return causes;
+}
+
 type RoutingSummary = {
   readonly confidence: "CERTAIN" | "PROBABLE" | "POSSIBLE" | "UNCERTAIN";
   readonly details: Record<string, JsonValue>;
@@ -117,17 +146,45 @@ export function normalizeTrustedRoutingCompletion(input: {
   return normalizeRoutingObject(input.details, input.confidence);
 }
 
+function phaseForAssignment(
+  registration: PlaybookRegistration,
+  assignment: Pick<Assignment, "stateId" | "agent">
+) {
+  if (registration.worker.kind === "none") {
+    throw new Error(
+      `deterministic registration '${registration.name}' cannot resolve a worker phase`
+    );
+  }
+  const direct = registration.worker.phases.get(assignment.stateId);
+  if (direct?.agent === assignment.agent) return direct;
+  const aliases = [...registration.worker.phases.values()].filter(
+    (phase) =>
+      "directive_state_id" in phase &&
+      phase.directive_state_id === assignment.stateId &&
+      phase.agent === assignment.agent
+  );
+  const alias = aliases[0];
+  if (alias !== undefined && aliases.length === 1) return alias;
+  throw new Error(
+    `worker state/agent mismatch for '${registration.name}:${assignment.stateId}': expected '${direct?.agent ?? "unregistered"}', received '${assignment.agent}'`
+  );
+}
+
 export function buildRoutingRepairGuidance(
   registration: PlaybookRegistration,
-  stateId: string
+  stateId: string,
+  agent?: string
 ): string {
   if (registration.worker.kind !== "catalog-agent") {
     throw new Error("routing repair requires a catalog-agent registration");
   }
-  const phase = registration.worker.phases.get(stateId);
-  if (phase === undefined) {
+  // Legacy direct-state callers may omit the agent; aliased fan assignments must name it.
+  const assignedAgent = agent ?? registration.worker.phases.get(stateId)?.agent;
+  if (assignedAgent === undefined) {
     throw new Error(`routing repair has no registered phase '${stateId}'`);
   }
+  const phase = phaseForAssignment(registration, { stateId, agent: assignedAgent });
+  if (!("schema" in phase)) throw new Error("routing repair requires a catalog-agent phase");
   return [
     "# Summary-Only Routing Repair",
     "The semantic stage bytes already exist in the one supplied artifact. Do not reproduce, replace, summarize, or extend them.",
@@ -315,6 +372,28 @@ export function assertWorkerExecutableDirective(
 export class WorkerExecutor {
   private receiptAuthority: ReceiptAuthority | undefined;
   private liveness: LivenessController | undefined;
+  private readonly browserExecutions = new Map<
+    string,
+    {
+      runId: string;
+      cleanup: BrowserExecutionCleanup;
+      coordinate: Pick<BrowserCleanupObservation, "worker_id" | "state_id" | "branch_id">;
+    }
+  >();
+
+  browserCleanup(runId: string): BrowserCleanupObservation[] {
+    return [...this.browserExecutions.values()]
+      .filter((entry) => entry.runId === runId && entry.cleanup.enrolled)
+      .map((entry) => entry.cleanup.observation(entry.coordinate));
+  }
+
+  /** Observe the exact retained cleanup, without rerunning the model or browser callback. */
+  async observeBrowserCleanup(workerId: string): Promise<BrowserCleanupObservation> {
+    const entry = this.browserExecutions.get(workerId);
+    if (entry === undefined) throw new Error("browser cleanup owner is not retained");
+    await entry.cleanup.observe();
+    return entry.cleanup.observation(entry.coordinate);
+  }
 
   constructor(
     private readonly modelClient: ModelClient,
@@ -581,6 +660,7 @@ export class WorkerExecutor {
       );
     }
     let renewInactivityLease: ((remainingMs: number) => void) | undefined;
+    let executionOpen = true;
     const sink =
       liveness === undefined
         ? undefined
@@ -591,6 +671,7 @@ export class WorkerExecutor {
           });
     const livenessInvocation = {
       liveness: (event: Parameters<NonNullable<typeof sink>>[0]): void => {
+        if (!executionOpen) return;
         sink?.(event);
         const progressEvent =
           event.kind === "activity" ? event : "progress" in event ? event.progress : undefined;
@@ -612,6 +693,7 @@ export class WorkerExecutor {
         ? {}
         : {
             bindResolvedSessionModel: (resolved: { provider: string; model: string }): void => {
+              if (!executionOpen) return;
               liveness.bindWorkerProgressLease({
                 runId,
                 workerId,
@@ -627,6 +709,23 @@ export class WorkerExecutor {
     try {
       const startedAt = new Date().toISOString();
       const controller = new AbortController();
+      const browserCleanup = new BrowserExecutionCleanup();
+      this.browserExecutions.set(workerId, {
+        runId,
+        cleanup: browserCleanup,
+        coordinate: {
+          worker_id: workerId,
+          state_id: assignment.stateId,
+          branch_id: assignment.branchId,
+        },
+      });
+      let cleanupDeadline: number | undefined;
+      const fenceBrowser = (): void => {
+        executionOpen = false;
+        cleanupDeadline ??= performance.now() + CANCELLATION_GRACE_MS;
+        void browserCleanup.close().catch(() => {});
+      };
+      controller.signal.addEventListener("abort", fenceBrowser, { once: true });
       const abort = (): void => {
         controller.abort(new Error("worker execution was cancelled by its caller"));
       };
@@ -705,7 +804,8 @@ export class WorkerExecutor {
               ? {
                   routingRepairGuidance: buildRoutingRepairGuidance(
                     activeRegistration,
-                    assignment.stateId
+                    assignment.stateId,
+                    assignment.agent
                   ),
                 }
               : {}),
@@ -869,7 +969,9 @@ export class WorkerExecutor {
             ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
           };
           const invokeModelClient = (): ReturnType<ModelClient["runAgent"]> =>
-            this.modelClient.runAgent(modelInvocation);
+            runWithBrowserExecutionCleanup(browserCleanup, () =>
+              this.modelClient.runAgent(modelInvocation)
+            );
           const browserNetworkAllowlist = registration.browser_network_allowlist;
           return browserNetworkAllowlist === undefined
             ? invokeModelClient()
@@ -906,7 +1008,47 @@ export class WorkerExecutor {
         renewInactivityLease = undefined;
         if (inactivityTimer !== undefined) clearTimeout(inactivityTimer);
         signal?.removeEventListener("abort", abort);
+        executionOpen = false;
+        // This is the execution-owner boundary, independent of Pi's model/finally promise.
+        // Never extend cancellation grace or wait indefinitely for non-cooperative cleanup.
+        const observation = browserCleanup.observe();
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([
+            observation,
+            new Promise<void>((resolve) => {
+              timer = setTimeout(
+                resolve,
+                Math.max(
+                  0,
+                  (cleanupDeadline ?? performance.now() + CANCELLATION_GRACE_MS) - performance.now()
+                )
+              );
+            }),
+          ]);
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+          controller.signal.removeEventListener("abort", fenceBrowser);
+          if (
+            !browserCleanup.enrolled ||
+            (!controller.signal.aborted &&
+              browserCleanup.observation({
+                worker_id: workerId,
+                state_id: assignment.stateId,
+                branch_id: assignment.branchId,
+              }).status === "confirmed")
+          )
+            this.browserExecutions.delete(workerId);
+        }
       }
+      // A late model completion is never a post-cancellation artifact/receipt or replay.
+      if (controller.signal.aborted) throw workerAbortError(controller.signal);
+      if (
+        this.browserCleanup(runId).some(
+          (entry) => entry.worker_id === workerId && entry.status === "unresolved"
+        )
+      )
+        throw new Error("BROWSER_ATTACHMENT_CLEANUP_UNCONFIRMED");
       if (
         requiredModel !== undefined &&
         (observedModel === undefined || dispatchGuardRef === undefined)
@@ -1043,7 +1185,7 @@ export class WorkerExecutor {
           });
         }
       }
-      const phase = this.phaseForAssignment(activeRegistration, assignment);
+      const phase = phaseForAssignment(activeRegistration, assignment);
       const projector = "result_projection" in phase ? phase.result_projection : undefined;
       // A declared projector is authoritative for this captured source only. Refusal must
       // never fall back to model completion metadata or a more favorable redundant footer.
@@ -1094,7 +1236,7 @@ export class WorkerExecutor {
         )
           return undefined;
         try {
-          const phase = this.phaseForAssignment(activeRegistration, assignment);
+          const phase = phaseForAssignment(activeRegistration, assignment);
           if (!("schema" in phase)) return undefined;
           const details = validateContract(
             phase.schema,
@@ -1175,29 +1317,8 @@ export class WorkerExecutor {
       this.options.projectRoot
     );
     validateRegistrationContract(registration, this.options.projectRoot);
-    this.phaseForAssignment(registration, assignment);
+    phaseForAssignment(registration, assignment);
     return registration;
-  }
-
-  private phaseForAssignment(registration: PlaybookRegistration, assignment: Assignment) {
-    if (registration.worker.kind === "none") {
-      throw new Error(
-        `deterministic registration '${registration.name}' cannot resolve a worker phase`
-      );
-    }
-    const direct = registration.worker.phases.get(assignment.stateId);
-    if (direct?.agent === assignment.agent) return direct;
-    const aliases = [...registration.worker.phases.values()].filter(
-      (phase) =>
-        "directive_state_id" in phase &&
-        phase.directive_state_id === assignment.stateId &&
-        phase.agent === assignment.agent
-    );
-    const alias = aliases[0];
-    if (alias !== undefined && aliases.length === 1) return alias;
-    throw new Error(
-      `worker state/agent mismatch for '${registration.name}:${assignment.stateId}': expected '${direct?.agent ?? "unregistered"}', received '${assignment.agent}'`
-    );
   }
 
   private resolveWorkerRegistration(
@@ -1210,7 +1331,7 @@ export class WorkerExecutor {
       );
     }
     const stateId = assignment.stateId;
-    const phase = this.phaseForAssignment(registration, assignment);
+    const phase = phaseForAssignment(registration, assignment);
     // Preserve absence versus presence exactly: absence means YAML equality, while a present
     // list is already part of runtimeRegistrationSha256 and must reach PiAgentClient unchanged.
     const allowedTools = "allowed_tools" in phase ? phase.allowed_tools : undefined;
@@ -1474,7 +1595,13 @@ export class OrchestrationRunner {
       const settlement = await this.settleWithinCancellationGrace(execution, signal);
       const cancellationGraceExpired = settlement === undefined;
       const results = settlement?.results ?? completedResults;
-      if (results.length > 0) {
+      const browserCleanup = this.workers.browserCleanup(active.identity.run_id);
+      const cleanupUnresolved = browserCleanup.some((entry) => entry.status === "unresolved");
+      // An incomplete fan can retain already-complete siblings without admitting a
+      // positive terminal. Unresolved cleanup must not discard those exact partials.
+      const incompleteFan =
+        active.action === "invoke_agents_parallel" && results.length < active.branches.length;
+      if (results.length > 0 && (!cleanupUnresolved || incompleteFan)) {
         current = this.engine.authorizeDispatch(
           this.engine.acceptWorkerResults(active.identity, results)
         );
@@ -1488,57 +1615,56 @@ export class OrchestrationRunner {
       if (terminal) return finish(current);
       if (cancellationGraceExpired) {
         return finish(
-          this.engine.handle({
-            schema_version: 2,
-            action: "cancel",
-            identity: current.identity,
-            reason: "cancelled by caller",
-          })
+          this.engine.cancelWorkerExecution(current.identity, "cancelled by caller", browserCleanup)
         );
       }
-      const preDispatchPolicyDenial = settlement.errors.find(
+      const causes = executionCauses(settlement.errors);
+      const preDispatchPolicyDenial = causes.find(
         (error): error is PreDispatchPolicyDeniedError =>
           error instanceof PreDispatchPolicyDeniedError
       );
       if (preDispatchPolicyDenial !== undefined) {
         return finish(
-          this.engine.handle({
-            schema_version: 2,
-            action: "cancel",
-            identity: current.identity,
-            reason: `pre-dispatch policy denied [${preDispatchPolicyDenial.blockerCode}]: ${preDispatchPolicyDenial.message}`,
-          })
+          this.engine.cancelWorkerExecution(
+            current.identity,
+            `pre-dispatch policy denied [${preDispatchPolicyDenial.blockerCode}]: ${preDispatchPolicyDenial.message}`,
+            browserCleanup
+          )
         );
       }
-      const remoteUnknown = settlement.errors.find(
+      const remoteUnknown = causes.find(
         (error): error is RemoteModelOutcomeUnknownError =>
           error instanceof RemoteModelOutcomeUnknownError
       );
       if (remoteUnknown !== undefined) {
         return finish(
-          this.engine.handle({
-            schema_version: 2,
-            action: "cancel",
-            identity: current.identity,
-            reason:
-              "model call outcome remote_unknown; durable dispatch fencing prohibits automatic replay",
-          })
+          this.engine.cancelWorkerExecution(
+            current.identity,
+            `${signal?.aborted ? "cancelled by caller; " : ""}model call outcome remote_unknown; durable dispatch fencing prohibits automatic replay`,
+            browserCleanup
+          )
         );
       }
-      const exhaustion = settlement.errors.find(
+      const exhaustion = causes.find(
         (error): error is LivenessExhaustedError => error instanceof LivenessExhaustedError
       );
       if (exhaustion !== undefined) {
-        return finish(this.engine.exhaust(current.identity, exhaustion.reason));
+        return finish(this.engine.exhaust(current.identity, exhaustion.reason, browserCleanup));
       }
-      if (signal?.aborted) {
+      if (signal?.aborted || cleanupUnresolved) {
+        const assistantFailure = causes.find(
+          (error): error is AgentTerminalError => error instanceof AgentTerminalError
+        );
         return finish(
-          this.engine.handle({
-            schema_version: 2,
-            action: "cancel",
-            identity: current.identity,
-            reason: "cancelled by caller",
-          })
+          this.engine.cancelWorkerExecution(
+            current.identity,
+            signal?.aborted
+              ? "cancelled by caller"
+              : assistantFailure !== undefined
+                ? `worker failed [${assistantFailure.code}]: ${assistantFailure.message}; browser cleanup unresolved; automatic replay is prohibited`
+                : "browser cleanup unresolved after worker failure; automatic replay is prohibited",
+            browserCleanup
+          )
         );
       }
       const failure = settlement.errors[0];

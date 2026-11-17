@@ -1,3 +1,4 @@
+import type { ArtifactHostStore } from "../artifact-store.js";
 import type { ImageAssetAuthority } from "./asset-authority.js";
 import type { ArtifactRef, JsonValue } from "../contracts.js";
 import type { ImagegenActivationController } from "./activation.js";
@@ -53,9 +54,20 @@ export interface ImagegenExportRegistry {
     readonly selected_filename: string;
     readonly readArtifact: (ref: ArtifactRef) => Uint8Array;
   }): ImagegenExportReceiptV1;
+  exportOperation?(
+    input: Parameters<ImagegenExportRegistry["export"]>[0] & {
+      readonly publication: {
+        readonly operation_record_id: string;
+        readonly request_sha256: string;
+      };
+      readonly require_existing?: boolean;
+    }
+  ): ImagegenExportReceiptV1;
 }
 
 export interface ImagegenStorageReservationInputV1 {
+  /** Concrete physical artifact partition. Absence is legacy accounting, never write adoption. */
+  readonly artifact_partition?: string;
   readonly run_id: string;
   readonly admission_sha256: string;
   readonly requested_bytes: number;
@@ -63,6 +75,11 @@ export interface ImagegenStorageReservationInputV1 {
 }
 
 export interface ImagegenStorageAdmission {
+  /** Global ceiling; unique payloads deduplicate only within each explicitly owned physical partition.
+   * Binding leaves legacy runs readable but write-disabled; unknown legacy footprint blocks admission.
+   * Excludes SQLite/WAL, other caches, sessions and exports.
+   */
+  bindArtifactStore?(store: ArtifactHostStore): void;
   reserve(input: ImagegenStorageReservationInputV1): ImagegenStorageReservationReceiptV1;
   commit(input: {
     readonly reservation_id: string;

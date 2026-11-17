@@ -6,7 +6,7 @@ Web search and web fetch tools for Penny, powered by [Ollama's Web Search API](h
 
 - **Purpose**: Give Penny and her subagents the ability to search the web and read pages without driving a full browser session.
 - **Provides**: Two tools — `web_search` and `web_fetch`.
-- **Use When**: The task needs current external information, documentation lookup, or reading a known URL. For interactive browsing (forms, JS-heavy pages, screenshots), use the playwright extension instead.
+- **Use When**: The task needs current external information, documentation lookup, or reading a known URL. For interactive browsing (forms, JS-heavy pages, screenshots), use the Browser extension instead.
 
 Both tools call Ollama's **cloud** API (`https://ollama.com`), not the local Ollama instance. A free Ollama account and API key are required.
 
@@ -40,7 +40,7 @@ Provider responses are streamed through an 8 MiB byte cap, JSON structural compl
 When Ollama Web Fetch returns provider HTTP 404 for a requested URL, the tool applies a bounded fallback sequence:
 
 1. Common public `github.com` repository, issue, pull request, commit, and release routes are translated to a deterministic `api.github.com` URL and retried once. Blob, tree, and `raw.githubusercontent.com` routes are translated only when they contain an unambiguous full commit SHA; branch and tag routes can contain slashes and therefore fall through to browser guidance. GitHub Contents API file responses are returned only after strict bounded base64 and UTF-8 validation; directory responses are schema-checked.
-2. If no safe GitHub translation exists, or the GitHub API retry also fails, the result normally includes a structured `retry_with` action for `playwright_navigate`. The extension cannot invoke a sibling Pi tool from inside its own tool execution, so the calling agent performs that browser retry when Playwright is active. Caller cancellations and HTTP 451 responses intentionally produce no automatic fallback guidance.
+2. If no safe GitHub translation exists, or the GitHub API retry also fails, the result normally includes a structured `retry_with` action for `browser_navigate`. The extension cannot invoke a sibling Pi tool from inside its own tool execution, so the calling agent performs that browser retry when Browser is active. Caller cancellations and HTTP 451 responses intentionally produce no automatic fallback guidance.
 
 ## Error Handling
 
@@ -52,7 +52,7 @@ Errors are categorized and logged with structured error codes:
 - `SEARCH_NETWORK_ERROR` — connection failures
 - `SEARCH_ABORTED` — transport inactivity expiry or caller cancellation
 
-`web_fetch` errors say that Ollama Web Fetch could not return content for the **requested URL**. They call the HTTP code a **provider status** and explicitly avoid claiming that the destination itself returned that code. Failed fetch payloads include the requested `url`, a reason-specific `failure_scope`, optional `provider_status`, a diagnostic, any failed `github_api_fallback`, and—when appropriate—a structured `retry_with: { tool, arguments, available, reason }` Playwright action. Successful GitHub retries include `fallback: { strategy, kind, fetched_url, reason }`. Input validation failures and caller cancellations do not recommend another fetch automatically. Other tool errors retain the compact `{ success: false, error: "..." }` form.
+`web_fetch` errors say that Ollama Web Fetch could not return content for the **requested URL**. They call the HTTP code a **provider status** and explicitly avoid claiming that the destination itself returned that code. Failed fetch payloads include the requested `url`, a reason-specific `failure_scope`, optional `provider_status`, a diagnostic, any failed `github_api_fallback`, and—when appropriate—a structured `retry_with: { tool, arguments, available, reason }` Browser action. Successful GitHub retries include `fallback: { strategy, kind, fetched_url, reason }`. Input validation failures and caller cancellations do not recommend another fetch automatically. Other tool errors retain the compact `{ success: false, error: "..." }` form.
 
 ## Events
 
@@ -94,5 +94,5 @@ bun run test:integration
 
 ## Version History
 
-- **Unreleased** — Target-focused fetch diagnostics, bounded GitHub API retries, structured Playwright fallback guidance, and shared-budget `web_search` output with bounded session-lifetime owner-only spills.
+- **Unreleased** — Target-focused fetch diagnostics, bounded GitHub API retries, structured Browser fallback guidance, and shared-budget `web_search` output with bounded session-lifetime owner-only spills.
 - **1.0.0** — Initial release: web_search and web_fetch via Ollama cloud API

@@ -351,7 +351,7 @@ def test_browser_setup_uses_only_repository_local_playwright(tmp_path: Path) -> 
     assert marker.read_text(encoding="utf-8").splitlines() == ["install", "chromium"]
     source = BROWSER_SETUP.read_text(encoding="utf-8")
     assert "bunx playwright" not in source
-    assert '"$PLAYWRIGHT_BIN" install chromium' in source
+    assert '"$BROWSER_PROVISIONING_CLI" install chromium' in source
     assert "install-deps" in source
 
 

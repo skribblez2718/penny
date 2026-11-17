@@ -15,6 +15,35 @@ import {
   type VoiceStudioLimitsV1,
 } from "./voice-studio-contracts.js";
 
+/** Concrete consumer subset: no generic asset mutation, install, URL or inventory surface. */
+export function isWorkbenchRoute(
+  method: "GET" | "POST",
+  route: string,
+  media: string,
+  body: boolean
+): boolean {
+  const id = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
+  if (method === "POST")
+    return (
+      media === "application/json" &&
+      body &&
+      (route === "/api/workbench/jobs" ||
+        new RegExp(`^/api/workbench/jobs/${id}/cancel$`, "u").test(route))
+    );
+  if (body) return false;
+  if (media === "audio/wav")
+    return new RegExp(
+      `^/api/workbench/assets/${id}/versions/[1-9][0-9]{0,15}/export\\.wav$`,
+      "u"
+    ).test(route);
+  return (
+    media === "application/json" &&
+    (route === "/api/workbench/capabilities" ||
+      new RegExp(`^/api/workbench/jobs/(?:by-request/)?${id}$`, "u").test(route) ||
+      new RegExp(`^/api/workbench/assets/${id}/versions/[1-9][0-9]{0,15}$`, "u").test(route))
+  );
+}
+
 export class VoiceStudioTransportError extends Error {
   constructor(
     readonly code: "transport" | "status" | "limit" | "protocol",
@@ -53,14 +82,19 @@ export function validateVoiceStudioTransport(value: unknown): VoiceStudioTranspo
   return structuredClone(t);
 }
 export class VoiceStudioTransport {
+  readonly #workbench: { token: string; processing_version?: 1 } | undefined;
   readonly config: VoiceStudioTransportV1;
   readonly limits: VoiceStudioLimitsV1;
   constructor(
     config: unknown,
     limits: unknown,
     readonly onBytes?: (bytes: number) => void,
-    readonly wireMeter?: ComfySocketMeter
+    readonly wireMeter?: ComfySocketMeter,
+    workbench?: { token: string; processing_version?: 1 }
   ) {
+    if (workbench && !/^[\x21-\x7e]{1,4096}$/u.test(workbench.token))
+      throw new Error("Workbench private credential invalid");
+    this.#workbench = workbench && { ...workbench };
     this.config = validateVoiceStudioTransport(config);
     this.limits = structuredClone(
       validateSkillSchema(VoiceStudioLimitsV1Schema, limits, "VoiceStudioLimitsV1")
@@ -103,8 +137,15 @@ export class VoiceStudioTransport {
     media: string,
     body?: unknown
   ): Promise<Buffer> {
+    // Workbench URLs returned by the service are metadata, never fetch authority.
+    const workbench = route.startsWith("/api/workbench/");
+    if (workbench) {
+      if (!this.#workbench || !isWorkbenchRoute(method, route, media, body !== undefined))
+        throw new VoiceStudioTransportError("protocol");
+    }
     // Only these concrete source-inspected routes exist. No caller URL, SSE path, or file locator.
     if (
+      !workbench &&
       route !== "/openapi.json" &&
       !/^\/api\/(?:system\/(?:health|gpu)|voices(?:\/[a-f0-9]{12}(?:\/sample)?)?|narrations(?:\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127})?|tts\/(?:generate|jobs\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}|result\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\.wav|cancel\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}))$/u.test(
         route
@@ -178,6 +219,15 @@ export class VoiceStudioTransport {
           headers: {
             accept: media,
             "accept-encoding": "identity",
+            ...(workbench && this.#workbench
+              ? {
+                  authorization: `Bearer ${this.#workbench.token}`,
+                  ...(route === "/api/workbench/capabilities" &&
+                  this.#workbench.processing_version === 1
+                    ? { "X-Voice-Studio-Processing-Version": "1" }
+                    : {}),
+                }
+              : {}),
             ...(encoded === undefined
               ? {}
               : { "content-type": "application/json", "content-length": encoded.length }),

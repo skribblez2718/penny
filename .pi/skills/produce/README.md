@@ -55,7 +55,7 @@ See `resources/reference.md` for the wire contract and `resources/flow.html` for
 
 `resources/flow.html` is the strict-JSON visual mirror of `PRODUCE_FLOW`.
 Validate it with `tests/produce-flow.test.ts`, the shared drift test, and
-`bun .pi/extensions/playwright/scripts/validate-flow-html.ts --skill produce`.
+`bun .pi/extensions/browser/scripts/validate-flow-html.ts --skill produce`.
 It preserves the Carren-before-Vera ordering and documents omitted uniform
 negative seams without adding write, execution, publication, or approval routes.
 

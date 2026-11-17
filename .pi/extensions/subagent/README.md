@@ -46,6 +46,14 @@ Workers read needed IDs with `artifact_read` and repeat with `next_range` until 
 They must not recover another agent's output by memory search, repository search, `/tmp`
 search, or a name-only pointer.
 
+Before a normal final response settles, the shared requested-read guard checks actual
+`artifact_read` calls and returned byte intervals on the active Pi branch. Unfinished requested
+ranges trigger same-session continuation; repeated settlement without relevant read progress
+fails the worker. A post-print owner check prevents successful exit if the SDK hook is skipped.
+The check survives compaction/reload, respects observed reader unavailability and cancellation,
+and does not open unused inputs or widen completed subranges. It establishes delivery only,
+not semantic review or task acceptance.
+
 Every final assistant response—including a valid empty response—is persisted and re-read
 before end-to-end success. Persistence failure is a typed communication failure, never a
 best-effort warning, but it remains separate from the already sealed worker terminal outcome.
@@ -67,7 +75,10 @@ Every started worker seals one structured `terminalOutcome` before artifact pers
 
 - `completed (assistant_completed)` requires a structured assistant `message_end` with a
   successful stop reason plus observed process exit and stream close;
-- `cancelled` distinguishes caller/scope cancellation from an assistant cancellation;
+- `cancelled` distinguishes caller/scope cancellation from an assistant cancellation. Actual
+  caller abort before spawn (including asynchronous browser acquisition) records
+  `processState: cancelled_before_spawn`, with exit/close observations false and no synthetic
+  output artifact. Unrequested admission/readiness refusal remains failed;
 - `failed` distinguishes process lifecycle/setup, process exit, missing structured terminal,
   assistant error, and malformed terminal failures.
 
@@ -78,7 +89,8 @@ failure. Single, parallel, and chain model-visible output starts with the same a
 Streaming updates are best-effort: a throwing or closed update callback is recorded as
 `streaming_update=failed` without changing completed worker truth or parent success. Required
 artifact failure stops a chain; optional streaming failure does not. Late output after the process
-close boundary is ignored.
+close boundary is ignored. Browser retirement settles before sealing; `browserCleanupFailed`
+forces a lifecycle failure rather than clean completion or cancellation.
 
 ## Tool authority
 
@@ -94,6 +106,45 @@ close boundary is ignored.
 
 The runner force-loads Penny's extension modules independently of the worker cwd. Loading
 extension code and activating a model tool are separate surfaces.
+
+## Session-owned persistent browser join
+
+When PRIMARY explicitly selects persistent browsing, the subagent extension requests its
+host-only `BrowserDispatcher` over Pi's existing event bus, using the actual SDK session-manager
+object. The event name/session label is not authentication. The owning closure enforces
+retirement and resolves the freshly selected catalog file/tools to an already provisioned
+own-role profile under PRIMARY's namespace and config origin. It never forwards PRIMARY's
+profile, provisions a role or starts infrastructure. Authenticated tests resolve a separate
+own-role `application-test` profile; ordinary/test PRIMARY bindings must also be paired.
+
+All three modes pass that port to `runSingleAgent`. The parent owns preparation, controller
+credentials, activation and revocation through child stream settlement. Descriptor 3 carries
+only scoped worker bootstrap plus effective channel/output policy. It is not stdin, stdout,
+argv, environment, prompt or workflow state. Pending/failed caller context surrounds real
+resource loading, including Jiti-loaded Browser. A bounded ready/ack exchange connects the
+child only after the parent's activation acknowledgement. Native Pi print mode is retained;
+public host `Agent.prepareRequest` keeps the early active-set/cancellation gate, while
+`Agent.streamFunction` checks both actual SDK active names and final provider declarations
+from `getCurrentTools(context.messages)` after SDK loadout/context projection, before owner
+activation and provider dispatch. Hidden or transformed declarations cannot pass on active
+names alone. Deferred/callable tools and description loadouts retain their SDK semantics;
+conversational declarations must still equal captured YAML. Native tool-less compaction and
+branch summaries are distinguished by `session.isCompacting`; bug-report summaries use a
+request-local scope around the public `summarizeForBugReport` entry point. These internal
+requests retain active-set/cancellation checks but do not activate a browser lease. An empty
+conversational projection is not exempt. Ordinary swallowed hook exceptions are not the gate. A direct scoped invocation is not transferable: reload/session replacement
+retires it and later guards refuse rather than adopting a disposable browser.
+
+An unavailable provisioned host leaves the YAML tools visible with typed call errors.
+Missing/ambiguous/foreign bindings refuse. No opt-in, or explicit clean/disposable selection,
+preserves disposable execution in separate processes. Completion/cancellation/crash retires
+only the child's attachments; no mutation is replayed and the shared browser/profile survives.
+The compiled `browser-dispatcher` and `browser-child-handshake` exports are the host API handoff;
+registered `PiAgentClient` integration is implemented through the skill/service/model-client
+join with registration-bound tool and policy checks. This describes source support, not live
+qualification. Credential rotation, supported catalog-binding disposition and broader operator
+lifecycle remain separately authorized work; no rebind/reset API is implied, and role-generation
+refusal is unchanged.
 
 ## Discovery
 

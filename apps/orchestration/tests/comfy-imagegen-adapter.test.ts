@@ -368,6 +368,67 @@ async function operationFixture(
 }
 
 describe("bounded Comfy HTTP client", () => {
+  it.each([
+    { status: 400, type: "text/plain", body: "accepted then failed" },
+    { status: 422, type: "application/json", body: "{}" },
+    { status: 400, type: "application/json", body: "{" },
+    { status: 400, type: "application/json", body: JSON.stringify({ error: "invalid prompt" }) },
+    {
+      status: 400,
+      type: "application/json",
+      body: JSON.stringify({
+        error: {
+          type: "prompt_outputs_failed_validation",
+          message: "rejected",
+          details: "",
+          extra_info: {},
+        },
+        node_errors: {},
+      }),
+    },
+    {
+      status: 400,
+      type: "application/json",
+      body: JSON.stringify({
+        error: {
+          type: "prompt_outputs_failed_validation",
+          message: "rejected",
+          details: "",
+          extra_info: {},
+        },
+        node_errors: {
+          "4": { errors: ["not structured"], dependent_outputs: ["4"], class_type: "OutputNode" },
+        },
+      }),
+    },
+    {
+      status: 400,
+      type: "application/json",
+      body: JSON.stringify({
+        prompt_id: "already-accepted",
+        error: {
+          type: "prompt_outputs_failed_validation",
+          message: "rejected",
+          details: "",
+          extra_info: {},
+        },
+        node_errors: {},
+      }),
+    },
+  ])("never treats status or malformed rejection as proof: %j", async ({ status, type, body }) => {
+    const endpoint = await listen((request, response) => {
+      request.resume();
+      response.writeHead(status, { "Content-Type": type }).end(body);
+    });
+    const client = new ComfyHttpClient(
+      { scheme: "http", host: "127.0.0.1", port: endpoint.port },
+      CLIENT_LIMITS
+    );
+    await expect(
+      client.submit({ graph: {}, client_id: "fixture", signal: new AbortController().signal })
+    ).rejects.toMatchObject({ submission_disposition: "unknown" });
+  });
+
   it("propagates cancellation through a stalled response", async () => {
     const endpoint = await listen(() => undefined);
     const client = new ComfyHttpClient(
@@ -750,8 +811,33 @@ describe("host-only Comfy image generation adapter", () => {
     const endpoint = await listen((request, response) => {
       if (request.url === "/system_stats") respondJson(response, { ready: true });
       else if (request.url === "/object_info") respondJson(response, syntheticInventory());
-      else if (request.url === "/prompt") response.writeHead(400).end("invalid prompt");
-      else response.writeHead(404).end();
+      else if (request.url === "/prompt") {
+        response.writeHead(400, { "Content-Type": "application/json" });
+        response.end(
+          canonicalJson({
+            error: {
+              type: "prompt_outputs_failed_validation",
+              message: "Prompt outputs failed validation",
+              details: "",
+              extra_info: {},
+            },
+            node_errors: {
+              "4": {
+                errors: [
+                  {
+                    type: "value_not_in_list",
+                    message: "Invalid choice",
+                    details: "",
+                    extra_info: {},
+                  },
+                ],
+                dependent_outputs: ["4"],
+                class_type: "OutputNode",
+              },
+            },
+          })
+        );
+      } else response.writeHead(404).end();
     });
     const fixture = await operationFixture(endpoint.port);
     const terminal = await fixture.adapter.run(fixture.context);

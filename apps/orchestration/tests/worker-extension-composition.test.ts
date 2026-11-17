@@ -66,6 +66,19 @@ function catalog(loader: DefaultResourceLoader, exclude: string) {
     }));
 }
 
+function withoutReadGuard(loader: DefaultResourceLoader) {
+  const extensions = loader.getExtensions().extensions;
+  const guards = extensions.filter((extension) => extension.handlers.has("agent_before_settle"));
+  expect(guards).toHaveLength(1);
+  const guard = guards[0];
+  if (guard === undefined) throw new Error("requested-read guard missing");
+  expect([...guard.handlers.keys()]).toEqual(["agent_before_settle"]);
+  expect(guard.tools.size).toBe(0);
+  expect(guard.commands.size).toBe(0);
+  expect(guard.flags.size).toBe(0);
+  return extensions.filter((extension) => extension !== guard);
+}
+
 function load(input: ReturnType<typeof fixture>, replacements = [input.replacement]) {
   return createWorkerResourceLoader(
     input.project,
@@ -188,7 +201,7 @@ describe("host-owned worker extension source composition", () => {
       [input.replacement]
     );
     expect(loader.getExtensions().errors).toEqual([]);
-    expect(loader.getExtensions().extensions.map((extension) => extension.path)).toEqual([
+    expect(withoutReadGuard(loader).map((extension) => extension.path)).toEqual([
       "<inline:other-inline>",
       "<inline:scoped-owner>",
     ]);
@@ -241,7 +254,7 @@ describe("host-owned worker extension source composition", () => {
     );
     expect(factory).toHaveBeenCalledOnce();
     expect(loader.getExtensions().errors).toEqual([]);
-    expect(loader.getExtensions().extensions).toHaveLength(1);
+    expect(withoutReadGuard(loader)).toHaveLength(1);
     const outside = path.join(input.root, "not-discovered.js");
     writeFileSync(outside, 'export default () => {throw new Error("must not load")};');
     const absent = await load(input, [

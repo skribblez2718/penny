@@ -56,7 +56,7 @@ Optimize for accurate, useful progress, not agreement, ceremony, or activity. Pr
 
 # Memory and Improvement
 
-- Memory holds curated knowledge, not workflow state. Move exact work products by immutable artifact ID or caller-specified path. Read needed `input_artifacts` with `artifact_read` through `next_range` until complete; do not substitute previews or name-only pointers. If a required predecessor ID or path is absent, return `missing_input:` rather than searching for or reconstructing it.
+- Memory holds curated knowledge, not workflow state. Move exact work products by immutable artifact ID or caller-specified path. Read needed `input_artifacts` with `artifact_read` through `next_range` until complete; do not substitute previews or name-only pointers. Available unread ranges are pending work, not unavailable evidence or proof of an exhausted context budget. If a required predecessor ID or path is absent, return `missing_input:` rather than searching for or reconstructing it.
 
 - Retrieve memory when prior preferences, decisions, or work could materially affect the task. Store only durable, reusable facts, decisions, and artifacts; avoid routine, duplicate, transient, or speculative entries.
 

@@ -274,6 +274,53 @@ afterEach(() => {
 });
 
 describe("subagent production artifact communication matrix", () => {
+  it.each(["single", "parallel", "chain"] as const)(
+    "%s preserves pre-spawn cancellation without synthesizing an output artifact",
+    async (mode) => {
+      const cancelled: RunSingleAgent = async (...args) => ({
+        ...singleResult(args[2], args[3], args[5], ""),
+        exitCode: 1,
+        processState: "cancelled_before_spawn",
+        processExitObserved: false,
+        processCloseObserved: false,
+        agentEndObserved: false,
+        wasAborted: true,
+        stopReason: "aborted",
+        messages: [],
+      });
+      mockRunSingleAgent.mockImplementationOnce(cancelled);
+      if (mode === "parallel") mockRunSingleAgent.mockImplementationOnce(cancelled);
+      const invocation = { agent: "echo", task: "cancel before spawn" };
+      const params =
+        mode === "single"
+          ? invocation
+          : mode === "parallel"
+            ? { tasks: [invocation, invocation] }
+            : { chain: [invocation, invocation] };
+      const returned = await subagentTool().execute(
+        "pre-spawn-cancel",
+        params,
+        undefined,
+        undefined,
+        context()
+      );
+      expect(returned.isError).toBe(true);
+      expect(returned.details.outcome?.status).toBe("cancelled");
+      expect(returned.details.results).toHaveLength(mode === "parallel" ? 2 : 1);
+      for (const worker of returned.details.results) {
+        expect(worker.terminalOutcome).toEqual({
+          schema_version: 1,
+          status: "cancelled",
+          reason: "caller_cancelled",
+        });
+        expect(worker.outputArtifactRequired).toBe(false);
+        expect(worker.outputArtifactState).toBeUndefined();
+        expect(worker.outputArtifactRef).toBeUndefined();
+      }
+      expect(artifactIds(returned.content.map((part) => part.text).join(""))).toEqual([]);
+      expect(mockRunSingleAgent).toHaveBeenCalledTimes(mode === "parallel" ? 2 : 1);
+    }
+  );
   it("persists a single result and performs cross-run multi-source Synthia fan-in byte-for-byte", async () => {
     const singleBytes = "single🙂\nfirstsecond";
     workerBehavior = async () => singleBytes;

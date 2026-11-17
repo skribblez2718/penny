@@ -19,18 +19,21 @@ abstractions in the system.
 The same framing invited the opposite error. "Complete the cognitive taxonomy" is an
 invitation to invent `learn`, `remember`, `attend` and `route` agents that earn nothing.
 
-The capability-contract definition explains all eleven roles cleanly, including the distinct
-specification-author contract, and rejects the domain-agent sprawl the architecture exists to prevent.
+The capability-contract definition covers specification authorship and active experimentation
+without admitting the domain-agent sprawl the architecture exists to prevent.
 
 ## Three families
 
 The roster is not one flat set. Recognising three families removes the pressure to force
 every role into a single ontology:
 
-- **Epistemic** — turn information into knowledge or judgment: explore, analyze,
-  synthesize, critique, verify.
-- **Deliberative** — determine what should be defined or happen: ideate, decide, specify, plan.
-- **Operational** — convert intent into externalizable work: taskify, generate.
+<!-- BEGIN GENERATED: families -->
+
+- **Epistemic** — transform information into knowledge or judgment: `analyze`, `critique`, `experiment`, `explore`, `synthesize`, `verify`
+- **Deliberative** — determine what should be defined or happen: `decide`, `ideate`, `plan`, `specify`
+- **Operational** — convert intent into externalizable work: `generate`, `taskify`
+
+<!-- END GENERATED -->
 
 Family membership is descriptive metadata, **not** a workflow constraint. Nothing has to
 pass through an intermediate family: `analyze → decide`, `generate → verify` and
@@ -107,6 +110,25 @@ agent fails gate 4 most severely of all: execution authority is domain- and
 environment-specific, and one omnipotent executor would dissolve the separation between
 capability and authority that the rest of this design depends on.
 
+## Why Emma is a separate role
+
+Emma (`experiment`) answers a bounded question by designing and carrying out authorized
+interventions, inspecting observations, and explaining what remains uncertain. The nearest
+alternatives have different contracts: Echo discovers existing evidence, Skribble creates
+specified artifacts, and Vera checks a target against a standard. None should silently gain
+experimental-effect authority just because it can call a powerful tool.
+
+Software input comparisons, physical-material treatment comparisons and agricultural growing
+condition comparisons illustrate the same contract. These are examples, not claims that any
+experiment or model evaluation was run. Methods, targets, safeguards and output schemas come
+from Domain Guidance and the task, not the generic role.
+
+The metadata value `side_effects: external` honestly includes authorized changes beyond
+artifact production. It grants nothing by itself. Existing task authorization and approval
+requirements govern actions, while actual runtime and environment controls enforce limits.
+Emma reports evidence, failures, confounders, contradictions and known or unknown remaining
+effects; it does not make the workflow's final acceptance decision.
+
 ## Where the details live
 
 Schema, allowed values, semantic coordinates, and the generated roster tables are in the
@@ -115,18 +137,19 @@ agent-facing twin:
 
 <!-- BEGIN GENERATED: roster -->
 
-| Capability   | Agent      | Family       | Authority | Transformation                                                           |
-| ------------ | ---------- | ------------ | --------- | ------------------------------------------------------------------------ |
-| `analyze`    | `annie`    | epistemic    | `read`    | evidence/material → structured understanding                             |
-| `critique`   | `carren`   | epistemic    | `read`    | work product + quality criteria → improvement judgment                   |
-| `explore`    | `echo`     | epistemic    | `read`    | unknown area → relevant evidence/context                                 |
-| `synthesize` | `synthia`  | epistemic    | `read`    | multiple evidence sets → integrated understanding                        |
-| `verify`     | `vera`     | epistemic    | `inspect` | target + standard → evidence-backed validity verdict                     |
-| `decide`     | `demetri`  | deliberative | `read`    | alternatives + objectives + uncertainty → justified choice + sensitivity |
-| `ideate`     | `ida`      | deliberative | `read`    | problem + constraints → diverse candidate possibilities                  |
-| `plan`       | `piper`    | deliberative | `read`    | goal + state + constraints → strategy                                    |
-| `specify`    | `rhea`     | deliberative | `read`    | bounded brief + evidence + constraints → specification                   |
-| `generate`   | `skribble` | operational  | `write`   | specification → materialized artifact                                    |
-| `taskify`    | `tabitha`  | operational  | `read`    | strategy/specification → executable task graph                           |
+| Capability   | Agent      | Family       | Authority | Transformation                                                                                                                |
+| ------------ | ---------- | ------------ | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `analyze`    | `annie`    | epistemic    | `read`    | evidence/material → structured understanding                                                                                  |
+| `critique`   | `carren`   | epistemic    | `read`    | work product + quality criteria → improvement judgment                                                                        |
+| `experiment` | `emma`     | epistemic    | `write`   | bounded question + evidence + authorized interventions → experimental observations, interpretations and remaining uncertainty |
+| `explore`    | `echo`     | epistemic    | `read`    | unknown area → relevant evidence/context                                                                                      |
+| `synthesize` | `synthia`  | epistemic    | `read`    | multiple evidence sets → integrated understanding                                                                             |
+| `verify`     | `vera`     | epistemic    | `inspect` | target + standard → evidence-backed validity verdict                                                                          |
+| `decide`     | `demetri`  | deliberative | `read`    | alternatives + objectives + uncertainty → justified choice + sensitivity                                                      |
+| `ideate`     | `ida`      | deliberative | `read`    | problem + constraints → diverse candidate possibilities                                                                       |
+| `plan`       | `piper`    | deliberative | `read`    | goal + state + constraints → strategy                                                                                         |
+| `specify`    | `rhea`     | deliberative | `read`    | bounded brief + evidence + constraints → specification                                                                        |
+| `generate`   | `skribble` | operational  | `write`   | specification → materialized artifact                                                                                         |
+| `taskify`    | `tabitha`  | operational  | `read`    | strategy/specification → executable task graph                                                                                |
 
 <!-- END GENERATED -->

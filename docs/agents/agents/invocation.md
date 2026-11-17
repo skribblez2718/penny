@@ -41,6 +41,21 @@ immediately reads it back. A successful result is impossible if persistence or r
 text and retained in structured details. Thinking/reasoning and tool-call parts are excluded;
 a final message with no text is canonically empty, never replaced by an earlier turn.
 
+Before catalog workflow and direct workers settle, the shared requested-read guard replays
+paired `artifact_read` calls and validated results from the active Pi session branch. Successful
+text reads create obligations for their requested byte intervals, not every attached artifact.
+A normal final answer with undelivered requested bytes receives exact continuation feedback
+in the same session before capture. Verdict prose does not control the check. Repeated settlement
+without new coverage of the previously missing bytes fails explicitly; activity alone cannot
+renew it. Owner-side checks also refuse incomplete capture if a boundary hook was skipped.
+Cancellation and provider errors are not continued. Observed reader unavailability permits an
+honest incomplete report; malformed arguments or source-embedded markers do not excuse reads.
+
+The guard does not infer needed inputs from prose, open untouched inputs, widen completed
+subranges to EOF, or prove understanding. The full-read task obligation remains broader than
+this mechanical delivery check. Raw branch evidence survives native compaction and reload;
+no separate workflow ledger or change to accepted historical verdicts is introduced.
+
 Process/model completion and exact response delivery are not semantic task acceptance.
 A substantial handoff identifies the assignment, acceptance conditions met and unmet,
 actual outputs/changes and revisions, checks/results, decisions to preserve, and incomplete

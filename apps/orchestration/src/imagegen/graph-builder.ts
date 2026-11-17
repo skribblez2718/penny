@@ -228,7 +228,7 @@ function exactPersistJson(input: {
   ) {
     throw new Error("imagegen prepared artifact conflicts with exact persisted bytes");
   }
-  input.store.select(ref);
+  // Slots and request revisions coexist as exact evidence, not one current kind selection.
   return ref;
 }
 

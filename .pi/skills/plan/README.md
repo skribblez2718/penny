@@ -42,6 +42,6 @@ Before Vera, native host validators recheck exact bytes, schema, coverage and li
 
 `resources/flow.html` is the strict-JSON visual mirror of `PLAN_FLOW`.
 Validate it with `tests/plan-flow.test.ts`, the shared drift test, and
-`bun .pi/extensions/playwright/scripts/validate-flow-html.ts --skill plan`.
+`bun .pi/extensions/browser/scripts/validate-flow-html.ts --skill plan`.
 The diagram documents omitted uniform incomplete/cancelled seams and preserves
 the no-approval/no-execution boundary.

@@ -177,9 +177,9 @@ Live-model configs are permanently routed only through explicit aggregate script
 `apps/orchestration/vitest.child-workflow-model-smoke.config.ts` runs through
 `test:child-workflow-model-smoke:aggregate` and skips unless
 `PENNY_CHILD_WORKFLOW_MODEL_SMOKE=1`. Each variable independently authorizes only its declared,
-bounded cohort; neither is run by offline/default TypeScript gates. Browser-backed Playwright suites
+bounded cohort; neither is run by offline/default TypeScript gates. Browser-backed suites
 and live YouTube transcript checks are also explicitly external: set
-`PENNY_PLAYWRIGHT_BROWSER_TESTS=1` or `PENNY_YOUTUBE_NETWORK_TESTS=1` only when their
+`PENNY_BROWSER_TESTS=1` or `PENNY_YOUTUBE_NETWORK_TESTS=1` only when their
 Chromium/network dependencies are deliberately authorized.
 
 ### External CPU runner enrollment

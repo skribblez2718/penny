@@ -4,7 +4,12 @@
  */
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrchestrationService, initializePennyState, type SkillResult } from "@penny/orchestration";
+import {
+  OrchestrationService,
+  initializePennyState,
+  type SkillResult,
+  assertArtifactReadsComplete,
+} from "@penny/orchestration";
 import { createTestExtensionApi } from "../../../../lib/tests/pi-test-host.js";
 import { isRecord, requireDefined } from "../../../../lib/tests/test-narrowers.js";
 import skillExtension from "../../index.js";
@@ -160,7 +165,8 @@ describe("public registered-skill SDK continuation (compiled owners, offline)", 
       expect(compactions[0]?.fromHook === true).toBe(mode === "penny-threshold");
       if (mode === "penny-threshold") {
         expect(compactions[0]?.summary).toContain("Worker Continuity");
-        expect(first.handoffReads.size).toBe(1);
+        // Both continuity IDs must be complete: compaction interrupted the first read.
+        expect(first.handoffReads.size).toBe(2);
         expect(compactions.at(-1)?.summary).toContain(first.handoffId);
         expect(first.handoffReads.has(first.handoffId)).toBe(true);
         expect(first.restoredOpening).toContain(first.invocation.task);
@@ -173,6 +179,7 @@ describe("public registered-skill SDK continuation (compiled owners, offline)", 
         playbookName: "assess",
       });
       for (const entry of f.observations) {
+        expect(() => assertArtifactReadsComplete(entry.session.sessionManager)).not.toThrow();
         for (const [id, bytes] of entry.handoffReads)
           expect(owner.artifacts.readById(id).toString("utf8")).toBe(bytes);
         expect(entry.shutdown).toBe(1);

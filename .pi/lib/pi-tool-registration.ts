@@ -61,6 +61,14 @@ export type ProjectToolDefinition<
   ): Promise<ProjectToolResult<NoInfer<TDetails>>>;
 };
 
+/** A typed definition consumer, not an ExtensionAPI imitation or a raw Pi registration seam. */
+export interface ProjectToolSink {
+  registerProjectTool<TParams extends TSchema, TDetails = unknown, TState = unknown>(
+    tool: ProjectToolDefinition<TParams, TDetails, TState>
+  ): void;
+}
+export type ProjectToolRegistrationHost = ExtensionAPI | ProjectToolSink;
+
 /**
  * Register a TypeBox-schema-derived Penny tool with Pi.
  *
@@ -68,9 +76,13 @@ export type ProjectToolDefinition<
  * It must not be used to erase parameter, context, or update callback types.
  */
 export function registerTool<TParams extends TSchema, TDetails = unknown, TState = unknown>(
-  pi: ExtensionAPI,
+  pi: ProjectToolRegistrationHost,
   tool: ProjectToolDefinition<TParams, TDetails, TState>
 ): void {
+  if ("registerProjectTool" in pi) {
+    pi.registerProjectTool(tool);
+    return;
+  }
   const state = registrationState(pi);
   const { execute, ...definition } = tool;
   pi.registerTool<TParams, TDetails | undefined, TState>({

@@ -1,4 +1,6 @@
 import http from "node:http";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 
 import { canonicalJson, sha256 } from "../canonical-json.js";
 import type { JsonValue } from "../contracts.js";
@@ -206,6 +208,62 @@ function scalarStrings(value: unknown): ReadonlySet<string> {
   return output;
 }
 
+/**
+ * ComfyUI's /prompt validation refusal (server.py post_prompt / execution.validate_prompt).
+ * Accept only this explicit no-enqueue envelope, never an HTTP status or arbitrary error prose.
+ * Unknown variants remain ambiguous; response text is neither returned nor recorded.
+ */
+const PromptValidationErrorSchema = Type.Object(
+  {
+    type: Type.String({ minLength: 1 }),
+    message: Type.String(),
+    details: Type.String(),
+    extra_info: Type.Record(Type.String(), Type.Unknown()),
+  },
+  { additionalProperties: false }
+);
+const PromptValidationRejectionSchema = Type.Object(
+  {
+    error: Type.Object(
+      {
+        type: Type.Literal("prompt_outputs_failed_validation"),
+        message: Type.String({ minLength: 1 }),
+        details: Type.String(),
+        extra_info: Type.Record(Type.String(), Type.Unknown()),
+      },
+      { additionalProperties: false }
+    ),
+    node_errors: Type.Record(
+      Type.String({ minLength: 1 }),
+      Type.Object(
+        {
+          errors: Type.Array(PromptValidationErrorSchema, { minItems: 1 }),
+          dependent_outputs: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+          class_type: Type.String({ minLength: 1 }),
+        },
+        { additionalProperties: false }
+      ),
+      { minProperties: 1 }
+    ),
+  },
+  { additionalProperties: false }
+);
+
+function isPromptValidationRejection(response: HttpResponseV1): boolean {
+  // This is the documented status for this envelope. Even another status with similar JSON
+  // is not proof of the same pre-enqueue branch.
+  if (response.status !== 400 || response.content_type !== "application/json") return false;
+  try {
+    return Value.Check(
+      PromptValidationRejectionSchema,
+      parseJson(response.bytes, "backend prompt rejection")
+    );
+  } catch (error) {
+    if (error instanceof ComfyClientError) return false;
+    throw error;
+  }
+}
+
 function abortError(): ComfyClientError {
   return new ComfyClientError("BACKEND_CANCELLED", "backend request cancelled", "not_submission");
 }
@@ -312,7 +370,7 @@ export class ComfyHttpClient {
       throw new ComfyClientError(
         "BACKEND_HTTP_STATUS",
         "backend submission returned a non-success status",
-        response.status === 400 || response.status === 422 ? "proven_not_accepted" : "unknown"
+        isPromptValidationRejection(response) ? "proven_not_accepted" : "unknown"
       );
     }
     if (response.content_type !== "application/json") {

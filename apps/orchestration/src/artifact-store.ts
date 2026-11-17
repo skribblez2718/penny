@@ -67,6 +67,24 @@ export interface ArtifactHostStore extends ArtifactReader, ArtifactRevisionLooku
   persist(input: PersistArtifactInput): CurrentArtifactRef;
   select(ref: ArtifactRef): void;
   metadata(ref: ArtifactRef): OutputArtifactMetadata;
+  /** Host-only opt-in; retained markers require re-binding after every store reopen. */
+  writeAdmissionPartition?(): string;
+  /** Read-only correspondence evidence; never adopts or reconstructs a missing guard. */
+  writeAdmissionSnapshot?(
+    legacyKinds?: readonly string[]
+  ): readonly ArtifactWriteAdmissionSnapshot[];
+  requireRunWriteAdmission?(runId: string): void;
+  bindRunWriteAdmission?(
+    runId: string,
+    binding: string,
+    admit: (ref: CurrentArtifactRef) => void
+  ): void;
+}
+
+export interface ArtifactWriteAdmissionSnapshot {
+  readonly run_id: string;
+  readonly marker: CurrentArtifactRef | null;
+  readonly objects: readonly CurrentArtifactRef[];
 }
 
 type CurrentOutputArtifactMetadata = Extract<OutputArtifactMetadata, { schema_version: 2 }>;
@@ -412,6 +430,11 @@ export function previewArtifactRef(input: PersistArtifactInput): CurrentArtifact
 export class ArtifactStore implements Disposable {
   readonly root: string;
   private readonly db: DatabaseSync;
+  private readonly requiredWriteAdmissions = new Set<string>();
+  private readonly writeAdmissions = new Map<
+    string,
+    { binding: string; admit: (ref: CurrentArtifactRef) => void }
+  >();
 
   /** Explicit setup/migration path. Ordinary runtime must use openExisting(). */
   static provision(root: string, options: ArtifactStoreOptions = {}): ArtifactStore {
@@ -480,9 +503,121 @@ export class ArtifactStore implements Disposable {
 
   persist(input: PersistArtifactInput): CurrentArtifactRef {
     const preview = previewArtifactInput(input);
+    const admission = this.writeAdmissions.get(preview.ref.run_id);
+    const marker = this.refFor(
+      preview.ref.run_id,
+      "storage_admission",
+      null,
+      "artifact-write-admission",
+      "artifact-write-admission",
+      1
+    );
+    if (
+      (marker !== null || this.requiredWriteAdmissions.has(preview.ref.run_id)) &&
+      admission === undefined
+    )
+      throw new Error("artifact run requires its retained before-write admission binding");
+    admission?.admit(preview.ref);
     this.writeObject(preview.ref.content_digest, preview.bytes);
     this.insertVerified(preview.ref, preview.metadata, new Date().toISOString());
     return preview.ref;
+  }
+
+  /**
+   * Opt in one run before its first write. With the protected manifest intact, reopening
+   * without the host guard permits reads but refuses writes. This is not an independent
+   * oracle for privileged marker deletion or mismatched restores; those need reconciliation.
+   * No runtime DDL. Admission is durable BEFORE object creation; a failed write may retain a debit.
+   */
+  writeAdmissionPartition(): string {
+    return sha256(this.root);
+  }
+
+  requireRunWriteAdmission(runId: string): void {
+    this.requiredWriteAdmissions.add(runId);
+  }
+
+  writeAdmissionSnapshot(
+    legacyKinds: readonly string[] = []
+  ): readonly ArtifactWriteAdmissionSnapshot[] {
+    const legacyPredicate =
+      legacyKinds.length === 0 ? "0" : `kind IN (${legacyKinds.map(() => "?").join(",")})`;
+    return this.db
+      .prepare(
+        `SELECT DISTINCT run_id FROM artifacts WHERE (${legacyPredicate}) OR (phase = 'storage_admission'
+         AND kind = 'artifact-write-admission' AND operation_id = 'artifact-write-admission'
+         AND branch_key = '' AND version = 1)`
+      )
+      .all(...legacyKinds)
+      .map((row) => {
+        const runId = sqliteText(row, "run_id", "write admission run");
+        const marker = this.refFor(
+          runId,
+          "storage_admission",
+          null,
+          "artifact-write-admission",
+          "artifact-write-admission",
+          1
+        );
+        const objects = this.db
+          .prepare("SELECT artifact_id FROM artifacts WHERE run_id = ?")
+          .all(runId)
+          .map((object) => {
+            const ref = this.refById(sqliteText(object, "artifact_id", "guarded artifact"));
+            if (ref === undefined) throw new Error("guarded artifact disappeared");
+            return ref;
+          });
+        return { run_id: runId, marker, objects };
+      });
+  }
+
+  bindRunWriteAdmission(
+    runId: string,
+    binding: string,
+    admit: (ref: CurrentArtifactRef) => void
+  ): void {
+    const content = canonicalJson({ schema_version: 1, binding });
+    const metadata: CurrentOutputArtifactMetadata = {
+      schema_version: 2,
+      run_id: runId,
+      phase: "storage_admission",
+      branch_id: null,
+      kind: "artifact-write-admission",
+      operation_id: "artifact-write-admission",
+      version: 1,
+      producer: "host:artifact-write-admission",
+      media_type: "application/json",
+      parent_ref: null,
+      upstream_refs: [],
+    };
+    const marker = this.refFor(
+      runId,
+      metadata.phase,
+      null,
+      metadata.kind,
+      metadata.operation_id,
+      1
+    );
+    const prior = this.writeAdmissions.get(runId);
+    if (
+      (prior !== undefined && prior.binding !== binding) ||
+      (marker !== null && this.readById(marker.artifact_id).toString("utf8") !== content)
+    )
+      throw new Error("artifact write admission binding drift");
+    if (
+      marker === null &&
+      this.db.prepare("SELECT 1 FROM artifacts WHERE run_id = ? LIMIT 1").get(runId) !== undefined
+    )
+      throw new Error("retained unguarded artifact run requires explicit storage reconciliation");
+    this.writeAdmissions.set(runId, { binding, admit });
+    try {
+      if (marker === null) this.persist({ metadata, content });
+    } catch (error) {
+      // Do not leave write authority installed after a failed binding.
+      this.writeAdmissions.delete(runId);
+      this.requiredWriteAdmissions.add(runId);
+      throw error;
+    }
   }
 
   /** Indexed direct lookup. No caller, run, consumer, grant, or expiry state participates. */
@@ -986,7 +1121,8 @@ export class ArtifactStore implements Disposable {
           artifact_id, run_id, phase, branch_key, kind, operation_id, version,
           producer, content_digest, byte_length, store_ref, metadata_json,
           ref_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT DO NOTHING`
       )
       .run(
         ref.artifact_id,
@@ -1004,6 +1140,18 @@ export class ArtifactStore implements Disposable {
         refJson,
         createdAt
       );
+    // Another process may have inserted between lookup and INSERT. Adopt only the
+    // exact ref AND metadata; a uniqueness conflict is not evidence of identity.
+    const stored = this.refById(ref.artifact_id);
+    if (
+      stored === undefined ||
+      canonicalJson(stored) !== refJson ||
+      canonicalJson(this.metadata(stored)) !== metadataJson
+    )
+      throw new Error(
+        `artifact operation '${metadata.operation_id}' version ${metadata.version} diverged`
+      );
+    this.readObject(stored);
   }
 
   private readObject(ref: CurrentArtifactRef): Buffer {

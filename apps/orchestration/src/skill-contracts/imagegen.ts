@@ -1451,15 +1451,38 @@ export function validateImagegenReviewSet(input: {
   ] as const) {
     const findingIds = report.findings.map((finding) => finding.finding_id);
     assertUnique(findingIds, `${label} finding IDs`);
-    const known = new Set(findingIds);
-    for (const candidate of report.candidates) {
-      if (candidate.finding_ids.some((findingId) => !known.has(findingId))) {
-        throw new SkillSchemaValidationError(`${label} candidate findings`, [
-          "candidate cites an unknown finding",
+    const findingsById = new Map(report.findings.map((finding) => [finding.finding_id, finding]));
+    for (const finding of report.findings) {
+      const owner = report.candidates.find(
+        ({ candidate }) =>
+          candidate.slot === finding.slot && candidate.revision === finding.revision
+      );
+      if (owner === undefined || !owner.finding_ids.includes(finding.finding_id)) {
+        throw new SkillSchemaValidationError(`${label} finding ownership`, [
+          "every finding must be linked by its exact current slot and revision",
         ]);
       }
-      const blocking = candidate.finding_ids.some((findingId) =>
-        report.findings.some((finding) => finding.finding_id === findingId && finding.blocking)
+    }
+    for (const candidate of report.candidates) {
+      assertUnique(candidate.finding_ids, `${label} candidate finding IDs`);
+      for (const findingId of candidate.finding_ids) {
+        const finding = findingsById.get(findingId);
+        if (
+          finding === undefined ||
+          finding.slot !== candidate.candidate.slot ||
+          finding.revision !== candidate.candidate.revision
+        ) {
+          throw new SkillSchemaValidationError(`${label} candidate findings`, [
+            "candidate must cite only findings owned by its exact current slot and revision",
+          ]);
+        }
+      }
+      // Approval is constrained by all owned findings, never just a model-selected subset.
+      const blocking = report.findings.some(
+        (finding) =>
+          finding.slot === candidate.candidate.slot &&
+          finding.revision === candidate.candidate.revision &&
+          finding.blocking
       );
       if (candidate.approved === blocking) {
         throw new SkillSchemaValidationError(`${label} candidate approval`, [

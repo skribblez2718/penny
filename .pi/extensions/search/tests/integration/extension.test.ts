@@ -105,7 +105,7 @@ describe("search extension integration", () => {
   it("registers web_search and web_fetch with fallback guidance", () => {
     expect([...tools.keys()].sort()).toEqual(["web_fetch", "web_search"]);
     expect(getTool("web_fetch").description).toMatch(/api\.github\.com/);
-    expect(getTool("web_fetch").description).toMatch(/playwright_navigate/);
+    expect(getTool("web_fetch").description).toMatch(/browser_navigate/);
   });
 
   it("web_search returns success:false with guidance when OLLAMA_API_KEY is missing", async () => {
@@ -443,7 +443,7 @@ describe("search extension integration", () => {
 
   it("web_fetch reports generic provider failures against the requested URL", async () => {
     process.env.OLLAMA_API_KEY = "integration-key";
-    activeTools = ["playwright_navigate"];
+    activeTools = ["browser_navigate"];
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => jsonResponse({ error: "page unsupported" }, 404))
@@ -462,7 +462,7 @@ describe("search extension integration", () => {
     expect(payload.failure_scope).toBe("target_fetch");
     expect(payload.provider_status).toBe(404);
     expect(payload.diagnostic).toMatch(/not proof of the destination/);
-    expect(retry.tool).toBe("playwright_navigate");
+    expect(retry.tool).toBe("browser_navigate");
     expect(retry.available).toBe(true);
     expect(retryArguments.url).toBe("https://example.com/page");
   });
@@ -565,9 +565,9 @@ describe("search extension integration", () => {
     expect(retry.available).toBe(false);
   });
 
-  it("web_fetch reports a failed GitHub API attempt before recommending Playwright", async () => {
+  it("web_fetch reports a failed GitHub API attempt before recommending Browser", async () => {
     process.env.OLLAMA_API_KEY = "integration-key";
-    activeTools = ["playwright_navigate"];
+    activeTools = ["browser_navigate"];
     const fetchMock = vi.fn(async (_input: string) =>
       jsonResponse({ error: "page unsupported" }, 404)
     );
@@ -586,7 +586,7 @@ describe("search extension integration", () => {
     expect(fallback.kind).toBe("repository");
     expect(fallback.url).toBe("https://api.github.com/repos/owner/repo");
     expect(fallback.error).toMatch(/Unable to fetch the requested URL/);
-    expect(retry.tool).toBe("playwright_navigate");
+    expect(retry.tool).toBe("browser_navigate");
     expect(retry.available).toBe(true);
     const providerCalls = fetchMock.mock.calls.filter(
       ([input]) => input === "https://ollama.com/api/web_fetch"
@@ -596,7 +596,7 @@ describe("search extension integration", () => {
 
   it("web_fetch does not retry a caller cancellation", async () => {
     process.env.OLLAMA_API_KEY = "integration-key";
-    activeTools = ["playwright_navigate"];
+    activeTools = ["browser_navigate"];
     const controller = new AbortController();
     controller.abort();
     vi.stubGlobal(
@@ -623,7 +623,7 @@ describe("search extension integration", () => {
 
   it("web_fetch does not dispatch a GitHub fallback after caller cancellation", async () => {
     process.env.OLLAMA_API_KEY = "integration-key";
-    activeTools = ["playwright_navigate"];
+    activeTools = ["browser_navigate"];
     const controller = new AbortController();
     const fetchMock = vi.fn(async (_input: string) => {
       controller.abort();
@@ -645,9 +645,9 @@ describe("search extension integration", () => {
     expect(providerCalls).toHaveLength(1);
   });
 
-  it("web_fetch does not recommend Playwright after cancellation during a failed fallback", async () => {
+  it("web_fetch does not recommend Browser after cancellation during a failed fallback", async () => {
     process.env.OLLAMA_API_KEY = "integration-key";
-    activeTools = ["playwright_navigate"];
+    activeTools = ["browser_navigate"];
     const controller = new AbortController();
     let attempt = 0;
     vi.stubGlobal(
@@ -671,9 +671,9 @@ describe("search extension integration", () => {
     expect(payload).not.toHaveProperty("retry_with");
   });
 
-  it("web_fetch does not retry a 451 response through GitHub or Playwright", async () => {
+  it("web_fetch does not retry a 451 response through GitHub or Browser", async () => {
     process.env.OLLAMA_API_KEY = "integration-key";
-    activeTools = ["playwright_navigate"];
+    activeTools = ["browser_navigate"];
     const fetchMock = vi.fn(async (_input: string) => jsonResponse({}, 451));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -691,9 +691,9 @@ describe("search extension integration", () => {
     expect(providerCalls).toHaveLength(1);
   });
 
-  it("web_fetch suppresses Playwright when the GitHub fallback returns 451", async () => {
+  it("web_fetch suppresses Browser when the GitHub fallback returns 451", async () => {
     process.env.OLLAMA_API_KEY = "integration-key";
-    activeTools = ["playwright_navigate"];
+    activeTools = ["browser_navigate"];
     let attempt = 0;
     vi.stubGlobal(
       "fetch",

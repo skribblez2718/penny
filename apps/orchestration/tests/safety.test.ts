@@ -728,7 +728,7 @@ describe("dispatch and worker isolation", () => {
     const paths = loader.getExtensions().extensions.map((extension) => extension.resolvedPath);
     expect(paths.some((extensionPath) => extensionPath.includes("/memory/"))).toBe(true);
     expect(paths.some((extensionPath) => extensionPath.includes("/artifacts/"))).toBe(true);
-    expect(paths.some((extensionPath) => extensionPath.includes("/playwright/"))).toBe(true);
+    expect(paths.some((extensionPath) => extensionPath.includes("/browser/"))).toBe(true);
   });
 
   it("loads an owner-supplied extension factory (the seam is extension-agnostic)", async () => {

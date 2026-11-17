@@ -14,6 +14,10 @@ import { registerTool } from "../../lib/pi-tool-registration.js";
  */
 
 import { randomUUID } from "node:crypto";
+import {
+  requestBrowserDispatcher,
+  type BrowserDispatcher,
+} from "@penny/orchestration/browser-dispatcher";
 import * as os from "node:os";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { StringEnum } from "@earendil-works/pi-ai";
@@ -255,7 +259,8 @@ async function runSingleAgentLocal(
   progressEmitter?: ProgressEmitter,
   modelOverride?: string,
   ownerEnvironment?: NodeJS.ProcessEnv,
-  lifecycleScope?: ChildLifecycleScope
+  lifecycleScope?: ChildLifecycleScope,
+  browserDispatcher?: BrowserDispatcher
 ): Promise<SingleResult> {
   // Adapt OnUpdateCallback from AgentToolResult<SubagentDetails> to the shared
   // agent-runner's simpler update callback signature
@@ -282,7 +287,8 @@ async function runSingleAgentLocal(
     progressEmitter,
     modelOverride,
     ownerEnvironment,
-    lifecycleScope
+    lifecycleScope,
+    browserDispatcher
   );
 }
 
@@ -502,10 +508,12 @@ export default function (pi: ExtensionAPI) {
   }): Promise<void> => {
     for (const result of options.results) {
       sealWorkerTerminalOutcome(result);
-      const preSpawnFailure =
-        result.processState === "setup_failed" && result.messages.length === 0;
-      result.outputArtifactRequired = !preSpawnFailure;
-      result.outputArtifactState = preSpawnFailure ? undefined : "pending";
+      const preSpawnWithoutOutput =
+        (result.processState === "setup_failed" ||
+          result.processState === "cancelled_before_spawn") &&
+        result.messages.length === 0;
+      result.outputArtifactRequired = !preSpawnWithoutOutput;
+      result.outputArtifactState = preSpawnWithoutOutput ? undefined : "pending";
     }
 
     for (let index = 0; index < options.results.length; index += 1) {
@@ -604,6 +612,7 @@ export default function (pi: ExtensionAPI) {
       };
       const discovery = discoverAgents(ctx.cwd, agentScope);
       const agents = discovery.agents;
+      const browserDispatcher = requestBrowserDispatcher(pi.events, ctx.sessionManager);
       const confirmProjectAgents = params.confirmProjectAgents ?? true;
 
       const hasChain = (params.chain?.length ?? 0) > 0;
@@ -800,15 +809,18 @@ export default function (pi: ExtensionAPI) {
             undefined,
             step.model,
             ownerEnvironment,
-            childLifecycleScope
+            childLifecycleScope,
+            browserDispatcher
           );
           sealWorkerTerminalOutcome(result);
           const exactOutput = getFinalOutput(result.messages);
-          const preSpawnFailure =
-            result.processState === "setup_failed" && result.messages.length === 0;
-          result.outputArtifactRequired = !preSpawnFailure;
-          result.outputArtifactState = preSpawnFailure ? undefined : "pending";
-          if (!preSpawnFailure) {
+          const preSpawnWithoutOutput =
+            (result.processState === "setup_failed" ||
+              result.processState === "cancelled_before_spawn") &&
+            result.messages.length === 0;
+          result.outputArtifactRequired = !preSpawnWithoutOutput;
+          result.outputArtifactState = preSpawnWithoutOutput ? undefined : "pending";
+          if (!preSpawnWithoutOutput) {
             try {
               const persisted = await persistDirectChainOutput({
                 metadata: outputMetadata,
@@ -990,7 +1002,8 @@ export default function (pi: ExtensionAPI) {
               undefined,
               t.model,
               ownerEnvironment,
-              childLifecycleScope
+              childLifecycleScope,
+              browserDispatcher
             );
             result.outputArtifactRequired = true;
             result.outputArtifactState = "pending";
@@ -1070,7 +1083,8 @@ export default function (pi: ExtensionAPI) {
           undefined,
           params.model,
           ownerEnvironment,
-          childLifecycleScope
+          childLifecycleScope,
+          browserDispatcher
         );
         // Persist successful and failed partial output alike. Persistence is a
         // separate delivery dimension and cannot rewrite terminal worker truth.

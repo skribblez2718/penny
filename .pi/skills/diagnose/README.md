@@ -31,6 +31,6 @@ See `resources/reference.md` for the wire contract and `resources/flow.html` for
 
 `resources/flow.html` is the strict-JSON visual mirror of `DIAGNOSE_FLOW`.
 Validate it with `tests/diagnose-flow.test.ts`, the shared drift test, and
-`bun .pi/extensions/playwright/scripts/validate-flow-html.ts --skill diagnose`.
+`bun .pi/extensions/browser/scripts/validate-flow-html.ts --skill diagnose`.
 Its notes document omitted uniform negative seams and out-of-band faults without
 adding Carren, test-execution, or remediation routes.

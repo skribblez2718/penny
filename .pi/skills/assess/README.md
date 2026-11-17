@@ -43,6 +43,6 @@ See `resources/reference.md` for the wire contract and `resources/flow.html` for
 
 `resources/flow.html` is the strict-JSON visual mirror of `ASSESS_FLOW`.
 Validate it with `tests/assess-flow.test.ts`, the shared drift test, and
-`bun .pi/extensions/playwright/scripts/validate-flow-html.ts --skill assess`.
+`bun .pi/extensions/browser/scripts/validate-flow-html.ts --skill assess`.
 It preserves Carren's authorship and Vera's verification roles while documenting
 uniform omitted negative seams and out-of-band errors.

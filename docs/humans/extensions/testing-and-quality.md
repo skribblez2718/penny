@@ -98,8 +98,8 @@ explicitly with `PENNY_CHILD_WORKFLOW_MODEL_SMOKE_MODEL`.
 Each variable opts into only its predeclared bounded cohort and requires separate authorization
 because it can contact a model and incur cost. Default local and offline gates do not silently set
 either variable. A skipped live cohort is reported as skipped, never counted as an executed
-live-model pass. Browser-backed Playwright suites and live YouTube transcript checks are separate
-external gates: set `PENNY_PLAYWRIGHT_BROWSER_TESTS=1` or `PENNY_YOUTUBE_NETWORK_TESTS=1` only when
+live-model pass. Browser-backed suites and live YouTube transcript checks are separate
+external gates: set `PENNY_BROWSER_TESTS=1` or `PENNY_YOUTUBE_NETWORK_TESTS=1` only when
 Chromium or network access is deliberately authorized.
 
 ## Assertions and partial hosts in tests

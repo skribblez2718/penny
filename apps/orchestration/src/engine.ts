@@ -1084,25 +1084,11 @@ export class OrchestrationEngine {
         return this.recover(request.identity, dispatch);
       case "respond":
         return this.respondUserGate(request);
-      case "cancel": {
-        const context = this.checkpointer.loadRun(request.identity);
-        const bindingRefusal = this.registrationBindingRefusal(context);
-        if (bindingRefusal !== undefined) return bindingRefusal;
-        if (context.terminalDirective !== null) {
-          return this.currentDirective(context);
-        }
-        const reason = request.reason ?? "cancelled by caller";
-        this.liveness.cancelOpenWorkers(context.identity.run_id);
-        const candidate = this.playbook.cancel(context, reason);
-        const snapshot = this.liveness.snapshot(context.identity.run_id);
-        const next = this.attachLiveness(context, candidate, snapshot);
-        this.checkpointer.saveRun(context, "run_cancelled", {
-          ...metadata(request.identity),
-          reason_sha256: sha256(reason),
-          liveness: snapshot,
-        });
-        return next;
-      }
+      case "cancel":
+        return this.cancelWorkerExecution(
+          request.identity,
+          request.reason ?? "cancelled by caller"
+        );
     }
   }
 
@@ -3246,12 +3232,70 @@ export class OrchestrationEngine {
     return artifact;
   }
 
-  exhaust(identity: RunIdentity, reason: LivenessTerminalReason): Directive {
+  /** Host execution-owner diagnostics enter only here, never through model/request metadata. */
+  cancelWorkerExecution(
+    identity: RunIdentity,
+    reason: string,
+    cleanup: readonly import("./browser-dispatcher.js").BrowserCleanupObservation[] = []
+  ): Directive {
     const context = this.checkpointer.loadRun(identity);
     const bindingRefusal = this.registrationBindingRefusal(context);
     if (bindingRefusal !== undefined) return bindingRefusal;
     if (context.terminalDirective !== null) return this.currentDirective(context);
-    const next = this.livenessTerminal(context, reason);
+    this.liveness.cancelOpenWorkers(identity.run_id);
+    const candidate = this.playbook.cancel(context, reason);
+    const snapshot = this.liveness.snapshot(identity.run_id);
+    const next = this.attachBrowserCleanup(
+      context,
+      this.attachLiveness(context, candidate, snapshot),
+      cleanup
+    );
+    this.checkpointer.saveRun(context, "run_cancelled", {
+      ...metadata(identity),
+      reason_sha256: sha256(reason),
+      liveness: snapshot,
+    });
+    return next;
+  }
+
+  private attachBrowserCleanup(
+    context: RunContext,
+    candidate: Directive,
+    cleanup: readonly import("./browser-dispatcher.js").BrowserCleanupObservation[]
+  ): Directive {
+    if (cleanup.length === 0 || !("result" in candidate)) return candidate;
+    const next = directive({
+      ...candidate,
+      result: { ...candidate.result, browser_cleanup: cleanup.map((entry) => ({ ...entry })) },
+      unresolved: [
+        ...candidate.unresolved,
+        ...cleanup
+          .filter((entry) => entry.status === "unresolved")
+          .map(
+            (entry) =>
+              `browser cleanup-unresolved [${entry.worker_id}] (${entry.reason}); exact lease retained by execution owner; no automatic replay`
+          ),
+      ],
+    });
+    context.pendingDirective = next;
+    context.terminalDirective = next;
+    return next;
+  }
+
+  exhaust(
+    identity: RunIdentity,
+    reason: LivenessTerminalReason,
+    cleanup: readonly import("./browser-dispatcher.js").BrowserCleanupObservation[] = []
+  ): Directive {
+    const context = this.checkpointer.loadRun(identity);
+    const bindingRefusal = this.registrationBindingRefusal(context);
+    if (bindingRefusal !== undefined) return bindingRefusal;
+    if (context.terminalDirective !== null) return this.currentDirective(context);
+    const next = this.attachBrowserCleanup(
+      context,
+      this.livenessTerminal(context, reason),
+      cleanup
+    );
     const snapshot = this.snapshotWithReason(context.identity.run_id, reason);
     this.checkpointer.saveRun(context, "liveness_terminal", {
       ...metadata(context.identity),

@@ -1,6 +1,12 @@
+import {
+  VoicePrivateRecoveryCommandSchema,
+  VoicePrivateRecoveryReplySchema,
+  type WorkbenchRecoveryCommand,
+} from "./voice-workbench-recovery-wire.js";
+import { WorkbenchCommandSchema, WorkbenchReplySchema } from "./voice-workbench-contracts.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { Type, type Static } from "typebox";
+import { Type, type Static, type TSchema } from "typebox";
 import { canonicalJson } from "../canonical-json.js";
 import { Sha256Schema, OpaqueIdSchema, validateSkillSchema } from "../skill-contracts/common.js";
 import { ManagedWorkerPinSchema } from "../host-operations/native-capacity-contracts.js";
@@ -53,6 +59,16 @@ const Hello = Type.Object(
 );
 export const VoicePrivateCommandSchema = Type.Union([
   Type.Object(
+    {
+      op: Type.Literal("workbench"),
+      request: Type.Object(
+        { schema_version: Type.Literal(1), command: WorkbenchCommandSchema },
+        closed
+      ),
+    },
+    closed
+  ),
+  Type.Object(
     { op: Type.Literal("acquire"), owner_id: OpaqueIdSchema, backend_binding_id: OpaqueIdSchema },
     closed
   ),
@@ -90,6 +106,15 @@ export const VoicePrivateCommandSchema = Type.Union([
 ]);
 export type VoicePrivateCommand = Static<typeof VoicePrivateCommandSchema>;
 const Reply = Type.Union([
+  Type.Object(
+    {
+      schema_version: Type.Literal(1),
+      kind: Type.Literal("workbench"),
+      seq: count,
+      value: WorkbenchReplySchema,
+    },
+    closed
+  ),
   Type.Object(
     {
       schema_version: Type.Literal(1),
@@ -217,7 +242,8 @@ export class VoicePeer {
             parseVoiceWireJson(this.#buffer.subarray(0, index)),
             "voice peer packet"
           );
-          this.#buffer = this.#buffer.subarray(index + 1);
+          // Do not keep a backing buffer containing a consumed private credential frame.
+          this.#buffer = Buffer.from(this.#buffer.subarray(index + 1));
           const frame = Buffer.from(packet.frame, "base64");
           if (
             frame.toString("base64") !== packet.frame ||
@@ -310,11 +336,16 @@ export class VoicePrivateClient {
       throw error;
     }
   }
-  command(command: VoicePrivateCommand, timeout_ms = 10000) {
+  private exchange<C extends TSchema, R extends TSchema>(
+    command: Static<C>,
+    commandSchema: C,
+    replySchema: R,
+    timeout_ms: number
+  ): Promise<Static<R>> {
     if (!Number.isSafeInteger(timeout_ms) || timeout_ms < 1 || timeout_ms > 1800000)
       throw new Error("voice private command timeout bound");
     const run = async () => {
-      validateSkillSchema(VoicePrivateCommandSchema, command, "voice private command");
+      validateSkillSchema(commandSchema, command, "voice private command");
       observeNativeProcess(this.peer.binding.worker.process, nativeFileSha256);
       const seq = ++this.#seq;
       this.peer.send({
@@ -325,18 +356,56 @@ export class VoicePrivateClient {
         command,
       });
       const reply = validateSkillSchema(
-        Reply,
+        replySchema,
         parseVoiceWireJson(await this.peer.next(timeout_ms)),
         "voice private reply"
       );
-      if (reply.seq !== seq || (reply.kind === "ack" && reply.op !== command.op))
+      const header = validateSkillSchema(
+        Type.Object({
+          seq: count,
+          kind: Type.String(),
+          op: Type.Optional(Type.String()),
+          code: Type.Optional(Type.String()),
+        }),
+        reply,
+        "voice private reply header"
+      );
+      const requestHeader = validateSkillSchema(
+        Type.Object({ op: Type.String() }),
+        command,
+        "voice private request header"
+      );
+      if (header.seq !== seq || (header.kind === "ack" && header.op !== requestHeader.op))
         throw new Error("voice private sequence/op mismatch");
-      if (reply.kind === "error") throw new Error(`voice private command refused: ${reply.code}`);
+      if (header.kind === "error") throw new Error(`voice private command refused: ${header.code}`);
       return reply;
     };
     const result = this.#tail.then(run);
-    this.#tail = result.catch(() => undefined);
+    this.#tail = result.then(
+      () => undefined,
+      () => undefined
+    );
     return result;
+  }
+  async command(command: VoicePrivateCommand, timeout_ms = 10000) {
+    // Verify sequence in the serialized exchange, not after a later command can increment it.
+    return this.exchange(command, VoicePrivateCommandSchema, Reply, timeout_ms);
+  }
+  /** Separate credential-bearing maintenance surface. Never an ordinary command/result. */
+  async workbenchRecovery(command: WorkbenchRecoveryCommand, timeout_ms = 10000) {
+    try {
+      const reply = await this.exchange(
+        { op: "workbench", request: { schema_version: 1, command } },
+        VoicePrivateRecoveryCommandSchema,
+        VoicePrivateRecoveryReplySchema,
+        timeout_ms
+      );
+      if (reply.kind !== "workbench") throw new Error("recovery refused");
+      return reply.value;
+    } catch {
+      // Never retain/reflect validator, transport or provider errors containing bearer data.
+      throw new Error("voice private recovery unavailable; outcome may be committed");
+    }
   }
   async snapshot() {
     const reply = await this.command({ op: "snapshot" });

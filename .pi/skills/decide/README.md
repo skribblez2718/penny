@@ -40,6 +40,6 @@ Before Vera, native host validators recheck exact bytes, schema, coverage and li
 
 `resources/flow.html` is the strict-JSON visual mirror of `DECIDE_FLOW`.
 It is checked by `tests/decide-flow.test.ts`, the shared drift test, and
-`bun .pi/extensions/playwright/scripts/validate-flow-html.ts --skill decide`.
+`bun .pi/extensions/browser/scripts/validate-flow-html.ts --skill decide`.
 Uniform incomplete/cancelled seams and out-of-band engine errors are documented,
 not invented as descriptor edges.

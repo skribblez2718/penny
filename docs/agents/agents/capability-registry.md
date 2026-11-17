@@ -32,7 +32,7 @@ accepts: evidence, artifact, material
 produces: findings, explanatory_model
 authority: read # read | inspect | write
 tool_profiles: filesystem.observe, shell.unbounded, web.search, browser.observe, artifact
-side_effects: none # none | artifacts
+side_effects: none # none | artifacts | external
 gathers: limited # no | limited | yes
 evaluates: yes # no | yes | quality | validity | integrative | self_check | limited
 selects: no # no | yes | strategy_only
@@ -41,6 +41,15 @@ writes: no # no | yes
 requires_standard: no # no | yes | criteria | spec
 neighbors: critique, explore, synthesize
 ```
+
+### `side_effects` — consequence class, not a grant
+
+`none` describes a role that does not authorize mutation; `artifacts` allows production of
+assigned work products; `external` allows assigned experimental interventions beyond artifact
+production, including changes to target state. These describe the role's allowed consequence
+class **within existing task authorization**, not independent grants or containment. They do
+not change tool activation, enforce effects, or waive approval requirements. Even a `none`
+role may hold tools capable of mutation; actual controls and authorized use remain separate.
 
 ### `neighbors` — semantic coordinates, not exhaustive exclusion
 
@@ -69,19 +78,20 @@ routing quality.
 
 <!-- BEGIN GENERATED: roster -->
 
-| Capability   | Agent      | Family       | Authority | Transformation                                                           |
-| ------------ | ---------- | ------------ | --------- | ------------------------------------------------------------------------ |
-| `analyze`    | `annie`    | epistemic    | `read`    | evidence/material → structured understanding                             |
-| `critique`   | `carren`   | epistemic    | `read`    | work product + quality criteria → improvement judgment                   |
-| `explore`    | `echo`     | epistemic    | `read`    | unknown area → relevant evidence/context                                 |
-| `synthesize` | `synthia`  | epistemic    | `read`    | multiple evidence sets → integrated understanding                        |
-| `verify`     | `vera`     | epistemic    | `inspect` | target + standard → evidence-backed validity verdict                     |
-| `decide`     | `demetri`  | deliberative | `read`    | alternatives + objectives + uncertainty → justified choice + sensitivity |
-| `ideate`     | `ida`      | deliberative | `read`    | problem + constraints → diverse candidate possibilities                  |
-| `plan`       | `piper`    | deliberative | `read`    | goal + state + constraints → strategy                                    |
-| `specify`    | `rhea`     | deliberative | `read`    | bounded brief + evidence + constraints → specification                   |
-| `generate`   | `skribble` | operational  | `write`   | specification → materialized artifact                                    |
-| `taskify`    | `tabitha`  | operational  | `read`    | strategy/specification → executable task graph                           |
+| Capability   | Agent      | Family       | Authority | Transformation                                                                                                                |
+| ------------ | ---------- | ------------ | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `analyze`    | `annie`    | epistemic    | `read`    | evidence/material → structured understanding                                                                                  |
+| `critique`   | `carren`   | epistemic    | `read`    | work product + quality criteria → improvement judgment                                                                        |
+| `experiment` | `emma`     | epistemic    | `write`   | bounded question + evidence + authorized interventions → experimental observations, interpretations and remaining uncertainty |
+| `explore`    | `echo`     | epistemic    | `read`    | unknown area → relevant evidence/context                                                                                      |
+| `synthesize` | `synthia`  | epistemic    | `read`    | multiple evidence sets → integrated understanding                                                                             |
+| `verify`     | `vera`     | epistemic    | `inspect` | target + standard → evidence-backed validity verdict                                                                          |
+| `decide`     | `demetri`  | deliberative | `read`    | alternatives + objectives + uncertainty → justified choice + sensitivity                                                      |
+| `ideate`     | `ida`      | deliberative | `read`    | problem + constraints → diverse candidate possibilities                                                                       |
+| `plan`       | `piper`    | deliberative | `read`    | goal + state + constraints → strategy                                                                                         |
+| `specify`    | `rhea`     | deliberative | `read`    | bounded brief + evidence + constraints → specification                                                                        |
+| `generate`   | `skribble` | operational  | `write`   | specification → materialized artifact                                                                                         |
+| `taskify`    | `tabitha`  | operational  | `read`    | strategy/specification → executable task graph                                                                                |
 
 <!-- END GENERATED -->
 
@@ -93,7 +103,7 @@ all valid without passing through an intermediate family.
 
 <!-- BEGIN GENERATED: families -->
 
-- **Epistemic** — transform information into knowledge or judgment: `analyze`, `critique`, `explore`, `synthesize`, `verify`
+- **Epistemic** — transform information into knowledge or judgment: `analyze`, `critique`, `experiment`, `explore`, `synthesize`, `verify`
 - **Deliberative** — determine what should be defined or happen: `decide`, `ideate`, `plan`, `specify`
 - **Operational** — convert intent into externalizable work: `generate`, `taskify`
 
@@ -110,6 +120,7 @@ Use these coordinates to distinguish capability from domain: `secure-code-review
 | ------------ | ------- | ----------- | ------------- | ------------ | ------- | -------------- |
 | `analyze`    | limited | **yes**     | —             | —            | —       | —              |
 | `critique`   | —       | quality     | —             | —            | —       | criteria       |
+| `experiment` | **yes** | **yes**     | —             | —            | **yes** | —              |
 | `explore`    | **yes** | —           | —             | —            | —       | —              |
 | `synthesize` | —       | integrative | —             | —            | —       | —              |
 | `verify`     | —       | validity    | —             | —            | —       | **yes**        |
@@ -126,19 +137,20 @@ Use these coordinates to distinguish capability from domain: `secure-code-review
 
 <!-- BEGIN GENERATED: transformations -->
 
-| Capability   | Accepts                                         | Produces                                            | Nearest confusable                  |
-| ------------ | ----------------------------------------------- | --------------------------------------------------- | ----------------------------------- |
-| `analyze`    | evidence, artifact, material                    | findings, explanatory_model                         | `critique`, `explore`, `synthesize` |
-| `critique`   | artifact, criteria                              | quality_judgment, improvements                      | `verify`, `analyze`                 |
-| `explore`    | question, scope, sources                        | evidence, citations, context                        | `analyze`, `synthesize`             |
-| `synthesize` | evidence, findings                              | integrated_understanding                            | `generate`, `analyze`               |
-| `verify`     | target, standard                                | verdict, evidence                                   | `critique`                          |
-| `decide`     | alternatives, constraints, objectives, evidence | selection, ranking, rationale, decision_sensitivity | `analyze`, `plan`, `critique`       |
-| `ideate`     | problem, constraints, evidence                  | candidates, hypotheses, options                     | `decide`, `generate`, `analyze`     |
-| `plan`       | goal, current_state, constraints                | strategy                                            | `taskify`, `analyze`                |
-| `specify`    | brief, evidence, constraints                    | specification                                       | `plan`, `generate`, `taskify`       |
-| `generate`   | specification                                   | artifact                                            | `synthesize`, `taskify`             |
-| `taskify`    | strategy, specification                         | task_graph                                          | `plan`, `generate`                  |
+| Capability   | Accepts                                              | Produces                                             | Nearest confusable                  |
+| ------------ | ---------------------------------------------------- | ---------------------------------------------------- | ----------------------------------- |
+| `analyze`    | evidence, artifact, material                         | findings, explanatory_model                          | `critique`, `explore`, `synthesize` |
+| `critique`   | artifact, criteria                                   | quality_judgment, improvements                       | `verify`, `analyze`                 |
+| `experiment` | bounded_question, evidence, authorized_interventions | observations, interpretations, remaining_uncertainty | `explore`, `generate`, `verify`     |
+| `explore`    | question, scope, sources                             | evidence, citations, context                         | `analyze`, `synthesize`             |
+| `synthesize` | evidence, findings                                   | integrated_understanding                             | `generate`, `analyze`               |
+| `verify`     | target, standard                                     | verdict, evidence                                    | `critique`                          |
+| `decide`     | alternatives, constraints, objectives, evidence      | selection, ranking, rationale, decision_sensitivity  | `analyze`, `plan`, `critique`       |
+| `ideate`     | problem, constraints, evidence                       | candidates, hypotheses, options                      | `decide`, `generate`, `analyze`     |
+| `plan`       | goal, current_state, constraints                     | strategy                                             | `taskify`, `analyze`                |
+| `specify`    | brief, evidence, constraints                         | specification                                        | `plan`, `generate`, `taskify`       |
+| `generate`   | specification                                        | artifact                                             | `synthesize`, `taskify`             |
+| `taskify`    | strategy, specification                              | task_graph                                           | `plan`, `generate`                  |
 
 <!-- END GENERATED -->
 
@@ -165,6 +177,45 @@ The governing question:
 > important?**
 
 If yes, Domain Guidance is leaking into the Role Definition.
+
+### Emma (`experiment`) admission
+
+1. **Stable transformation** — bounded question + evidence + authorized interventions →
+   experimental observations, interpretations and remaining uncertainty. The objective is
+   discriminating evidence, not completion of arbitrary actions.
+2. **Cross-domain validity** — illustrative applications, not executed performance claims:
+   compare software behavior under a controlled input change; compare physical materials
+   under an authorized treatment; compare agricultural responses across authorized growing
+   conditions. Each needs actual observations, relevant comparisons/confounders, bounded
+   inference and residual-effect accounting. Domain Guidance supplies methods and safety
+   criteria; catalog admission supplies neither equipment nor permission.
+3. **Independent evaluability** — inspect whether actions stayed within the assigned question
+   and authority, observations have exact evidence, comparisons support the interpretation,
+   and failures, contradictions, uncertainty and remaining effects are reported. This can be
+   judged without accepting an entire workflow or measuring live model efficacy.
+4. **Distinct contract** — the three nearest neighbours are Echo (`explore`), Skribble
+   (`generate`) and Vera (`verify`). Echo passively discovers evidence under a read-only
+   contract; authoring trials and deliberately changing targets would violate it. Skribble
+   materializes specifications and checks its output, not application effects to answer a
+   question. Vera judges a target against a standard; an experimental question may have no
+   standard or decisive verdict. Absorbing experimentation would blur those objectives and
+   their consequence boundaries. Emma has static `write` authority and `external` effects
+   because experiments may create test code and alter authorized target state.
+5. **No workflow identity** — one fresh invocation owns one question and may adapt its
+   experiment. No fixed role sequence, scripts, tool choreography, workflow acceptance or
+   new skill is prescribed. Ordinary direct invocation and registered catalog phases use
+   the existing binding runtime rule; this admission changes no runtime gate.
+6. **No domain identity** — the role embeds no application, target, domain method or
+   task-specific model choice. Replacing subject matter leaves its invariants unchanged.
+
+The minimal maximum is `filesystem.write` for necessary test code and observations,
+`shell.unbounded` for authorized local trials, `browser.evaluate` for page-scoped experiments,
+and `artifact` for exact evidence inputs. Search and advisory memory are omitted: supplied
+evidence and existing filesystem/browser access suffice for this role's core contract.
+Document generation, transcripts and domain brokers are not part of that contract. Tracing
+stays on the unassigned execute rung; page evaluation alone earns the new increment.
+These are available interfaces, not permission or isolation guarantees. See
+[the page-evaluation boundary](tool-profiles.md#why-browserevaluate-is-separate-from-browserexecute).
 
 ### Rejected by this test
 

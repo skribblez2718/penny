@@ -38,6 +38,7 @@ import {
 } from "../skill-contracts/imagegen.js";
 import type { ImagegenProfileRegistry, ImagegenStorageAdmission } from "./types.js";
 import { assertImageSubmittedGraphMatchesProfile } from "./graph-builder.js";
+import { imagegenInventoryDisposition } from "./inventory.js";
 import { ComfyClientError, ComfyHttpClient, type ComfyClientLimitsV1 } from "./comfy-client.js";
 
 export const COMFY_IMAGEGEN_OPERATION_KIND = "imagegen.comfyui-generate.v1" as const;
@@ -131,6 +132,9 @@ export function createComfyImagegenDeclaration(input: {
       IMAGE_RAW_RESULT_CONTRACT,
       IMAGE_REVISION_TRANSFORMATION_CONTRACT,
     ],
+    // The slot ledger binds exact per-slot/revision refs; these are coexisting evidence.
+    result_selection_policy: "unselected",
+    output_selection_policy: "unselected",
     max_output_artifacts: 5,
     max_output_bytes: input.max_output_bytes,
     max_progress_events: input.max_progress_events,
@@ -475,32 +479,10 @@ export class ComfyImagegenOperationAdapter implements HostOperationAdapterV1 {
           report_activity: context.reportActivity,
         });
         checkAsset();
-        const fallbackApplied = submitted.fallback_disposition.status === "applied";
-        const expectedInventorySha =
-          fallbackApplied && profile.fallback !== null
-            ? profile.fallback.object_info_sha256
-            : profile.required_inventory.object_info_sha256;
-        const missingClasses = profile.required_inventory.class_types.filter(
-          (classType) => !inventory.class_types.has(classType)
-        );
-        const missingModels = profile.required_inventory.model_ids.filter(
-          (modelId) => !inventory.scalar_strings.has(modelId)
-        );
-        const fallbackModels = profile.fallback?.when_model_ids_absent ?? [];
-        const fallbackValid =
-          fallbackApplied &&
-          profile.fallback !== null &&
-          missingClasses.length === 0 &&
-          missingModels.length > 0 &&
-          missingModels.every((modelId) => fallbackModels.includes(modelId)) &&
-          profile.fallback.required_model_ids.every((modelId) =>
-            inventory.scalar_strings.has(modelId)
-          );
+        const inventoryDisposition = imagegenInventoryDisposition(profile, inventory);
         if (
-          inventory.sha256 !== expectedInventorySha ||
-          missingClasses.length > 0 ||
-          (!fallbackApplied && missingModels.length > 0) ||
-          (fallbackApplied && !fallbackValid)
+          inventoryDisposition === null ||
+          canonicalJson(inventoryDisposition) !== canonicalJson(submitted.fallback_disposition)
         ) {
           return terminalWithoutArtifacts(releasedFailure("backend_inventory_drift", false));
         }
@@ -555,12 +537,14 @@ export class ComfyImagegenOperationAdapter implements HostOperationAdapterV1 {
           throw error;
         }
         if (!submissionBegan) {
-          if (context.signal.aborted) throw error;
-          const reason =
-            error instanceof ComfyClientError && error.code === "BACKEND_TIMEOUT"
-              ? "readiness_timeout"
-              : "readiness_failed";
-          return terminalWithoutArtifacts(releasedFailure(reason, true));
+          if (context.signal.aborted || !(error instanceof ComfyClientError)) throw error;
+          const reason = `readiness_${error.code.replace(/^BACKEND_/u, "").toLowerCase()}`;
+          return terminalWithoutArtifacts(
+            releasedFailure(
+              reason,
+              error.code === "BACKEND_CONNECTION_FAILED" || error.code === "BACKEND_TIMEOUT"
+            )
+          );
         }
         throw error;
       }

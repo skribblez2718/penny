@@ -1697,7 +1697,9 @@ export class HostOperationRuntimeOwner {
     );
     const selectedOutputKinds = new Set<string>();
     const outputRefs = outputPlans.map((plan, index) => {
-      const select = !selectedOutputKinds.has(plan.artifact_kind);
+      const select =
+        declaration.output_selection_policy !== "unselected" &&
+        !selectedOutputKinds.has(plan.artifact_kind);
       selectedOutputKinds.add(plan.artifact_kind);
       return this.persistPlannedArtifact(
         record,
