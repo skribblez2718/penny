@@ -15,6 +15,8 @@ Emitting security-relevant logs, audit events, metrics, traces, alerts, or diagn
 - Use structured event schemas, correlation identifiers, retention/access controls, integrity expectations, and actionable alert thresholds appropriate to the service.
 - Minimize and redact secrets, tokens, credentials, and sensitive payloads; treat diagnostic telemetry as a data flow.
 
+For client-side instrumentation, apply [client data and permissions](client-data-and-permissions.md#minimize-collection-before-buffering) at collection time, before batching, offline storage or export.
+
 ## Evidence that remains useful
 
 ### Distinguish attempts from effects
@@ -77,6 +79,12 @@ privileged peer was created to bypass controls or that an incident occurred.
 Where post-compromise reconstruction matters, preserve prior evidence outside the web workload's ability to rewrite it. A restricted append-only collection path or a database identity limited to inserting records can constrain deletion through that identity. It does not prevent fabricated future entries, omissions, misuse of other credentials or changes by a storage administrator. Establish the effective grants and independent retention controls before claiming integrity; intact storage is not proof that the recorded claim was true.
 
 Independent egress restrictions and detection can limit damage or expose suspicious connections without removing the initiating flaw. Their enforcement and response are separate from a logging call: [SSRF and egress](ssrf-egress.md) owns network confinement, and [incident response](incident-response.md) owns containment. A compromised writer's log and a dashboard derived from that same log are not independent corroboration.
+
+### Detect changes to deployed security controls
+
+For critical application objects, inspect what is deployed as well as what the change log says was deployed. Choose the objects that affect a security decision, such as a policy file and the grants that determine who can replace it. Record the approved identity, contents and effective rights as applicable. The workload being monitored must not be able to rewrite the comparison baseline or silently approve a new one. Update the baseline through the authorized change path; a newly observed value is not automatically the new intended value.
+
+Use three synthetic observations: an authorized revision, unchanged contents with an unexpected write grant, and an unavailable observation. The first should match the approved state; the second is drift even though the digest matches; the third is a loss of visibility, not a clean result. Route actionable drift or lost coverage to its owner. A detected change proves neither malicious intent nor prevention of its effects.
 
 ### Demonstrate detection, not just emission
 

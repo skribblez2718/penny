@@ -43,6 +43,12 @@ Session and profile stores may contain earlier caller-supplied text. Trace the w
 
 IP address, browser and device characteristics are risk signals, not identity proof. Shared networks and proxies can make different actors look alike; legitimate mobility can change an address, and headers can be copied. Cryptographic proof of possession is a different mechanism: verify the actual key binding and proof validation if used. Neither stable context nor proof binding establishes immunity to a compromised endpoint. Minimize monitoring data and account for its privacy cost.
 
+### Keep proposed state separate from approved state
+
+A session can hold both tentative input and the result of a prior decision. Give them distinct meanings and storage: a proposed account selection must not overwrite the approved account while validation is pending. Bind any approved selection to the actor, operation and workflow that earned it. Keep request-local checked values out of shared handler fields; authorize the target actually used at commitment. If a new selection fails, return that failure rather than quietly applying the requested action to the previous target.
+
+With one synthetic user and two concurrent workflows, hold a permitted selection in the first while the second proposes a different, forbidden target. Check both the immediate refusal and each workflow's next operation. The second must not read or act on the first workflow's approval, and its pending or rejected selection must not replace the first workflow's checked target. A pair of sequential successes would not distinguish those cases.
+
 ## Rotation, rebinding and fixation
 
 Compare credentials on both sides of authentication, reauthentication, account switching and privilege changes. Also inspect anonymous-to-sensitive transitions, such as collecting personal details for later order review. Migrate only necessary non-authoritative state, such as cart contents, into the new context; do not inherit a principal or assurance from caller-controlled state. For opaque server-side handles, reject unissued identifiers rather than adopting a supplied value as the new session identifier. Authenticated client-carried formats instead need their specified authenticity and context validation.

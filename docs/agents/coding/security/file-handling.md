@@ -37,6 +37,12 @@ Opaque names need the same resource analysis. A token may be an authorized objec
 
 If an issuer encodes caller-selected path text before canonical resource resolution, a consumer that accepts a modified or truncated token may resolve an object different from the one permitted for the issuing operation. In an authorized disposable fixture or source trace, establish the issued text and object, actual decoder acceptance of the changed representation, the resource resolved by the consumer, and authorization for that subject, read operation, and object. Token acceptance or a response difference alone does not establish access to another object.
 
+### Bind acquisition and use to the same object
+
+Decide whether the operation requires a new object or may reuse an existing one. For fresh creation, require exclusive, race-safe creation with restrictive rights from the outset; setting permissions after publishing the name leaves an exposure window. If reuse is intended, establish the existing object's identity, type, ownership and effective rights without first truncating or otherwise changing it. Keep the verified handle through use where possible. Closing it and reopening the same name starts a new lookup, not a continuation of the original authorization.
+
+Check a collision in a disposable store: the fresh-create path must leave the pre-existing object's bytes and rights unchanged, while a free name produces the intended object with the intended rights. A final permission check alone cannot establish that the object was never more widely accessible.
+
 ## Storage policy includes transitions
 
 Use harmless disposable files to compare read and write authority separately. A failed write can mean missing parent storage, an existing object, wrong resource type, insufficient permission, or application validation; it is not proof of containment. A successful write does not imply overwrite, publication, or execution. Establish resulting resource identity and state through an independent local observation, without overwriting protected files or placing executable content in served directories.

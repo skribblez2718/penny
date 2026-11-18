@@ -30,4 +30,5 @@ baseline and their triggered API, authorization, configuration, and resource gui
 ## Related guidance
 
 - [Browser security](browser-security.md), [service workers](pwa-service-worker.md), and [XSS](xss.md) govern browser-specific controls.
+- For user selections, device access, or queued results that can outlive a session, use [Client data and permissions](client-data-and-permissions.md). When page content can request a privileged action from a viewer, extension, or host bridge, use [Privileged client integrations](privileged-client-integrations.md).
 - [API security](api-security.md), [authorization](authorization.md), [CSRF](csrf.md), and [resource limits](resource-limits.md) govern server-facing controls.

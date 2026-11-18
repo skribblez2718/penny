@@ -2,7 +2,7 @@
 
 ## Applies when
 
-Changing registries, install/build scripts, CI credentials, artifacts, provenance, SBOMs, publication, or release workflows.
+Changing registries, install/build scripts, CI credentials, artifacts, provenance, SBOMs, publication, release workflows, or how a recipient accepts and activates updates.
 
 ## Security properties
 
@@ -14,6 +14,12 @@ Changing registries, install/build scripts, CI credentials, artifacts, provenanc
 - Constrain registry sources, build scripts, CI identities, artifact permissions, and publication authority to the least capability needed.
 - Preserve lockfile/integrity data, artifact identifiers, and provenance/SBOM evidence where proportionate to the release risk.
 - Separate build and release credentials; protect them from logs and untrusted jobs; define revocation and rebuild paths.
+
+## Verify the recipient's acceptance decision
+
+Publication is not installation. For automatic updates, have the accepting client verify that metadata comes from a key or delegated role trusted for this product and authorizes these exact bytes for this channel and target. Enforce freshness and rollback policy independently of the download location. A valid signature for another component, or an authentic old release, is not sufficient. Keep deliberately authorized recovery distinct from an automatic fallback that accepts an older release. Use a maintained update system rather than designing a new signing scheme; [The Update Framework's security model](https://theupdateframework.io/docs/security/) distinguishes file integrity, authorized roles and freshness.
+
+With test releases, compare a permitted update with three independent rejection cases: a correct target signed by an unauthorized publisher, an intact but wrong-target release, and a disallowed older release. The permitted bytes should become the running build after any necessary reload; rejected bytes must not activate, and failure must leave a known recovery state. Check the component each host actually loaded, not just the version in the installer or on disk.
 
 ## Failure modes
 

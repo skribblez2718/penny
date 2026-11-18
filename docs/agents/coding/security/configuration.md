@@ -38,6 +38,14 @@ Use [deployment conventions](../deployment-conventions.md#effective-route-and-au
 for complete ingress, host and normalized-path attribution, and
 [dependencies](dependencies.md#establish-identity-before-applicability) for component identity.
 
+### Rebuilds and temporary network rules
+
+Verify sensitive routing and storage policy on a clean install and after a rebuild or restore that can change handlers or inherited permissions. If a private document normally passes through a privileged renderer, an absent renderer must disable the route rather than expose the underlying file. Compare effective handlers, public roots and rights on a synthetic private document; the fact that a normal page still works is not a check of the missing-handler case.
+
+When a gateway can create temporary inbound permissions as a side effect of another flow, static ingress policy is only the starting state. Disable unused helpers. For required ones, bind each grant to the intended peers, operation and lifetime, including failure, timeout and restart behavior. Inspect the effective rules before, during and after an approved fixture flow: only the intended permission should appear and it must retire as specified. Network reachability still does not authenticate an application caller.
+
+State which event may create or renew a temporary permission. It must belong to the current exchange, come from the expected direction, and occur in the phase that permits the grant. Compare a valid event with a delayed event from an ended exchange: the latter must neither create a permission nor extend its lifetime. If an intermediary cannot see the evidence required to authorize the grant, do not infer it from traffic alone. This limits automatic grants; it does not require inspecting every payload or blocking unrelated traffic.
+
 ### Identity policy outside application code
 
 Authentication may be enforced by a container, external provider or ingress layer;

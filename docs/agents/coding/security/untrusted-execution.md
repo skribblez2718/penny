@@ -4,7 +4,7 @@
 
 Code runs caller-influenced code, expressions, templates, plugins, subprocesses, workers,
 or compute jobs. This trigger requires classifying the surface, not assuming arbitrary
-caller-code execution.
+caller-code execution. When launching trusted code across a privilege or resource boundary, apply the launch checks below; a trusted executable can still inherit unintended authority.
 
 ## Security properties
 
@@ -39,6 +39,14 @@ validation, prompt instructions, tool allowlists, and timeouts alone do not prov
   threat cannot be adequately addressed by simpler checks; justify the selected mechanism
   against that need.
 - Treat templates, plugins, subprocesses, and workers as potential execution surfaces even when they are not named `eval`; inspect how caller input reaches executable behavior rather than classifying by name alone.
+
+## Check what crosses a launch boundary
+
+An isolated worker can still inherit an already-open resource its new identity could never open by name. Define the launch contract: effective and recoverable privileges, group or role memberships, open handles (including standard streams), environment, working directory and resource limits. Pass only the capabilities the child needs. Apply restrictions before handing over control; if a required restriction fails or is only partly applied, do not start the workload. In a concurrent launcher, check that a handle intended for one child cannot also be inherited by another.
+
+Inspect the effective child state with a benign fixture that reports **which** test resources it received, not their contents. The intended input and output should work; an unrelated handle open in the parent must be absent. A changed account name or a failed attempt to open a pathname is not evidence that an inherited handle was closed.
+
+If confinement depends on taking rights away *after* the worker starts, check the [revocation cutoff for existing handles and copies](resource-authority-lifecycle.md#specify-the-revocation-cutoff) separately from launch-time inheritance.
 
 ## Trace data, code and capability separately
 

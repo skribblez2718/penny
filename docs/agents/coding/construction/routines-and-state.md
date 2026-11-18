@@ -42,4 +42,6 @@ Keep the critical section no larger than necessary but large enough to preserve 
 
 ## Verification
 
+When several routines enforce one security decision, use [Implementation review](../security/implementation-review.md) to trace the protected effect back to its guard and check the state a caller can use on each return path.
+
 Test routine results and effects for normal, boundary, empty and invalid inputs. Cover meaningful state transitions, data-driven cases and error paths. For concurrency-sensitive changes, exercise relevant interleavings and levels of parallelism; unexplained intermittent failures may be races. Check evaluation order and count when extracting or inlining expressions, especially clocks, randomness, I/O and mutable reads. Use [Errors and Resources](errors-and-resources.md) when those paths change and [Data Consistency](../data-systems/consistency-and-coordination.md) when the invariant spans durable or distributed state.

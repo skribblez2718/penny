@@ -34,6 +34,10 @@ A demonstrated browser or extension flaw can expand the capability boundary beyo
 
 Delegating to an origin trusts the parties that can publish active content there. This applies to CORS grants, messaging peers, imported scripts, and native bridges. A compromised trusted publisher is not made harmless by an exact origin match. Rehosting unrelated active documents under one proxy origin can collapse their original separation; identify the actual serving/execution origin and isolate untrusted publishers by an appropriate separate origin or deliberately restricted sandbox. Proxying public content does not automatically forward the user's authenticated session at its original site.
 
+For a widget, ad slot or other executable import that can change after release, identify who can publish into each placement, including downstream publishers. Provide a way to disable that placement without falling back to a more privileged source. Recheck actual bridge and device access when the supported client, embedded viewer or managed policy changes, even if the application did not. Use [client data and permissions](client-data-and-permissions.md) for user-mediated transfers, capture, opt-out and queued work across account changes.
+
+Use [privileged client integrations](privileged-client-integrations.md) when page-facing code talks to a component with greater rights. It covers direct grants that bypass the bridge, permission increases across updates, and the difference between hiding an integration and withdrawing its authority.
+
 ### CORS sending preflight and reading
 
 Use CORS as an explicit browser-response-sharing policy, never as server authorization. Keep these observations separate:
@@ -84,6 +88,8 @@ Text replacement can expose new syntax inside a nested input; repeatedly strippi
 
 Trace HTTP redirects, Refresh/meta refresh, and script-driven navigation separately from internal server dispatch, subresource loading, and unrelated follow-up requests. Record the completed destination and each relevant hop, including child-frame navigation that leaves the outer address bar unchanged. Text reflected in a redirect parameter does not prove navigation or script execution. Consequences depend on the consuming login, return, or data-sharing workflow and any sensitive state carried through it; do not assign impact from the label “open redirect” alone. Validation of a resource at one time does not constrain a later changed redirect chain.
 
+When navigation hands control to another application, check both sides: the initiating client may select a permitted destination, but the receiving handler must parse its own arguments and authorize the resulting action. Opening the handler is not approval for a protected effect. Check normal handoff with synthetic data and inspect the receiving state when approval is missing or cancelled.
+
 ### Storage and retained data
 
 Choose storage based on sensitivity and threat model; never make local state authoritative. Inventory the stores actually used: cookies, local/session storage, IndexedDB, HTTP cache, navigation restoration/history, form assistance, and, when present, worker-managed Cache storage. Record profile/origin/partition scope, lifetime, readers/writers, sensitive contents, and cleanup across logout and account changes. Clearing one store is not proof that every retained copy disappeared.
@@ -105,6 +111,8 @@ A browser's network vantage may differ from a remote publisher's. Do not make a 
 Name-based origin boundaries do not prove address confinement. For a suspected rebinding path, distinguish origin hostname, DNS answers, actual connected address, target Host acceptance, response access, and attached credentials. Reaching an address through another hostname does not automatically attach cookies belonging to the target's normal hostname. [Configuration](configuration.md) owns trusted-host/reachability policy; [SSRF and egress](ssrf-egress.md) owns the different case where a server or proxy makes the connection.
 
 Browser dispatch, network connection, service parsing, response acceptance, and execution are independently required steps. Reflected service text does not establish accepted HTML or script execution. Even where cookies are not isolated by port, execution origin, cookie eligibility, and script access remain separate conditions; port scope alone cannot establish a credential-reading XSS chain. Apply current port, mixed-content, and local-network policies for the supported browser; never assume arbitrary binary dispatch, non-HTTP response rendering, a stable service fingerprint, or a universal firewall bypass. A timeout/load callback is not unique evidence of a port state or logged-in identity. Any state-oracle claim needs separately known states and repeatable observations that survive cache, network, and diagnostic-suppression alternatives. Modern visited-style privacy restrictions preclude treating computed link colors as the historical general history oracle.
+
+Where membership, login or resource existence is sensitive, restrict unintended embedding and remove avoidable state-dependent differences visible to other contexts. A body can be unreadable while loading behavior still varies. Compare known synthetic states against the disclosure policy; matching status codes alone do not establish that redirects, caching and observable resource behavior reveal nothing.
 
 ### Policy and deployed responses
 

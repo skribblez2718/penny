@@ -199,6 +199,14 @@ Shared override-credential mechanisms belong to [authentication](authentication.
 several successful credentials alone do not distinguish a backdoor from reuse or legitimate
 alternate authenticators.
 
+### Keep delegated identity within one request
+
+When the operation also accepts a reference to earlier service state, verify the [issuing context, state type and lifetime](resource-authority-lifecycle.md#validate-what-a-reference-means-at-use). A worker can have the right identity and still act on the wrong context.
+
+At a service or interprocess boundary, authenticate the peer using the intended channel and authorize the operation under the effective subject. A caller-supplied identity or reference to an earlier conversation is not proof of that subject. If assuming the caller's identity fails, stop before the protected effect; proceeding as the service can turn an ordinary failure into a privileged action. On every exit restore a known identity before reusing a worker, or retire the worker if restoration cannot be established.
+
+In a fixture with two subjects, compare normal delegation with an identity-transition failure followed by another request. The failed operation must have no protected effect, and the next operation must use only its own subject's rights. An error returned to the first caller does not establish either result.
+
 ### Cross-service administrative authority
 
 A diagnostic service on another server needs its own trusted authorization decision, not

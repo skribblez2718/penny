@@ -27,6 +27,12 @@ Establish the policy or business rule independently of the response being invest
 
 Do not infer protection from labels such as internal, mobile, cloud, or framework-managed. For an exceptional route or integration, establish which middleware and policy path actually applies. Differences in appearance or naming can suggest a separate implementation, but neither visual inconsistency nor a consistent interface proves control coverage. Permitted HTTP traffic establishes connectivity, not safe delegation to a database, operating system, or external service.
 
+### Find the writers behind the guard
+
+For each fact that permits an effect, trace who can set it **without calling the guard**. Suppose publication requires independent approval: if the importer can set the stored approval field directly, a check on the review endpoint cannot protect publication. Let the importer write drafts, reserve the approval transition for its policy owner, and make publication consume that owner's decision for the specific revision. Separate write permissions or an enforced interface may suffice; drawing two modules on a diagram does not.
+
+Distinguish prerequisites that must all hold from alternative paths to the same effect. In the example, protecting the review endpoint and the approval record addresses one path; a bulk publisher that skips approval is an alternative. Do not credit a control on one branch to another, or count two checks as independent when both trust the same writable fact. Compare effective grants and a legitimate approved publication with an unapproved draft on each relevant path. Record unverified routes as gaps, not as blocked.
+
 ## Follow data through later consumers
 
 For a material flow, identify the producer and its authority, input representation, transformations, persistence, later consumers, sensitive sink, and observable result. Include consumed path/query/body fields, cookies and headers, as well as non-browser ingestion such as mail, imports, server-side retrieval, or integration messages when applicable. Browser traffic alone cannot reveal every producer or hidden consumer. A shared datastore proves neither common validation nor a reachable unsafe sink.

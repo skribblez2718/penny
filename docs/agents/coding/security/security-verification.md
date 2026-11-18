@@ -266,6 +266,8 @@ permissions are not acceptable defaults.
 
 ## Complementary evidence methods
 
+For source reviews where the decision spans routines or a shared resource, use [implementation review](implementation-review.md) to check the caller's assumptions, the callee's guarantees and the state visible on each exit.
+
 Select methods for the property and uncertainty, not a mandatory sequence:
 
 - **Source and static analysis** connect caller-controlled entry points to transformations,

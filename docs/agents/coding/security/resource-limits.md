@@ -33,6 +33,12 @@ Compare lightweight and costly valid fixtures with known input shape, batch size
 
 Include warm/cold cache paths, concurrency, cancellation propagation, and uncertain retries in the cost model when relevant. A cache hit can hide backend cost; a timeout can leave work running; a retried or rejected action can still incur downstream expense. [Error handling](error-handling.md) owns partial-effect recovery and reconciliation. Spending alerts reveal risk but do not independently enforce a spending ceiling; record the residual exposure when the integration cannot enforce the required budget.
 
+### Bound the work a write leaves for later readers
+
+A cheap accepted write can add work to every later listing, aggregation or refresh. A write-rate limit does not cap that accumulated read cost. Identify the stored quantity that drives work, which readers pay for it, and whether one tenant can increase costs for others. Bound retained growth or redesign the read so ordinary requests need not process the entire accumulated history. A small response is not necessarily a cheap query.
+
+Compare two small synthetic histories with the same visible page size. Inspect rows or objects examined and work queued by the next read, not just returned items or elapsed time. If the budget assumes bounded work per page, the plan or counters must support that assumption as history grows. Use cost estimates or a local fixture; production load is not required to check the design.
+
 ## Selective availability and business contention
 
 Availability is scoped to users and operations, not only process uptime. A service may remain generally responsive while one tenant loses worker capacity, one account is repeatedly suspended, or a reservation flow is depleted. Compare separately known affected and unaffected synthetic users/workflows, their entitlements, shared-resource state, and accepted operations. Ordinary demand, legitimate scarcity, and intended priority rules are competing explanations; the symptom alone does not establish deliberate disruption or a defective budget.
