@@ -53,6 +53,7 @@ not narrow the tool surface or prove that permitted tools cannot cause side effe
 | `web.transcript`       | `youtube_transcript`                                                                                                                                                                                                 |     1 |
 | `docgen`               | `word_generate`, `powerpoint_generate`                                                                                                                                                                               |     2 |
 | `artifact`             | `artifact_read`                                                                                                                                                                                                      |     1 |
+| `knowledge_base.read`  | `knowledge_base_read`                                                                                                                                                                                                |     1 |
 | `sca.source_query`     | `sca_source_query`                                                                                                                                                                                                   |     1 |
 | `sca.graph_query`      | `sca_graph_query`                                                                                                                                                                                                    |     1 |
 | `sca.application_test` | `sca_application_test`                                                                                                                                                                                               |     1 |
@@ -89,24 +90,48 @@ inspection capability — it can write files, delete them, install packages, and
 the network. Naming the profile `shell.unbounded` keeps the registry truthful and
 keeps the gap visible in the metadata instead of disguising it behind a calm label.
 
+### Documentation graph reads
+
+`knowledge_base.read` grants only `knowledge_base_read`. Echo is the only enrolled
+catalog worker: discovering relevant documentation fits its evidence-gathering role.
+Use graph results as leads and verify the applicable current Markdown. Discovery is not
+required-read closure or protocol activation. The profile grants no graph maintenance.
+
+Direct catalog invocations (single, parallel, and chain) use Echo's exact 52-tool YAML
+maximum. Decide, Define, Plan, Research, and VideoGen bind their Echo phases to a fixed
+49-tool subset. This tightens the previous 51-tool workflow surface by removing
+`sca_source_query` and `sca_graph_query`, and it does not add `knowledge_base_read`.
+Non-SCA registrations must not explicitly grant SCA tools. Other phase surfaces,
+including artifact-only and guarded zero-tool, are unchanged. Task content and service
+availability cannot select phase tools. A missing backing service is a call error, not
+a reason to omit a tool.
+
+Deploy the catalog, extension sources, and matching orchestration build together. Finish
+or stop affected in-flight workflows before rebuilding: these phase bindings change the
+registration digest, so old active checkpoints refuse recovery with
+`REGISTRATION_CONTRACT_MISMATCH`. This does not migrate or rewrite historical terminals.
+Start fresh Pi and worker processes after the build. A running parent can read new YAML
+before its extensions reload. Verify the new parent has loaded the reader before delegating;
+if rolling back, restore the matching catalog, extension, and build as a set.
+
 ## Current maximum assignment
 
 <!-- BEGIN GENERATED: per-agent assignment -->
 
-| Agent      | Authority | Profiles                                                                                                                                                        | Tools |
-| ---------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----: |
-| `annie`    | `read`    | `filesystem.observe`, `shell.unbounded`, `web.search`, `browser.observe`, `artifact`, `memory.read`, `sca.source_query`, `sca.graph_query`                      |    46 |
-| `carren`   | `read`    | `filesystem.observe`, `shell.unbounded`, `artifact`, `memory.read`                                                                                              |    16 |
-| `demetri`  | `read`    | `filesystem.observe`, `shell.unbounded`, `web.search`, `artifact`, `memory.read`, `sca.graph_query`, `sca.application_test`                                     |    20 |
-| `echo`     | `read`    | `filesystem.observe`, `shell.unbounded`, `web.search`, `web.transcript`, `browser.reveal`, `artifact`, `memory.read`, `sca.source_query`, `sca.graph_query`     |    51 |
-| `emma`     | `write`   | `filesystem.write`, `shell.unbounded`, `browser.evaluate`, `artifact`                                                                                           |    56 |
-| `ida`      | `read`    | `filesystem.observe`, `shell.unbounded`, `web.search`, `artifact`, `memory.read`                                                                                |    18 |
-| `piper`    | `read`    | `filesystem.observe`, `shell.unbounded`, `web.search`, `artifact`, `memory.read`, `sca.graph_query`, `sca.application_test`                                     |    20 |
-| `rhea`     | `read`    | `filesystem.observe`, `artifact`                                                                                                                                |     5 |
-| `skribble` | `write`   | `filesystem.write`, `shell.unbounded`, `web.search`, `docgen`, `artifact`, `memory.read`, `sca.source_query`, `sca.graph_query`                                 |    24 |
-| `synthia`  | `read`    | `filesystem.read`, `shell.unbounded`, `artifact`, `memory.read`, `sca.source_query`, `sca.graph_query`                                                          |    15 |
-| `tabitha`  | `read`    | `filesystem.observe`, `shell.unbounded`, `artifact`, `memory.read`                                                                                              |    16 |
-| `vera`     | `inspect` | `filesystem.observe`, `shell.unbounded`, `web.search`, `web.transcript`, `browser.reveal`, `artifact`, `memory.read`, `sca.graph_query`, `sca.application_test` |    51 |
+| Agent      | Authority | Profiles                                                                                                                                                                           | Tools |
+| ---------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----: |
+| `annie`    | `read`    | `filesystem.observe`, `shell.unbounded`, `web.search`, `browser.observe`, `artifact`, `memory.read`, `sca.source_query`, `sca.graph_query`                                         |    46 |
+| `carren`   | `read`    | `filesystem.observe`, `shell.unbounded`, `artifact`, `memory.read`                                                                                                                 |    16 |
+| `demetri`  | `read`    | `filesystem.observe`, `shell.unbounded`, `web.search`, `artifact`, `memory.read`, `sca.graph_query`, `sca.application_test`                                                        |    20 |
+| `echo`     | `read`    | `filesystem.observe`, `shell.unbounded`, `web.search`, `web.transcript`, `browser.reveal`, `artifact`, `memory.read`, `sca.source_query`, `sca.graph_query`, `knowledge_base.read` |    52 |
+| `emma`     | `write`   | `filesystem.write`, `shell.unbounded`, `browser.evaluate`, `artifact`                                                                                                              |    56 |
+| `ida`      | `read`    | `filesystem.observe`, `shell.unbounded`, `web.search`, `artifact`, `memory.read`                                                                                                   |    18 |
+| `piper`    | `read`    | `filesystem.observe`, `shell.unbounded`, `web.search`, `artifact`, `memory.read`, `sca.graph_query`, `sca.application_test`                                                        |    20 |
+| `rhea`     | `read`    | `filesystem.observe`, `artifact`                                                                                                                                                   |     5 |
+| `skribble` | `write`   | `filesystem.write`, `shell.unbounded`, `web.search`, `docgen`, `artifact`, `memory.read`, `sca.source_query`, `sca.graph_query`                                                    |    24 |
+| `synthia`  | `read`    | `filesystem.read`, `shell.unbounded`, `artifact`, `memory.read`, `sca.source_query`, `sca.graph_query`                                                                             |    15 |
+| `tabitha`  | `read`    | `filesystem.observe`, `shell.unbounded`, `artifact`, `memory.read`                                                                                                                 |    16 |
+| `vera`     | `inspect` | `filesystem.observe`, `shell.unbounded`, `web.search`, `web.transcript`, `browser.reveal`, `artifact`, `memory.read`, `sca.graph_query`, `sca.application_test`                    |    51 |
 
 <!-- END GENERATED -->
 

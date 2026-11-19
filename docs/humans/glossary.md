@@ -42,8 +42,6 @@ Terms used across Penny's documentation are defined here in their Penny-specific
 
 ## K
 
-**Knowledge base (KB).** Penny's private, advisory, evidence-linked synthesis store. It does not replace the canonical `AGENTS.md` documentation chain, and its content requires verification before being treated as current authority.
-
 ## P
 
 **Playbook.** The registered state machine and contract that implement an engine-backed skill.
@@ -62,7 +60,7 @@ Terms used across Penny's documentation are defined here in their Penny-specific
 
 ## S
 
-**Skill.** A reusable multi-step job. In Penny, active skills are generally registered playbooks invoked through the `skill` tool; the private knowledge-base workflow uses its dedicated typed tool.
+**Skill.** A reusable multi-step job. In Penny, active skills are generally registered playbooks invoked through the `skill` tool.
 
 **Source snapshot.** An immutable, admitted capture of source material used as evidence during a run.
 

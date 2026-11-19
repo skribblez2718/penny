@@ -251,7 +251,7 @@ describe("registered Pi parent human playback runtime path", () => {
     try {
       const first = await h.start();
       const cap = capability(first);
-      expect(h.tools.size).toBe(3); // existing knowledge_base, skill and questionnaire only
+      expect([...h.tools.keys()].sort()).toEqual(["questionnaire", "skill"]);
       expect(first.details).toMatchObject({ success: false, state: "clarify" });
       expect(h.uiCount()).toBe(0);
       const opened = await h.ask(cap, {

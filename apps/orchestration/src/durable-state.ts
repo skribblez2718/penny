@@ -6,6 +6,7 @@ import { Value } from "typebox/value";
 
 import {
   ArtifactRefSchema,
+  type ArtifactRef,
   InputArtifactsSchema,
   DirectiveSchema,
   JsonValueSchema,
@@ -22,7 +23,7 @@ import {
   KbArtifactHandleSchema,
   OperationActionSchema,
   PageRevisionRefSchema,
-} from "./kb/contracts.js";
+} from "./legacy-advisory-checkpoint-contracts.js";
 
 const JsonObjectSchema = Type.Record(Type.String(), JsonValueSchema);
 export type JsonObject = Static<typeof JsonObjectSchema>;
@@ -493,6 +494,18 @@ export const orchestrationDurableStateCodec = {
       throw new CheckpointIdentityError("KB durable projection has another playbook identity");
     }
     return decoded;
+  },
+
+  /** Retention only needs exact refs; never hydrate a retired workflow or consult its data root. */
+  historicalAdvisorySelectedArtifacts(value: unknown, runId: string): readonly ArtifactRef[] {
+    const decoded = this.decodeCheckpoint(value, {
+      playbook: "knowledge-base",
+      projectRoot: path.resolve(path.sep),
+    });
+    if (decoded.identity.run_id !== runId) {
+      throw new CheckpointIdentityError("Retired advisory checkpoint does not match its run");
+    }
+    return decoded.selected_artifacts;
   },
 
   encodeCheckpoint(snapshotValue: unknown): RunContextSnapshot | Record<string, unknown> {

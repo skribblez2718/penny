@@ -39,7 +39,6 @@ All four compatibility loans remain open: mode presets, fixed topology (ratchete
 
 ## Remaining opportunities outside P3
 
-- separately authorized private live-KB canaries;
 - golden-template quality certification and clean-copy release evidence;
 - future topology/three-file loan ablation based on measured value.
 

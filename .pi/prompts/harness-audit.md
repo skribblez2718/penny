@@ -77,22 +77,21 @@ With no scope override, inventory the current project-authored, behavior-affecti
 1. **Goal and governance** — `.pi/SYSTEM.md`, `README.md`, root `AGENTS.md`, current purpose/decision sources, and public-repository boundaries.
 2. **Prompt architecture** — all five layers, the prompt templates, and the assembly/runtime behavior that enforces layer and authority boundaries.
 3. **AGENTS.md index tree** — every discovered index, reachability, completeness, routing precision, and duplication or contradiction.
-4. **Knowledge base** — its skill/tool, orchestration and host integration, configuration, documentation, tests, authority, and privacy boundaries.
-5. **Universal agents** — every agent definition, capability boundary, model assignment, tool authority, and invocation behavior.
-6. **Universal skills** — every skill package, manifest, prompt/resource assets, playbook registration, orchestration behavior, evaluation, and current availability.
-7. **Documentation** — `README.md`, `docs/humans/**`, `docs/agents/**`, and `docs/penny/**`; check accuracy, staleness, cross-tree drift, orphaning, and index conformance.
-8. **Extensions and tools** — every `.pi/extensions/**` package and its registrations, descriptions, runtime integration, tests, and availability behavior.
-9. **Hooks** — Pi lifecycle/event hooks, repository hooks, and other discovered behavior-changing hooks; state explicitly if none exist.
-10. **Observability** — the extension, `apps/observability/**`, configuration, history/log boundaries, docs, and tests.
-11. **Orchestration and artifacts** — `apps/orchestration/**`, the skill extension boundary, state/checkpoint contracts, artifact handoff, registrations, gates, budgets, recovery, and terminal truth.
-12. **Memory and durable state** — the memory extension, `apps/platform-memory/**`, relevant scripts/config/docs/tests, optional-service behavior, retention, and custody boundaries. Do not inspect or reproduce personal memory content, credentials, or private records unless separately and explicitly authorized and necessary; prefer configuration, metadata, synthetic fixtures, and contract evidence.
-13. **Scripts** — all `scripts/**`, including setup, security, checks, evaluation, memory, update, and utility paths.
-14. **Tests, evals, regressions, and material measures** — suites and acceptance gates, behavioral ratchets, meaningful thresholds, completion signals, incentives, and feedback/optimization loops.
-15. **Pi compliance and configuration** — root and workspace manifests, lock/config/environment templates, build and CI configuration, and conformance with the project-pinned Pi version's relevant official docs/examples as located through project instructions or package metadata.
-16. **Dead or non-functioning material** — project-authored dead, deprecated, placeholder, unreachable, contradictory, or non-functioning code and documentation anywhere in the effective corpus.
-17. **Excluded inventories** — dependencies, caches, build outputs, generated artifacts, vendored source, secrets, private data, and ignored work-in-progress. Inventory excluded private material only by category, count where safe, and reason—never by sensitive name or content—unless it materially controls current behavior.
+4. **Universal agents** — every agent definition, capability boundary, model assignment, tool authority, and invocation behavior.
+5. **Universal skills** — every skill package, manifest, prompt/resource assets, playbook registration, orchestration behavior, evaluation, and current availability.
+6. **Documentation** — `README.md`, `docs/humans/**`, `docs/agents/**`, and `docs/penny/**`; check accuracy, staleness, cross-tree drift, orphaning, and index conformance.
+7. **Extensions and tools** — every `.pi/extensions/**` package and its registrations, descriptions, runtime integration, tests, and availability behavior.
+8. **Hooks** — Pi lifecycle/event hooks, repository hooks, and other discovered behavior-changing hooks; state explicitly if none exist.
+9. **Observability** — the extension, `apps/observability/**`, configuration, history/log boundaries, docs, and tests.
+10. **Orchestration and artifacts** — `apps/orchestration/**`, the skill extension boundary, state/checkpoint contracts, artifact handoff, registrations, gates, budgets, recovery, and terminal truth.
+11. **Memory and durable state** — the memory extension, `apps/platform-memory/**`, relevant scripts/config/docs/tests, optional-service behavior, retention, and custody boundaries. Do not inspect or reproduce personal memory content, credentials, or private records unless separately and explicitly authorized and necessary; prefer configuration, metadata, synthetic fixtures, and contract evidence.
+12. **Scripts** — all `scripts/**`, including setup, security, checks, evaluation, memory, update, and utility paths.
+13. **Tests, evals, regressions, and material measures** — suites and acceptance gates, behavioral ratchets, meaningful thresholds, completion signals, incentives, and feedback/optimization loops.
+14. **Pi compliance and configuration** — root and workspace manifests, lock/config/environment templates, build and CI configuration, and conformance with the project-pinned Pi version's relevant official docs/examples as located through project instructions or package metadata.
+15. **Dead or non-functioning material** — project-authored dead, deprecated, placeholder, unreachable, contradictory, or non-functioning code and documentation anywhere in the effective corpus.
+16. **Excluded inventories** — dependencies, caches, build outputs, generated artifacts, vendored source, secrets, private data, and ignored work-in-progress. Inventory excluded private material only by category, count where safe, and reason—never by sensitive name or content—unless it materially controls current behavior.
 
-Use disjoint primary units so coverage is reproducible: one row per governing source, prompt template, agent file, skill package, AGENTS.md index, extension package, application, top-level script subtree or standalone script, named documentation tree, configuration/CI group, and other standalone behavior-affecting root. Classify each unit once. Assess cross-cutting areas—prompt architecture, knowledge base, hooks, observability, orchestration, memory, Pi compliance, and dead/non-functioning material—as category summaries that cite the primary rows and relationship evidence rather than duplicating components.
+Use disjoint primary units so coverage is reproducible: one row per governing source, prompt template, agent file, skill package, AGENTS.md index, extension package, application, top-level script subtree or standalone script, named documentation tree, configuration/CI group, and other standalone behavior-affecting root. Classify each unit once. Assess cross-cutting areas—prompt architecture, hooks, observability, orchestration, memory, Pi compliance, and dead/non-functioning material—as category summaries that cite the primary rows and relationship evidence rather than duplicating components.
 
 For every unit and category summary, record two separate axes:
 

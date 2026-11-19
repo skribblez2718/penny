@@ -37,27 +37,6 @@ FLOW_DIAGRAM_MMD = "resources/flow.mmd"
 DESCRIPTION_HARD_LIMIT = 1024
 DESCRIPTION_PREFERRED_LIMIT = 500
 
-KB_DESCRIPTION = (
-    "Private advisory knowledge-base workflows. Use when the operator explicitly asks to "
-    "initialize, ingest approved sources, query, save, lint, inspect, resume, or prepare "
-    "promotion for a configured KB profile. Do not use for canonical current-state lookup "
-    "without verification, automatic research ingestion, arbitrary filesystem access, or "
-    "unapproved canonical writes."
-)
-KB_ACTIONS = ["init", "ingest", "query", "save", "lint", "promote", "status", "resume"]
-KB_SUBAGENTS = ["echo", "synthia", "carren", "vera", "piper", "skribble"]
-KB_INVOCATION_FIXTURES = [
-    'knowledge_base({schema_version: 1, action: "init", kb_profile_id: "kbp_demo", create: true, title: "Demo advisory KB"})',
-    'knowledge_base({schema_version: 1, action: "ingest", kb_profile_id: "kbp_demo", source_capability_ids: ["src_cap_1"]})',
-    'knowledge_base({schema_version: 1, action: "query", kb_profile_id: "kbp_demo", query: "...", query_context: "Optional user intent, preferences, or answer-shaping context; not evidence.", answer_delivery: "artifact_ref"})',
-    'knowledge_base({schema_version: 1, action: "query", kb_profile_id: "kbp_demo", query: "...", answer_delivery: "parent_tool_result"}) // requires exact ParentDeliveryGrantV1 + policy',
-    'knowledge_base({schema_version: 1, action: "save", kb_profile_id: "kbp_demo", query_run_id: "run_1", page_kind: "synthesis", title: "..."})',
-    'knowledge_base({schema_version: 1, action: "lint", kb_profile_id: "kbp_demo", mode: "deterministic_and_semantic"})',
-    'knowledge_base({schema_version: 1, action: "promote", kb_profile_id: "kbp_demo", page_revisions: [{page_id: "page_1", revision_id: "rev_1"}], canonical_target_capability_ids: ["target_cap_1"]})',
-    'knowledge_base({schema_version: 1, action: "status", kb_profile_id: "kbp_demo", run_id: "run_1"})',
-    'knowledge_base({schema_version: 1, action: "resume", kb_profile_id: "kbp_demo", run_id: "run_1"})',
-]
-
 
 def parse_frontmatter(content: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     match = re.match(r"^---\n(.*?)\n---(?:\n|$)", content, re.DOTALL)
@@ -81,92 +60,19 @@ def nested_mapping(value: object, *keys: str) -> Optional[Dict[str, Any]]:
     return current if isinstance(current, dict) else None
 
 
-def check_kb_pi_tool_contract(
-    skill_dir: Path, content: str, frontmatter: Dict[str, Any]
-) -> List[Tuple[str, str]]:
-    issues: List[Tuple[str, str]] = []
-    penny = nested_mapping(frontmatter, "metadata", "penny")
-    expected = {
-        "name": "knowledge-base",
-        "description": KB_DESCRIPTION,
-        "metadata": {
-            "version": "1.0.0",
-            "penny": {
-                "engine": "orchestration",
-                "entrypoint": "pi-tool",
-                "tool": "knowledge_base",
-                "mempalace": "metadata-only",
-                "subagents": KB_SUBAGENTS,
-                "actions": KB_ACTIONS,
-            },
-        },
-    }
-    if frontmatter != expected:
-        issues.append(
-            (
-                "ERROR",
-                "knowledge_base pi-tool frontmatter fields/values are not the exact Section 5.12 contract",
-            )
-        )
-    if list(frontmatter.keys()) != ["name", "description", "metadata"]:
-        issues.append(("ERROR", "knowledge_base frontmatter top-level field order changed"))
-    if penny is not None and list(penny.keys()) != [
-        "engine",
-        "entrypoint",
-        "tool",
-        "mempalace",
-        "subagents",
-        "actions",
-    ]:
-        issues.append(("ERROR", "knowledge_base metadata.penny field order changed"))
-
-    invocation = re.search(
-        r"^## Invocation\s*$.*?^```ts\n(.*?)\n```",
-        content,
-        re.MULTILINE | re.DOTALL,
-    )
-    actual = [] if invocation is None else invocation.group(1).splitlines()
-    if actual != KB_INVOCATION_FIXTURES:
-        issues.append(
-            (
-                "ERROR",
-                "knowledge_base invocation fixtures/field order are not the exact Section 5.12 sequence",
-            )
-        )
-
-    readme_path = skill_dir / "README.md"
-    if readme_path.is_file():
-        readme = readme_path.read_text(encoding="utf-8")
-        table = re.search(
-            r"^## Order rules and prevented failure modes\s*$\n\n"
-            r"\|\s*Order rule\s*\|\s*Failure mode it prevents\s*\|\n"
-            r"\|[-: ]+\|[-: ]+\|\n"
-            r"((?:\|[^\n]+\|\n?)+)",
-            readme,
-            re.MULTILINE,
-        )
-        if (
-            table is None
-            or len([line for line in table.group(1).splitlines() if line.strip()]) == 0
-        ):
-            issues.append(
-                (
-                    "ERROR",
-                    "knowledge_base README missing the required order-rule to failure-mode table",
-                )
-            )
-    return issues
-
-
 def discover_skills() -> List[Path]:
-    """Find all skill directories under .pi/skills/."""
+    """Find candidate skill packages under .pi/skills/."""
     if not SKILLS_DIR.exists():
         print(f"ERROR: Skills directory not found: {SKILLS_DIR}")
         sys.exit(1)
 
     skills = []
     for entry in SKILLS_DIR.iterdir():
-        if entry.is_dir() and not entry.name.startswith(".") and not entry.name.startswith("_"):
+        if not entry.is_dir() or entry.name.startswith((".", "_")):
+            continue
+        manifest = entry / "SKILL.md"
+        # Keep symlinked roots and invalid manifests in scope so validation can reject them.
+        if entry.is_symlink() or manifest.exists() or manifest.is_symlink():
             skills.append(entry)
 
     return sorted(skills)
@@ -179,10 +85,11 @@ def check_skill(skill_dir: Path) -> List[Tuple[str, str]]:  # noqa: C901
     if skill_dir.is_symlink():
         return [("ERROR", "skill package root must not be a symbolic link")]
 
-    # Skip non-skill directories (shared resources, templates, etc.)
     skill_md = skill_dir / "SKILL.md"
     if not skill_md.exists():
-        return issues  # Not a skill — silently skip
+        return [("ERROR", "Missing file: SKILL.md")]
+    if not skill_md.is_file():
+        return [("ERROR", "Not a file: SKILL.md")]
 
     # Parse YAML once; substring matching is not a contract validator.
     content = skill_md.read_text(encoding="utf-8")
@@ -219,8 +126,6 @@ def check_skill(skill_dir: Path) -> List[Tuple[str, str]]:  # noqa: C901
             tool = None if penny is None else penny.get("tool")
             if not isinstance(tool, str) or not tool:
                 issues.append(("ERROR", "pi-tool skill missing metadata.penny.tool"))
-            elif tool == "knowledge_base" and frontmatter is not None:
-                issues.extend(check_kb_pi_tool_contract(skill_dir, content, frontmatter))
 
         # Flow diagram: resources/flow.html is THE standard. Require a diagram; a skill
         # still shipping only the legacy resources/flow.mmd gets a WARN to migrate.
@@ -393,16 +298,15 @@ def main() -> None:  # noqa: C901
     args = parser.parse_args()
 
     skills = discover_skills()
-    if not skills:
-        print("No skills found.")
-        sys.exit(0)
-
     if args.skill:
         target = SKILLS_DIR / args.skill
         if target not in skills:
             print(f"ERROR: Skill not found: {args.skill}")
             sys.exit(1)
         skills = [target]
+    elif not skills:
+        print("No skills found.")
+        sys.exit(0)
 
     total_errors = 0
     total_warnings = 0

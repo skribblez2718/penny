@@ -103,23 +103,28 @@ export function assertText(
   label: string,
   options: {
     readonly minBytes?: number;
-    readonly maxBytes: number;
+    readonly maxBytes?: number;
     readonly multiline?: boolean;
     readonly trimmedNonEmpty?: boolean;
   }
 ): void {
+  const minBytes = options.minBytes ?? 0;
+  const maxBytes = options.maxBytes ?? Infinity;
   const bytes = Buffer.byteLength(value, "utf8");
   if (
     value !== value.normalize("NFC") ||
     value.includes("\r") ||
     hasDisallowedTextControl(value) ||
     (!options.multiline && value.includes("\n")) ||
-    bytes < (options.minBytes ?? 0) ||
-    bytes > options.maxBytes ||
+    bytes < minBytes ||
+    bytes > maxBytes ||
     (options.trimmedNonEmpty === true && value.trim().length === 0)
   ) {
+    const bounds = [`${minBytes}..${maxBytes} UTF-8 bytes`];
+    if (options.maxBytes === undefined) bounds[0] = `at least ${minBytes} UTF-8 bytes`;
+    if (options.trimmedNonEmpty === true) bounds.push("not blank");
     throw new SkillSchemaValidationError(label, [
-      `text must be NFC, control-free, ${options.multiline === true ? "LF-only" : "single-line"}, and ${options.minBytes ?? 0}..${options.maxBytes} UTF-8 bytes`,
+      `text must be NFC, control-free, ${options.multiline === true ? "LF-only" : "single-line"}, and ${bounds.join(", ")}`,
     ]);
   }
 }

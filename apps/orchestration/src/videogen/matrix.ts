@@ -1,3 +1,4 @@
+import { ECHO_WORKFLOW_TOOLS } from "../playbooks/echo-phase-tools.js";
 import { VIDEOGEN_WORKERS } from "./workers.js";
 export const VIDEOGEN_HOST_STATES = [
   "admit",
@@ -179,6 +180,9 @@ export const VIDEOGEN_REPAIR_ROUTING: import("../contracts.js").SkillContract["r
     on_exhaustion: { action: "transition", target_state: "incomplete", reset_counter: false },
   })),
 };
+const VIDEOGEN_PHASE_TOOL_BINDINGS = new Map([
+  ["research_fact", { allowed_tools: ECHO_WORKFLOW_TOOLS }],
+]);
 export const VIDEOGEN_WORKER_PHASES = new Map(
   Object.entries(VIDEOGEN_WORKERS).map(([state, worker]) => [
     state,
@@ -187,6 +191,7 @@ export const VIDEOGEN_WORKER_PHASES = new Map(
       result_schema_id: worker.schema.properties.schema_id.const,
       result_schema_version: 1 as const,
       schema: worker.schema,
+      ...VIDEOGEN_PHASE_TOOL_BINDINGS.get(state),
       ...(worker.agent === "vera" || worker.agent === "carren"
         ? { requires_image_input: true as const }
         : {}),

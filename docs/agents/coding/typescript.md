@@ -130,16 +130,15 @@ without Vitest. Do not copy complete SDK interfaces or tool metadata into indivi
 
 ## Exact partial-host test seams
 
-There are exactly **five** centrally registered partial-host sites. This is a closed registry, not a
+The centrally registered partial-host sites are listed below. This is a closed registry, not a
 pattern authors may copy:
 
-| Path                                                   | Exact asserted expression                           | Guard rule         |
-| ------------------------------------------------------ | --------------------------------------------------- | ------------------ |
-| `apps/orchestration/tests/kb-loader-policy.test.ts`    | `unusedContextHost as unknown as UnusedToolContext` | `DOUBLE_ASSERTION` |
-| `.pi/extensions/powerpoint/tests/helpers/contracts.ts` | `guardedHost as ExtensionAPI`                       | `UNSAFE_ASSERTION` |
-| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedHost as ExtensionAPI`                       | `UNSAFE_ASSERTION` |
-| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedTui as TUI`                                 | `UNSAFE_ASSERTION` |
-| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedTheme as Theme`                             | `UNSAFE_ASSERTION` |
+| Path                                                   | Exact asserted expression     | Guard rule         |
+| ------------------------------------------------------ | ----------------------------- | ------------------ |
+| `.pi/extensions/powerpoint/tests/helpers/contracts.ts` | `guardedHost as ExtensionAPI` | `UNSAFE_ASSERTION` |
+| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedHost as ExtensionAPI` | `UNSAFE_ASSERTION` |
+| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedTui as TUI`           | `UNSAFE_ASSERTION` |
+| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedTheme as Theme`       | `UNSAFE_ASSERTION` |
 
 Each record binds one path, exact AST site, guard rule, immediately preceding
 `eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion`, rationale, removal condition,
@@ -172,12 +171,9 @@ or smoke file not matched by a real Vitest configuration reachable from its pack
 through one package script.
 
 Live-model configs are permanently routed only through explicit aggregate scripts.
-`apps/orchestration/vitest.kb-model-smoke.config.ts` runs through
-`test:kb-model-smoke:aggregate` and skips unless `PENNY_KB_MODEL_SMOKE=1`.
 `apps/orchestration/vitest.child-workflow-model-smoke.config.ts` runs through
 `test:child-workflow-model-smoke:aggregate` and skips unless
-`PENNY_CHILD_WORKFLOW_MODEL_SMOKE=1`. Each variable independently authorizes only its declared,
-bounded cohort; neither is run by offline/default TypeScript gates. Browser-backed suites
+`PENNY_CHILD_WORKFLOW_MODEL_SMOKE=1`. The variable authorizes only its declared, bounded cohort; offline/default TypeScript gates do not run it. Browser-backed suites
 and live YouTube transcript checks are also explicitly external: set
 `PENNY_BROWSER_TESTS=1` or `PENNY_YOUTUBE_NETWORK_TESTS=1` only when their
 Chromium/network dependencies are deliberately authorized.

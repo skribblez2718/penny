@@ -55,24 +55,6 @@ describe("exact YAML tool authority", () => {
     expect(source).not.toContain('name: "submit_orchestration_result"');
   });
 
-  it("keeps KB replacement matrices anonymous instead of claiming catalog roles", () => {
-    const modelClient = readFileSync(new URL("../src/model-client.ts", import.meta.url), "utf8");
-    const kbClient = readFileSync(new URL("../src/kb/kb-model-client.ts", import.meta.url), "utf8");
-    const sessionTools = readFileSync(
-      new URL("../src/kb/session-tools.ts", import.meta.url),
-      "utf8"
-    );
-    const promptComposer = readFileSync(
-      new URL("../src/catalog-prompt.ts", import.meta.url),
-      "utf8"
-    );
-    expect(modelClient).toContain("cannot run with an isolated replacement tool matrix");
-    expect(kbClient).toContain("kb-private-${invocation.stateId}");
-    expect(promptComposer).toContain("not a catalog-agent invocation");
-    expect(sessionTools).toContain("isolatedSystemPrompt: input.systemPrompt");
-    expect(sessionTools).not.toContain('"ROLE DEFINITION:"');
-  });
-
   it("fails missing, empty, and duplicate YAML tool declarations", () => {
     expect(() => parseSsotTools("---\nname: x\n---\n", "x")).toThrow(/no top-level 'tools:'/);
     expect(() => parseSsotTools("---\nname: x\ntools:\n---\n", "x")).toThrow(/empty/);

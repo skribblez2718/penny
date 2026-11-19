@@ -27,7 +27,6 @@ sets `disable-model-invocation: true`; redundant `false` is not permitted. Pi lo
 Visible packages are advertised to the model and available to the user or Penny. Hidden packages
 are omitted from automatic model advertising but remain manually invocable through
 `/skill:<name> <description>`. Registration and approvals still apply regardless of visibility.
-Knowledge Base continues to use its dedicated tool.
 
 ## Failure behavior
 

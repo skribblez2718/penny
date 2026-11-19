@@ -1,0 +1,569 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { Value } from "typebox/value";
+import { captureCorpus, CorpusCaptureError, recheckCorpus, type CorpusIdentity } from "./corpus.js";
+import { readRouteImpact, type RouteImpact } from "./route-impact.js";
+import type { ImpactReadPorts } from "./impact.js";
+import { Neo4jError, type Neo4jEdge, type Neo4jPage } from "./neo4j.js";
+import { generationId, itemId } from "./neo4j-model.js";
+import { readProjectionManifest } from "./refresh.js";
+import { identity } from "./provenance-source.js";
+import { isEligibleMarkdownPath } from "./corpus-path.js";
+import type { SourceLocator } from "./provenance-types.js";
+import {
+  ROUTE_DISCOVERY_BYTES,
+  ROUTE_MAX_TERMS,
+  ROUTE_SOURCE_BYTES,
+  RouteRequestSchema,
+  type RouteRequest,
+} from "./route-contract.js";
+import {
+  createRouteEvidence,
+  invalidEvidence,
+  sectionLead,
+  triggerStatus,
+  type RouteRelationship,
+  type RouteSource,
+} from "./route-evidence.js";
+import { verifyRouteHead, type RouteReader, type RouteSelection } from "./route-neo4j.js";
+import { rerankRouteCandidates, type RouteSemanticHost } from "./route-semantic.js";
+
+export { RouteRequestSchema, type RouteRequest } from "./route-contract.js";
+export { createNeo4jRouteReader, type RouteReader } from "./route-neo4j.js";
+export type { RouteSemanticHost, RouteSemanticDisclosure } from "./route-semantic.js";
+
+export interface RoutePorts {
+  reader(worktreeId: string): RouteReader;
+  impactReader?: ImpactReadPorts["reader"];
+}
+export interface RouteReadOptions {
+  readonly signal?: AbortSignal;
+  readonly semantic?: RouteSemanticHost;
+  /** Host verifies an actual trigger for this exact path and generation. Never an argument grant. */
+  readonly allowProtocolSource?: (binding: RouteSource & RouteIdentity) => boolean;
+}
+interface RouteIdentity {
+  readonly corpus: CorpusIdentity;
+  readonly generationId: string;
+  readonly indexIdentity: string;
+}
+export interface RouteFailure {
+  status: "missing" | "stale" | "incomplete" | "unavailable" | "refused" | "interrupted" | "failed";
+  stage: "input" | "capture" | "graph" | "source" | "semantic" | "impact" | "recheck";
+  reason: string;
+  instruction: string;
+}
+export interface RouteSearchHit extends ReturnType<typeof sectionLead> {
+  reason: "lexical match" | "model-ranked candidate";
+  score?: number;
+  relationships: RouteRelationship[];
+  relatedPageIncomplete: boolean;
+}
+interface RouteObserved {
+  freshness: "verified-current";
+  identity: RouteIdentity;
+}
+export interface RouteDiscovery extends RouteObserved {
+  status: "ok" | "partial" | "no-match";
+  mode: "direct" | "lexical" | "semantic";
+  subject?: {
+    id: string;
+    path?: string;
+    locator?: SourceLocator;
+    section?: ReturnType<typeof sectionLead>;
+    entity?: string;
+    trigger?: ReturnType<typeof triggerStatus>;
+  };
+  hits?: RouteSearchHit[];
+  model?: string;
+  candidateLimitReached?: boolean;
+  semanticCoverage?: { retrieved: number; evaluated: number };
+  relationships?: RouteRelationship[];
+  next?: RouteRequest;
+  closure: "not-evaluated";
+  instruction: string;
+}
+export interface RouteSourcePage extends RouteObserved {
+  status: "source";
+  path: string;
+  locator: SourceLocator;
+  byteStart: number;
+  byteEnd: number;
+  text: string;
+  complete: boolean;
+  next?: RouteRequest;
+  instruction: string;
+}
+export type RouteResult = RouteFailure | RouteDiscovery | RouteSourcePage | RouteImpact;
+
+function failure(
+  status: RouteFailure["status"],
+  stage: RouteFailure["stage"],
+  reason: string,
+  instruction = "Do not rely on this graph result. Use independently authorized current-source routing or stop if required guidance cannot be verified."
+): RouteFailure {
+  return { status, stage, reason, instruction };
+}
+
+function exception(
+  stage: RouteFailure["stage"],
+  error: unknown,
+  signal?: AbortSignal
+): RouteFailure {
+  if (signal?.aborted) return failure("interrupted", stage, "cancelled");
+  if (error instanceof CorpusCaptureError)
+    return failure(error.code, stage, error.code === "stale" ? "corpus-changed" : "capture-failed");
+  if (!(error instanceof Neo4jError)) return failure("failed", stage, "unexpected");
+  switch (error.code) {
+    case "stale":
+      return failure(
+        "stale",
+        stage,
+        stage === "recheck" ? "corpus-or-graph-changed" : "generation-changed"
+      );
+    case "refused":
+      return failure("refused", stage, "graph-access-denied");
+    case "invalid-input":
+      return failure(
+        stage === "input" ? "refused" : "failed",
+        stage,
+        "invalid-selector-or-binding"
+      );
+    case "limit":
+    case "invalid-response":
+      return failure(
+        "incomplete",
+        stage,
+        error.code === "limit" ? "bound-exceeded" : "unverified-graph-evidence"
+      );
+    case "cancelled":
+      return failure("interrupted", stage, error.code);
+    case "busy":
+    case "timeout":
+    case "unavailable":
+      return failure("unavailable", stage, error.code);
+    default:
+      return failure("failed", stage, error.code);
+  }
+}
+
+function validRequest(input: unknown): input is RouteRequest {
+  if (!Value.Check(RouteRequestSchema, input)) return false;
+  if (input.action === "impact")
+    return (
+      input.paths.every(isEligibleMarkdownPath) &&
+      (input.renames === undefined ||
+        input.renames.every(
+          ({ from, to }) => isEligibleMarkdownPath(from) && isEligibleMarkdownPath(to)
+        ))
+    );
+  const text =
+    input.action === "source" ? input.path : input.action === "search" ? input.query : input.value;
+  if (!text.trim() || !text.isWellFormed() || /\p{Cc}/u.test(text)) return false;
+  if (input.action === "source") return isEligibleMarkdownPath(input.path);
+  if (input.action !== "lookup") return true;
+  switch (input.by) {
+    case "path":
+    case "backlinks":
+      return isEligibleMarkdownPath(input.value);
+    case "section":
+      return /^section:[a-f0-9]{64}$/u.test(input.value);
+    case "reference":
+      return (
+        input.continuation === undefined &&
+        /^(reference|kb-unresolved):[a-f0-9]{64}$/u.test(input.value)
+      );
+    case "entity":
+      return input.value.trim() === input.value;
+  }
+}
+
+const discoveryInstruction =
+  "Discovery only: read every applicable current original with action=source, including its qualifications and dependencies. This result does not establish closure or activate a protocol.";
+const DEFAULT_LIMIT = 4;
+const SEARCH_EDGE_LIMIT = 2;
+const STOP_TERMS = new Set([
+  "a",
+  "an",
+  "and",
+  "are",
+  "do",
+  "for",
+  "how",
+  "i",
+  "in",
+  "is",
+  "of",
+  "on",
+  "or",
+  "the",
+  "to",
+  "what",
+  "when",
+  "which",
+  "with",
+]);
+function queryTerms(query: string): string[] {
+  return [
+    ...new Set(
+      (query.toLowerCase().match(/[\p{L}\p{N}]{1,64}/gu) ?? []).filter((t) => !STOP_TERMS.has(t))
+    ),
+  ].slice(0, ROUTE_MAX_TERMS);
+}
+
+/** Host-bound engine. One in-flight observation per instance; session-local cursors grant no authority. */
+export function createKnowledgeBaseRoute(root: string, ports: RoutePorts) {
+  const key = randomBytes(32);
+  let busy = false;
+  function mint(
+    request: Exclude<RouteRequest, { action: "impact" }>,
+    id: RouteIdentity,
+    position: string
+  ) {
+    const selector =
+      request.action === "source"
+        ? [request.action, request.path]
+        : request.action === "lookup"
+          ? [request.action, request.by, request.value]
+          : [request.action, request.query];
+    const mac = createHmac("sha256", key)
+      .update(JSON.stringify([selector, id, position]))
+      .digest("base64url");
+    return `${id.generationId}.${position}.${mac}`;
+  }
+  function position(
+    request: Exclude<RouteRequest, { action: "impact" }>,
+    id: RouteIdentity
+  ): string | undefined {
+    if (!("continuation" in request) || request.continuation === undefined) return undefined;
+    const match = /^([a-f0-9-]{36})\.([A-Za-z0-9_:+@/#-]{1,140})\.([A-Za-z0-9_-]{43})$/u.exec(
+      request.continuation
+    );
+    if (!match || match[0] !== request.continuation || !match[2])
+      throw new Neo4jError("invalid-input");
+    if (match[1] !== id.generationId) throw new Neo4jError("stale");
+    if (
+      !timingSafeEqual(Buffer.from(request.continuation), Buffer.from(mint(request, id, match[2])))
+    )
+      throw new Neo4jError("invalid-input");
+    return match[2];
+  }
+
+  async function read(input: unknown, options: RouteReadOptions = {}): Promise<RouteResult> {
+    if (!validRequest(input)) return failure("refused", "input", "invalid-read-request");
+    if (options.signal?.aborted) return failure("interrupted", "input", "cancelled");
+    if (busy) return failure("unavailable", "input", "busy");
+    if (input.action === "search" && input.mode === "semantic" && !options.semantic)
+      return failure(
+        "unavailable",
+        "semantic",
+        "semantic-disabled",
+        "No semantic result. If useful, make a separate lexical or exact lookup; lexical is not semantic."
+      );
+    busy = true;
+    const signal = options.signal ?? new AbortController().signal;
+    let stage: RouteFailure["stage"] = "capture";
+    function checkCancel() {
+      if (signal.aborted) throw new Neo4jError("cancelled");
+    }
+    try {
+      if (input.action === "impact") {
+        stage = "impact";
+        return ports.impactReader
+          ? await readRouteImpact(root, { reader: ports.impactReader }, input, signal)
+          : failure("unavailable", stage, "impact-reader-unbound");
+      }
+      const captured = await captureCorpus(root);
+      const corpus = { worktreeId: captured.worktreeId, revision: captured.revision };
+      checkCancel();
+      stage = "graph";
+      const reader = ports.reader(corpus.worktreeId);
+      const observed = await reader.status(undefined, signal);
+      if (observed.health === "unavailable") throw new Neo4jError(observed.reason);
+      if (!observed.current) return failure("missing", stage, "no-current-generation");
+      const { generationId: headId, indexIdentity } = observed.current;
+      generationId(headId);
+      const selection: RouteSelection = {
+        mode: "current",
+        headId,
+        expectedIndexIdentity: indexIdentity,
+      };
+      const manifest = await readProjectionManifest(
+        reader,
+        selection,
+        observed.current,
+        corpus.worktreeId,
+        signal
+      );
+      if (!manifest) return failure("incomplete", stage, "manifest-unverified");
+      if (manifest.corpusRevision !== corpus.revision)
+        return failure("stale", stage, "indexed-corpus-changed");
+      const identityView = { corpus, generationId: headId, indexIdentity };
+      const current: RouteObserved = { freshness: "verified-current", identity: identityView };
+      stage = "input";
+      const cursor = position(input, identityView);
+      stage = "graph";
+      const evidence = createRouteEvidence(captured, reader, selection, signal);
+      const verify = async () => {
+        stage = "recheck";
+        checkCancel();
+        if (!(await recheckCorpus(root, corpus))) throw new Neo4jError("stale");
+        await verifyRouteHead(reader, selection, signal);
+        checkCancel();
+      };
+      const relationships = async (edges: readonly Neo4jEdge[]) => {
+        const result: RouteRelationship[] = [];
+        for (const edge of edges) result.push(await evidence.relationship(edge));
+        return result;
+      };
+      const result = await (async (): Promise<RouteResult> => {
+        if (input.action === "source") {
+          stage = "source";
+          const doc = await evidence.document(input.path);
+          if (!doc) {
+            await verify();
+            return failure("missing", "source", "source-not-admitted");
+          }
+          const bytes = Buffer.from(doc.text, "utf8");
+          const byteStart = cursor === undefined ? 0 : Number(cursor);
+          if (
+            !Number.isSafeInteger(byteStart) ||
+            byteStart < 0 ||
+            (cursor !== undefined && byteStart >= bytes.length)
+          )
+            throw new Neo4jError("invalid-input");
+          let byteEnd = Math.min(bytes.length, byteStart + ROUTE_SOURCE_BYTES);
+          while (((bytes[byteEnd] ?? 0) & 0xc0) === 0x80) byteEnd--;
+          const complete = byteEnd === bytes.length;
+          await verify();
+          if (doc.activation === "trusted-trigger-required") {
+            stage = "source";
+            if (
+              options.allowProtocolSource?.({
+                ...identityView,
+                path: doc.path,
+                digest: doc.digest,
+              }) !== true
+            )
+              return failure(
+                "refused",
+                "source",
+                "trusted-trigger-not-verified",
+                "A graph hit or tool argument cannot activate this protocol. Do not read or rely on it without its trusted trigger."
+              );
+          }
+          checkCancel();
+          return {
+            ...current,
+            status: "source",
+            path: doc.path,
+            locator: doc.locator,
+            byteStart,
+            byteEnd,
+            text: bytes.subarray(byteStart, byteEnd).toString("utf8"),
+            complete,
+            ...(!complete
+              ? {
+                  next: {
+                    action: "source",
+                    path: doc.path,
+                    continuation: mint(input, identityView, String(byteEnd)),
+                  },
+                }
+              : {}),
+            instruction: complete
+              ? "End of this original. If paged, retain and read every preceding part; this does not complete other required reads."
+              : "Original incomplete: call next and read all parts before reliance.",
+          };
+        }
+        const base: Omit<RouteDiscovery, "mode" | "status"> = {
+          ...current,
+          closure: "not-evaluated",
+          instruction: discoveryInstruction,
+        };
+        const limit = input.limit ?? DEFAULT_LIMIT;
+        if (input.action === "search") {
+          const mode = input.mode ?? "lexical";
+          const terms = queryTerms(input.query);
+          const candidates = await reader.candidates(selection, terms, mode === "semantic", signal);
+          const scores = new Map(candidates.items.map(({ id, score }) => [id, score]));
+          const byId = new Map<string, Awaited<ReturnType<typeof evidence.section>>>();
+          for (const { id } of candidates.items) byId.set(id, await evidence.section(id, true));
+          let ids = [...byId.keys()];
+          let model: string | undefined;
+          let semanticCoverage: RouteDiscovery["semanticCoverage"];
+          if (mode === "semantic" && options.semantic) {
+            stage = "semantic";
+            const ranked = await rerankRouteCandidates(
+              options.semantic,
+              input.query,
+              corpus,
+              selection,
+              [...byId.values()].flatMap((value) => (value ? [value] : [])),
+              verify,
+              signal
+            );
+            if (ranked.status === "unavailable" || ranked.status === "refused") {
+              const status =
+                ranked.reason === "aborted"
+                  ? "interrupted"
+                  : ranked.reason === "provider-failed" || ranked.reason === "deadline"
+                    ? "unavailable"
+                    : ranked.reason === "output-limit" || ranked.reason === "invalid-response"
+                      ? "incomplete"
+                      : ranked.status;
+              return failure(
+                status,
+                "semantic",
+                ranked.reason,
+                "No semantic result. Make a separate lexical or exact lookup if authorized; no fallback was run."
+              );
+            }
+            ids = [...ranked.rankedCandidateIds];
+            model = ranked.modelId;
+            semanticCoverage = {
+              retrieved: candidates.items.length,
+              evaluated: ids.length + ranked.unrankedCandidateIds.length,
+            };
+            stage = "graph";
+          }
+          const hits: RouteSearchHit[] = [];
+          for (const id of ids.slice(0, limit)) {
+            const found = byId.get(id);
+            if (!found) return invalidEvidence();
+            const page = await reader.neighbors(
+              selection,
+              id,
+              { limit: SEARCH_EDGE_LIMIT },
+              signal
+            );
+            hits.push({
+              ...sectionLead(found.section, found.doc.activation),
+              reason: mode === "semantic" ? "model-ranked candidate" : "lexical match",
+              ...(mode === "lexical" ? { score: scores.get(id) } : {}),
+              relationships: await relationships(page.items),
+              relatedPageIncomplete: page.nextAfter !== null,
+            });
+          }
+          const truncated =
+            candidates.nextAfter !== null ||
+            ids.length > limit ||
+            hits.some((hit) => hit.relatedPageIncomplete);
+          return {
+            ...base,
+            mode,
+            hits,
+            ...(model === undefined ? {} : { model, semanticCoverage }),
+            candidateLimitReached: candidates.nextAfter !== null,
+            status: truncated ? "partial" : hits.length ? "ok" : "no-match",
+            instruction: `${mode === "semantic" ? "Model judgment over eligible bounded candidates only; omissions are not corpus-wide absence. " : "Lexical term matching only. "}${truncated ? "Bounds reached; use exact section/path lookup for more evidence. " : ""}${base.instruction}`,
+          };
+        }
+        let page: Neo4jPage<Neo4jEdge>;
+        let subject: RouteDiscovery["subject"];
+        const pageRequest = { limit, ...(cursor === undefined ? {} : { after: itemId(cursor) }) };
+        switch (input.by) {
+          case "path":
+          case "backlinks": {
+            const doc = await evidence.document(input.value);
+            if (!doc) return { ...base, mode: "direct", status: "no-match" };
+            subject = {
+              id: doc.id,
+              path: doc.path,
+              locator: doc.locator,
+              trigger: triggerStatus(doc.activation),
+            };
+            page = await reader.documentEdges(
+              selection,
+              doc.id,
+              input.by === "backlinks",
+              limit,
+              cursor,
+              signal
+            );
+            break;
+          }
+          case "section": {
+            const found = await evidence.section(input.value);
+            if (!found) return { ...base, mode: "direct", status: "no-match" };
+            subject = {
+              id: input.value,
+              path: found.doc.path,
+              section: sectionLead(found.section, found.doc.activation),
+            };
+            page = await reader.neighbors(selection, input.value, pageRequest, signal);
+            break;
+          }
+          case "entity": {
+            const id = identity("entity", input.value);
+            const found = await evidence.item(id);
+            if (!found) return { ...base, mode: "direct", status: "no-match" };
+            if (found.kind !== "entity" || found.name !== input.value) return invalidEvidence();
+            subject = { id, entity: input.value };
+            page = await reader.neighbors(selection, id, pageRequest, signal);
+            if (!page.items.length && cursor === undefined) return invalidEvidence();
+            break;
+          }
+          case "reference": {
+            const ids = input.value.startsWith("reference:")
+              ? [input.value, identity("kb-unresolved", input.value)]
+              : [input.value];
+            const found = await reader.reference(selection, ids, signal);
+            if (!found) return { ...base, mode: "direct", status: "no-match" };
+            subject = { id: found.id };
+            page = { items: [found], nextAfter: null };
+            break;
+          }
+        }
+        const links = await relationships(page.items);
+        if (
+          (input.by === "path" || input.by === "backlinks") &&
+          links.some((link) =>
+            input.by === "path"
+              ? link.source.path !== input.value
+              : !("target" in link) ||
+                !("locator" in link.target) ||
+                link.target.locator?.path !== input.value
+          )
+        )
+          return invalidEvidence();
+        const unresolved = links.some(
+          (rel) =>
+            "authored" in rel &&
+            rel.authored !== null &&
+            rel.authored.modality !== "optional" &&
+            rel.target.status === "unresolved"
+        );
+        const next =
+          page.nextAfter === null
+            ? undefined
+            : { ...input, continuation: mint(input, identityView, page.nextAfter) };
+        return {
+          ...base,
+          mode: "direct",
+          status: next || unresolved ? "partial" : "ok",
+          subject,
+          relationships: links,
+          ...(next ? { next } : {}),
+          instruction: `${next ? "Relationship page incomplete: follow next. " : ""}${unresolved ? "An authored required or conditional target did not resolve. Verify it in the original or stop before reliance. " : ""}${base.instruction}`,
+        };
+      })();
+      if ("freshness" in result && result.status !== "source" && result.status !== "impact") {
+        if (Buffer.byteLength(JSON.stringify(result), "utf8") > ROUTE_DISCOVERY_BYTES)
+          return failure(
+            "incomplete",
+            "graph",
+            "result-byte-bound",
+            "No evidence was delivered. Retry with a lower limit or a more exact selector; do not assume closure."
+          );
+        await verify();
+      }
+      checkCancel();
+      return result;
+    } catch (error) {
+      return exception(stage, error, signal);
+    } finally {
+      busy = false;
+    }
+  }
+  return { read };
+}

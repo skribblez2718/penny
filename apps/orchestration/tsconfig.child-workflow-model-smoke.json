@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "declaration": false,
+    "declarationMap": false,
+    "noEmit": true,
+    "rootDir": ".",
+    "types": ["node", "vitest/globals"]
+  },
+  "include": [
+    "src/**/*.ts",
+    "smoke/child-workflow-model-smoke.test.ts",
+    "vitest.child-workflow-model-smoke.config.ts"
+  ],
+  "exclude": ["dist", "node_modules"]
+}

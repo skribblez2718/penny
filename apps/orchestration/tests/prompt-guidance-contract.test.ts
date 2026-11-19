@@ -42,7 +42,6 @@ import {
   IMAGEGEN_PLAYBOOK_REGISTRATION,
   IMAGEGEN_SKILL_CONTRACT,
 } from "../dist/playbooks/imagegen.js";
-import { KB_FLOW, KNOWLEDGE_BASE_SKILL_CONTRACT } from "../dist/playbooks/knowledge-base.js";
 import {
   PLAN_AGENT_BY_STATE,
   PLAN_PLAYBOOK_REGISTRATION,
@@ -205,7 +204,6 @@ describe("closed prompt-guidance surfaces", () => {
       ["plan", PLAN_SKILL_CONTRACT],
       ["produce", PRODUCE_SKILL_CONTRACT],
       ["research", RESEARCH_SKILL_CONTRACT],
-      ["knowledge-base", KNOWLEDGE_BASE_SKILL_CONTRACT],
       ["imagegen", IMAGEGEN_SKILL_CONTRACT],
       ["sca", SCA_SKILL_CONTRACT],
     ] as const;
@@ -831,46 +829,5 @@ describe("closed prompt-guidance surfaces", () => {
     const carren = readFileSync(path.join(promptRoot, "carren-critiquing_candidates.md"), "utf8");
     expect(vera).toMatch(/visually inspect every exact current/iu);
     expect(carren).toContain("total ranking");
-  });
-
-  it("keeps knowledge-base guidance equal to every agent state in KB_FLOW", () => {
-    const phases = KB_FLOW.states
-      .filter(
-        (state): state is typeof state & { agent: string } =>
-          state.kind === "agent" && state.agent !== undefined
-      )
-      .map((state) => ({ agent: state.agent, phase: state.id }));
-    expectClosedPromptSurface(KNOWLEDGE_BASE_SKILL_CONTRACT, phases);
-    expect(phases).toContainEqual({ agent: "synthia", phase: "query" });
-
-    const promptRoot = path.join(
-      PROJECT_ROOT,
-      ...KNOWLEDGE_BASE_SKILL_CONTRACT.guidance.skill_root.split("/")
-    );
-    const queryPrompt = readFileSync(path.join(promptRoot, "synthia-query.md"), "utf8");
-    expect(queryPrompt).toContain("read_phase_brief({schema_version:1})");
-    expect(queryPrompt).toContain("search_selected_kb({schema_version:1})");
-    expect(queryPrompt).toContain("read_selected_page");
-    expect(queryPrompt).not.toContain("read_query_request");
-    expect(queryPrompt).not.toContain("search_selected_generation");
-    const veraPrompt = readFileSync(path.join(promptRoot, "vera-verify.md"), "utf8");
-    expect(veraPrompt).toContain("citation_findings");
-    expect(veraPrompt).toContain("`citation_findings` entry per answer citation");
-
-    for (const file of actualPromptFiles(KNOWLEDGE_BASE_SKILL_CONTRACT)) {
-      const prompt = readFileSync(path.join(promptRoot, file), "utf8");
-      expect(prompt).toContain("stage_run_artifact");
-      expect(prompt).toContain("submit_phase_result");
-      expect(prompt).toContain("body-free");
-      expect(prompt).toContain(
-        "Start with `read_phase_brief({schema_version:1})` before any other action"
-      );
-      expect(prompt).toContain("returned `artifact`");
-      expect(prompt).toContain("copied exactly");
-      expect(prompt).toMatch(/bounded schema or\s+validation\s+error/u);
-      expect(prompt).toContain("only successful termination");
-      expect(prompt).not.toContain('"byte_length": 0');
-      expect(prompt).not.toContain("read_phase_output");
-    }
   });
 });

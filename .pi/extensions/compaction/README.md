@@ -4,13 +4,13 @@ Pi compaction produces model-owned prose plus code-owned exact recovery referenc
 
 ## Always-enabled native compaction
 
-Every Penny-owned skill worker, child workflow worker, direct agent (single, parallel or
-chain), and anonymous private-KB session uses native Pi automatic compaction. The shared
+Every Penny-owned skill worker, child workflow worker, and direct agent (single, parallel or
+chain) uses native Pi automatic compaction. The shared
 session-local policy keeps it enabled even when global, project or injected settings say
 `false`, including after reload, settings changes, model selection and direct-session
 replacement. The resource loader and session receive the same enforced settings manager.
 Worker policy never writes operator settings; reserve/recent-token preferences and
-model-specific overrides remain unchanged. Private-KB ambient-resource isolation is unchanged.
+model-specific overrides remain unchanged.
 
 Pi still owns threshold and context-overflow recovery, cancellation, summary persistence
 and retry. This extension augments eligible summaries with exact recovery references; when

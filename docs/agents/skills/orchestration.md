@@ -72,8 +72,7 @@ provider declaration binds its native request validator/port, input and single t
 expected child output, and every registered phase's agent, result
 schema, tool carrier, and existing browser-network allowlist. A subset-absent carrier records its
 exact YAML maximum snapshot and registration validation re-reads the catalog to refuse drift. All of
-this participates in the active registration digest. Missing declarations, unknown workflows, and the
-dedicated/private `knowledge-base` registration deny.
+this participates in the active registration digest. Missing declarations and unknown workflows deny.
 
 The projection authorizes active depth-one child dispatch. `OrchestrationService` constructs the
 child owner by default; a host can explicitly disable it with `enableChildWorkflows: false`, which

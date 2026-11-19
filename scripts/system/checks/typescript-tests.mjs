@@ -7,8 +7,10 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 const LIVE_MODEL_CONFIG_GATES = new Map([
-  ["apps/orchestration/vitest.ordinary-skills-live.config.ts", "test:ordinary-skills-live:aggregate"],
-  ["apps/orchestration/vitest.kb-model-smoke.config.ts", "test:kb-model-smoke:aggregate"],
+  [
+    "apps/orchestration/vitest.ordinary-skills-live.config.ts",
+    "test:ordinary-skills-live:aggregate",
+  ],
   [
     "apps/orchestration/vitest.child-workflow-model-smoke.config.ts",
     "test:child-workflow-model-smoke:aggregate",
@@ -137,6 +139,7 @@ function packageDirectories(projectRoot) {
     if (existsSync(path.join(directory, "package.json"))) directories.push(directory);
   }
   for (const relative of [
+    "apps/knowledge-base",
     "apps/observability",
     "apps/orchestration",
     "apps/platform-memory",

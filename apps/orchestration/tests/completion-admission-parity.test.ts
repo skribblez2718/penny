@@ -26,22 +26,16 @@ import type {
 import { validateDirective } from "../dist/contracts.js";
 import { RunContext } from "../dist/context.js";
 import { OrchestrationEngine } from "../dist/engine.js";
-import { readManifest, readPolicy } from "../dist/kb/filesystem.js";
-import { checkpointDirectOperationResult } from "../dist/kb/operation-starts.js";
-import { initKb, lintKb } from "../dist/kb/workflows.js";
 import type { AgentCompletion, AgentInvocation, ModelClient } from "../dist/model-client.js";
 import type { PlaybookCore } from "../dist/playbooks/playbook.js";
 import { type PlaybookRegistration, type PlaybookRegistry } from "../dist/playbooks/registry.js";
 import { RESEARCH_SKILL_CONTRACT } from "../dist/playbooks/research.js";
 import { WorkerExecutor } from "../dist/worker.js";
-import { installGrantedProfile } from "./fixtures/kb-profile-fixture.js";
 import { TEST_RECEIPT_AUTHORITY } from "./fixtures/test-receipt-authority.js";
 import { requireValue } from "./helpers/narrowing.js";
 
 const PARITY_PLAYBOOK = "completion-admission-parity";
 const PARITY_SESSION = "session-completion-admission-parity";
-const KB_PROFILE = "kbp_completion_admission_parity";
-const KB_SESSION = "session_completion_admission_parity";
 const ENGINE_MAX_STEPS = 16;
 const WORKER_CONCURRENCY = 1;
 
@@ -637,122 +631,5 @@ describe("shared generic gate response storage", () => {
     ).toThrow(/already answered/);
     expect(restarted.checkpointer.events(runId)).toHaveLength(eventCount);
     restarted.checkpointer.close();
-  });
-});
-
-function createLintRun(input: {
-  checkpointer: Checkpointer;
-  projectRoot: string;
-  runId: string;
-}): RunIdentity {
-  const identity: RunIdentity = {
-    schema_version: 2,
-    run_id: input.runId,
-    session_id: KB_SESSION,
-    playbook: "knowledge-base",
-    engine_owner: "typescript",
-  };
-  const context = RunContext.create({
-    identity,
-    goal: "Run the deterministic host lint.",
-    constraints: { action: "lint", kb_profile_id: KB_PROFILE },
-    projectRoot: input.projectRoot,
-    trustProfile: "hardened-untrusted",
-    maxSteps: ENGINE_MAX_STEPS,
-  });
-  input.checkpointer.createRun(context, "lint_parity_started", {
-    run_id: input.runId,
-  });
-  return identity;
-}
-
-function knowledgeBaseEngine(root: string, checkpointer: Checkpointer): OrchestrationEngine {
-  return new OrchestrationEngine(checkpointer, {
-    receiptAuthority: TEST_RECEIPT_AUTHORITY,
-    projectRoot: root,
-    maxSteps: ENGINE_MAX_STEPS,
-    playbookName: "knowledge-base",
-  });
-}
-
-describe("P1.1 direct-host terminal parity", () => {
-  it("preserves a positive deterministic lint and its exact evidence-backed replay", () => {
-    const projectRoot = temporaryRoot("direct-positive");
-    const kbRoot = path.join(projectRoot, "private-kb");
-    installGrantedProfile({
-      projectRoot,
-      kbRoot,
-      profileId: KB_PROFILE,
-      sessionId: KB_SESSION,
-    });
-    initKb({ kbRoot, profileId: KB_PROFILE, runId: "run_lint_init" }, "Parity KB");
-    const checkpointer = new Checkpointer(path.join(projectRoot, "lint-control.db"));
-    const runId = "run_direct_positive";
-    const identity = createLintRun({ checkpointer, projectRoot, runId });
-    const result = lintKb({ kbRoot, profileId: KB_PROFILE, runId, checkpointer });
-    const manifest = readManifest(kbRoot);
-    const replay = checkpointDirectOperationResult({
-      checkpointer,
-      run_id: runId,
-      result,
-      kb_id: manifest.kb_id,
-      policy_sha256: sha256(canonicalJson(readPolicy(kbRoot))),
-    });
-    const terminal = requireTerminal(
-      requireValue(checkpointer.loadRun(identity).terminalDirective, "positive direct terminal"),
-      "positive direct terminal"
-    );
-
-    expect(replay).toEqual(result);
-    expect(replay).toMatchObject({ action: "lint", status: "complete", met: true });
-    expect(replay.artifacts).toHaveLength(1);
-    expect(terminal).toMatchObject({
-      action: "complete",
-      status: "complete",
-      met: true,
-      result: replay,
-      unresolved: replay.unresolved,
-    });
-    expect(checkpointer.completionAdmission(runId)).toMatchObject({
-      origin_state: "intake",
-      evidence_refs: [{ kind: "kb_artifact", reference_id: replay.artifacts[0]?.artifact_id }],
-    });
-    expectExactReplay(knowledgeBaseEngine(projectRoot, checkpointer), identity, terminal);
-    checkpointer.close();
-  });
-
-  it("preserves an honest negative deterministic lint from an uninitialized KB", () => {
-    const projectRoot = temporaryRoot("direct-negative");
-    const kbRoot = path.join(projectRoot, "private-kb");
-    installGrantedProfile({
-      projectRoot,
-      kbRoot,
-      profileId: KB_PROFILE,
-      sessionId: KB_SESSION,
-    });
-    const checkpointer = new Checkpointer(path.join(projectRoot, "lint-control.db"));
-    const runId = "run_direct_negative";
-    const identity = createLintRun({ checkpointer, projectRoot, runId });
-    const result = lintKb({ kbRoot, profileId: KB_PROFILE, runId, checkpointer });
-    const replay = checkpointDirectOperationResult({
-      checkpointer,
-      run_id: runId,
-      result,
-    });
-    const terminal = requireTerminal(
-      requireValue(checkpointer.loadRun(identity).terminalDirective, "negative direct terminal"),
-      "negative direct terminal"
-    );
-
-    expect(replay).toMatchObject({ action: "lint", status: "refused", met: false });
-    expect(terminal).toMatchObject({
-      action: "incomplete",
-      status: "incomplete",
-      met: false,
-      result: replay,
-      unresolved: replay.unresolved,
-    });
-    expectExactReplay(knowledgeBaseEngine(projectRoot, checkpointer), identity, terminal);
-    checkpointer.close();
   });
 });

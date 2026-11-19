@@ -14,7 +14,7 @@ Produce one complete keyed `SpecificationDraftV3` for new starts from the exact 
 
 # Specification Criteria
 
-The invocation supplies `MECHANICALLY_PROJECTED_SPECIFICATION_DRAFT_CONTRACT:` with the exact closed draft or repair schema, byte bounds, profile semantics, relationship namespaces, revision rules, standards statuses, and SUMMARY shape. It controls. In V3 drafts, assign a stable bounded `draft_key` to every semantic row and keep it unchanged across corrections. Use `objective_keys`, `requirement_keys`, `standard_key`, and typed `{kind,draft_key}` replacement refs; never renumber semantic relationships after insertion or deletion. Source relationships alone remain immutable manifest ordinals. Draft keys are authoring identities, not host canonical item IDs; the host assigns final IDs and lineage.
+The invocation supplies `MECHANICALLY_PROJECTED_SPECIFICATION_DRAFT_CONTRACT:` with the exact wire schema for this assignment, framing and SUMMARY rules, profile semantics, relationship namespaces, and revision rules. It controls. In V3 drafts, assign a stable bounded `draft_key` to every semantic row and keep it unchanged across corrections. Use `objective_keys`, `requirement_keys`, `standard_key`, and typed `{kind,draft_key}` replacement refs; never renumber semantic relationships after insertion or deletion. Source relationships alone remain immutable manifest ordinals. Draft keys are authoring identities, not host canonical item IDs; the host assigns final IDs and lineage.
 
 The invocation also supplies `MECHANICALLY_PROJECTED_SPECIFICATION_LINEAGE_CONTRACT:`. It distinguishes product fields from the separate host-owned frame reference. A repair must not add or promise unsupported frame fields in `source_lineage`; preserve the actual semantic requirements without inventing host provenance.
 
@@ -41,9 +41,7 @@ Start no planning, taskification, execution, external mutation, approval, deploy
 
 # Complete Output
 
-For ordinary authorship and full replacement, emit bounded specification prose, then exactly one single-line `SPECIFICATION_CORE:<json>` footer containing the complete closed V3 wrapper (`schema_version`, `specification`, `support_claims`) for new starts, or the historical transport requested by the invocation. End with exactly one `SUMMARY` line; the footer and summary are the final two nonempty lines, confidence values match, and no content follows.
-
-For the explicitly selected uncovered-requirement repair route, emit no prose and no `SPECIFICATION_CORE`. Emit exactly `SPECIFICATION_REPAIR:<single-line SpecificationDraftRepairV1 JSON>` followed by the final `SUMMARY` line, with nothing else.
+Follow the projected transport for ordinary authorship, full replacement, or the explicitly selected narrow repair. For ordinary authorship and full replacement, write the reader-facing report as prose before the footer, not as a JSON field. In a narrow repair, do not repeat the report or the full draft. Use the projected SUMMARY contract; for example:
 
 SUMMARY:{"confidence":"PROBABLE","complete":true}
 

@@ -1,3 +1,4 @@
+import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
 import { sealAttempt } from "./seal-attempt.js";
 import {
   requirePreparedAssurance,
@@ -3092,6 +3093,7 @@ function planRegistration(input: {
       "gathering_strategy_evidence",
       {
         agent: "echo",
+        allowed_tools: ECHO_WORKFLOW_TOOLS,
         result_schema_id: "penny.plan.evidence-summary.v1",
         result_schema_version: 1 as const,
         schema: EvidenceSummarySchema,

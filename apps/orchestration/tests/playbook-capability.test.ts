@@ -13,10 +13,8 @@ import { describe, expect, it } from "vitest";
 import type { Confidence, Directive, JsonValue } from "../dist/contracts.js";
 import type { RunContext } from "../dist/context.js";
 import {
-  hasExternalStartOperationGroup,
   hasFanAggregate,
   hasGenericResponsePolicy,
-  hasHostReviewedGateValidation,
   hasStateAwareRepair,
   type PlaybookCore,
   type Playbook,
@@ -86,8 +84,6 @@ describe("W1 capability probing", () => {
     const core: Playbook = new CoreOnlyPlaybook();
     expect(hasFanAggregate(core)).toBe(false);
     expect(hasStateAwareRepair(core)).toBe(false);
-    expect(hasExternalStartOperationGroup(core)).toBe(false);
-    expect(hasHostReviewedGateValidation(core)).toBe(false);
   });
 
   it("probes structurally, never by playbook identity", () => {
@@ -113,8 +109,6 @@ describe("W1 engine decoupling", () => {
     expect(source).toContain("hasRoutingRepair(this.playbook)");
     expect(source).toContain("hasLivenessTerminal(this.playbook)");
     expect(source).toContain("hasStateAwareRepair(this.playbook)");
-    expect(source).toContain("hasExternalStartOperationGroup(this.playbook)");
-    expect(source).toContain("hasHostReviewedGateValidation(this.playbook)");
   });
 
   it("contains no dead malformed-branch reissue capability", () => {

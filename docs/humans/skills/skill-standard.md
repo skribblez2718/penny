@@ -21,8 +21,7 @@ package declares `disable-model-invocation: true`; redundant `false` is not perm
 classes, but omits hidden packages from automatic model advertising. The user can still invoke a
 hidden package with `/skill:<name> <description>`. Visibility does not grant registration or
 approval; unregistered workflows cannot execute. Penny also omits the upstream optional per-skill
-`license` field because its repository-level license governs tracked packages. Knowledge Base
-remains a dedicated tool rather than a generic skill entry.
+`license` field because its repository-level license governs tracked packages.
 
 Manifest syntax is owned by [SKILL.md Format](../../agents/skills/skill-md-format.md); architecture
 requirements by the [agent standard](../../agents/skills/skill-standard.md), and verification by the

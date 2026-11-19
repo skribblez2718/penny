@@ -75,7 +75,7 @@ The single strongest finding from the research: removing Voyager's verification 
 
 Pure LLM self-critique hallucinates violations and over-corrects. Rules-based feedback (tests, lint, schema validation) is the strongest verifier. LLM-as-judge is valid but weak. An LLM verifier should be positioned as an **interpreter of external evidence**, not as the evidence itself.
 
-Review order remains playbook-specific: `assess` uses Annie→Carren→Vera; `decide` and `plan` verify with Vera before Carren critiques; `diagnose` uses Vera as its sole review stage; `produce` critiques with Carren before Vera verifies; `research` validates with Vera before optional Carren report critique; and knowledge-base composition uses Synthia→Carren lint→Vera verification before consequence-conditioned human review.
+Review order remains playbook-specific: `assess` uses Annie→Carren→Vera; `decide` and `plan` verify with Vera before Carren critiques; `diagnose` uses Vera as its sole review stage; `produce` critiques with Carren before Vera verifies; `research` validates with Vera before optional Carren report critique.
 
 ## Which Loops Apply to Which Tasks
 

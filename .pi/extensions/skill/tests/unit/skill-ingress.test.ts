@@ -146,14 +146,13 @@ describe("generic registered skill ingress", () => {
 
   it("refuses a dedicated-tool registration at the generic skill entrypoint", () => {
     const root = projectRoot();
-    writeSkillPackage(root, "knowledge-base");
-    const knowledgeBase = resolvePlaybook("knowledge-base");
-    if (knowledgeBase === undefined) throw new Error("knowledge-base fixture is unavailable");
+    const dedicated = { ...registration(), ingress: "dedicated_tool" as const };
+    writeSkillPackage(root, dedicated.name);
     expect(
       resolveSkillIngress({
         projectRoot: root,
-        name: "knowledge-base",
-        registry: new Map([["knowledge-base", knowledgeBase]]),
+        name: dedicated.name,
+        registry: registry(dedicated),
       })
     ).toMatchObject({ ok: false, code: "SKILL_ENTRYPOINT_MISMATCH" });
   });

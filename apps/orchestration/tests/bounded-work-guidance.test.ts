@@ -60,12 +60,11 @@ describe("bounded work guidance delivery", () => {
     }
   );
 
-  it("retains scope and context guidance in an existing anonymous worker posture", () => {
+  it("retains scope and context guidance in the catalog worker posture", () => {
     const prompt = buildWorkerPrompt({
-      kind: "private_kb",
       projectRoot,
-      phaseName: "query",
-      phaseGuidance: "Return only the assigned query result.",
+      agentName: "echo",
+      role: role("echo"),
     });
     expect(prompt.frame).toContain(policy("Bounded assignments"));
     expect(prompt.frame).toContain(policy("Assignment scope"));

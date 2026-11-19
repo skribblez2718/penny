@@ -69,6 +69,15 @@
         "@earendil-works/pi-coding-agent": "*",
       },
     },
+    ".pi/extensions/knowledge-base": {
+      "name": "@penny/knowledge-base-extension",
+      "version": "1.0.0",
+      "peerDependencies": {
+        "@earendil-works/pi-ai": "*",
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
+      },
+    },
     ".pi/extensions/lib": {
       "name": "@penny/extension-lib",
       "version": "1.0.0",
@@ -242,6 +251,20 @@
         "typebox": "*",
       },
     },
+    "apps/knowledge-base": {
+      "name": "@penny/knowledge-base",
+      "version": "0.1.0",
+      "dependencies": {
+        "typebox": "1.3.27",
+      },
+      "devDependencies": {
+        "@earendil-works/pi-ai": "1.4.0",
+        "@earendil-works/pi-coding-agent": "1.4.0",
+        "@types/node": "^25.6.0",
+        "typescript": "6.0.3",
+        "vitest": "^2.1.0",
+      },
+    },
     "apps/observability": {
       "name": "@penny/observability",
       "version": "1.0.0",
@@ -262,7 +285,6 @@
       "version": "0.1.0",
       "bin": {
         "penny-orchestration": "./dist/cli.js",
-        "penny-kb-gate": "./dist/kb-gate-cli.js",
         "penny-sca-snapshot": "./dist/sca-snapshot-cli.js",
         "penny-state": "./dist/state-cli.js",
       },
@@ -507,6 +529,10 @@
     "@penny/artifacts-extension": ["@penny/artifacts-extension@workspace:.pi/extensions/artifacts"],
 
     "@penny/extension-lib": ["@penny/extension-lib@workspace:.pi/extensions/lib"],
+
+    "@penny/knowledge-base": ["@penny/knowledge-base@workspace:apps/knowledge-base"],
+
+    "@penny/knowledge-base-extension": ["@penny/knowledge-base-extension@workspace:.pi/extensions/knowledge-base"],
 
     "@penny/memory-extension": ["@penny/memory-extension@workspace:.pi/extensions/memory"],
 

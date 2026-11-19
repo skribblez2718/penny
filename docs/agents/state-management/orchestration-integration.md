@@ -154,7 +154,7 @@ state integration deltas. [Testing](../skills/testing.md#required-coverage) owns
 - [ ] Active-project schema upgrade is backup-first, project-bound, exclusive, atomic across all
       schema steps, rollback-tested after intermediate DDL, and a no-op on the current version.
 - [ ] Stale-state diagnostics preserve the root schema version and recovery action across skill,
-      subagent, artifact, compaction, and knowledge-base entrypoints without exposing private paths.
+      subagent, artifact, and compaction entrypoints without exposing private paths.
 
 ## Files
 

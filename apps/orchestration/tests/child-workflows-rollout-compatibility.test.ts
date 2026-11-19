@@ -26,17 +26,17 @@ const temporaryRoots: string[] = [];
 
 // Current pins include source-SUMMARY preservation, exact-fingerprint opt-ins, the closed
 // UNVERIFIABLE variant and requested-read prompt hardening. Produce retains its stronger
-// review-core policy. All bound prompt digests change, including Knowledge Base; this is
-// not provider qualification, changed tool authority, or historical-state migration.
+// review-core policy. The GraphRAG-only refresh binds the fixed Echo phase subset and Echo
+// catalog source, not provider qualification or historical-state migration. Define's pin
+// does not include the separate rhea-authoring_specification prompt edit.
 const CURRENT_BOUND_REGISTRATION_DIGESTS = {
   assess: "c94e82a8086d60abb192e20caec9f941f67a6189fb60d0545f39ab4c9553edb6",
-  decide: "67355f9c9088a04cc71110b9b02fbdb609d876b364db41eb34092470426dc55f",
-  define: "0d162f5f761ebe2f26b4f565c6e0bddeaac86ca4d607c0f7700b9c4677806a9e",
+  decide: "956f132fc55a8039de2ee2aa53c7e97592863ae2e854e87e4ab030a08c112a0d",
+  define: "8b0540a0c5f5f985aa0b764811052b04e1ba85461b21bc1ba7bf539b3339bb7a",
   diagnose: "099447c94bd32e728a2b3e5071a0166c05b2f19d86cbec65e5fc400214424d42",
-  "knowledge-base": "510346c902d184c79031786dbf430fb6f91a6bf8c2954abc75f72ed0910bdf8c",
-  plan: "c9f6625a7e80ff0a7e6246cdd414c2160b9faca13040d743c99264573dd5e715",
+  plan: "01be88582e785f9ef3dd6f72b72338fad19772a6507b909bd6ee74f64f691a78",
   produce: "4a057a58bb3dd5229404e7afeef32b0fb1d8f8efe01b5ef3a69667d55e015ea1",
-  research: "eb45d349ab083f63aa12990487b5d1ad2141edac0ec3bce519cb8f86695946d6",
+  research: "95118f79ab3919dae770f75d6fdda2a227ff51c77abecbc0839f98683a39f5d0",
 } as const;
 
 const SOURCE_SUMMARY_PHASES = {
@@ -44,7 +44,6 @@ const SOURCE_SUMMARY_PHASES = {
   decide: ["critiquing_decision", "verifying_decision"],
   define: ["critiquing_specification", "verifying_specification"],
   diagnose: ["verifying_diagnosis"],
-  "knowledge-base": [],
   plan: ["critiquing_strategy", "verifying_strategy"],
   produce: [],
   research: ["critiquing_plan", "critiquing_report", "validating"],
@@ -91,7 +90,6 @@ const FUTURE_REGISTRATION_INVALIDATIONS = {
     "qualification_binding",
     "static_documentation_binding",
   ],
-  "knowledge-base": ["parent_policy", "static_documentation_binding"],
   plan: [
     "parent_policy",
     "provider_descriptor",
@@ -542,19 +540,18 @@ afterEach(() => {
 });
 
 describe("CW-01-T3 rollout and registration-digest freeze", () => {
-  it("pins the current bound registrations and every known future invalidation class", () => {
-    expect([...PLAYBOOK_REGISTRY.keys()]).toEqual([...AUTHORIZED_PLAYBOOK_NAMES]);
-    const summaryPolicies = new Map(Object.entries(SOURCE_SUMMARY_PHASES));
-    for (const [name, expectedDigest] of Object.entries(CURRENT_BOUND_REGISTRATION_DIGESTS)) {
+  const summaryPolicies = new Map(Object.entries(SOURCE_SUMMARY_PHASES));
+
+  it.each(Object.entries(CURRENT_BOUND_REGISTRATION_DIGESTS))(
+    "pins the current bound registration and invalidation classes for %s",
+    (name, expectedDigest) => {
       const expectedSummaryPhases = summaryPolicies.get(name);
       if (expectedSummaryPhases === undefined) throw new Error(`missing loop policy pin '${name}'`);
       const registration = resolvePlaybook(name);
       if (registration === undefined) throw new Error(`missing registration '${name}'`);
       const bound = bindGenericChildYamlAuthority(registration, PROJECT_ROOT);
       expect(runtimeRegistrationSha256(bound), name).toBe(expectedDigest);
-      expect(bound.repair_progress_policy, name).toBe(
-        name === "knowledge-base" ? undefined : "exact_fingerprint_v1"
-      );
+      expect(bound.repair_progress_policy, name).toBe("exact_fingerprint_v1");
       expect(
         [...bound.worker.phases]
           .flatMap(([state, phase]) =>
@@ -575,7 +572,11 @@ describe("CW-01-T3 rollout and registration-digest freeze", () => {
           : [...WRITING_DOCUMENT_SOURCES];
       expect(bound.worker.documentation_sources, name).toEqual(expectedDocumentation);
     }
-    expect(PLAYBOOK_REGISTRY.get("knowledge-base")?.generic_child).toBeUndefined();
+  );
+
+  it("keeps the registry membership and ordinary provider qualifications unchanged", () => {
+    expect([...PLAYBOOK_REGISTRY.keys()]).toEqual([...AUTHORIZED_PLAYBOOK_NAMES]);
+    expect(PLAYBOOK_REGISTRY.get("knowledge-base")).toBeUndefined();
     for (const name of [
       "assess",
       "decide",

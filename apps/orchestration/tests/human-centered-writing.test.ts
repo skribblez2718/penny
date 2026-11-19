@@ -163,11 +163,5 @@ describe("human-centered writing guidance", () => {
       expect(read(file), file).toContain("Do not perform style or quality critique");
       expect(read(file), file).toContain("Preserve this phase's exact schema");
     }
-    const kbVerification = read(".pi/skills/knowledge-base/assets/prompts/vera-verify.md");
-    expect(kbVerification).toContain("Context is not evidence");
-    expect(kbVerification).toContain(
-      "Do not perform subjective style, wording, or organization critique"
-    );
-    expect(kbVerification).not.toContain("judging wording and organization");
   });
 });

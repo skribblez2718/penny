@@ -15,20 +15,19 @@ sole executable registry. Manifest YAML, visibility, and hidden-development-pack
 
 ## Components
 
-| Module                        | Role                                                                                                                                          |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `engine.ts`                   | Closed request handling, playbook dispatch, transitions, receipts, gates, recovery                                                            |
-| `service.ts`                  | Engine/checkpointer/artifact/worker composition                                                                                               |
-| `checkpointer.ts`             | Owner-only Node SQLite state keyed by exact `run_id`; canonical review, child-call, and host-operation journal rows                           |
-| `artifact-store.ts`           | Immutable manifest and content-addressed exact-byte objects                                                                                   |
-| `worker.ts`                   | Active-registration checks, bounded Pi SDK execution, runner-owned child/host delegation, capture, fan-out, and signed receipts               |
-| `model-client.ts`             | Registration guidance, agent SSOT models, YAML maxima, strict-subset validation, and active equality                                          |
-| `playbooks/registry.ts`       | Fail-closed playbook construction plus digest-bound active generic-child parent/provider authority projection                                 |
-| `child-workflows/`            | Bounded envelopes, active depth-one engine owner, artifact custody, durable call state, exact terminal capture, and atomic parent consumption |
-| `host-operations/`            | Registered asynchronous adapter owner, project journal, global FIFO/fenced leases, quarantine, and atomic parent consumption                  |
-| `playbooks/research.ts`       | Research cognitive graph, host sealing/rendering, latest-core product graph and DoD                                                           |
-| `playbooks/knowledge-base.ts` | Knowledge-base machine and host-only gates                                                                                                    |
-| `observability.ts`            | Best-effort metadata/digest events                                                                                                            |
+| Module                  | Role                                                                                                                                          |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine.ts`             | Closed request handling, playbook dispatch, transitions, receipts, gates, recovery                                                            |
+| `service.ts`            | Engine/checkpointer/artifact/worker composition                                                                                               |
+| `checkpointer.ts`       | Owner-only Node SQLite state keyed by exact `run_id`; canonical review, child-call, and host-operation journal rows                           |
+| `artifact-store.ts`     | Immutable manifest and content-addressed exact-byte objects                                                                                   |
+| `worker.ts`             | Active-registration checks, bounded Pi SDK execution, runner-owned child/host delegation, capture, fan-out, and signed receipts               |
+| `model-client.ts`       | Registration guidance, agent SSOT models, YAML maxima, strict-subset validation, and active equality                                          |
+| `playbooks/registry.ts` | Fail-closed playbook construction plus digest-bound active generic-child parent/provider authority projection                                 |
+| `child-workflows/`      | Bounded envelopes, active depth-one engine owner, artifact custody, durable call state, exact terminal capture, and atomic parent consumption |
+| `host-operations/`      | Registered asynchronous adapter owner, project journal, global FIFO/fenced leases, quarantine, and atomic parent consumption                  |
+| `playbooks/research.ts` | Research cognitive graph, host sealing/rendering, latest-core product graph and DoD                                                           |
+| `observability.ts`      | Best-effort metadata/digest events                                                                                                            |
 
 ## Rules
 
@@ -268,7 +267,7 @@ historical terminals retain their existing replay semantics.
 ## Persistence
 
 - State root: `${PENNY_STATE_ROOT:-<Pi getAgentDir()>/penny}`; Pi relocation follows `PI_CODING_AGENT_DIR`.
-- Database: `projects/<opaque-project-id>/orchestration/orchestration.db`. It uses WAL, `synchronous=FULL`, bounded busy timeout, project metadata, and co-locates ingest/save content-review packets and receipts with their runs/gates.
+- Database: `projects/<opaque-project-id>/orchestration/orchestration.db`. It uses WAL, `synchronous=FULL`, bounded busy timeout, project metadata, and retains historical advisory content-review rows alongside their runs and gates.
 - Receipt key: the same partition's `orchestration/receipt-key`; exact key bytes must survive migration.
 - Artifacts: the same partition's `artifacts/manifest.db` plus content-addressed objects.
 - Chains and subagent sessions: the same project partition, with project-bound checkpoints and durable Pi JSONL. The existing terminal-run cap retains newest run cohorts (500 by default) with all correlated current-format worker sessions; after committed run eviction, ordinary runtime removes only owner-only, no-follow-validated JSONL whose exact metadata reconciles to an absent run. Custody-blocked and nonterminal runs keep their sessions.

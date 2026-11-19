@@ -21,12 +21,12 @@ worker identity, opening/guidance, phase schemas, optional fixed phase tool subs
 policy. Tool selection follows the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule);
 [profiles](../agents/tool-profiles.md) own the static YAML maximum. A guarded zero-tool phase is
 permitted only under that rule's registration-bound model/payload/disclosure/opening conditions,
-never from task or runtime selection. `ingress:skill` requires start admission; `knowledge-base`
-remains `dedicated_tool` with separate host-private tools.
+never from task or runtime selection. `ingress:skill` requires start admission.
 
-The seven ordinary generic-child peers—`assess`, `decide`, `define`, `diagnose`, `plan`, `produce`,
-`research`—currently omit `allowed_tools` and use exact YAML. This is not a rule for every registered
-skill: SCA cognition binds the real `["artifact_read"]` subset. Preserve both registration shapes.
+Ordinary generic-child phases use exact YAML by default. Echo phases named in the
+[documentation graph rollout](../agents/tool-profiles.md#documentation-graph-reads) bind a fixed
+49-tool subset: no documentation reader or SCA tools. This is narrower than the pre-reader
+YAML maximum. SCA cognition binds `["artifact_read"]`. Preserve both registration shapes.
 
 ## Registration, visibility, and composition
 

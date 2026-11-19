@@ -194,7 +194,7 @@ describe("shared skill/standalone/child session factory compaction policy", () =
     expect(injected.getRetryEnabled()).toBe(false);
   });
 
-  it("keeps anonymous KB sessions enabled and ambient-resource-free, not joined to the injected catalog manager", async () => {
+  it("keeps anonymous custom-tool sessions enabled and ambient-resource-free, not joined to the injected catalog manager", async () => {
     const f = await fixture();
     const injected = SettingsManager.inMemory({
       compaction: { enabled: false },
@@ -205,7 +205,7 @@ describe("shared skill/standalone/child session factory compaction policy", () =
       ...f.options,
       workerExtensions: [
         () => {
-          throw new Error("ambient factory entered private KB");
+          throw new Error("ambient factory entered an isolated session");
         },
       ],
       sessionRuntime: {
@@ -216,7 +216,7 @@ describe("shared skill/standalone/child session factory compaction policy", () =
     });
     const privateInvocation: AgentInvocation = {
       ...f.invocation,
-      agent: "anonymous-kb",
+      agent: "anonymous-custom",
       registration: {
         ...f.invocation.registration,
         result_transport: "host_typed",
@@ -224,7 +224,7 @@ describe("shared skill/standalone/child session factory compaction policy", () =
         model_policy: "host_private_ssot_model",
       },
       session: {
-        isolatedSystemPrompt: "Private KB fixture",
+        isolatedSystemPrompt: "Anonymous custom-tool fixture",
         noTools: "all",
         tools: ["private_result"],
         customTools: [

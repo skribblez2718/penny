@@ -33,7 +33,6 @@ those checks, and child output never grants apply authority.
 - `apps/orchestration/src/contracts.ts`
 - `apps/orchestration/src/engine.ts`
 - `apps/orchestration/src/playbooks/research.ts`
-- `apps/orchestration/src/playbooks/knowledge-base.ts`
 - `apps/orchestration/tests/contracts.test.ts`
 - `apps/orchestration/tests/research-parity.test.ts`
 - `apps/orchestration/tests/kb-*.test.ts`

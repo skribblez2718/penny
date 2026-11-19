@@ -91,3 +91,31 @@ def test_full_structure_validation_accepts_both_visibility_classes_without_extra
         structure.main()
     assert exited.value.code == 0
     assert "All 1 unified skill package(s) passed structural validation." in capsys.readouterr().out
+
+
+def test_bulk_validation_does_not_count_retired_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_package(tmp_path)
+    (tmp_path / "retired-skill" / "resources").mkdir(parents=True)
+    monkeypatch.setattr(structure, "SKILLS_DIR", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["check_skill_structure.py"])
+    with pytest.raises(SystemExit) as exited:
+        structure.main()
+    assert exited.value.code == 0
+    output = capsys.readouterr().out
+    assert "✅ fixture-skill" in output
+    assert "✅ retired-skill" not in output
+    assert "All 1 unified skill package(s) passed structural validation." in output
+
+
+def test_explicit_validation_requires_a_skill_manifest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "retired-skill").mkdir()
+    monkeypatch.setattr(structure, "SKILLS_DIR", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["check_skill_structure.py", "--skill", "retired-skill"])
+    with pytest.raises(SystemExit) as exited:
+        structure.main()
+    assert exited.value.code == 1
+    assert "ERROR: Skill not found: retired-skill" in capsys.readouterr().out

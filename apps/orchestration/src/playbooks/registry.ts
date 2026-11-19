@@ -1,3 +1,4 @@
+import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
 import { validateImagegenChildPolicy } from "../child-workflows/imagegen-policy.js";
 import { validatePhaseResultProjector } from "../phase-result-projection.js";
 /**
@@ -127,15 +128,6 @@ import {
   ResearchPlaybook,
   researchSummarySchema,
 } from "./research.js";
-import {
-  KB_AGENT_PHASES,
-  KNOWLEDGE_BASE_AGENT_BY_PHASE,
-  KNOWLEDGE_BASE_COMPLETION_RECEIPT_PREDICATES,
-  KNOWLEDGE_BASE_SKILL_CONTRACT,
-  KnowledgeBasePlaybook,
-  validateKnowledgeBasePhaseDetails,
-  type KbAgentPhase,
-} from "./knowledge-base.js";
 import { ASSESS_PLAYBOOK_REGISTRATION, AssessPlaybook } from "./assess.js";
 import { DECIDE_PLAYBOOK_REGISTRATION, DecidePlaybook } from "./decide.js";
 import { DIAGNOSE_PLAYBOOK_REGISTRATION, DiagnosePlaybook } from "./diagnose.js";
@@ -239,24 +231,6 @@ export type WorkerRegistrationV1 =
       >;
     }
   | {
-      readonly kind: "host-private";
-      readonly workflow_name: "knowledge-base";
-      readonly guidance: SkillContract["guidance"];
-      readonly documentation_sources?: readonly StaticDocumentSource[];
-      readonly prompt_sources?: readonly StaticDocumentSource[];
-      readonly guidance_required: true;
-      readonly result_transport: "host_typed";
-      readonly opening_policy: "host_private_opening";
-      readonly model_policy: "host_private_ssot_model";
-      readonly phases: ReadonlyMap<
-        string,
-        {
-          readonly agent: string;
-          readonly validate: (details: Record<string, JsonValue>) => Record<string, JsonValue>;
-        }
-      >;
-    }
-  | {
       /** Deterministic host-state/host-operation playbooks. No worker may be dispatched. */
       readonly kind: "none";
       readonly workflow_name: string;
@@ -271,7 +245,6 @@ export type WorkerRegistrationV1 =
     };
 
 type CatalogWorkerRegistrationV1 = Extract<WorkerRegistrationV1, { kind: "catalog-agent" }>;
-type HostPrivateWorkerRegistrationV1 = Extract<WorkerRegistrationV1, { kind: "host-private" }>;
 
 export interface PreparedStartV1 {
   readonly schema_id: string;
@@ -968,6 +941,7 @@ const RESEARCH_WORKER_PHASES: CatalogWorkerRegistrationV1["phases"] = new Map([
     "researching",
     {
       agent: AGENT_BY_STATE.researching,
+      allowed_tools: ECHO_WORKFLOW_TOOLS,
       result_schema_id: "penny.research.researching-summary",
       result_schema_version: 1,
       schema: researchSummarySchema("researching"),
@@ -1053,58 +1027,6 @@ const RESEARCH_REGISTRATION: PlaybookRegistration = {
       options.checkpointer,
       options.researchHostFault,
       RESEARCH_SEAL_POLICY
-    ),
-};
-
-/**
- * The KB playbook registration — the second registry entry, authorized by the G6
- * operator decision of 2026-08-18.
- *
- * It constructs through the same options as research (including the artifact
- * revision lookup), because it is a real state machine on the engine's seams rather
- * than a name in a map.
- */
-const knowledgeBasePhaseContract = (
-  phase: KbAgentPhase
-): {
-  readonly agent: string;
-  readonly validate: (details: Record<string, JsonValue>) => Record<string, JsonValue>;
-} => ({
-  agent: KNOWLEDGE_BASE_AGENT_BY_PHASE[phase],
-  validate: (details) => validateKnowledgeBasePhaseDetails(phase, details),
-});
-
-const KNOWLEDGE_BASE_WORKER_PHASES: HostPrivateWorkerRegistrationV1["phases"] = new Map(
-  KB_AGENT_PHASES.map((phase) => [phase, knowledgeBasePhaseContract(phase)])
-);
-
-const KNOWLEDGE_BASE_REGISTRATION: PlaybookRegistration = {
-  name: "knowledge-base",
-  contract: KNOWLEDGE_BASE_SKILL_CONTRACT,
-  ingress: "dedicated_tool",
-  liveness: {
-    resolver_id: "KbWorkerClient.livenessPolicy",
-    resolve: () => undefined,
-    thinking_policy: "agent_ssot",
-  },
-  worker: {
-    kind: "host-private",
-    workflow_name: "knowledge-base",
-    guidance: KNOWLEDGE_BASE_SKILL_CONTRACT.guidance,
-    guidance_required: true,
-    result_transport: "host_typed",
-    opening_policy: "host_private_opening",
-    model_policy: "host_private_ssot_model",
-    phases: KNOWLEDGE_BASE_WORKER_PHASES,
-  },
-  completionReceiptPredicates: KNOWLEDGE_BASE_COMPLETION_RECEIPT_PREDICATES,
-  construct: (options) =>
-    new KnowledgeBasePlaybook(
-      options.artifactRevisions,
-      undefined,
-      undefined,
-      options.privateInput,
-      options.checkpointer
     ),
 };
 
@@ -1541,7 +1463,6 @@ export const PLAYBOOK_REGISTRY: PlaybookRegistry = new Map([
   // Hidden, model-invisible, explicitly invocable. It carries no generic-child authority, and
   // every new start still passes the host-owned activation gate before any effect.
   [IMAGEGEN_PLAYBOOK_REGISTRATION.name, IMAGEGEN_PLAYBOOK_REGISTRATION],
-  [KNOWLEDGE_BASE_REGISTRATION.name, KNOWLEDGE_BASE_REGISTRATION],
   ["plan", activeOrdinaryRegistration("plan")],
   ["produce", activeOrdinaryRegistration("produce")],
   [DEFAULT_PLAYBOOK_NAME, activeOrdinaryRegistration(DEFAULT_PLAYBOOK_NAME)],
@@ -1834,10 +1755,6 @@ export function assertGenericChildAuthorityProjection(
   registry: PlaybookRegistry = PLAYBOOK_REGISTRY,
   catalogProjectRoot?: string
 ): void {
-  const knowledgeBase = registry.get("knowledge-base");
-  if (knowledgeBase?.generic_child !== undefined) {
-    throw new Error("knowledge-base cannot enter generic child parent/provider authority");
-  }
   for (const [name, registration] of registry) {
     if (registration.generic_child !== undefined && !isGenericChildWorkflowName(name)) {
       throw new Error(`unapproved generic child authority declaration '${name}'`);
@@ -1954,12 +1871,7 @@ export function validateRegistrationContract(
       `liveness resolver '${registration.liveness.resolver_id}' does not match contract budget policy for '${registration.name}'`
     );
   }
-  const referenceContract =
-    registration.name === "research"
-      ? RESEARCH_SKILL_CONTRACT
-      : registration.name === "knowledge-base"
-        ? KNOWLEDGE_BASE_SKILL_CONTRACT
-        : undefined;
+  const referenceContract = registration.name === "research" ? RESEARCH_SKILL_CONTRACT : undefined;
   if (
     referenceContract !== undefined &&
     (canonicalJson(contract.io) !== canonicalJson(referenceContract.io) ||
@@ -2192,18 +2104,6 @@ export function validateRegistrationContract(
         );
       }
     }
-  } else if (worker.kind === "host-private") {
-    if (registration.ingress !== "dedicated_tool") {
-      throw new Error("host-private worker registrations require dedicated_tool ingress");
-    }
-    for (const [state, phase] of worker.phases) {
-      if ("result_projection" in phase || "routing_repair_policy" in phase) {
-        throw new Error("host-private phases cannot opt into catalog result policies");
-      }
-      if (state.trim().length === 0 || phase.agent.trim().length === 0) {
-        throw new Error(`worker registration '${registration.name}' has an empty state or agent`);
-      }
-    }
   }
   validateGenericChildAuthority(registration, catalogProjectRoot);
   validateInformationChildAuthority(registration);
@@ -2276,7 +2176,6 @@ export const AUTHORIZED_PLAYBOOK_NAMES: readonly string[] = [
   "define",
   "diagnose",
   "imagegen",
-  "knowledge-base",
   "plan",
   "produce",
   DEFAULT_PLAYBOOK_NAME,

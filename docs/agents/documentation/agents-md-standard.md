@@ -64,7 +64,7 @@ infrastructure configuration, or data flows that affect executable behavior.
 
 A **Penny-system-affecting task** creates, changes, reviews, diagnoses, or applies
 Penny's agents, extensions, skills, prompts, memory, orchestration, capabilities,
-state management, knowledge-base behavior, architecture, protocols, root/index
+state management, architecture, protocols, root/index
 routing, or agent-facing guidance.
 
 These scopes include implementation and read-only work. They determine what guidance

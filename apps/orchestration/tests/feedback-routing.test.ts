@@ -27,11 +27,6 @@ import {
   type StateAwareRepairCapabilityV1,
 } from "../dist/playbooks/playbook.js";
 import {
-  KB_AGENT_PHASES,
-  KNOWLEDGE_BASE_SKILL_CONTRACT,
-  KnowledgeBasePlaybook,
-} from "../dist/playbooks/knowledge-base.js";
-import {
   resolvePlaybook,
   validateRegistrationContract,
   type PlaybookRegistration,
@@ -85,27 +80,7 @@ function researchContext(options: {
   return context;
 }
 
-function knowledgeBaseContext(): RunContext {
-  const context = RunContext.create({
-    identity: {
-      schema_version: 2,
-      run_id: "run-feedback-kb",
-      session_id: "session-feedback-kb",
-      playbook: "knowledge-base",
-      engine_owner: "typescript",
-    },
-    goal: "KB feedback routing fixture",
-    constraints: { max_iterations: 3 },
-    projectRoot: "/tmp",
-    trustProfile: "hardened-untrusted",
-    maxSteps: 32,
-  });
-  context.knowledgeBaseData.action = "ingest";
-  return context;
-}
-
 const research = new ResearchPlaybook();
-const knowledgeBase = new KnowledgeBasePlaybook();
 
 function routeKey(originState: string, feedbackKind: string): string {
   return `${originState}:${feedbackKind}`;
@@ -586,9 +561,8 @@ describe("W5 typed evaluation and declared routes", () => {
     ).toThrow();
   });
 
-  it("exposes state-aware repair and produces every declared research and KB route", () => {
+  it("exposes state-aware repair and produces every declared research route", () => {
     expect(hasStateAwareRepair(research)).toBe(true);
-    expect(hasStateAwareRepair(knowledgeBase)).toBe(true);
 
     const produced = new Set<string>();
     const evidence = research.evaluateRepair?.(
@@ -621,26 +595,9 @@ describe("W5 typed evaluation and declared routes", () => {
       produced.add(routeKey("critiquing_report", quality.kind));
     }
 
-    const kbContext = knowledgeBaseContext();
-    const lint = knowledgeBase.evaluateRepair(kbContext, "lint", {
-      complete: true,
-      blocking_count: 1,
-    });
-    const verify = knowledgeBase.evaluateRepair(kbContext, "verify", {
-      complete: true,
-      unsupported: 1,
-    });
-    if (lint !== null) produced.add(routeKey("lint", lint.kind));
-    if (verify !== null) produced.add(routeKey("verify", verify.kind));
-    for (const phase of KB_AGENT_PHASES) {
-      const incomplete = knowledgeBase.evaluateRepair(kbContext, phase, { complete: false });
-      if (incomplete !== null) produced.add(routeKey(phase, incomplete.kind));
-    }
-
-    const declared = [
-      ...RESEARCH_SKILL_CONTRACT.repair_routing.routes,
-      ...KNOWLEDGE_BASE_SKILL_CONTRACT.repair_routing.routes,
-    ].map((route) => routeKey(route.origin_state, route.feedback_kind));
+    const declared = [...RESEARCH_SKILL_CONTRACT.repair_routing.routes].map((route) =>
+      routeKey(route.origin_state, route.feedback_kind)
+    );
     expect([...produced].sort()).toEqual([...declared].sort());
   });
 
@@ -911,10 +868,9 @@ describe("P1.2 malformed routing remains isolated", () => {
 
   it("keeps malformed_result out of declarative repair routes", () => {
     expect(
-      [
-        ...RESEARCH_SKILL_CONTRACT.repair_routing.routes,
-        ...KNOWLEDGE_BASE_SKILL_CONTRACT.repair_routing.routes,
-      ].some((route) => route.feedback_kind === "malformed_result")
+      [...RESEARCH_SKILL_CONTRACT.repair_routing.routes].some(
+        (route) => route.feedback_kind === "malformed_result"
+      )
     ).toBe(false);
   });
 });

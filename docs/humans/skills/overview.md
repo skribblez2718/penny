@@ -32,7 +32,7 @@ or room-manifest entry.
 Penny's active registry records static runtime parent/provider authority for the seven ordinary
 workflows—assess, decide, define, diagnose, plan, produce, and research—over the same bounded depth-one,
 one-call target set. The declaration binds native request/output contracts and existing fixed phase
-tool/network authority. Knowledge-base remains dedicated/private and excluded; model visibility by
+tool/network authority. Model visibility by
 itself still grants nothing.
 
 The active child owner implements dispatch, exact terminal consumption, parent-mediated child

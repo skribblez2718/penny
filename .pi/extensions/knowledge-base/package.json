@@ -1,0 +1,17 @@
+{
+  "name": "@penny/knowledge-base-extension",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.ts",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test:unit": "vitest run --config tests/vitest.config.ts",
+    "test:all": "bun run typecheck && bun run test:unit"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  }
+}

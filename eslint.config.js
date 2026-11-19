@@ -7,6 +7,7 @@ const TYPE_SCRIPT_EXTENSIONS = ["ts", "tsx", "mts", "cts"];
 const TYPE_AWARE_FILES = [
   ".pi/extensions/**/*.{ts,tsx,mts,cts}",
   ".pi/lib/**/*.{ts,tsx,mts,cts}",
+  "apps/knowledge-base/**/*.{ts,tsx,mts,cts}",
   "apps/observability/**/*.{ts,tsx,mts,cts}",
   "apps/orchestration/**/*.{ts,tsx,mts,cts}",
   "apps/platform-memory/**/*.{ts,tsx,mts,cts}",

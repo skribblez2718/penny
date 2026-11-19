@@ -177,13 +177,12 @@ fail unless they are one of the five exact partial-host test seams.
 Penny has exactly five central exceptions for Pi host types that are much larger than the surface a
 focused test exercises:
 
-| Path                                                   | Exact asserted expression                           |
-| ------------------------------------------------------ | --------------------------------------------------- |
-| `apps/orchestration/tests/kb-loader-policy.test.ts`    | `unusedContextHost as unknown as UnusedToolContext` |
-| `.pi/extensions/powerpoint/tests/helpers/contracts.ts` | `guardedHost as ExtensionAPI`                       |
-| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedHost as ExtensionAPI`                       |
-| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedTui as TUI`                                 |
-| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedTheme as Theme`                             |
+| Path                                                   | Exact asserted expression     |
+| ------------------------------------------------------ | ----------------------------- |
+| `.pi/extensions/powerpoint/tests/helpers/contracts.ts` | `guardedHost as ExtensionAPI` |
+| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedHost as ExtensionAPI` |
+| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedTui as TUI`           |
+| `.pi/extensions/questionnaire/tests/helpers.ts`        | `guardedTheme as Theme`       |
 
 This is a closed registry, not a general permission to cast partial fakes. Each entry binds an exact
 path and AST expression to one immediately preceding
@@ -221,9 +220,7 @@ A test is not covered merely because it compiles. Inventory maps every test and 
 Vitest configuration reachable from its package `test:all`. `bun run test:typescript` discovers those
 reachable configurations and runs each distinct config once after the shared-library suite.
 
-Live-model configurations are explicitly gated. The KB cohort,
-`apps/orchestration/vitest.kb-model-smoke.config.ts`, runs only through
-`test:kb-model-smoke:aggregate` when `PENNY_KB_MODEL_SMOKE=1`. The disposable candidate
+Live-model configurations are explicitly gated. The disposable candidate
 child-workflow cohort, `apps/orchestration/vitest.child-workflow-model-smoke.config.ts`, runs only
 through `test:child-workflow-model-smoke:aggregate` when
 `PENNY_CHILD_WORKFLOW_MODEL_SMOKE=1`. Each variable opts into only its declared bounded cohort and

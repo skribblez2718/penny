@@ -42,8 +42,7 @@ at depth one under fixed call and concurrency admission. Active policy deliberat
 how many turns, tools, output bytes, steps, or seconds a child needs and has no aggregate budget or
 parent reserve. Every provider binds its own native request/output contracts and fixed registered phase agent, result,
 tool, and browser-network carriers. When a phase uses its YAML tool maximum, the registration stores
-that exact snapshot and refuses later YAML drift. Missing or unknown workflows deny, and the
-dedicated/private knowledge-base workflow is excluded.
+that exact snapshot and refuses later YAML drift. Missing or unknown workflows deny.
 
 This projection authorizes active depth-one child dispatch. Normal services construct the child
 owner by default; a host can explicitly disable it. The owner drives a registered child through the

@@ -22,8 +22,8 @@ will not resolve.
     },
     "openai-codex": {
       "modelOverrides": {
-        "gpt-6.1-sol": { "name": "sol", "contextWindow": 272000, "maxTokens": 128000 },
-        "gpt-5.6-terra": { "name": "terra", "contextWindow": 272000, "maxTokens": 128000 },
+        "gpt-6.2-sol": { "name": "sol", "contextWindow": 272000, "maxTokens": 128000 },
+        "gpt-6.1-terra": { "name": "terra", "contextWindow": 272000, "maxTokens": 128000 },
         "gpt-6-luna": { "name": "luna", "contextWindow": 272000, "maxTokens": 128000 }
       }
     }
@@ -55,8 +55,8 @@ frontmatter alone.
 
 | Tier  | OpenAI (current fleet)    | Anthropic (dormant) |
 | ----- | ------------------------- | ------------------- |
-| Heavy | `sol` → `gpt-6.1-sol`     | `opus`              |
-| Mid   | `terra` → `gpt-5.6-terra` | `sonnet`            |
+| Heavy | `sol` → `gpt-6.2-sol`     | `opus`              |
+| Mid   | `terra` → `gpt-6.1-terra` | `sonnet`            |
 | Light | `luna` → `gpt-6-luna`     | `haiku`             |
 
 `luna` is defined but **no agent currently uses it** — it exists so a light tier is one
@@ -137,11 +137,11 @@ To retarget the fleet's heavy tier, change the one `modelOverrides` key in
 current entry is:
 
 ```json
-"modelOverrides": { "gpt-6.1-sol": { "name": "sol", "contextWindow": 272000, "maxTokens": 128000 } }
+"modelOverrides": { "gpt-6.2-sol": { "name": "sol", "contextWindow": 272000, "maxTokens": 128000 } }
 ```
 
 On the next upgrade, replace only the concrete model key after verifying the target. The
-11 agent files never change.
+agent frontmatter need not change. If Pi's `defaultModel` pins the old concrete ID, update it separately for new primary sessions. Ordinary skill workers create and refresh a model runtime when resolving the next invocation; changing `models.json` alone does not require `/reload` to retry a skill. In an existing interactive session, open `/model` to refresh the model list and select a different active model. A fuzzy match is not sufficient for a skill worker: the provider and either ID or display alias must match exactly.
 
 **Caveat:** upgrading the concrete model behind an unchanged alias is intentionally
 invisible to agent frontmatter. `check_tool_profiles.py` verifies the declared SSOT tool/model

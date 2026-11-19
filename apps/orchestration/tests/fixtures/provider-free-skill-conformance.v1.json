@@ -25,13 +25,6 @@
       "test_config": "e2e",
       "test_file": "tests/e2e/research-production-entrypoint.e2e.test.ts",
       "full_name": "P4 production skill entrypoint completes Quick through ordinary PiAgentClient sessions with only provider responses stubbed"
-    },
-    {
-      "check_id": "knowledge-base-production-entrypoint",
-      "registration_scope": "knowledge-base",
-      "test_config": "e2e",
-      "test_file": "tests/e2e/knowledge-base.e2e.test.ts",
-      "full_name": "registered knowledge_base production path executes the synthetic lifecycle through the registered adapter, engine, host callbacks, and signed apply"
     }
   ],
   "profiles": [
@@ -85,7 +78,7 @@
           "category": "real_entrypoint",
           "tier": 2,
           "test_file": "tests/assess-playbook.test.ts",
-          "full_name": "orchestrated assess workflow completes host \u2192 Annie \u2192 Carren \u2192 seal \u2192 Vera \u2192 host admission with exact evidence"
+          "full_name": "orchestrated assess workflow completes host → Annie → Carren → seal → Vera → host admission with exact evidence"
         },
         {
           "check_id": "assess-fail-closed",
@@ -268,7 +261,7 @@
           "category": "real_entrypoint",
           "tier": 2,
           "test_file": "tests/diagnose-playbook.test.ts",
-          "full_name": "orchestrated diagnose workflow completes the exact Annie \u2192 Ida \u2192 Demetri \u2192 seal \u2192 Vera \u2192 host admission flow"
+          "full_name": "orchestrated diagnose workflow completes the exact Annie → Ida → Demetri → seal → Vera → host admission flow"
         },
         {
           "check_id": "diagnose-fail-closed",
@@ -337,67 +330,6 @@
           "tier": 1,
           "test_file": "tests/imagegen-activation.test.ts",
           "full_name": "durable imagegen activation authority fails closed when durable custody is broken"
-        }
-      ]
-    },
-    {
-      "skill_name": "knowledge-base",
-      "checks": [
-        {
-          "check_id": "knowledge-base-known-good",
-          "category": "known_good",
-          "tier": 1,
-          "test_file": "tests/kb-retrieval.test.ts",
-          "full_name": "tracked \u00a75.13 retrieval regression scores the tracked fixture at k=10 and enforces the 1/1/1 floors"
-        },
-        {
-          "check_id": "knowledge-base-known-bad",
-          "category": "known_bad",
-          "tier": 1,
-          "test_file": "tests/kb-answer-quality.test.ts",
-          "full_name": "answer quality \u2014 closed derived answer (\u00a75.6) refuses anything that is not advisory, cited, and bound to verification"
-        },
-        {
-          "check_id": "knowledge-base-boundary",
-          "category": "boundary",
-          "tier": 1,
-          "test_file": "tests/kb-retrieval.test.ts",
-          "full_name": "KB \u00a75.7 deterministic lint warns when no generation is selected"
-        },
-        {
-          "check_id": "knowledge-base-semantic-equivalence",
-          "category": "semantic_equivalence",
-          "tier": 1,
-          "test_file": "tests/kb-retrieval.test.ts",
-          "full_name": "provider-free knowledge-base conformance accepts meaning-preserving query variation without exact-string grading"
-        },
-        {
-          "check_id": "knowledge-base-input-mutation",
-          "category": "input_mutation",
-          "tier": 1,
-          "test_file": "tests/kb-retrieval.test.ts",
-          "full_name": "provider-free knowledge-base conformance changes the ranked result after a material query mutation"
-        },
-        {
-          "check_id": "knowledge-base-product-integrity",
-          "category": "product_integrity",
-          "tier": 1,
-          "test_file": "tests/kb-answer-quality.test.ts",
-          "full_name": "answer quality \u2014 closed query verification binding binds the exact sealed answer id and complete artifact JCS digest, never text alone"
-        },
-        {
-          "check_id": "knowledge-base-real-entrypoint",
-          "category": "real_entrypoint",
-          "tier": 2,
-          "test_file": "tests/kb-engine-e2e.test.ts",
-          "full_name": "KB through the engine (step 4) runs all four phases, stops at the review gate, and approves host-side"
-        },
-        {
-          "check_id": "knowledge-base-fail-closed",
-          "category": "fail_closed",
-          "tier": 2,
-          "test_file": "tests/kb-engine-e2e.test.ts",
-          "full_name": "KB through the engine (step 4) refuses gate continuation when the admitted policy changes"
         }
       ]
     },
@@ -512,7 +444,7 @@
           "category": "real_entrypoint",
           "tier": 2,
           "test_file": "tests/produce-playbook.test.ts",
-          "full_name": "orchestrated produce workflow completes the exact Ida \u2192 Demetri \u2192 Skribble \u2192 seal \u2192 Carren \u2192 Vera \u2192 host admission flow"
+          "full_name": "orchestrated produce workflow completes the exact Ida → Demetri → Skribble → seal → Carren → Vera → host admission flow"
         },
         {
           "check_id": "produce-fail-closed",

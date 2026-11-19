@@ -163,7 +163,6 @@ if (/\$\{\{\s*secrets\./u.test(typescript)) {
   report(`${TYPESCRIPT_WORKFLOW}: repository secrets must not be exposed to workflow steps`);
 }
 for (const [variable, expected] of [
-  ["PENNY_KB_MODEL_SMOKE", '"0"'],
   ["PENNY_MEMORY_MCP_TOKEN_ENV", '""'],
   ["PENNY_MEMORY_MCP_TOKEN_FILE", '""'],
   ["PENNY_BROWSER_TESTS", '"0"'],
@@ -177,14 +176,8 @@ for (const [variable, expected] of [
     report(`${TYPESCRIPT_WORKFLOW}: ${variable} must be declared exactly once as ${expected}`);
   }
 }
-if (/PENNY_KB_MODEL_SMOKE:\s+["']?1/u.test(typescript)) {
-  report(`${TYPESCRIPT_WORKFLOW}: the live-model gate must never be enabled`);
-}
 if (/PENNY_(?:BROWSER_TESTS|YOUTUBE_NETWORK_TESTS):\s+["']?1/u.test(typescript)) {
   report(`${TYPESCRIPT_WORKFLOW}: external browser/network suites must never be enabled`);
-}
-if (/bun run test:kb-model-smoke(?:\s|$)/mu.test(typescript)) {
-  report(`${TYPESCRIPT_WORKFLOW}: the live-model suite must not be invoked directly`);
 }
 if (!/fetch-depth:\s+0/u.test(typescript)) {
   report(`${TYPESCRIPT_WORKFLOW}: Gitleaks range scanning requires full Git history`);

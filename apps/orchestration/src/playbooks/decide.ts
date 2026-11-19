@@ -1,3 +1,4 @@
+import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
 import { sealAttempt } from "./seal-attempt.js";
 import { Type, type TSchema } from "typebox";
 
@@ -2726,6 +2727,7 @@ function decideRegistration(input: {
       "gathering_decision_evidence",
       {
         agent: "echo",
+        allowed_tools: ECHO_WORKFLOW_TOOLS,
         result_schema_id: "penny.decide.evidence-summary.v1",
         result_schema_version: 1 as const,
         schema: EvidenceSummarySchema,

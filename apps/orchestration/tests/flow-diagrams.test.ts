@@ -16,11 +16,6 @@ import { DECIDE_FLOW } from "../dist/playbooks/decide.js";
 import { DEFINE_FLOW } from "../dist/playbooks/define.js";
 import { DIAGNOSE_FLOW } from "../dist/playbooks/diagnose.js";
 import { IMAGEGEN_FLOW } from "../dist/playbooks/imagegen.js";
-import {
-  KB_AGENT_PHASES,
-  KB_FLOW,
-  KNOWLEDGE_BASE_SKILL_CONTRACT,
-} from "../dist/playbooks/knowledge-base.js";
 import { PLAN_FLOW } from "../dist/playbooks/plan.js";
 import { PRODUCE_FLOW } from "../dist/playbooks/produce.js";
 import { RESEARCH_FLOW } from "../dist/playbooks/research.js";
@@ -71,11 +66,6 @@ function tupleFlow(flow: {
 
 const EXPECTED: Readonly<Record<string, ExpectedFlow>> = {
   research: tupleFlow(RESEARCH_FLOW),
-  "knowledge-base": {
-    // start is the documented virtual engine initialize point, not a KB_FLOW state.
-    states: ["start", ...KB_FLOW.states.map((state) => state.id)],
-    edges: KB_FLOW.edges.map(edgeKey),
-  },
   decide: tupleFlow(DECIDE_FLOW),
   define: tupleFlow(DEFINE_FLOW),
   plan: tupleFlow(PLAN_FLOW),
@@ -265,31 +255,4 @@ describe("flow-diagrams", () => {
       });
     }
   }
-
-  it("knowledge-base: preserves host-only gate data, repair feedback, and honest cancellation", () => {
-    const source = readFileSync(
-      path.join(SKILLS_ROOT, "knowledge-base", "resources", "flow.html"),
-      "utf8"
-    );
-    const diagram = parseDiagram(source);
-    for (const gate of KB_FLOW.gates) {
-      const node = diagram.nodes[gate.state];
-      if (node === undefined) throw new Error(`missing knowledge-base gate '${gate.state}'`);
-      expect(node.badge).toBe("HITL");
-      expect(node.host_only).toBe(true);
-      expect([...(node.decisions ?? [])].sort()).toEqual([...gate.decisions].sort());
-    }
-    for (const phase of KB_AGENT_PHASES) {
-      expect(
-        diagram.edges.some(
-          (edge) => edge.from === phase && edge.to === phase && edge.kind === "loop"
-        )
-      ).toBe(true);
-    }
-    for (const route of KNOWLEDGE_BASE_SKILL_CONTRACT.repair_routing.routes) {
-      expect(source).toContain(route.feedback_kind);
-    }
-    expect(source).toMatch(/omitted for legibility|uniform cancellation seam/iu);
-    expect(source).toMatch(/budget spent|unresolved|fake pass/iu);
-  });
 });

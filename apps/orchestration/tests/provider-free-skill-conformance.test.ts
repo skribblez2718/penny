@@ -191,7 +191,7 @@ describe("provider-free skill conformance manifest", () => {
     const registrationNames = registrations.map((registration) => registration.name).sort();
     expect(scopes).toContain("universal");
     expect(scopes.filter((scope) => scope !== "universal").sort()).toEqual(
-      registrationNames.filter((name) => name === "knowledge-base" || name === "research")
+      registrationNames.filter((name) => name === "research")
     );
     for (const check of manifest.entrypoint_checks) {
       expect(check.check_id).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);

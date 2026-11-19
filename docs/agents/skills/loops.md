@@ -236,14 +236,13 @@ Same-model self-critique is the degenerate critic and must not be the sole gate.
 
 Match the loop stack to the task's verifiability and step-predictability:
 
-| Task Type             | Primary Loops                                        | Oracle Strength                | Key Risk                       | Penny Skill                        |
-| --------------------- | ---------------------------------------------------- | ------------------------------ | ------------------------------ | ---------------------------------- |
-| Coding/production     | L2+L3; L4 only when consequences require it          | High (tests/lint)              | Premature "done"               | Direct/delegated work or `produce` |
-| Assessment/diagnosis  | L2; policy-led L3 when registered                    | Evidence and rule application  | Unsupported findings           | `assess` or `diagnose`             |
-| Decision/planning     | L2+L3; L4 only when consequences require it          | Mixed                          | Critique replacing evidence    | `decide` or `plan`                 |
-| Research              | L5+L1 fan-out+L2 (optional primary L6 across runs)   | Source grounding               | Shallow or unsupported report  | `research`                         |
-| Knowledge-base work   | L5+L2+L3 with operation-conditioned L4               | Source support + semantic lint | Publishing unsupported claims  | dedicated `knowledge_base` ingress |
-| Scheduling/automation | externally scheduled L7+L5 (+L4 before side effects) | High but narrow                | Double execution, silent retry | caller/scheduler + engine resume   |
+| Task Type             | Primary Loops                                        | Oracle Strength               | Key Risk                       | Penny Skill                        |
+| --------------------- | ---------------------------------------------------- | ----------------------------- | ------------------------------ | ---------------------------------- |
+| Coding/production     | L2+L3; L4 only when consequences require it          | High (tests/lint)             | Premature "done"               | Direct/delegated work or `produce` |
+| Assessment/diagnosis  | L2; policy-led L3 when registered                    | Evidence and rule application | Unsupported findings           | `assess` or `diagnose`             |
+| Decision/planning     | L2+L3; L4 only when consequences require it          | Mixed                         | Critique replacing evidence    | `decide` or `plan`                 |
+| Research              | L5+L1 fan-out+L2 (optional primary L6 across runs)   | Source grounding              | Shallow or unsupported report  | `research`                         |
+| Scheduling/automation | externally scheduled L7+L5 (+L4 before side effects) | High but narrow               | Double execution, silent retry | caller/scheduler + engine resume   |
 
 **Principle:** Tasks with crisp external oracles can lean on tight verifier-gated retry loops. Fuzzy-oracle tasks must lean on explicit evidence criteria and human escalation because model judgment is weaker than an oracle.
 

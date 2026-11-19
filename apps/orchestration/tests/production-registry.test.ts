@@ -10,7 +10,6 @@ describe("single executable registry", () => {
       "define",
       "diagnose",
       "imagegen",
-      "knowledge-base",
       "plan",
       "produce",
       "research",

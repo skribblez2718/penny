@@ -17,12 +17,19 @@ import {
   PRODUCE_LIVENESS_POLICY,
 } from "../dist/playbooks/produce.js";
 import {
+  bindGenericChildYamlAuthority,
   PLAYBOOK_REGISTRY,
   runtimeRegistrationSha256,
   type PlaybookRegistration,
 } from "../dist/playbooks/registry.js";
 
+import {
+  EXPECTED_ECHO_WORKFLOW_PHASES,
+  EXPECTED_ECHO_WORKFLOW_TOOLS,
+} from "./fixtures/echo-workflow-tools.js";
+
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const KB_READ = "knowledge_base_read";
 const UNIVERSAL_REGISTRATIONS = [
   ASSESS_PLAYBOOK_REGISTRATION,
   DECIDE_PLAYBOOK_REGISTRATION,
@@ -70,7 +77,15 @@ function replaceFirstPhaseTools(
 }
 
 describe("universal registration tool authority", () => {
-  it("pins every active catalog phase to its existing YAML or explicit artifact-only registration", () => {
+  it("keeps direct Echo at its exact YAML maximum and narrows only the five Echo phases", () => {
+    expect(EXPECTED_ECHO_WORKFLOW_TOOLS).toHaveLength(49);
+    expect(declaredTools("echo")).toEqual([
+      ...EXPECTED_ECHO_WORKFLOW_TOOLS,
+      "sca_source_query",
+      "sca_graph_query",
+      KB_READ,
+    ]);
+    const pinned: string[] = [];
     const catalogRegistrations = [...PLAYBOOK_REGISTRY.values()].filter(
       (registration) => registration.worker.kind === "catalog-agent"
     );
@@ -93,26 +108,50 @@ describe("universal registration tool authority", () => {
       for (const [state, phase] of registration.worker.phases) {
         const label = `${registration.name}/${state}`;
         const yamlTools = declaredTools(phase.agent);
+        expect(yamlTools.includes(KB_READ), label).toBe(phase.agent === "echo");
         if (registration.name === "sca" || registration.name === "imagegen") {
           expect(phase.allowed_tools, label).toEqual(["artifact_read"]);
           expect(yamlTools, label).toContain("artifact_read");
           expect(yamlTools.length, label).toBeGreaterThan(phase.allowed_tools?.length ?? 0);
+        } else if (phase.agent === "echo") {
+          pinned.push(label);
+          expect(phase.allowed_tools, label).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
+          const bound = bindGenericChildYamlAuthority(registration, PROJECT_ROOT);
+          if (bound.worker.kind !== "catalog-agent")
+            throw new Error("bound catalog worker missing");
+          expect(bound.worker.phases.get(state)?.allowed_tools, label).toEqual(
+            EXPECTED_ECHO_WORKFLOW_TOOLS
+          );
+          if (registration.name !== "videogen") {
+            expect(
+              bound.generic_child?.provider.phases.find((entry) => entry.state_id === state)
+                ?.tool_authority,
+              label
+            ).toEqual({
+              carrier: "registration_strict_subset",
+              allowed_tools: EXPECTED_ECHO_WORKFLOW_TOOLS,
+            });
+          }
         } else {
           expect(phase, label).not.toHaveProperty("allowed_tools");
           expect(phase.allowed_tools ?? yamlTools, label).toEqual(yamlTools);
         }
       }
     }
+    expect(pinned.sort()).toEqual(
+      EXPECTED_ECHO_WORKFLOW_PHASES.map(({ name, state }) => `${name}/${state}`)
+    );
   });
 
-  it("omits tool and browser policy narrowing from every ordinary workflow phase", () => {
+  it("keeps browser policy absent and other ordinary phases on exact YAML", () => {
     for (const registration of UNIVERSAL_REGISTRATIONS) {
       expect(registration.worker.kind).toBe("catalog-agent");
       if (registration.worker.kind !== "catalog-agent") continue;
       expect(registration.worker.phases.size).toBeGreaterThan(0);
       for (const phase of registration.worker.phases.values()) {
-        expect(phase).not.toHaveProperty("allowed_tools");
         expect(phase).not.toHaveProperty("browser_network_allowlist");
+        if (phase.agent === "echo") continue;
+        expect(phase).not.toHaveProperty("allowed_tools");
         const yamlTools = declaredTools(phase.agent);
         expect(yamlTools.length).toBeGreaterThan(1);
         expect(yamlTools).toContain("artifact_read");

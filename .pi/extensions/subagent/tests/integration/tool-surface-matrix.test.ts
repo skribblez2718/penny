@@ -1,12 +1,29 @@
 /** Production-mode matrix for exact catalog-agent tool visibility. */
 
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  getCurrentTools,
+  InMemoryCredentialStore,
+  InMemoryModelsStore,
+} from "@earendil-works/pi-ai";
+import { createAgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   createWorkerResourceLoader,
   initializePennyState,
@@ -36,6 +53,8 @@ vi.mock("node:child_process", async (importOriginal) => ({
 import { unavailableMemoryReplacement } from "../../../../../apps/orchestration/tests/helpers/unavailable-memory-replacement.js";
 import { createTestExtensionApi, createTestToolInfos } from "../../../../lib/tests/pi-test-host.js";
 import { isRecord } from "../../../../lib/tests/test-narrowers.js";
+import { resolveAgentExtensionArgs } from "../../agent-runner.js";
+import { createDirectAgentRuntime } from "../../direct-agent-runtime.js";
 import subagentExtension from "../../index.js";
 
 const PROJECT_ROOT = path.resolve(
@@ -134,6 +153,9 @@ describe("subagent production-mode exact tool surfaces", () => {
         return [agent, [...parseSsotTools(document, agent)]] as const;
       })
     );
+    expect(
+      agents.filter((agent) => declaredByAgent.get(agent)?.includes("knowledge_base_read"))
+    ).toEqual(["echo"]);
     const memoryNames = [
       ...new Set([...declaredByAgent.values()].flat().filter((name) => name.startsWith("memory_"))),
     ];
@@ -318,4 +340,149 @@ ${readFileSync(argValue(args, "--append-system-prompt"), "utf8")}`,
       rmSync(temporaryRoot, { recursive: true, force: true });
     }
   }, 120_000);
+});
+
+describe("direct Echo cold documentation reader", () => {
+  it("declares the real source-loaded reader, fails closed when unconfigured, and refuses a mixed loader", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "penny-echo-kb-cold-"));
+    const agentDir = path.join(root, "agent");
+    const cwd = path.join(root, "external-target");
+    const read = "knowledge_base_read";
+    const entry = ".pi/extensions/knowledge-base/index.ts";
+    vi.stubEnv("PROJECT_ROOT", root);
+    vi.stubEnv("PI_DIRECTORY", path.join(root, ".pi"));
+    vi.stubEnv("PENNY_KB_NEO4J_PASSWORD", undefined);
+    const fetch = vi.fn(() => {
+      throw new Error("Network is forbidden in the cold loader fixture");
+    });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      mkdirSync(agentDir);
+      mkdirSync(cwd);
+      for (const source of [
+        ".pi/extensions/knowledge-base",
+        ".pi/lib/pi-tool-registration.ts",
+        ".pi/agents/echo.md",
+        "apps/knowledge-base/src",
+      ]) {
+        const target = path.join(root, source);
+        mkdirSync(path.dirname(target), { recursive: true });
+        cpSync(path.join(PROJECT_ROOT, source), target, {
+          recursive: true,
+          filter: (file) => !["node_modules", "tests", "dist"].includes(path.basename(file)),
+        });
+      }
+      symlinkSync(path.join(PROJECT_ROOT, "node_modules"), path.join(root, "node_modules"), "dir");
+      const tools = parseSsotTools(
+        readFileSync(path.join(root, ".pi/agents/echo.md"), "utf8"),
+        "echo"
+      );
+      expect(tools).toContain(read);
+      // Only non-KB providers are synthetic here; the production matrix above exercises their real loaders.
+      const builtin = new Set(["read", "grep", "find", "ls", "bash"]);
+      const peers = tools.filter((name) => name !== read && !builtin.has(name));
+      writeFileSync(
+        path.join(root, ".pi/extensions/fixture.ts"),
+        `
+        import { registerTool } from "../lib/pi-tool-registration.ts";
+        import { Type } from "typebox";
+        export default pi => {
+          for (const name of ${JSON.stringify(peers)}) registerTool(pi, {
+            name, label: name, description: "Unused peer tool fixture", parameters: Type.Object({}),
+            execute: async () => { throw new Error("Unexpected peer tool call"); },
+          });
+        };
+      `
+      );
+      const faux = fauxProvider({ tokensPerSecond: 0 });
+      const declarations: string[][] = [];
+      faux.setResponses([
+        (context) => {
+          declarations.push(
+            getCurrentTools(context.messages)
+              .map((tool) => tool.name)
+              .sort()
+          );
+          return fauxAssistantMessage(
+            fauxToolCall(read, { request: { action: "search", query: "fixture" } }),
+            {
+              stopReason: "toolUse",
+            }
+          );
+        },
+        fauxAssistantMessage("Synthetic read attempt complete."),
+      ]);
+      const modelRuntime = await ModelRuntime.create({
+        credentials: new InMemoryCredentialStore(),
+        modelsStore: new InMemoryModelsStore(),
+        modelsPath: null,
+        refreshOnCreate: false,
+        allowModelNetwork: false,
+      });
+      modelRuntime.registerNativeProvider(faux.provider);
+      const start = () =>
+        createDirectAgentRuntime(
+          [
+            "--mode",
+            "json",
+            "-p",
+            "--provider",
+            "faux",
+            "--tools",
+            tools.join(","),
+            "--session-dir",
+            path.join(root, "sessions"),
+            ...resolveAgentExtensionArgs(cwd),
+          ],
+          { cwd, agentDir, modelRuntime, reportProgress: () => {} }
+        );
+      expect(resolveAgentExtensionArgs(cwd)).toContain(path.join(root, entry));
+      const { runtime } = await start();
+      try {
+        const loaded = runtime.services.resourceLoader.getExtensions();
+        expect(loaded.errors).toEqual([]);
+        const owner = loaded.extensions.find(
+          (extension) => extension.resolvedPath === path.join(root, entry)
+        );
+        if (owner === undefined)
+          throw new Error("Cold source extension not loaded from the installed fixture path");
+        expect([...owner.tools.keys()]).toEqual([read]);
+        const registered = loaded.extensions.flatMap((extension) => [...extension.tools.keys()]);
+        expect(registered.filter((name) => name.startsWith("knowledge_base_"))).toEqual([read]);
+        expect([...runtime.session.getActiveToolNames()].sort()).toEqual([...tools].sort());
+        await runtime.session.prompt("Try a synthetic documentation graph read.");
+        expect(declarations).toEqual([[...tools].sort()]);
+        const result = runtime.session.messages.find((message) => message.role === "toolResult");
+        if (result === undefined) throw new Error("Missing tool attempt in the SDK history");
+        expect(result.toolName).toBe(read);
+        expect(result.isError).toBe(true);
+        const block = result.content[0];
+        if (result.content.length !== 1 || block?.type !== "text")
+          throw new Error("Expected only a typed unavailable result, with no evidence blocks");
+        expect(block.text).toContain("no trusted local knowledge-base read binding");
+        expect(faux.state.callCount).toBe(2);
+      } finally {
+        await runtime.dispose();
+      }
+      // Simulate new catalog with a stale installation, then restore the matching install and reopen.
+      rmSync(path.join(root, entry));
+      await expect(start().then(async ({ runtime }) => runtime.dispose())).rejects.toThrow(
+        /tool surface mismatch before model invocation; missing=\[knowledge_base_read\]/u
+      );
+      expect(faux.state.callCount).toBe(2);
+      cpSync(path.join(PROJECT_ROOT, entry), path.join(root, entry));
+      const restarted = await start();
+      try {
+        expect([...restarted.runtime.session.getActiveToolNames()].sort()).toEqual(
+          [...tools].sort()
+        );
+      } finally {
+        await restarted.runtime.dispose();
+      }
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

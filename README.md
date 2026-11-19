@@ -54,19 +54,18 @@ See the [Capability Registry](docs/humans/agents/capability-registry.md) for ful
 
 ### Skills
 
-Skills are reusable multi-step jobs that work across subject areas. Most use the agents above. Knowledge Base runs through its own `knowledge_base` tool.
+Skills are reusable multi-step jobs that work across subject areas. Most use the agents above.
 
-| Package          | Tool             | What it does                                                                        |
-| ---------------- | ---------------- | ----------------------------------------------------------------------------------- |
-| `research`       | `skill`          | Runs Quick, Standard, or Deep research using external sources.                      |
-| `knowledge-base` | `knowledge_base` | Manages a private knowledge base under host-controlled access.                      |
-| `assess`         | `skill`          | Assesses submitted work against supplied criteria and evidence.                     |
-| `decide`         | `skill`          | Selects or ranks supplied options, or reports that no sound choice can yet be made. |
-| `define`         | `skill`          | Creates or fully revises a planning-ready cross-domain specification.               |
-| `diagnose`       | `skill`          | Assesses likely causes from supplied symptoms and evidence.                         |
-| `plan`           | `skill`          | Produces a strategy, with exact specification traceability when supplied.           |
-| `produce`        | `skill`          | Produces one reviewed text or code artifact from a complete brief.                  |
-| `sca`            | `skill`          | Runs scanner/graph-led security analysis and independently reviewed reporting.      |
+| Package    | Tool    | What it does                                                                        |
+| ---------- | ------- | ----------------------------------------------------------------------------------- |
+| `research` | `skill` | Runs Quick, Standard, or Deep research using external sources.                      |
+| `assess`   | `skill` | Assesses submitted work against supplied criteria and evidence.                     |
+| `decide`   | `skill` | Selects or ranks supplied options, or reports that no sound choice can yet be made. |
+| `define`   | `skill` | Creates or fully revises a planning-ready cross-domain specification.               |
+| `diagnose` | `skill` | Assesses likely causes from supplied symptoms and evidence.                         |
+| `plan`     | `skill` | Produces a strategy, with exact specification traceability when supplied.           |
+| `produce`  | `skill` | Produces one reviewed text or code artifact from a complete brief.                  |
+| `sca`      | `skill` | Runs scanner/graph-led security analysis and independently reviewed reporting.      |
 
 ## Architecture at a Glance
 

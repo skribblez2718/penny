@@ -84,9 +84,7 @@ cannot be repaired by editing its checkpoint; start a new run from explicit inpu
 Pi's native `<available_skills>` system section is the sole model-facing catalog of skill names, YAML descriptions, and locations. The `skill` tool describes orchestration mechanics without repeating those catalog rows. At prompt assembly, this extension replaces Pi's generic read-to-load sentence with a directive to invoke each matching skill's registered entrypoint and reserve `read` for documentation inspection.
 
 The generic engine workflow entrypoint is `skill`; registrations own their ingress, closed start
-admission, liveness/thinking, worker opening/guidance, phase schemas, and model policy. The
-knowledge-base profile remains `dedicated_tool` and deliberately exposes its separate typed
-`knowledge_base` entrypoint. The extension registers both tools, and unit coverage rejects registration drift.
+admission, liveness/thinking, worker opening/guidance, phase schemas, and model policy.
 
 ## Registered skill resolution
 
@@ -132,13 +130,13 @@ to that step.
   fail before session creation; Pi receives the accepted list exactly, and active removal,
   addition, or replacement fails equality before the model prompt. Task, trust profile, input, runtime condition,
   model/liveness policy, and optional-service state cannot select tools.
-- The seven ordinary phases (Assess, Decide, Define, Diagnose, Plan, Produce and Research)
-  omit `allowed_tools`, so runtime activates each assigned catalog agent's exact YAML list.
+- Ordinary phases inherit exact YAML except where a registration binds a subset. Registered
+  Echo phases use a fixed 49-tool subset that omits both SCA query tools and the direct-only
+  documentation reader.
   New runs use renewable progress/inactivity leases, not invented step, model-turn, call,
   repair-session or correction-count allowances. Explicit operator policy still applies;
   retained historical policies remain exact replay inputs. Routing-only repair cannot gain
-  tool authority from its liveness policy. The generic fixed strict-subset mechanism remains
-  covered by synthetic registration tests.
+  tool authority from its liveness policy.
 - A phase subset does not mutate agent YAML/profiles and is not OS/process sandboxing or
   extension-code isolation. Every provider extension still loads before session creation.
   Optional-service absence behind a selected registered tool is a typed call error, not
@@ -146,9 +144,6 @@ to that step.
 - Standard catalog workers return complete assistant output plus their closed `SUMMARY`
   line. Owner code parses routing only from persisted bytes; no injected
   `submit_orchestration_result` tool exists.
-- KB's host-tool-matrix session is explicitly anonymous and does not load or claim a
-  catalog role. It remains separate from both exact-YAML and registered strict-subset catalog
-  sessions.
 
 ## Recovery
 
@@ -173,19 +168,6 @@ The TypeScript database is the current opaque project partition's unversioned
 Existing runs remain owner-sticky by `run_id`; retired Python checkpoints are archived
 outside the runtime and are never a fallback. Chain checkpoints use the same project
 partition and include its opaque project ID.
-
-## KB host-grant authority
-
-Profile-session and parent-delivery grants share one owner-only WAL/FULL database in the current
-opaque project's catalog-bound `kb/host-grants` partition. There is no project-local, JSON, or
-secondary-directory fallback. Unexpected legacy fragments block the authority rather than being
-scanned or adopted.
-
-`penny-kb-gate profile-grant-mint|list|revoke|expire` manages reusable, expiring exact
-session/profile grants. Each adapter call consumes an immutable use bound to Pi's exact tool-call
-ID, action, request digest, and observed policy digest. Parent delivery additionally uses
-`parent-grant-mint|list|revoke|expire`; mint requires the exact invocation ID, provider, model, and
-query request, and the resulting grant remains exact single-use by one delivered run.
 
 ## Parameters
 

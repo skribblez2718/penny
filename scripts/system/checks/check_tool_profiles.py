@@ -123,6 +123,8 @@ FLAT: Dict[str, List[str]] = {
     "web.transcript": ["youtube_transcript"],
     "docgen": ["word_generate", "powerpoint_generate"],
     "artifact": ["artifact_read"],
+    # Read one admitted documentation graph; maintenance is not a catalog profile.
+    "knowledge_base.read": ["knowledge_base_read"],
     # SCA broker tools are typed, bounded facades. Keeping each operation in its
     # own profile lets catalog roles receive only the broker authority required
     # by their registered SCA phases.

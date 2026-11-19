@@ -6,7 +6,7 @@
 - [Extensions](extensions/AGENTS.md): READ WHEN creating, modifying, reviewing, or troubleshooting Pi extensions and runtime, UI, or tool integration — extension construction and interface requirements.
 - [Skills](skills/AGENTS.md): READ WHEN creating, modifying, invoking, reviewing, or verifying engine-backed skills — artifact-first workflows, recovery, and tests.
 - [Prompts](prompts/AGENTS.md): READ WHEN changing or reviewing prompt layers, role or domain guidance, assembly, markers, or prompt standards — prompt ownership and assembly contracts.
-- [Knowledge Base](knowledge-base/AGENTS.md): READ WHEN changing, reviewing, or operating Penny's private advisory knowledge-base capability — authority, workflows, privacy, and evaluation.
+- [Documentation Graph](knowledge-base/AGENTS.md): READ WHEN using or operating the installed Markdown graph for navigation, original reads, or impact and drift review — evidence, freshness, and tool authority.
 - [Memory](memory/AGENTS.md): READ WHEN changing, reviewing, or operating durable recall, curation, advisory logs, or temporal facts — retention and authority boundaries.
 - [Orchestration](orchestration/AGENTS.md): READ WHEN changing or reviewing workflow state machines, checkpoints, contracts, retries, or recovery — shared-engine behavior.
 - [Capabilities](capabilities/AGENTS.md): READ WHEN implementing, modifying, reviewing, evaluating, or troubleshooting a Penny capability — capability-specific contracts.

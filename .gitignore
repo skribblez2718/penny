@@ -13,9 +13,12 @@
 # Static local candidate enablement (never runtime-created or committed)
 .pi/candidate-enablement.json
 
-# Locally provisioned JSA rules and provenance; not distributed with Penny.
+# Locally provisioned WSA rules and provenance; not distributed with Penny.
+# Keep the legacy JSA path ignored as well.
 /.pi/skills/jsa/resources/semgrep-rules/
 /.pi/skills/jsa/resources/secret-rules/
+/.pi/skills/wsa/resources/semgrep-rules/
+/.pi/skills/wsa/resources/secret-rules/
 
 # Environment & Secrets
 .env
@@ -268,6 +271,9 @@ secrets/
 # state. `make setup` (scripts/setup/init-orchestration.sh) precreates the state root,
 # DB schema, and key.
 .penny/
+
+# Retired advisory scaffold: local material stays ignored; do not inventory it.
+/docs/kb/
 
 # Harness alignment audit reports (/audit) — local run artifacts, never committed
 /audits/

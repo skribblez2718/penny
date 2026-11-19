@@ -1,3 +1,4 @@
+import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
 import { Type } from "typebox";
 
 import {
@@ -1705,7 +1706,11 @@ function materializeCurrentSpecificationDraftRepair(input: {
       "SpecificationDraftRepairV1 differs from the checkpoint-selected base"
     );
   }
-  const baseCandidate = parseSpecificationDraftV3Candidate(store.readById(base.artifact_id)).draft;
+  // The exact base already passed framing when the host issued its keyed diagnostic.
+  const baseCandidate = parseSpecificationDraftV3Candidate(
+    store.readById(base.artifact_id),
+    "replay"
+  ).draft;
   validateNarrowSpecificationDraftRepair({
     base: baseCandidate,
     repair,
@@ -1792,7 +1797,7 @@ function specificationDraftAuthoringRefs(
       throw new Error("materialized SpecificationDraftV3 repair lineage drifted");
     }
     const applied = applySpecificationDraftRepair({
-      base: parseSpecificationDraftV3Candidate(store.readById(base.artifact_id)).draft,
+      base: parseSpecificationDraftV3Candidate(store.readById(base.artifact_id), "replay").draft,
       repair: value,
     });
     if (!store.readById(current.artifact_id).equals(persistedSpecificationDraftV3(applied))) {
@@ -2797,12 +2802,16 @@ function replayCurrentDefinitionTrace(context: RunContext, store: ArtifactHostSt
   const draftBytes = store.readById(subject.draft_ref.artifact_id);
   const keyedDraft = subject.draft_ref.content_schema?.schema_id === "penny.specification-draft.v3";
   const draft = keyedDraft
-    ? parseSpecificationDraftV3(draftBytes, {
-        request,
-        frame: frameV2,
-        admission,
-        ...(prior === undefined ? {} : { priorSpecification: prior.value }),
-      })
+    ? parseSpecificationDraftV3(
+        draftBytes,
+        {
+          request,
+          frame: frameV2,
+          admission,
+          ...(prior === undefined ? {} : { priorSpecification: prior.value }),
+        },
+        "replay"
+      )
     : parseSpecificationDraftV2(draftBytes, {
         request,
         frame: frameV2,
@@ -3514,7 +3523,10 @@ export class DefinePlaybook
     const draftRef = latestSpecificationDraftArtifact(context);
     if (draftRef?.content_schema?.schema_id !== "penny.specification-draft.v3") return null;
     replayCurrentDefinitionTrace(context, store);
-    const { draft } = parseSpecificationDraftV3Candidate(store.readById(draftRef.artifact_id));
+    const { draft } = parseSpecificationDraftV3Candidate(
+      store.readById(draftRef.artifact_id),
+      "replay"
+    );
     const admissionRef = latestEvidenceAdmissionArtifact(context);
     if (admissionRef === undefined) return null;
     const admission = readCanonicalJson(store, admissionRef, validateEvidenceAdmissionV2);
@@ -5160,6 +5172,7 @@ function defineRegistration(input: {
       "gathering_definition_evidence",
       {
         agent: "echo",
+        allowed_tools: ECHO_WORKFLOW_TOOLS,
         result_schema_id: "penny.define.evidence-summary.v1",
         result_schema_version: 1 as const,
         schema: EvidenceSummarySchema,

@@ -31,7 +31,6 @@ synthesis/critique/validation blockers at synthesizing.
 4. Keep predecessor refs checkpointed; never ask the user to resend payload text.
 5. Planned approval and unplanned clarification may share `await_user`, but their
    decision vocabularies and authority remain distinct.
-6. KB ingest/save decisions require the authenticated host content-review callback; generic engine `respond` is refused. Promotion uses its separate signed approval service. Public KB `resume` remains decision-free; see [Privacy and Promotion](../../knowledge-base/privacy-and-promotion.md#content-review-authentication) when handling those gates.
 
 ## Verification
 

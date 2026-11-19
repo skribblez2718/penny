@@ -9,11 +9,7 @@ export default defineConfig({
     environment: "node",
     // The package-local test cwd is not Penny's root; ignore ambient checkout overrides.
     env: { PENNY_SKILLS_DIR: skillsDir },
-    include: [
-      "apps/orchestration/tests/**/*.test.ts",
-      "tests/**/*.test.ts",
-      "smoke/kb-model-smoke-contract.test.ts",
-    ],
+    include: ["apps/orchestration/tests/**/*.test.ts", "tests/**/*.test.ts"],
     exclude: [
       "**/node_modules/**",
       "**/dist/**",

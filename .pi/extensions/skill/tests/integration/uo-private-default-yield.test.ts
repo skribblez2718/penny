@@ -1,4 +1,4 @@
-/** One catalog-owner private-context evidence leaf; anonymous KB matrices are NOT equivalent. */
+/** One catalog-owner private-context evidence leaf; anonymous custom-tool sessions are NOT equivalent. */
 import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -266,9 +266,19 @@ function assertWorkers(f: Fixture, service: OrchestrationService, id: string, ca
       path.join(f.projectRoot, `.pi/agents/${entry.invocation.agent}.md`),
       "utf8"
     );
-    expect(entry.session.getActiveToolNames().sort()).toEqual(
-      [...parseSsotTools(yaml, entry.invocation.agent)].sort()
-    );
+    const maximum = parseSsotTools(yaml, entry.invocation.agent);
+    // Private-context continuity preserves Echo's registered subset and exact YAML elsewhere.
+    const workflowTools = [...maximum];
+    if (entry.invocation.stateId === "researching") {
+      expect(entry.invocation.agent).toBe("echo");
+      const expected = workflowTools.filter(
+        (name) => name !== "knowledge_base_read" && !name.startsWith("sca_")
+      );
+      expect(expected).toHaveLength(49);
+      expect(entry.session.getActiveToolNames().sort()).toEqual(expected.sort());
+    } else {
+      expect(entry.session.getActiveToolNames().sort()).toEqual(workflowTools.sort());
+    }
     expect(entry.toolExecutions.every((name) => name === "artifact_read")).toBe(true);
     expect(entry.readIds).toEqual(entry.invocation.inputArtifacts.map((ref) => ref.artifact_id));
     for (const ref of entry.invocation.inputArtifacts)

@@ -103,24 +103,22 @@ node apps/orchestration/dist/cli.js --project-root="$PROJECT_ROOT" --execute < r
 
 ## Components
 
-| Module                            | Role                                                                                                |
-| --------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `src/engine.ts`                   | Request validation, playbook dispatch, receipt gates, recovery, and terminal admission              |
-| `src/service.ts`                  | In-process composition of engine, workers, checkpoints, artifacts, and observability                |
-| `src/checkpointer.ts`             | Owner-only Node SQLite run state keyed by `run_id`                                                  |
-| `src/artifact-store.ts`           | Immutable manifest and content-addressed exact-byte objects                                         |
-| `src/state/**`                    | Pi-root resolver, opaque project catalog, custody checks, setup, and migration planning             |
-| `src/worker.ts`                   | Active-registration checks, Pi SDK execution, capture, receipts, and bounded fan-out                |
-| `src/model-client.ts`             | Registration guidance, YAML maxima, strict-subset validation, provider loading, and active equality |
-| `src/skill-contracts/**`          | Closed research request/product/port/budget schemas and cross-field validators                      |
-| `src/research-context.ts`         | Owner-resolved safe context envelopes and pre-model content verification                            |
-| `src/playbooks/registry.ts`       | Fail-closed playbook, worker-phase, repair-route, and completion registration                       |
-| `src/playbooks/research.ts`       | Research cognitive graph, host core sealing/rendering, product graph, and research DoD              |
-| `src/playbooks/seal-attempt.ts`   | Draft-addressed, exact-adoption product/diagnostic sealing for ordinary skills                      |
-| `src/playbooks/define.ts`         | Define source/clarification/support/trace workflow                                                  |
-| `src/composition-assurance.ts`    | Consumer-bound specification assurance and strict owner admission                                   |
-| `src/playbooks/knowledge-base.ts` | Knowledge-base state machine and host-only gates                                                    |
-| `src/kb/**`                       | Private KB records, policy, generations, capabilities, retrieval, and workflows                     |
+| Module                          | Role                                                                                                |
+| ------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `src/engine.ts`                 | Request validation, playbook dispatch, receipt gates, recovery, and terminal admission              |
+| `src/service.ts`                | In-process composition of engine, workers, checkpoints, artifacts, and observability                |
+| `src/checkpointer.ts`           | Owner-only Node SQLite run state keyed by `run_id`                                                  |
+| `src/artifact-store.ts`         | Immutable manifest and content-addressed exact-byte objects                                         |
+| `src/state/**`                  | Pi-root resolver, opaque project catalog, custody checks, setup, and migration planning             |
+| `src/worker.ts`                 | Active-registration checks, Pi SDK execution, capture, receipts, and bounded fan-out                |
+| `src/model-client.ts`           | Registration guidance, YAML maxima, strict-subset validation, provider loading, and active equality |
+| `src/skill-contracts/**`        | Closed research request/product/port/budget schemas and cross-field validators                      |
+| `src/research-context.ts`       | Owner-resolved safe context envelopes and pre-model content verification                            |
+| `src/playbooks/registry.ts`     | Fail-closed playbook, worker-phase, repair-route, and completion registration                       |
+| `src/playbooks/research.ts`     | Research cognitive graph, host core sealing/rendering, product graph, and research DoD              |
+| `src/playbooks/seal-attempt.ts` | Draft-addressed, exact-adoption product/diagnostic sealing for ordinary skills                      |
+| `src/playbooks/define.ts`       | Define source/clarification/support/trace workflow                                                  |
+| `src/composition-assurance.ts`  | Consumer-bound specification assurance and strict owner admission                                   |
 
 ## Worker extension source composition
 
@@ -170,8 +168,14 @@ leak into persisted/project-relative paths. Current target paths include:
     artifacts/objects/
     skill-chains/
     subagent-sessions/<agent>/
-    kb/
 ```
+
+The retired advisory playbook has no executable registration, tool, or CLI. Existing advisory
+checkpoint tables, schema fingerprints, and exact historical evidence readers remain for
+compatibility with the shared database. Ordinary retention does not evict retired advisory
+runs or their referenced producer runs. Retirement does not open, import, or migrate
+operator-owned advisory stores. Host-supplied approved-result context for Research remains a
+separate contract.
 
 Initialize a fresh target explicitly:
 
@@ -288,12 +292,12 @@ publishes a deletion receipt. It is never reachable from ordinary startup or mod
   the model client rejects empty, duplicate, non-YAML/unavailable, additive, replacement, or
   equality-sized lists, then passes the accepted list exactly to Pi and checks active equality
   before the prompt. Task, trust profile, input, runtime condition, model/liveness policy,
-  context, typed product, and optional-service state cannot select tools. Ordinary Assess, Decide,
-  Diagnose, Plan, and Produce phases omit `allowed_tools`, use exact agent YAML, and have no
-  ordinary elapsed-time, model-turn, tool-call, or external-call quota; routing-only repair remains
-  separately bounded. Synthetic registration-bound tests retain strict subsets solely to prove enforcement. A subset
-  changes no agent metadata/profile and supplies no OS/process sandbox or extension-code isolation.
-  KB workers remain anonymous host-private sessions with their existing phase-specific matrices.
+  context, typed product, and optional-service state cannot select tools. The five registered
+  Echo phases tighten to a fixed 49-tool subset: neither SCA query tool nor the direct-only
+  documentation reader is available. Ordinary
+  Assess, Decide, Diagnose, Plan, and Produce have no ordinary elapsed-time, model-turn, tool-call,
+  or external-call quota; routing-only repair remains separately bounded. A subset changes no
+  agent metadata/profile and supplies no OS/process sandbox or extension-code isolation.
 - `SkillContractV2` carries objective, typed request/input/active-output ports, closed
   side-effect/approval/stop/escalation consequences, required guidance, named budget
   policy/resolver/admission/snapshot bindings, state-aware repair routes, and the completion gate.
@@ -332,7 +336,7 @@ publishes a deletion receipt. It is never reachable from ordinary startup or mod
   `ContextSourceRefV1` envelopes; worker owner code re-resolves selected document, caller, or exact
   pre-resolved approved-KB content and verifies digest, length, freshness, approval, conflict, and
   consumer state before the model. Context never changes the registration-selected tool surface or
-  KB grants/approvals.
+  source grants/approvals.
 - Production research activates the frozen P3 graph. The sole output port and chain handoff are the
   latest exact canonical `GroundedSynthesisV1` `semantic-core`; the legacy report artifact remains a
   recognized compatibility schema only. Vera and optional report Carren receipts, three deterministic

@@ -81,6 +81,4 @@ cover every gate/repair/terminal/recovery route.
 Reference implementations:
 
 - `apps/orchestration/src/playbooks/research.ts`
-- `apps/orchestration/src/playbooks/knowledge-base.ts`
 - `apps/orchestration/tests/core-runtime.test.ts`
-- `apps/orchestration/tests/kb-playbook.test.ts`

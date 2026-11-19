@@ -22,6 +22,7 @@ This is the starting point for Penny's human-facing documentation. Use the readi
 | [Memory](memory/integration.md)                               | Durable recall, knowledge graphs, and the boundary between memory and workflow state. |
 | [Extensions](extensions/quick-reference.md)                   | Extension structure, dependencies, testing, and quality controls.                     |
 | [Coding](coding/conventions.md)                               | Project conventions for TypeScript, Python, security, accessibility, and deployment.  |
+| [Documentation graph](knowledge-base/overview.md)             | Working-copy reads, change impact, and operator controls.                             |
 | [Documentation](documentation/overview.md)                    | The human, agent, and trigger-gated documentation areas.                              |
 | [Writing](writing/overview.md)                                | Human-centered writing and genre guidance.                                            |
 | [Observability](observability-server/observability-server.md) | Operational logs, health information, and conversation-history boundaries.            |

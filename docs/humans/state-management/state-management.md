@@ -29,8 +29,7 @@ Internal runtime dispatch is active. Each approved ordinary workflow—`assess`,
 `decide`, `define`, `diagnose`, `plan`, `produce`, and `research`—may invoke any approved
 ordinary workflow as one depth-one child. Admission permits one child-workflow call
 per parent run, one active child, and project concurrency of one. A child cannot invoke
-a grandchild. Unknown workflow names and the dedicated/private `knowledge-base`
-workflow deny.
+a grandchild. Unknown workflow names deny.
 
 A normal orchestration service constructs the child runtime owner. A host may disable
 child workflows explicitly, in which case dispatch returns a typed owner-unavailable
@@ -144,7 +143,7 @@ test -r "$STATE_CLI"
 
 The build is state-independent. It does not initialize, upgrade, or repair retained state. Keep the same shell for the remaining commands so `PROJECT_ROOT` and `STATE_CLI` remain defined.
 
-`penny-state init` is intentionally non-mutating for retained state. If an ordinary skill, subagent, artifact, compaction, or knowledge-base call reports `STATE_SCHEMA_INCOMPATIBLE`, do not retry `init` and do not delete the state directory.
+`penny-state init` is intentionally non-mutating for retained state. If an ordinary skill, subagent, artifact, or compaction call reports `STATE_SCHEMA_INCOMPATIBLE`, do not retry `init` and do not delete the state directory.
 
 ### Check readiness
 

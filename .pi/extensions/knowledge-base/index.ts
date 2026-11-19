@@ -1,0 +1,199 @@
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ExtensionFactory,
+} from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
+import { registerTool, type ProjectToolResult } from "../../lib/pi-tool-registration.js";
+import {
+  createKnowledgeBaseRoute,
+  RouteRequestSchema,
+  type RouteReadOptions,
+  type RoutePorts,
+  type RouteResult,
+} from "../../../apps/knowledge-base/src/route.js";
+import { installedKnowledgeBase } from "./installed-host.js";
+import { registerKnowledgeBaseMaintenance, type MaintenanceBinding } from "./maintenance.js";
+
+export const KNOWLEDGE_BASE_READ = "knowledge_base_read";
+export {
+  createMaintenancePorts,
+  KNOWLEDGE_BASE_MAINTAIN,
+  type MaintenanceBinding,
+} from "./maintenance.js";
+
+export interface ReadCall {
+  readonly toolCallId: string;
+  readonly ctx: ExtensionContext;
+  readonly signal: AbortSignal | undefined;
+}
+
+export interface KnowledgeBaseReadBinding {
+  readonly projectRoot: string;
+  readonly ports: RoutePorts;
+  /** Additional host policy, not a substitute for exact active-tool admission by Pi. */
+  readonly allowRead?: (call: ReadCall) => boolean;
+  readonly semantic?: (call: ReadCall) => RouteReadOptions["semantic"];
+  readonly allowProtocolSource?: (
+    binding: Parameters<NonNullable<RouteReadOptions["allowProtocolSource"]>>[0],
+    call: ReadCall
+  ) => boolean;
+}
+export type KnowledgeBaseHost = KnowledgeBaseReadBinding &
+  (
+    | { readonly audience: "catalog"; readonly maintenance?: never }
+    | { readonly audience: "primary"; readonly maintenance?: MaintenanceBinding }
+  );
+
+function text(content: string, isError = false): ProjectToolResult {
+  return { content: [{ type: "text", text: content }], isError };
+}
+function toolResult(result: RouteResult): ProjectToolResult {
+  if (!("freshness" in result)) {
+    return text(
+      `${result.status} (${result.stage}: ${result.reason}). ${result.instruction}`,
+      true
+    );
+  }
+  if (result.status === "impact") {
+    const { instruction, ...receipt } = result;
+    return text(`Impact review: ${result.kind}. ${instruction}\n${JSON.stringify(receipt)}`);
+  }
+  if (result.status !== "source") {
+    const { instruction, ...receipt } = result;
+    return text(
+      `Verified current; ${result.mode} discovery: ${result.status}. ${instruction}\n${JSON.stringify(receipt)}`
+    );
+  }
+  const { instruction, text: original, ...metadata } = result;
+  return {
+    content: [
+      { type: "text", text: `${instruction}\n${JSON.stringify(metadata)}` },
+      { type: "text", text: original },
+    ],
+  };
+}
+
+const ReadToolParams = Type.Object(
+  { request: RouteRequestSchema },
+  { additionalProperties: false }
+);
+
+function registerRead(pi: ExtensionAPI, binding: () => KnowledgeBaseReadBinding | undefined) {
+  let engine: ReturnType<typeof createKnowledgeBaseRoute> | undefined;
+  let host: KnowledgeBaseReadBinding | undefined;
+  registerTool(pi, {
+    name: KNOWLEDGE_BASE_READ,
+    label: "Read documentation graph",
+    description:
+      "Discover current Markdown guidance by task search or exact path, section, supported entity, reference or backlinks, and read the complete admitted original by path. Use for Penny documentation navigation and impact review of exact changed paths against the retained prior generation. Impact windows are not completed reads or a drift verdict. Search and graph relationships are leads, not completed source reads, new obligations, or trusted triggers; follow continuations and read all applicable originals. Semantic search requires a separate host grant and never falls back silently. Do not use for other corpora, protocol activation, graph administration or source edits.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    parameters: ReadToolParams,
+    async execute(toolCallId, params, signal, _update, ctx) {
+      const active = () => pi.getActiveTools().includes(KNOWLEDGE_BASE_READ);
+      if (!active()) return text("Refused: this session does not admit knowledge_base_read.", true);
+      if (!Value.Check(ReadToolParams, params)) return text("Refused: invalid read request.", true);
+      let usage: ProjectToolResult["usage"];
+      const withUsage = (result: ProjectToolResult): ProjectToolResult =>
+        usage === undefined ? result : { ...result, usage };
+      try {
+        host ??= binding();
+        if (!host)
+          return text(
+            "Unavailable: no trusted local knowledge-base read binding. Use independently authorized current-source routing, or stop before reliance.",
+            true
+          );
+        const operation =
+          signal && ctx.signal && signal !== ctx.signal
+            ? AbortSignal.any([signal, ctx.signal])
+            : (signal ?? ctx.signal);
+        const call = { toolCallId, ctx, signal: operation };
+        const allowed = () =>
+          active() &&
+          !operation?.aborted &&
+          (host?.allowRead === undefined || host.allowRead(call) === true);
+        if (!allowed())
+          return text("Refused: read grant unavailable in this session or phase.", true);
+        engine ??= createKnowledgeBaseRoute(host.projectRoot, host.ports);
+        const options: RouteReadOptions = {
+          signal: operation,
+          ...(host.allowProtocolSource === undefined
+            ? {}
+            : {
+                allowProtocolSource: (scope) =>
+                  allowed() && host?.allowProtocolSource?.(scope, call) === true,
+              }),
+          ...(params.request.action === "search" &&
+          params.request.mode === "semantic" &&
+          host.semantic !== undefined
+            ? { semantic: host.semantic(call) }
+            : {}),
+        };
+        const semantic = options.semantic;
+        const result = await engine.read(
+          params.request,
+          semantic
+            ? {
+                ...options,
+                semantic: {
+                  signal: semantic.signal,
+                  runtime: {
+                    getPhysicalModel: (provider, id) =>
+                      semantic.runtime.getPhysicalModel(provider, id),
+                    streamSimple: (...args) => {
+                      const stream = semantic.runtime.streamSimple(...args);
+                      // Observe available final usage without consuming the adapter's stream
+                      // or waiting past its cancellation deadline for a provider to finish.
+                      void stream.result().then(
+                        (reply) => {
+                          usage = reply.usage;
+                        },
+                        () => undefined
+                      );
+                      return stream;
+                    },
+                  },
+                  authorize: async (scope, disclosure) => {
+                    if (!allowed()) return undefined;
+                    const grant = await semantic.authorize(scope, disclosure);
+                    return allowed() ? grant : undefined;
+                  },
+                },
+              }
+            : options
+        );
+        if (!allowed())
+          return withUsage(
+            text(
+              "Refused or interrupted: active read authority no longer verified; no evidence delivered.",
+              true
+            )
+          );
+        return withUsage(toolResult(result));
+      } catch {
+        return withUsage(
+          text(
+            "Failed: the trusted read binding or policy could not be verified. No graph evidence delivered.",
+            true
+          )
+        );
+      }
+    },
+  });
+}
+
+/** Trusted composition seam; the worker binding cannot register maintenance. */
+export function createKnowledgeBaseExtension(binding: KnowledgeBaseHost): ExtensionFactory {
+  return (pi) => {
+    registerRead(pi, () => binding);
+    if (binding.audience === "primary" && binding.maintenance) {
+      registerKnowledgeBaseMaintenance(pi, binding.projectRoot, binding.maintenance);
+    }
+  };
+}
+
+/** Conventional Pi entry; only the trusted interactive primary may add write or model capability. */
+export default function knowledgeBase(pi: ExtensionAPI): void {
+  registerRead(pi, installedKnowledgeBase(pi));
+}

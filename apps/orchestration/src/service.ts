@@ -55,7 +55,6 @@ import {
   type HostOperationFaultPointV1,
   type HostOperationUseValidatorV1,
 } from "./host-operations/owner.js";
-import { KbWorkerClient } from "./kb/kb-worker-client.js";
 import {
   PiAgentClient,
   type ModelClient,
@@ -90,12 +89,6 @@ export interface OrchestrationServiceOptions {
   readonly videogen?: VideogenRuntimeProvidersV1;
   readonly projectRoot: string;
   readonly env?: NodeJS.ProcessEnv;
-  /**
-   * The `ModelClient` the worker executor drives. Research passes the default
-   * (or omits it); KB passes a `KbWorkerClient` with the §5.8 private-reader
-   * posture. Since each service instance owns exactly one engine/playbook, the
-   * right client is a caller decision, not a runtime dispatch.
-   */
   readonly modelClient?: ModelClient;
   /** Caller-approved override for every worker in this invocation, including child workflows. */
   readonly modelOverride?: string;
@@ -328,18 +321,7 @@ export class OrchestrationService implements Disposable {
             ? { workerExtensions: options.workerExtensions }
             : {}),
       });
-    if (client instanceof KbWorkerClient) client.bindCheckpointer(this.checkpointer);
-    const kbPolicy = client instanceof KbWorkerClient ? client.livenessPolicy() : undefined;
-    const activeRegistration: PlaybookRegistration =
-      kbPolicy === undefined
-        ? selectedRegistration
-        : {
-            ...selectedRegistration,
-            liveness: {
-              ...selectedRegistration.liveness,
-              resolve: () => kbPolicy,
-            },
-          };
+    const activeRegistration = selectedRegistration;
     const configuredContextProviders = options.researchContextProviders;
     let currentContextProviders: ResearchContextProviderHandlers;
     if (

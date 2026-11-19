@@ -677,11 +677,7 @@ describe("active generic-child runtime authority projection", () => {
     }
   });
 
-  it("keeps knowledge-base on dedicated ingress and worker child execution refused", () => {
-    const knowledgeBase = registration("knowledge-base");
-    expect(knowledgeBase.ingress).toBe("dedicated_tool");
-    expect(knowledgeBase.worker.kind).toBe("host-private");
-    expect(knowledgeBase.generic_child).toBeUndefined();
+  it("keeps retired advisory and worker child execution refused", () => {
     expect(() =>
       validateGenericChildProviderRequest(
         "knowledge-base",

@@ -21,6 +21,7 @@ interface SessionCapture {
   readonly systemPrompt: string;
   registeredBrowserAllowlist?: readonly string[];
   browserExtensionLoaded?: boolean;
+  readonly kbExtensionTools: readonly string[];
   prompt?: string;
 }
 
@@ -50,6 +51,9 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
         requested,
         systemPrompt: created.session.systemPrompt,
         active: [...created.session.getActiveToolNames()],
+        kbExtensionTools: created.extensionsResult.extensions
+          .filter((extension) => extension.resolvedPath.includes("/knowledge-base/"))
+          .flatMap((extension) => [...extension.tools.keys()]),
         thinkingLevel: args[0]?.thinkingLevel,
       };
       const carrierModule = await import("../dist/browser-policy-carrier.js");
@@ -115,12 +119,20 @@ import {
   fallbackWorkerLeaseProfile,
   LIVENESS_LEASE_REGISTRY_ID,
 } from "../dist/liveness-profiles.js";
-import { resolvePlaybook, type PlaybookRegistration } from "../dist/playbooks/registry.js";
+import {
+  bindGenericChildYamlAuthority,
+  resolvePlaybook,
+  type PlaybookRegistration,
+} from "../dist/playbooks/registry.js";
 import { validateContextSourceRef } from "../dist/skill-contracts/research.js";
 import { WorkerExecutor } from "../dist/worker.js";
 import { writeModelSelectionFixture } from "./helpers/model-selection-fixture.js";
 import { unavailableMemoryReplacement } from "./helpers/unavailable-memory-replacement.js";
 import { CORE_ONLY_PLAYBOOK_NAME, CORE_ONLY_REGISTRATION } from "./fixtures/core-only-playbook.js";
+import {
+  EXPECTED_ECHO_WORKFLOW_PHASES,
+  EXPECTED_ECHO_WORKFLOW_TOOLS,
+} from "./fixtures/echo-workflow-tools.js";
 
 async function expectRemoteUnknownAtPromptBoundary(promise: Promise<unknown>): Promise<void> {
   try {
@@ -435,7 +447,7 @@ describe("TypeScript skill worker exact tool surfaces", () => {
     }
   });
 
-  it("keeps exact Echo YAML equality when Quick host policy supplies low thinking", async () => {
+  it("loads the reader but keeps the registered Research Echo surface under Quick low thinking", async () => {
     sessionCaptures.length = 0;
     const directory = mkdtempSync(path.join(tmpdir(), "penny-worker-thinking-tools-"));
     const agent = "echo";
@@ -486,13 +498,61 @@ describe("TypeScript skill worker exact tool surfaces", () => {
       const capture = sessionCaptures[0];
       if (capture === undefined) throw new Error("Quick SDK session capture is absent");
       expect(capture.thinkingLevel).toBe("low");
-      expect(capture.requested).toEqual(declared);
-      expect([...capture.active].sort()).toEqual([...declared].sort());
+      expect(pending).toMatchObject({ state_id: "researching", agent });
+      expect(declared).toContain("knowledge_base_read");
+      expect(capture.kbExtensionTools).toEqual(["knowledge_base_read"]);
+      expect(capture.requested).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
+      expect([...capture.active].sort()).toEqual([...EXPECTED_ECHO_WORKFLOW_TOOLS].sort());
+      expect(promptCompletion.providerCalls).toBe(0);
     } finally {
       checkpointer.close();
       rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  it.each(EXPECTED_ECHO_WORKFLOW_PHASES.filter(({ name }) => name !== "research"))(
+    "activates the exact Echo subset for $name/$state at the SDK prompt boundary",
+    async ({ name, state }) => {
+      sessionCaptures.length = 0;
+      const directory = mkdtempSync(path.join(tmpdir(), "penny-registered-echo-"));
+      try {
+        const shipped = resolvePlaybook(name);
+        if (shipped === undefined) throw new Error(`${name} registration is unavailable`);
+        using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
+        const invocation = directive("echo", "hardened-untrusted", 11_001);
+        const client = new PiAgentClient({
+          workerExtensionReplacements: [
+            unavailableMemoryReplacement(
+              PROJECT_ROOT,
+              declaredTools("echo").filter((tool) => tool.startsWith("memory_"))
+            ),
+          ],
+          testOnlySessionManagerFactory: (input) => SessionManager.inMemory(input.projectRoot),
+        });
+        const workers = new WorkerExecutor(client, artifacts, {
+          projectRoot: PROJECT_ROOT,
+          parallelConcurrency: 1,
+          registration: bindGenericChildYamlAuthority(shipped, PROJECT_ROOT),
+        });
+        await expectRemoteUnknownAtPromptBoundary(
+          workers.execute({
+            ...invocation,
+            identity: { ...invocation.identity, playbook: name },
+            state_id: state,
+            output_artifact: { ...invocation.output_artifact, phase: state },
+          })
+        );
+        expect(sessionCaptures).toHaveLength(1);
+        const capture = sessionCaptures[0];
+        if (capture === undefined) throw new Error(`${name}/${state} SDK capture is absent`);
+        expect(capture.requested).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
+        expect([...capture.active].sort()).toEqual([...EXPECTED_ECHO_WORKFLOW_TOOLS].sort());
+        expect(promptCompletion.providerCalls).toBe(0);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  );
 
   it("activates every catalog agent's exact YAML set under both trust profiles when memory is unavailable", async () => {
     sessionCaptures.length = 0;

@@ -727,10 +727,10 @@ describe("PiAgentClient created-session lifecycle", () => {
       trustProfile: "hardened-untrusted",
       inputArtifacts: [],
       registration: {
-        playbook_name: "knowledge-base",
-        workflow_name: "knowledge-base",
+        playbook_name: "private-fixture",
+        workflow_name: "private-fixture",
         guidance: {
-          skill_root: ".pi/skills/knowledge-base/assets/prompts",
+          skill_root: ".pi/skills/private-fixture/assets/prompts",
           resolution: "per_agent_phase",
         },
         result_transport: "host_typed",
@@ -1374,10 +1374,10 @@ describe("PiAgentClient created-session lifecycle", () => {
           trustProfile: "hardened-untrusted",
           inputArtifacts: [],
           registration: {
-            playbook_name: "knowledge-base",
-            workflow_name: "knowledge-base",
+            playbook_name: "private-fixture",
+            workflow_name: "private-fixture",
             guidance: {
-              skill_root: ".pi/skills/knowledge-base/assets/prompts",
+              skill_root: ".pi/skills/private-fixture/assets/prompts",
               resolution: "per_agent_phase",
             },
             result_transport: "host_typed",

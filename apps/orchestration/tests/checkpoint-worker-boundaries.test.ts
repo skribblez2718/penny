@@ -6,28 +6,10 @@ import type { DatabaseSync as SqliteDatabase } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ArtifactStore } from "../dist/artifact-store.js";
-import {
-  Checkpointer,
-  ReceiptConflictError,
-  canonicalJson,
-  sha256,
-  type KbPhaseOperands,
-} from "../dist/checkpointer.js";
+import { Checkpointer } from "../dist/checkpointer.js";
 import { RunContext } from "../dist/context.js";
-import { KbWorkerClient, KbWorkerPostureError } from "../dist/kb/kb-worker-client.js";
-import type { ActiveWorkerRegistrationMetadataV1, AgentInvocation } from "../dist/model-client.js";
-import { KNOWLEDGE_BASE_SKILL_CONTRACT } from "../dist/playbooks/knowledge-base.js";
 
 const roots: string[] = [];
-const KB_WORKER_METADATA: ActiveWorkerRegistrationMetadataV1 = {
-  playbook_name: "knowledge-base",
-  workflow_name: "knowledge-base",
-  guidance: KNOWLEDGE_BASE_SKILL_CONTRACT.guidance,
-  result_transport: "host_typed",
-  opening_policy: "host_private_opening",
-  model_policy: "host_private_ssot_model",
-};
-
 interface SqliteModule {
   readonly DatabaseSync: typeof import("node:sqlite").DatabaseSync;
 }
@@ -65,82 +47,11 @@ function context(root: string, runId: string): RunContext {
   });
 }
 
-function invocation(root: string): AgentInvocation {
-  return {
-    agent: "echo",
-    stateId: "ingest",
-    task: "Exercise only the worker control lifecycle.",
-    projectRoot: root,
-    trustProfile: "hardened-untrusted",
-    inputArtifacts: [],
-    registration: KB_WORKER_METADATA,
-  };
-}
-
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-describe("TS-240 checkpoint and worker production boundaries", () => {
-  it("restores exact canonical KB operands and rejects an unknown SQLite projection field", () => {
-    const root = temporaryRoot();
-    const dbPath = path.join(root, "orchestration.db");
-    using checkpointer = new Checkpointer(dbPath);
-    checkpointer.createRun(context(root, "run_operand_restore"), "run_started", {});
-
-    const operands: KbPhaseOperands = {
-      schema_version: 1,
-      run_id: "run_operand_restore",
-      state_id: "query",
-      session_id: "session_ts240",
-      kb_profile_id: "profile_ts240",
-      operation: "query",
-      agent: "synthia",
-      expected_artifact_kind: "query_answer",
-      expected_media_type: "application/json",
-      source_ids: [],
-      prior_state_ids: [],
-      allowed_prior_artifacts: [],
-      allowed_selected_pages: [],
-      private_input_sha256: "a".repeat(64),
-      admitted_policy_sha256: "b".repeat(64),
-    };
-    const operandsJcs = canonicalJson(operands);
-    const raw = database(dbPath);
-    raw
-      .prepare(
-        `INSERT INTO kb_phase_operands(
-           run_id,state_id,operands_jcs,operands_sha256,lifecycle,
-           closed_result_sha256,created_at,closed_at
-         ) VALUES (?,?,?,?,'open',NULL,?,NULL)`
-      )
-      .run(
-        operands.run_id,
-        operands.state_id,
-        operandsJcs,
-        sha256(operandsJcs),
-        "2026-08-24T00:00:00.000Z"
-      );
-
-    const restored = checkpointer.kbPhaseOperandsRecord(operands.run_id, operands.state_id);
-    if (restored === undefined) throw new Error("expected the exact KB operand row to restore");
-    expect(restored.operands).toEqual(operands);
-    expect(restored.operands_sha256).toBe(sha256(operandsJcs));
-    expect(restored.lifecycle).toBe("open");
-
-    const broadenedJcs = canonicalJson({ ...operands, unknown_authority: "forbidden" });
-    raw
-      .prepare(
-        "UPDATE kb_phase_operands SET operands_jcs=?,operands_sha256=? WHERE run_id=? AND state_id=?"
-      )
-      .run(broadenedJcs, sha256(broadenedJcs), operands.run_id, operands.state_id);
-    raw.close();
-
-    expect(() => checkpointer.kbPhaseOperandsRecord(operands.run_id, operands.state_id)).toThrow(
-      ReceiptConflictError
-    );
-  });
-
+describe("TS-240 checkpoint production boundaries", () => {
   it("preserves the open SQLite-column policy while validating the selected manifest projection", () => {
     const root = temporaryRoot();
     using store = new ArtifactStore(path.join(root, "artifacts"));
@@ -194,34 +105,5 @@ describe("TS-240 checkpoint and worker production boundaries", () => {
     raw.close();
 
     expect(() => checkpointer.events("run_event_restore")).toThrow(/schema validation/i);
-  });
-
-  it("models unbound, bound, closed, and rebound worker control states explicitly", async () => {
-    const root = temporaryRoot();
-    const checkpointer = new Checkpointer(path.join(root, "orchestration.db"));
-    const worker = new KbWorkerClient({
-      projectRoot: root,
-      kbRoot: root,
-      runId: "run_worker_lifecycle",
-      sessionId: "session_ts240",
-      profileId: "profile_ts240",
-      operation: "ingest",
-      sourceIds: [],
-      testOnlyAgentRunner: async () => {
-        throw new Error("runner must not be reached by a lifecycle-only test");
-      },
-    });
-
-    await expect(worker.runAgent(invocation(root))).rejects.toBeInstanceOf(KbWorkerPostureError);
-
-    worker.bindCheckpointer(checkpointer);
-    worker.bindCheckpointer(checkpointer);
-    worker.close();
-    worker.close();
-    await expect(worker.runAgent(invocation(root))).rejects.toBeInstanceOf(KbWorkerPostureError);
-
-    worker.bindCheckpointer(checkpointer);
-    worker.close();
-    checkpointer.close();
   });
 });

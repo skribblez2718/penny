@@ -204,20 +204,23 @@ function exact<T>(reader: ArtifactHostStore, ref: ArtifactRef, validate: (value:
 }
 
 /** Deterministic projection; use with a prospective product ref before persisting the product. */
-export function projectDefinitionTrace(input: {
-  readonly reader: ArtifactHostStore;
-  readonly registration_binding: DefinitionTraceV1["registration_binding"];
-  readonly request_ref: ArtifactRef;
-  readonly manifest_ref: ArtifactRef;
-  readonly frame_ref: ArtifactRef;
-  readonly orientation_ref: ArtifactRef;
-  readonly admission_ref: ArtifactRef;
-  readonly draft_ref: ArtifactRef;
-  readonly draft_bytes: Uint8Array;
-  readonly product_ref: ArtifactRef;
-  readonly product: SpecificationV1;
-  readonly prior_product_ref: ArtifactRef | null;
-}): DefinitionTraceV1 {
+export function projectDefinitionTrace(
+  input: {
+    readonly reader: ArtifactHostStore;
+    readonly registration_binding: DefinitionTraceV1["registration_binding"];
+    readonly request_ref: ArtifactRef;
+    readonly manifest_ref: ArtifactRef;
+    readonly frame_ref: ArtifactRef;
+    readonly orientation_ref: ArtifactRef;
+    readonly admission_ref: ArtifactRef;
+    readonly draft_ref: ArtifactRef;
+    readonly draft_bytes: Uint8Array;
+    readonly product_ref: ArtifactRef;
+    readonly product: SpecificationV1;
+    readonly prior_product_ref: ArtifactRef | null;
+  },
+  mode: Parameters<typeof parseSpecificationDraftV3>[2] = "authoring"
+): DefinitionTraceV1 {
   const { reader, product } = input;
   const prior =
     input.prior_product_ref === null
@@ -263,12 +266,16 @@ export function projectDefinitionTrace(input: {
   }
   const draft =
     input.draft_ref.content_schema?.schema_id === "penny.specification-draft.v3"
-      ? parseSpecificationDraftV3(input.draft_bytes, {
-          request,
-          frame,
-          admission,
-          ...(prior === undefined ? {} : { priorSpecification: prior }),
-        }).compatibilityDraft
+      ? parseSpecificationDraftV3(
+          input.draft_bytes,
+          {
+            request,
+            frame,
+            admission,
+            ...(prior === undefined ? {} : { priorSpecification: prior }),
+          },
+          mode
+        ).compatibilityDraft
       : parseSpecificationDraftV2(input.draft_bytes, {
           request,
           frame,
@@ -475,7 +482,7 @@ export function assertDefinitionTraceProjection(
   if (canonicalJson(product) !== canonicalJson(input.product))
     throw new Error("DefinitionTraceV1 product differs");
   const stored = exact(input.reader, input.trace_ref, validateDefinitionTraceV1);
-  const projected = projectDefinitionTrace(input);
+  const projected = projectDefinitionTrace(input, "replay");
   if (canonicalJson(stored) !== canonicalJson(projected))
     throw new Error("DefinitionTraceV1 projection differs from exact inputs");
 }

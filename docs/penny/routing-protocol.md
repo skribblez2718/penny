@@ -45,22 +45,17 @@ validated phase results, deterministic repair routing, bounded attempts,
 checkpointing, and terminal admission.
 
 The generic `skill()` ingress exposes the six catalog skills `assess`, `decide`,
-`diagnose`, `plan`, `produce`, and `research`. `knowledge-base` is also a
-registered playbook, but it is classified `dedicated_tool` and is reached through
-the `knowledge_base` tool rather than generic skill ingress. Direct work remains
-a first-class routing path outside `PLAYBOOK_REGISTRY`; use ordinary tool-capable
+`diagnose`, `plan`, `produce`, and `research`. Direct work remains a first-class routing path outside `PLAYBOOK_REGISTRY`; use ordinary tool-capable
 model behavior when orchestration state would add no value.
 
 Role/state prompt guidance is resolved from the active registry binding for each
 phase. Review and approval are task- and consequence-conditioned: the six generic
-skills declare no additional planned approval gate, while knowledge-base
-publication paths use their host-mediated review/approval states. Existing trust
+skills declare no additional planned approval gate. Existing trust
 and action boundaries still govern every direct or orchestrated action.
 
 State lives in a durable checkpointer keyed by `run_id` (no `--state`, no `/tmp`),
 and interrupted runs resume from durable state. Route by capability, then invoke
-a matching generic skill with `skill({ skill_name, goal })`; use the dedicated
-knowledge-base tool for knowledge-base operations. Do not implement hidden
+a matching generic skill with `skill({ skill_name, goal })`. Do not implement hidden
 skill-specific executable branches outside the registry.
 
 ## Context passing

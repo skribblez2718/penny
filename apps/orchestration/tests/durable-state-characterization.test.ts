@@ -19,8 +19,6 @@ import {
 } from "../dist/contracts.js";
 import { RunContext } from "../dist/context.js";
 import { OrchestrationEngine, type EngineOptions } from "../dist/engine.js";
-import { kbLivenessPolicy } from "../dist/liveness.js";
-import { KnowledgeBasePlaybook } from "../dist/playbooks/knowledge-base.js";
 import {
   resolvePlaybook,
   runtimeRegistrationSha256,
@@ -108,11 +106,6 @@ function requiredRecord(value: unknown, label: string): Record<string, unknown> 
 
 function fixtureObject(name: string): Record<string, unknown> {
   return requiredRecord(JSON.parse(fixture(name)), name);
-}
-
-function withCompletionProtocolV1(serialized: string): string {
-  const value = requiredRecord(JSON.parse(serialized), "legacy durable-state fixture");
-  return canonicalJson({ ...value, completion_protocol_version: 1 });
 }
 
 function withCurrentResearchRegistrationBinding(serialized: string): string {
@@ -317,57 +310,6 @@ function kbRestoreProjection(checkpointer: Checkpointer, name: string): Record<s
   } catch (error) {
     return { case: name, accepted: false, ...restoreError(error) };
   }
-}
-
-function kbComposeContext(): RunContext {
-  const context = RunContext.create({
-    identity: KB_IDENTITY,
-    goal: "Characterize path-free knowledge-base phase state.",
-    constraints: {
-      action: "ingest",
-      kb_profile_id: "kbp_ts200",
-      source_capability_ids: ["cap_ts200"],
-      parent_identity: { provider: "fixture-provider", model: "fixture-model" },
-    },
-    projectRoot: PROJECT_ROOT,
-    trustProfile: "hardened-untrusted",
-    maxSteps: 16,
-  });
-  context.playbookData.action = "ingest";
-  context.playbookData.profile_id = "kbp_ts200";
-  context.playbookData.kb_id = "kb_ts200";
-  context.playbookData.admitted_policy_sha256 = "a".repeat(64);
-  context.playbookData.source_capability_ids = ["cap_ts200"];
-  context.playbookData.source_ids = ["src_ts200"];
-  context.transition("ingest");
-  context.playbookData.phases = {
-    ingest: {
-      artifact_kind: "claims",
-      kb_artifact_id: "kbart_ts200_claims",
-      counts: { claim_count: 2 },
-      verdict: "pass",
-    },
-  };
-  const digest = "b".repeat(64);
-  const artifact = {
-    schema_version: 2,
-    artifact_id: `art_${digest}`,
-    run_id: KB_IDENTITY.run_id,
-    phase: "ingest",
-    branch_id: null,
-    kind: "agent-output",
-    operation_id: `agent-operation:${"c".repeat(64)}`,
-    version: 1,
-    producer: "agent:echo",
-    media_type: "text/plain; charset=utf-8",
-    byte_length: 128,
-    content_digest: digest,
-    store_ref: `artifact://sha256/${digest}`,
-  } satisfies ArtifactRef;
-  context.selectedArtifacts.push(artifact);
-  context.transition("compose");
-  new KnowledgeBasePlaybook().dispatch(context);
-  return context;
 }
 
 function planningResult(input: {
@@ -602,48 +544,28 @@ describe("TS-200 RP-0 serialized checkpoint compatibility", () => {
     reader.close();
   });
 
-  it("locks the protocol-v1 path-free KB projection and restores the legacy fixture", () => {
+  it("keeps a legacy advisory checkpoint read-only while refusing engine recovery", () => {
     const legacyBytes = fixture("knowledge-base-compose.context.v1.json");
-    const expectedBytes = withCompletionProtocolV1(legacyBytes)
-      .replace('"max_iterations":3', '"max_iterations":null')
-      .replace('"max_research_rounds":2', '"max_research_rounds":null');
-    const writerRoot = temporaryDirectory("kb-writer");
-    const writerDb = path.join(writerRoot, "orchestration.db");
-    const writer = new Checkpointer(writerDb);
-    const context = kbComposeContext();
-    writer.createRun(context, "kb_fixture_created", {});
-    expect(contextJson(writerDb, KB_IDENTITY.run_id)).toBe(expectedBytes);
-    expect(expectedBytes).not.toContain(PROJECT_ROOT);
-    expect(expectedBytes).not.toContain("project_root");
-    expect(writer.loadRun(KB_IDENTITY).playbookData.phases).toEqual(context.playbookData.phases);
-    writer.close();
-
-    const readerRoot = temporaryDirectory("kb-reader");
-    const readerDb = path.join(readerRoot, "orchestration.db");
-    initializeDatabase(readerDb);
+    const root = temporaryDirectory("retired-advisory");
+    const dbPath = path.join(root, "orchestration.db");
+    initializeDatabase(dbPath);
     insertRunFixture({
-      dbPath: readerDb,
+      dbPath,
       identity: KB_IDENTITY,
-      status: "running",
+      status: "complete",
       stateId: "compose",
       serialized: legacyBytes,
     });
-    const reader = new Checkpointer(readerDb);
-    const readerEngine = engine(reader, readerRoot, {
-      playbookName: "knowledge-base",
-      livenessPolicyResolver: () =>
-        kbLivenessPolicy({ action: "ingest", readerMaxCallsPerPhase: 16 }),
-    });
+    // No legacy custody rows pin this fixture. Retention must preserve it even without an engine.
+    const reader = new Checkpointer(dbPath, undefined, { maxRetainedRuns: 0 });
+    expect(reader.pruneTerminalRuns()).toEqual([]);
+    const runtime = engine(reader, root);
     expect(
-      readerEngine.handle({
-        schema_version: 2,
-        action: "recover",
-        identity: KB_IDENTITY,
-      })
-    ).toEqual(legacyUnmeteredPause(KB_IDENTITY, "compose"));
-    const restored = reader.loadRun(KB_IDENTITY);
-    expect(restored.projectRoot).toBe(PROJECT_ROOT);
-    expect(restored.playbookData.phases).toEqual(context.playbookData.phases);
+      runtime.handle({ schema_version: 2, action: "recover", identity: KB_IDENTITY })
+    ).toMatchObject({ action: "error", result: { code: "PLAYBOOK_UNAVAILABLE" } });
+    expect(reader.loadRun(KB_IDENTITY).stateId).toBe("compose");
+    expect(() => reader.saveRun(reader.loadRun(KB_IDENTITY), "write", {})).toThrow(/retired/u);
+    expect(contextJson(dbPath, KB_IDENTITY.run_id)).toBe(legacyBytes);
     reader.close();
   });
 });
@@ -826,7 +748,7 @@ describe("TS-200 restored-state acceptance and rejection policy", () => {
       serialized: baseBytes,
     });
     const checkpointer = new Checkpointer(dbPath);
-    checkpointer.bindKbRuntimeProjectRoot(PROJECT_ROOT);
+    checkpointer.bindHistoricalProjectRoot(PROJECT_ROOT);
     const actual = cases.map((entry) => {
       replaceContextJson(dbPath, KB_IDENTITY.run_id, entry.serialized);
       return kbRestoreProjection(checkpointer, entry.name);

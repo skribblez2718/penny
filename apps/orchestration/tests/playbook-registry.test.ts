@@ -157,9 +157,9 @@ describe("W2 shipped registry — authorized registrations only", () => {
     expect(() => assertExpectedRegistrations(rogue)).toThrow(/unauthorized playbook registration/);
   });
 
-  it("resolves research and knowledge-base, and does not resolve an unregistered name", () => {
+  it("resolves research but refuses the retired advisory registration and unknown names", () => {
     expect(resolvePlaybook(DEFAULT_PLAYBOOK_NAME)).toBeDefined();
-    expect(resolvePlaybook("knowledge-base")).toBeDefined();
+    expect(resolvePlaybook("knowledge-base")).toBeUndefined();
     expect(resolvePlaybook("nonexistent")).toBeUndefined();
     expect(isRegisteredPlaybook("nonexistent")).toBe(false);
   });

@@ -54,14 +54,6 @@ export interface CatalogPromptInput extends CommonPromptInput {
   readonly domainGuidance?: string;
 }
 
-export interface PrivatePromptInput extends CommonPromptInput {
-  readonly kind: "private_kb";
-  readonly phaseName: string;
-  readonly phaseGuidance: string;
-}
-
-export type WorkerPromptInput = CatalogPromptInput | PrivatePromptInput;
-
 export interface WorkerPromptBundle {
   readonly frame: string;
   readonly appended: string;
@@ -213,17 +205,14 @@ function transformFrameIdentity(frame: string, replacementIdentity: string): str
 }
 
 function transformedFrame(
-  input: WorkerPromptInput,
+  input: CatalogPromptInput,
   env: Readonly<Record<string, string>>,
   source = requiredPromptFile(path.join(input.projectRoot, ".pi", "SYSTEM.md"))
 ): string {
   assertNoReservedSystemMarker(source, "Cognitive Frame");
   const substituted = substitutePromptVariables(source, env, input.now);
   assertSafeFrameContent(substituted);
-  const identity =
-    input.kind === "private_kb"
-      ? "You are an anonymous private knowledge-base worker"
-      : `You are **${input.agentName.charAt(0).toUpperCase() + input.agentName.slice(1)}**`;
+  const identity = `You are **${input.agentName.charAt(0).toUpperCase() + input.agentName.slice(1)}**`;
   const frame = stripParentProtocols(transformFrameIdentity(substituted, identity));
   const opens = frame.match(/<system_context>/gu)?.length ?? 0;
   const closes = frame.match(/<\/system_context>/gu)?.length ?? 0;
@@ -461,8 +450,8 @@ function documentationBlock(documentation: readonly PromptDocumentationSource[])
     .join("\n\n");
 }
 
-/** One assembly contract for CLI, SDK catalog workers, and anonymous private KB workers. */
-export function buildWorkerPrompt(input: WorkerPromptInput): WorkerPromptBundle {
+/** One assembly contract for CLI and SDK catalog workers. */
+export function buildWorkerPrompt(input: CatalogPromptInput): WorkerPromptBundle {
   const env = resolvePromptEnvironment(input.projectRoot, input.env);
   const frameSource = requiredPromptFile(path.join(input.projectRoot, ".pi", "SYSTEM.md"));
   const frame = transformedFrame(input, env, frameSource);
@@ -478,48 +467,30 @@ export function buildWorkerPrompt(input: WorkerPromptInput): WorkerPromptBundle 
   };
   for (const document of docs) sourceDigests[document.source.path] = document.source.sha256;
 
-  let appended: string;
-  if (input.kind === "private_kb") {
-    if ("role" in input || "agentName" in input || "domainGuidance" in input) {
-      throw new Error("Private KB prompt input cannot contain a catalog role or domain guidance");
-    }
-    if (!input.phaseGuidance.trim()) throw new Error("Private KB phase guidance is empty");
-    assertSafeStaticContent(input.phaseGuidance, "Private KB phase guidance");
-    sourceDigests[`private-phase:${input.phaseName}`] = sha256(input.phaseGuidance);
-    appended = [
-      `<project_context>\n${index}\n</project_context>`,
-      docsBlock,
-      `<private_phase_guidance phase="${input.phaseName}">\n${input.phaseGuidance}\n</private_phase_guidance>`,
-      "This is an anonymous, narrowly tooled private knowledge-base phase. It is not a catalog-agent invocation and must not claim a catalog role. Linked documents that were not supplied here are unavailable; do not invent a reader or widen your tools.",
-    ]
-      .filter((part) => part.length > 0)
-      .join("\n\n");
-  } else {
-    let role = catalogRoleBody(input.role);
-    if (!role) throw new Error(`Catalog role '${input.agentName}' has no body`);
-    assertSafeStaticContent(role, `Catalog role '${input.agentName}'`, {
-      allowAgentBoundary: true,
-    });
-    const domainGuidance =
-      input.domainGuidance?.trim() && input.domainGuidance !== input.role
-        ? input.domainGuidance
-        : undefined;
-    const staticBlocks = [
-      docsBlock,
-      domainGuidance === undefined ? "" : `<skill_context>\n${domainGuidance}\n</skill_context>`,
-    ]
-      .filter((part) => part.length > 0)
-      .join("\n\n");
-    if (domainGuidance !== undefined) {
-      assertSafeStaticContent(domainGuidance, "Catalog domain guidance");
-    }
-    if (staticBlocks.length > 0) role = insertBeforeAgentBoundary(role, `\n${staticBlocks}\n\n`);
-    sourceDigests[`role:${input.agentName}`] = sha256(catalogRoleBody(input.role));
-    if (domainGuidance !== undefined) {
-      sourceDigests[`guidance:${input.agentName}`] = sha256(domainGuidance);
-    }
-    appended = `${role}\n\n<project_context>\n${index}\n</project_context>`;
+  let role = catalogRoleBody(input.role);
+  if (!role) throw new Error(`Catalog role '${input.agentName}' has no body`);
+  assertSafeStaticContent(role, `Catalog role '${input.agentName}'`, {
+    allowAgentBoundary: true,
+  });
+  const domainGuidance =
+    input.domainGuidance?.trim() && input.domainGuidance !== input.role
+      ? input.domainGuidance
+      : undefined;
+  const staticBlocks = [
+    docsBlock,
+    domainGuidance === undefined ? "" : `<skill_context>\n${domainGuidance}\n</skill_context>`,
+  ]
+    .filter((part) => part.length > 0)
+    .join("\n\n");
+  if (domainGuidance !== undefined) {
+    assertSafeStaticContent(domainGuidance, "Catalog domain guidance");
   }
+  if (staticBlocks.length > 0) role = insertBeforeAgentBoundary(role, `\n${staticBlocks}\n\n`);
+  sourceDigests[`role:${input.agentName}`] = sha256(catalogRoleBody(input.role));
+  if (domainGuidance !== undefined) {
+    sourceDigests[`guidance:${input.agentName}`] = sha256(domainGuidance);
+  }
+  const appended = `${role}\n\n<project_context>\n${index}\n</project_context>`;
   return {
     frame,
     appended,

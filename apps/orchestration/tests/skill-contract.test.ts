@@ -104,7 +104,7 @@ describe("P2 contract fails closed", () => {
     const shipped = requireValue(resolvePlaybook(DEFAULT_PLAYBOOK_NAME), "research registration");
     const mismatched: PlaybookRegistration = {
       name: "research",
-      contract: { ...clone(), name: "knowledge-base" },
+      contract: { ...clone(), name: "wrong-registration" },
       ingress: shipped.ingress,
       ...(shipped.start_admission === undefined
         ? {}
@@ -126,7 +126,6 @@ describe("P2 contract fails closed", () => {
       "define",
       "diagnose",
       "imagegen",
-      "knowledge-base",
       "plan",
       "produce",
       "research",

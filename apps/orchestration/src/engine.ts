@@ -18,7 +18,7 @@ import {
   canonicalJson,
   sha256,
 } from "./checkpointer.js";
-import { readRunInput, settleRunInput } from "./private-inputs.js";
+import { readRunInput } from "./private-inputs.js";
 import { optionalCycleLimit, RunContext } from "./context.js";
 import type { ChildWorkflowCallRecord } from "./child-workflows/contracts.js";
 import {
@@ -31,13 +31,6 @@ import {
   validateHostOperationResult,
   type HostOperationCallRecordV1,
 } from "./host-operations/contracts.js";
-import {
-  OperationReceiptStore,
-  promotionApplyOperationSourceIdentity,
-  promotionDecisionOperationSourceIdentity,
-  replayableResultFromRun,
-} from "./kb/operation-receipts.js";
-import type { OperationEventGroup } from "./kb/contracts.js";
 import {
   ArtifactDispatchStateV1Schema,
   ContractValidationError,
@@ -71,16 +64,12 @@ import {
 } from "./contracts.js";
 import {
   evaluateCompletionGate,
-  hasApprovedPromotionCompletion,
-  hasExternalStartOperationGroup,
   hasFanAggregate,
   hasGenericGateResponseStorage,
   hasGenericResponsePolicy,
   hasHostContinuation,
-  hasHostReviewedGateValidation,
   hasLivenessTerminal,
   hasRepairExhaustion,
-  hasReviewInvalidation,
   hasRoutingRepair,
   hasStateAwareRepair,
   isHostContinuation,
@@ -151,19 +140,13 @@ export interface EngineOptions {
   /** Optional trusted, immutable effect-trace snapshot provider. Absence means unknown. */
   readonly effectEvidenceProvider?: EffectEvidenceProviderV1;
   /**
-   * Playbook registry override. Production uses the shipped single-entry registry;
+   * Playbook registry override. Production uses the shipped registry;
    * tests inject a double to prove multi-playbook dispatch without activating a skill.
    */
   readonly playbookRegistry?: PlaybookRegistry;
   /** Exact registration already resolved through an allowed candidate path. */
   readonly playbookRegistration?: PlaybookRegistration;
-  /**
-   * Which registered playbook this engine instance drives. Defaults to the sole
-   * production playbook (research). The KB skill drives the engine with its own
-   * registration ('knowledge-base'); each engine instance still owns exactly one
-   * playbook, so the single-owner invariants (contract, state machine, receipts)
-   * are unchanged.
-   */
+  /** Selects the one registered playbook owned by this engine. */
   readonly playbookName?: string;
 }
 
@@ -551,7 +534,7 @@ export class OrchestrationEngine {
     if (options.hostFault !== undefined && options.researchHostFault !== undefined) {
       throw new Error("ambiguous host fault hooks: choose hostFault or researchHostFault");
     }
-    this.checkpointer.bindKbRuntimeProjectRoot(options.projectRoot);
+    this.checkpointer.bindHistoricalProjectRoot(options.projectRoot);
     this.registry =
       options.playbookRegistry ??
       (options.playbookRegistration === undefined
@@ -900,16 +883,9 @@ export class OrchestrationEngine {
       validateContract(phase.schema, details, `${state} summary`);
       return details;
     }
-    if (worker.kind === "none") {
-      throw new Error(
-        `deterministic registration '${this.registration.name}' cannot accept worker phase '${state}'`
-      );
-    }
-    const phase = worker.phases.get(state);
-    if (phase === undefined) {
-      throw new Error(`active registration has no host-private phase '${state}'`);
-    }
-    return phase.validate(details);
+    throw new Error(
+      `deterministic registration '${this.registration.name}' cannot accept worker phase '${state}'`
+    );
   }
 
   handle(value: unknown): Directive {
@@ -1038,33 +1014,6 @@ export class OrchestrationEngine {
             ? {}
             : { admittedInputArtifacts: request.input_artifacts }),
         });
-        const operationGroup = hasExternalStartOperationGroup(this.playbook)
-          ? this.playbook.externalStartOperationGroup(context)
-          : undefined;
-        if (operationGroup !== undefined) {
-          // Receipt-producing KB starts reserve their run + globally unique
-          // source group + sequence in one transaction BEFORE initialize may
-          // claim a capability, read a body, create a child, or write a file.
-          this.checkpointer.createRun(
-            context,
-            "run_started",
-            {
-              ...metadata(request.identity),
-              goal_sha256: sha256(request.goal),
-              goal_bytes: Buffer.byteLength(request.goal, "utf8"),
-              state_id: context.stateId,
-            },
-            operationGroup
-          );
-          this.bindLivenessIfRequired(context);
-          const candidate = this.playbook.initialize(context);
-          const next = this.admitTerminal(context, candidate);
-          this.checkpointer.saveRun(context, "run_admitted", {
-            ...metadata(request.identity),
-            state_id: context.stateId,
-          });
-          return next;
-        }
         const candidate = this.playbook.initialize(context);
         const next = this.admitTerminal(context, candidate);
         this.checkpointer.createRun(context, "run_started", {
@@ -1762,336 +1711,6 @@ export class OrchestrationEngine {
     });
     let next: Directive = this.currentDirective(context);
     for (const result of ordered) next = this.step(identity, result);
-    return next;
-  }
-
-  /**
-   * Internal host continuation after §5.1 accepted complete receipt bytes.
-   * This is deliberately not part of `OrchestrationRequestSchema`: models and
-   * ordinary resume/respond callers cannot reach it.
-   */
-  resumeContentReviewedRun(input: {
-    runId: string;
-    receiptSha256: string;
-    transactionId: string;
-  }): Directive {
-    const review = this.checkpointer.claimContentReview(input);
-    if (review.decision_receipt === undefined) {
-      throw new Error(`content-review run '${input.runId}' has no decision receipt`);
-    }
-    const context = this.checkpointer.loadRunById(input.runId);
-    if (context === undefined || !hasHostReviewedGateValidation(this.playbook)) {
-      throw new Error(`run '${input.runId}' is not bound to a host-reviewed gate`);
-    }
-    this.playbook.validateHostReviewedGate(context, "content_review");
-    const pending = context.pendingDirective;
-    if (
-      context.stateId !== "awaiting_review" ||
-      pending?.action !== "await_user" ||
-      pending.gate_id !== review.challenge_id ||
-      String(context.knowledgeBaseData.review_receipt_sha256 ?? "") !== input.receiptSha256
-    ) {
-      throw new Error(
-        `run '${input.runId}' is not bound to decided content-review challenge '${review.challenge_id}'`
-      );
-    }
-    // The host callback transaction owns any approved selector commit and the
-    // eventual `published` operation receipt. It is never accepted from model
-    // input; the checkpointer already bound it to the exact decision receipt.
-    context.knowledgeBaseData.publication_transaction_id = input.transactionId;
-    const candidate = this.playbook.resume(context, review.decision_receipt.decision);
-    const next = this.admitTerminal(context, candidate);
-    this.checkpointer.finishContentReview({
-      context,
-      receiptSha256: input.receiptSha256,
-      transactionId: input.transactionId,
-    });
-    return next;
-  }
-
-  /**
-   * Approval-DB-first promotion decision reconciliation. Only the host approval
-   * facade calls this method; `OrchestrationRequestSchema` has no counterpart.
-   */
-  recordPromotionDecision(input: {
-    runId: string;
-    challengeId: string;
-    decision: "approve" | "refine" | "deny";
-    intentSha256: string;
-    packetSha256?: string;
-    receiptId?: string;
-    receiptSha256?: string;
-  }): Directive {
-    const context = this.checkpointer.loadRunById(input.runId);
-    if (context === undefined || !hasHostReviewedGateValidation(this.playbook)) {
-      throw new Error(
-        `run '${input.runId}' is not bound to promotion challenge '${input.challengeId}'`
-      );
-    }
-    this.playbook.validateHostReviewedGate(context, "promotion");
-    const packetSha256 =
-      input.packetSha256 ?? String(context.knowledgeBaseData.promotion_packet_sha256 ?? "");
-    if (
-      String(context.knowledgeBaseData.action ?? "") !== "promote" ||
-      !/^[a-f0-9]{64}$/.test(packetSha256) ||
-      !/^[a-f0-9]{64}$/.test(input.intentSha256)
-    ) {
-      throw new Error(
-        `run '${input.runId}' is not bound to promotion challenge '${input.challengeId}'`
-      );
-    }
-    if (
-      input.decision === "approve" &&
-      (input.receiptId === undefined || input.receiptSha256 === undefined)
-    ) {
-      throw new Error(
-        "approved promotion control reconciliation requires receipt id/digest metadata"
-      );
-    }
-    // Approval DB is already durable. Reserve the control-side callback group
-    // before any gate/run transition; retry finds this exact source identity.
-    const sourceIdentity = promotionDecisionOperationSourceIdentity({
-      packet_sha256: packetSha256,
-      decision_intent_sha256: input.intentSha256,
-    });
-    const operationStore = new OperationReceiptStore({
-      projectRoot: this.projectRoot,
-      checkpointer: this.checkpointer,
-    });
-    const reserved = operationStore.reserve({
-      run_id: input.runId,
-      session_id: context.identity.session_id,
-      transaction_id: `pdec_${input.intentSha256.slice(0, 32)}`,
-      action: "promote",
-      source_kind: "promotion_decision",
-      source_identity_sha256: sourceIdentity,
-    });
-    if (reserved.group.state !== "reserved") {
-      operationStore.finish(reserved.group.request_event_group_id);
-      return this.currentDirective(this.loadRequiredRun(input.runId));
-    }
-    if (String(context.knowledgeBaseData.promotion_challenge_id ?? "") !== input.challengeId) {
-      throw new Error(
-        `run '${input.runId}' is not bound to promotion challenge '${input.challengeId}'`
-      );
-    }
-
-    const alreadyReconciled =
-      String(context.knowledgeBaseData.promotion_decision_intent_sha256 ?? "") ===
-        input.intentSha256 &&
-      String(context.knowledgeBaseData.review_decision ?? "") === input.decision;
-    let next: Directive;
-    if (alreadyReconciled) {
-      next = this.currentDirective(context);
-    } else {
-      const pending = context.pendingDirective;
-      if (
-        context.stateId !== "awaiting_review" ||
-        pending?.action !== "await_user" ||
-        pending.gate_id !== input.challengeId ||
-        pending.payload_digest !== packetSha256
-      ) {
-        throw new Error(
-          `run '${input.runId}' is not awaiting promotion challenge '${input.challengeId}'`
-        );
-      }
-      context.knowledgeBaseData.review_decision = input.decision;
-      context.knowledgeBaseData.promotion_decision_intent_sha256 = input.intentSha256;
-      if (input.receiptId !== undefined)
-        context.knowledgeBaseData.promotion_receipt_id = input.receiptId;
-      if (input.receiptSha256 !== undefined) {
-        context.knowledgeBaseData.promotion_receipt_sha256 = input.receiptSha256;
-      }
-      next = input.decision === "approve" ? pending : this.playbook.resume(context, input.decision);
-      this.checkpointer.saveGateResponse(
-        context,
-        pending.gate_id,
-        pending.challenge,
-        {
-          decision: input.decision,
-          intent_sha256: input.intentSha256,
-          ...(input.receiptId !== undefined ? { receipt_id: input.receiptId } : {}),
-          ...(input.receiptSha256 !== undefined ? { receipt_sha256: input.receiptSha256 } : {}),
-        },
-        "promotion_decision_reconciled",
-        {
-          run_id: input.runId,
-          gate_id: input.challengeId,
-          decision: input.decision,
-          intent_sha256: input.intentSha256,
-        }
-      );
-    }
-    const durable = this.loadRequiredRun(input.runId);
-    const replay = replayableResultFromRun({
-      action: "promote",
-      run: durable,
-      checkpointer: this.checkpointer,
-    });
-    operationStore.complete({
-      request_event_group_id: reserved.group.request_event_group_id,
-      kb_profile_id: String(durable.knowledgeBaseData.profile_id ?? ""),
-      kb_id: String(durable.knowledgeBaseData.kb_id ?? ""),
-      result: replay,
-      input_digests: [
-        packetSha256,
-        input.intentSha256,
-        ...(input.receiptSha256 !== undefined ? [input.receiptSha256] : []),
-      ],
-      output_refs: input.receiptId === undefined ? [] : [input.receiptId],
-      policy_sha256: String(durable.knowledgeBaseData.admitted_policy_sha256 ?? ""),
-      safe_metrics: replay.counts,
-    });
-    return next;
-  }
-
-  /** Reserve apply only after the signed receipt + journal transaction is durable. */
-  reservePromotionApplyOperation(input: {
-    runId: string;
-    sessionId: string;
-    receiptSha256: string;
-    transactionId: string;
-  }): OperationEventGroup {
-    const sourceIdentity = promotionApplyOperationSourceIdentity({
-      approval_receipt_sha256: input.receiptSha256,
-      transaction_id: input.transactionId,
-    });
-    return new OperationReceiptStore({
-      projectRoot: this.projectRoot,
-      checkpointer: this.checkpointer,
-    }).reserve({
-      run_id: input.runId,
-      session_id: input.sessionId,
-      transaction_id: input.transactionId,
-      action: "promote",
-      source_kind: "promotion_apply",
-      source_identity_sha256: sourceIdentity,
-    }).group;
-  }
-
-  /** Final control-store commit after approval and capability stores are terminal. */
-  finalizeApprovedPromotion(input: {
-    runId: string;
-    status: "complete" | "failed" | "blocked_external_drift";
-    receiptId: string;
-    receiptSha256: string;
-    transactionId: string;
-    targetCount: number;
-    postApplyVerified: boolean;
-  }): Directive {
-    const context = this.checkpointer.loadRunById(input.runId);
-    if (
-      context === undefined ||
-      !hasHostReviewedGateValidation(this.playbook) ||
-      !hasApprovedPromotionCompletion(this.playbook)
-    ) {
-      throw new Error(`unknown KB promotion run '${input.runId}'`);
-    }
-    this.playbook.validateHostReviewedGate(context, "promotion");
-    const group = this.reservePromotionApplyOperation({
-      runId: input.runId,
-      sessionId: context.identity.session_id,
-      receiptSha256: input.receiptSha256,
-      transactionId: input.transactionId,
-    });
-    const operationStore = new OperationReceiptStore({
-      projectRoot: this.projectRoot,
-      checkpointer: this.checkpointer,
-    });
-    if (group.state === "committed") {
-      operationStore.finish(group.request_event_group_id);
-      settleRunInput({
-        projectRoot: this.projectRoot,
-        checkpointer: this.checkpointer,
-        runId: input.runId,
-      });
-      return this.currentDirective(context);
-    }
-    const approvalBinding = this.checkpointer.promotionApprovalBinding(input.runId);
-    if (
-      approvalBinding === undefined ||
-      approvalBinding.receipt_id !== input.receiptId ||
-      approvalBinding.receipt_sha256 !== input.receiptSha256
-    ) {
-      throw new Error(
-        "promotion finalization requires the exact control-side approved receipt binding"
-      );
-    }
-    let next: Directive;
-    if (context.terminalDirective !== null) {
-      if (
-        String(context.knowledgeBaseData.promotion_apply_transaction_id ?? "") ===
-          input.transactionId &&
-        String(context.knowledgeBaseData.promotion_apply_status ?? "") === input.status
-      ) {
-        next = context.terminalDirective;
-      } else {
-        throw new Error("promotion run is terminal under another apply transaction");
-      }
-    } else {
-      const candidate = this.playbook.completeApprovedPromotion(context, input);
-      next = this.admitTerminal(context, candidate);
-      this.checkpointer.saveRun(context, "promotion_apply_reconciled", {
-        run_id: input.runId,
-        receipt_id: input.receiptId,
-        receipt_sha256: input.receiptSha256,
-        transaction_id: input.transactionId,
-        apply_status: input.status,
-        target_count: input.targetCount,
-        post_apply_verified: input.postApplyVerified,
-      });
-    }
-    const durable = this.loadRequiredRun(input.runId);
-    const replay = replayableResultFromRun({
-      action: "promote",
-      run: durable,
-      checkpointer: this.checkpointer,
-      status_override: input.status === "complete" ? "complete" : "error",
-    });
-    operationStore.complete({
-      request_event_group_id: group.request_event_group_id,
-      kb_profile_id: String(durable.knowledgeBaseData.profile_id ?? ""),
-      kb_id: String(durable.knowledgeBaseData.kb_id ?? ""),
-      result: replay,
-      input_digests: [input.receiptSha256],
-      output_refs: [input.receiptId],
-      policy_sha256: String(durable.knowledgeBaseData.admitted_policy_sha256 ?? ""),
-      safe_metrics: {
-        target_count: input.targetCount,
-        post_apply_verified: input.postApplyVerified ? 1 : 0,
-      },
-    });
-    settleRunInput({
-      projectRoot: this.projectRoot,
-      checkpointer: this.checkpointer,
-      runId: input.runId,
-    });
-    return next;
-  }
-
-  /** Fail-closed expiry/drift terminalization for an unpublishable challenge. */
-  invalidateContentReviewedRun(input: {
-    runId: string;
-    receiptSha256?: string;
-    reason: string;
-    state: "invalidated" | "expired";
-  }): Directive {
-    const context = this.checkpointer.loadRunById(input.runId);
-    if (
-      context === undefined ||
-      !hasHostReviewedGateValidation(this.playbook) ||
-      !hasReviewInvalidation(this.playbook)
-    ) {
-      throw new Error(`unknown KB content-review run '${input.runId}'`);
-    }
-    this.playbook.validateHostReviewedGate(context, "content_review");
-    const next = this.playbook.invalidateReview(context, input.reason);
-    this.checkpointer.invalidateContentReview({
-      context,
-      ...(input.receiptSha256 !== undefined ? { receiptSha256: input.receiptSha256 } : {}),
-      reason: input.reason,
-      state: input.state,
-    });
     return next;
   }
 

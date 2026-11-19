@@ -24,10 +24,17 @@ import {
 
 const MAX_DEFINE_INPUTS = 4;
 const MAX_DEFINITION_SOURCE_ITEMS = 128;
-const MAX_SPECIFICATION_PROSE_BYTES = 65_536;
-const MAX_SPECIFICATION_CORE_LINE_BYTES = 98_304;
+// Size ceilings for historical V1/V2 wire readers, not for authored V3 content.
+const LEGACY_SPECIFICATION_PROSE_BYTES = 65_536;
+const LEGACY_SPECIFICATION_CORE_LINE_BYTES = 98_304;
 const MAX_SPECIFICATION_SUMMARY_LINE_BYTES = 256;
 export const MAX_PERSISTED_SPECIFICATION_DRAFT_BYTES = 196_608;
+
+const SpecificationReportSchema = Type.String({ minLength: 1 });
+const SPECIFICATION_CORE_PREFIX = "SPECIFICATION_CORE:";
+const SPECIFICATION_SUMMARY_PREFIX = "SUMMARY:";
+const V3_FORBIDDEN_FRAMING_TEXT = ["\ufeff", "\0", "\r", "```"];
+type SpecificationDraftV3ReadMode = "authoring" | "replay";
 
 const DefinitionModeV1Schema = Type.Union([Type.Literal("create"), Type.Literal("revise")]);
 const AssumptionInputV1Schema = Type.Object(
@@ -890,11 +897,7 @@ export type SpecificationCoreV1 = Readonly<Static<typeof SpecificationCoreV1Sche
 
 export const SpecificationDraftV1Schema = Type.Object(
   {
-    specification_report: TextSchema({
-      minBytes: 1,
-      maxBytes: MAX_SPECIFICATION_PROSE_BYTES,
-      multiline: true,
-    }),
+    specification_report: SpecificationReportSchema,
     ...SpecificationCoreProperties,
   },
   { additionalProperties: false }
@@ -995,11 +998,7 @@ export const DefinitionSupportClaimV1Schema = Type.Union([
 export const SpecificationDraftV2Schema = Type.Object(
   {
     schema_version: Type.Literal(2),
-    specification_report: TextSchema({
-      minBytes: 1,
-      maxBytes: MAX_SPECIFICATION_PROSE_BYTES,
-      multiline: true,
-    }),
+    specification_report: SpecificationReportSchema,
     specification: SpecificationCoreForDraftV2Schema,
     support_claims: Type.Array(DefinitionSupportClaimV1Schema, { maxItems: 128 }),
   },
@@ -1162,17 +1161,16 @@ export const DefinitionSupportClaimV2Schema = Type.Union([
     { additionalProperties: false }
   ),
 ]);
+const SpecificationDraftV3CoreProperties = {
+  schema_version: Type.Literal(3),
+  specification: SpecificationCoreForDraftV3Schema,
+  support_claims: Type.Array(DefinitionSupportClaimV2Schema, { maxItems: 128 }),
+};
+export const SpecificationDraftV3FooterSchema = Type.Object(SpecificationDraftV3CoreProperties, {
+  additionalProperties: false,
+});
 export const SpecificationDraftV3Schema = Type.Object(
-  {
-    schema_version: Type.Literal(3),
-    specification_report: TextSchema({
-      minBytes: 1,
-      maxBytes: MAX_SPECIFICATION_PROSE_BYTES,
-      multiline: true,
-    }),
-    specification: SpecificationCoreForDraftV3Schema,
-    support_claims: Type.Array(DefinitionSupportClaimV2Schema, { maxItems: 128 }),
-  },
+  { ...SpecificationDraftV3CoreProperties, specification_report: SpecificationReportSchema },
   { additionalProperties: false }
 );
 export type SpecificationDraftV3 = Readonly<Static<typeof SpecificationDraftV3Schema>>;
@@ -1956,11 +1954,7 @@ export const SpecificationV1Schema = Type.Object(
   {
     schema_version: Type.Literal(1),
     specification_id: OpaqueIdSchema,
-    specification_report: TextSchema({
-      minBytes: 1,
-      maxBytes: MAX_SPECIFICATION_PROSE_BYTES,
-      multiline: true,
-    }),
+    specification_report: SpecificationReportSchema,
     ...SpecificationSemanticProperties,
     request: DefinitionRequestV1Schema,
     request_sha256: Sha256Schema,
@@ -2248,6 +2242,10 @@ function validateText(value: string, label: string, maxBytes: number, minBytes =
     multiline: true,
     ...(minBytes > 0 ? { trimmedNonEmpty: true } : {}),
   });
+}
+
+function validateSpecificationReport(report: string, label: string): void {
+  assertText(report, label, { minBytes: 1, multiline: true, trimmedNonEmpty: true });
 }
 
 function sortedStrings(values: readonly string[]): string[] {
@@ -3080,10 +3078,9 @@ export function validateSpecificationDraft(
   let draft: SpecificationDraftV1;
   try {
     draft = validateSkillSchema(SpecificationDraftV1Schema, value, "SpecificationDraftV1");
-    validateText(
+    validateSpecificationReport(
       draft.specification_report,
-      "SpecificationDraftV1 specification report",
-      MAX_SPECIFICATION_PROSE_BYTES
+      "SpecificationDraftV1 specification report"
     );
     validateDraftCoreShape(specificationCoreFromDraft(draft));
   } catch (error) {
@@ -3172,13 +3169,13 @@ export function parsePersistedSpecificationRoutingSummary(
 ): SpecificationRoutingSummaryV1 | undefined {
   if (
     Buffer.byteLength(value, "utf8") > MAX_SPECIFICATION_SUMMARY_LINE_BYTES ||
-    !value.startsWith("SUMMARY:")
+    !value.startsWith(SPECIFICATION_SUMMARY_PREFIX)
   )
     return undefined;
   try {
     return validateSkillSchema(
       SpecificationRoutingSummaryV1Schema,
-      JSON.parse(value.slice("SUMMARY:".length)),
+      JSON.parse(value.slice(SPECIFICATION_SUMMARY_PREFIX.length)),
       "SpecificationDraftV1 routing summary"
     );
   } catch {
@@ -3230,9 +3227,9 @@ export function parseSpecificationDraft(
   if (!coreLine.startsWith("SPECIFICATION_CORE:") || !summaryLine.startsWith("SUMMARY:")) {
     issues.push("SPECIFICATION_CORE and SUMMARY must be the final two nonempty lines");
   }
-  if (Buffer.byteLength(coreLine, "utf8") > MAX_SPECIFICATION_CORE_LINE_BYTES) {
+  if (Buffer.byteLength(coreLine, "utf8") > LEGACY_SPECIFICATION_CORE_LINE_BYTES) {
     issues.push(
-      `SPECIFICATION_CORE line must be at most ${MAX_SPECIFICATION_CORE_LINE_BYTES} bytes`
+      `SPECIFICATION_CORE line must be at most ${LEGACY_SPECIFICATION_CORE_LINE_BYTES} bytes`
     );
   }
   if (Buffer.byteLength(summaryLine, "utf8") > MAX_SPECIFICATION_SUMMARY_LINE_BYTES) {
@@ -3243,7 +3240,7 @@ export function parseSpecificationDraft(
   const report = coreIndex === undefined ? "" : lines.slice(0, coreIndex).join("\n");
   if (
     Buffer.byteLength(report, "utf8") < 1 ||
-    Buffer.byteLength(report, "utf8") > MAX_SPECIFICATION_PROSE_BYTES ||
+    Buffer.byteLength(report, "utf8") > LEGACY_SPECIFICATION_PROSE_BYTES ||
     report.trim().length === 0
   ) {
     issues.push("specification prose must be nonempty and within its byte budget");
@@ -3258,10 +3255,17 @@ export function parseSpecificationDraft(
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw draftFailure("SCHEMA_INVALID", "SpecificationDraftV1 core footer must be an object");
   }
-  const draft = validateSpecificationDraft(
-    Object.assign({ specification_report: report }, parsed),
-    input
-  );
+  const candidate = { specification_report: report, ...parsed };
+  if (
+    typeof candidate.specification_report === "string" &&
+    Buffer.byteLength(candidate.specification_report, "utf8") > LEGACY_SPECIFICATION_PROSE_BYTES
+  ) {
+    throw draftFailure(
+      "SCHEMA_INVALID",
+      "SpecificationDraftV1 specification report exceeds its byte bound"
+    );
+  }
+  const draft = validateSpecificationDraft(candidate, input);
   if (draft.confidence !== summary.confidence) {
     throw draftFailure("SEMANTIC_INVALID", "draft and SUMMARY confidence must match");
   }
@@ -3612,10 +3616,9 @@ function validateSpecificationSemantics(
   options: { readonly priorSpecification?: SpecificationV1; readonly skipRevisionClosure?: boolean }
 ): void {
   assertProfileBinding(specification.profile);
-  validateText(
+  validateSpecificationReport(
     specification.specification_report,
-    "SpecificationV1 specification report",
-    MAX_SPECIFICATION_PROSE_BYTES
+    "SpecificationV1 specification report"
   );
   if (specification.request_sha256 !== definitionRequestSha256(specification.request)) {
     throw new Error("SpecificationV1 request digest drifted");
@@ -3936,7 +3939,7 @@ export function validateSpecification(
   return specification;
 }
 
-export function sealSpecification(input: {
+type SealSpecificationInput = {
   readonly request: unknown;
   readonly frame: unknown;
   readonly draft: unknown;
@@ -3952,7 +3955,16 @@ export function sealSpecification(input: {
   readonly v2Admission?: EvidenceAdmissionV2;
   /** Historical trace-capable drafts default to V2; active keyed drafts declare V3. */
   readonly draftTransportVersion?: 2 | 3;
-}): SpecificationV1 {
+};
+
+export function sealSpecification(input: SealSpecificationInput): SpecificationV1 {
+  return projectSealedSpecification(input, "authoring");
+}
+
+function projectSealedSpecification(
+  input: SealSpecificationInput,
+  mode: SpecificationDraftV3ReadMode
+): SpecificationV1 {
   const request = validateDefinitionRequest(input.request);
   const frame = validateDefinitionFrame(input.frame);
   if (frame.request_id !== request.request_id)
@@ -3977,12 +3989,16 @@ export function sealSpecification(input: {
     input.v2Frame === undefined
       ? undefined
       : input.draftTransportVersion === 3
-        ? parseSpecificationDraftV3(input.draftBytes, {
-            request,
-            frame: input.v2Frame,
-            priorSpecification: prior,
-            ...(input.v2Admission === undefined ? {} : { admission: input.v2Admission }),
-          })
+        ? parseSpecificationDraftV3(
+            input.draftBytes,
+            {
+              request,
+              frame: input.v2Frame,
+              priorSpecification: prior,
+              ...(input.v2Admission === undefined ? {} : { admission: input.v2Admission }),
+            },
+            mode
+          )
         : parseSpecificationDraftV2(input.draftBytes, {
             request,
             frame: input.v2Frame,
@@ -4072,27 +4088,30 @@ export function assertSpecificationLineage(input: {
   readonly draftTransportVersion?: 2 | 3;
 }): SpecificationV1 {
   const request = validateDefinitionRequest(input.request);
-  const expected = sealSpecification({
-    ...(input.v2Frame === undefined ? {} : { v2Frame: input.v2Frame }),
-    ...(input.v2Admission === undefined ? {} : { v2Admission: input.v2Admission }),
-    ...(input.draftTransportVersion === undefined
-      ? {}
-      : { draftTransportVersion: input.draftTransportVersion }),
-    request,
-    frame: input.frame,
-    draft: input.draft,
-    draftBytes: input.draftBytes,
-    requestSha256: definitionRequestSha256(request),
-    sourceRequestArtifactId: input.requestArtifactId,
-    sourceDraftArtifactId: input.draftArtifactId,
-    exactInputArtifactIds: input.exactInputArtifactIds,
-    ...(input.priorSpecification === undefined
-      ? {}
-      : {
-          priorSpecification: input.priorSpecification,
-          priorSpecificationArtifactId: input.priorSpecificationArtifactId,
-        }),
-  });
+  const expected = projectSealedSpecification(
+    {
+      ...(input.v2Frame === undefined ? {} : { v2Frame: input.v2Frame }),
+      ...(input.v2Admission === undefined ? {} : { v2Admission: input.v2Admission }),
+      ...(input.draftTransportVersion === undefined
+        ? {}
+        : { draftTransportVersion: input.draftTransportVersion }),
+      request,
+      frame: input.frame,
+      draft: input.draft,
+      draftBytes: input.draftBytes,
+      requestSha256: definitionRequestSha256(request),
+      sourceRequestArtifactId: input.requestArtifactId,
+      sourceDraftArtifactId: input.draftArtifactId,
+      exactInputArtifactIds: input.exactInputArtifactIds,
+      ...(input.priorSpecification === undefined
+        ? {}
+        : {
+            priorSpecification: input.priorSpecification,
+            priorSpecificationArtifactId: input.priorSpecificationArtifactId,
+          }),
+    },
+    "replay"
+  );
   const specification = validateSpecification(input.specification, {
     ...(input.priorSpecification === undefined
       ? { skipRevisionClosure: true as const }
@@ -4288,8 +4307,8 @@ export function specificationDraftPromptContract(): string {
     transport: {
       encoding: "strict UTF-8",
       maximum_output_bytes: MAX_PERSISTED_SPECIFICATION_DRAFT_BYTES,
-      specification_prose_bytes: { minimum: 1, maximum: MAX_SPECIFICATION_PROSE_BYTES },
-      specification_core_line_maximum_bytes: MAX_SPECIFICATION_CORE_LINE_BYTES,
+      specification_prose_bytes: { minimum: 1, maximum: LEGACY_SPECIFICATION_PROSE_BYTES },
+      specification_core_line_maximum_bytes: LEGACY_SPECIFICATION_CORE_LINE_BYTES,
       summary_line_maximum_bytes: MAX_SPECIFICATION_SUMMARY_LINE_BYTES,
       framing:
         "bounded specification prose, SPECIFICATION_CORE:<single-line JSON>, then final SUMMARY; footer and summary are the final two nonempty lines",
@@ -4335,9 +4354,21 @@ export function specificationDraftV2PromptContract(): string {
 
 export function specificationDraftV3PromptContract(): string {
   return canonicalJson({
-    schema: SpecificationDraftV3Schema,
+    schema: SpecificationDraftV3FooterSchema,
     profiles: specificationProfiles(),
-    transport: "strict UTF-8; SPECIFICATION_CORE:<single-line V3 wrapper JSON> then final SUMMARY",
+    transport: {
+      encoding: "strict UTF-8, LF line endings",
+      report: {
+        schema: SpecificationReportSchema,
+        placement:
+          "Nonblank NFC specification prose before the core line; control-free except LF. Never put specification_report in the footer JSON.",
+      },
+      core_line_prefix: SPECIFICATION_CORE_PREFIX,
+      summary_line_prefix: SPECIFICATION_SUMMARY_PREFIX,
+      framing:
+        "Report, then one single-line JSON core, then final SUMMARY. Each marker occurs at the start of exactly one line. No trailing content except one optional LF.",
+      forbidden_text: V3_FORBIDDEN_FRAMING_TEXT,
+    },
     draft_keys:
       "Assign a stable draft_key to every semantic item. Keep each collection's keys unique and unchanged across corrections. Use objective_keys, requirement_keys, standard_key, and {kind,draft_key} replacement refs; never derive or renumber array indexes. Draft keys are temporary authoring identities and never claim canonical SpecificationV1 item IDs.",
     source_ordinals:
@@ -4346,7 +4377,11 @@ export function specificationDraftV3PromptContract(): string {
       "Use only ordered support_slots from EvidenceAdmissionV2. Each claim names its exact question or standard_key target and exact selectors. Material unresolved questions require blocked disposition and a blocking open question.",
     revision:
       "Create emits no prior-item supersession; revise is a complete replacement using only the imported prior SpecificationV1.",
-    summary: { schema: SpecificationRoutingSummaryV1Schema, confidence_must_equal_core: true },
+    summary: {
+      schema: SpecificationRoutingSummaryV1Schema,
+      line_maximum_bytes: MAX_SPECIFICATION_SUMMARY_LINE_BYTES,
+      confidence_must_equal_core: true,
+    },
   });
 }
 
@@ -4359,7 +4394,10 @@ export function specificationDraftRepairPromptContract(): string {
       "Copy base_draft_ref, base_draft_sha256, and diagnostic_ref exactly from the supplied artifacts. The host rejects stale, substituted, or mismatched operands.",
     operations:
       "Use closed acceptance-criterion add operations, or replacements that preserve the criterion and append only diagnosed uncovered requirement keys. Do not remove criteria or add unrelated requirement links on this narrow route. Fix every typed uncovered-requirement issue while preserving unrelated rows. The host applies the operations to the exact base, materializes a complete immutable V3 draft, and revalidates the whole candidate.",
-    summary: { schema: SpecificationRoutingSummaryV1Schema },
+    summary: {
+      schema: SpecificationRoutingSummaryV1Schema,
+      line_maximum_bytes: MAX_SPECIFICATION_SUMMARY_LINE_BYTES,
+    },
   });
 }
 
@@ -4415,7 +4453,7 @@ export function parseSpecificationDraftV2(
     !coreLine.startsWith("SPECIFICATION_CORE:") ||
     !summaryLine.startsWith("SUMMARY:") ||
     summaryIndex !== lines.length - 1 ||
-    Buffer.byteLength(coreLine, "utf8") > MAX_SPECIFICATION_CORE_LINE_BYTES ||
+    Buffer.byteLength(coreLine, "utf8") > LEGACY_SPECIFICATION_CORE_LINE_BYTES ||
     Buffer.byteLength(summaryLine, "utf8") > MAX_SPECIFICATION_SUMMARY_LINE_BYTES
   ) {
     throw draftFailure(
@@ -4434,9 +4472,15 @@ export function parseSpecificationDraftV2(
   }
   let draft: SpecificationDraftV2;
   try {
+    const report = lines.slice(0, coreIndex).join("\n");
+    validateText(
+      report,
+      "SpecificationDraftV2 specification report",
+      LEGACY_SPECIFICATION_PROSE_BYTES
+    );
     draft = parseSpecificationDraftV2Shape({
       ...(parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}),
-      specification_report: lines.slice(0, coreIndex).join("\n"),
+      specification_report: report,
     });
   } catch (error) {
     throw draftFailure(
@@ -4491,57 +4535,48 @@ export function parseSpecificationDraftV2(
   return { draft, summary, legacyCore };
 }
 
-function parseV3CandidateFraming(bytes: Uint8Array): {
+function parseV3CandidateFraming(
+  bytes: Uint8Array,
+  mode: SpecificationDraftV3ReadMode
+): {
   readonly draft: SpecificationDraftV3;
   readonly summary: SpecificationRoutingSummaryV1;
 } {
-  const body = Buffer.from(bytes);
-  if (body.length === 0 || body.length > MAX_PERSISTED_SPECIFICATION_DRAFT_BYTES) {
-    throw draftFailure(
-      "FRAMING_INVALID",
-      "SpecificationDraftV3 output exceeds the draft byte bound"
-    );
-  }
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(body);
+    // Expose an initial BOM to the framing check for new authorship. Older readers stripped it.
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: mode === "authoring" }).decode(bytes);
   } catch {
     throw draftFailure("FRAMING_INVALID", "SpecificationDraftV3 output is not UTF-8");
   }
-  if (
-    text.includes("\r") ||
-    text.includes("\ufeff") ||
-    text.includes("\0") ||
-    text.includes("```") ||
-    text.split("\n").filter((line) => line.startsWith("SPECIFICATION_CORE:")).length !== 1 ||
-    text.split("\n").filter((line) => line.startsWith("SUMMARY:")).length !== 1
-  ) {
-    throw draftFailure("FRAMING_INVALID", "SpecificationDraftV3 footer framing is invalid");
+  if (V3_FORBIDDEN_FRAMING_TEXT.some((token) => text.includes(token))) {
+    throw draftFailure(
+      "FRAMING_INVALID",
+      "SpecificationDraftV3 output contains forbidden framing text (BOM, NUL, CR, or code fence)"
+    );
   }
   const framed = text.endsWith("\n") ? text.slice(0, -1) : text;
-  if (framed.endsWith("\n")) {
-    throw draftFailure("FRAMING_INVALID", "SpecificationDraftV3 permits one trailing LF");
-  }
   const lines = framed.split("\n");
-  const filled = lines.flatMap((line, index) => (line.length > 0 ? [index] : []));
-  const coreIndex = filled.at(-2);
-  const summaryIndex = filled.at(-1);
-  const coreLine = coreIndex === undefined ? undefined : lines[coreIndex];
-  const summaryLine = summaryIndex === undefined ? undefined : lines[summaryIndex];
+  const coreIndex = lines.findIndex((line) => line.startsWith(SPECIFICATION_CORE_PREFIX));
+  const summaryIndex = lines.findIndex((line) => line.startsWith(SPECIFICATION_SUMMARY_PREFIX));
+  const coreLine = lines[coreIndex];
+  const summaryLine = lines[summaryIndex];
   if (
-    coreIndex === undefined ||
-    summaryIndex === undefined ||
     coreLine === undefined ||
     summaryLine === undefined ||
-    !coreLine.startsWith("SPECIFICATION_CORE:") ||
-    !summaryLine.startsWith("SUMMARY:") ||
     summaryIndex !== lines.length - 1 ||
-    Buffer.byteLength(coreLine, "utf8") > MAX_SPECIFICATION_CORE_LINE_BYTES ||
-    Buffer.byteLength(summaryLine, "utf8") > MAX_SPECIFICATION_SUMMARY_LINE_BYTES
+    coreIndex >= summaryIndex ||
+    lines.slice(coreIndex + 1, summaryIndex).some((line) => line.length > 0)
   ) {
     throw draftFailure(
       "FRAMING_INVALID",
-      "SpecificationDraftV3 requires core and summary as final lines"
+      "SpecificationDraftV3 requires one SPECIFICATION_CORE line and one final SUMMARY line, in that order with no trailing content"
+    );
+  }
+  if (Buffer.byteLength(summaryLine, "utf8") > MAX_SPECIFICATION_SUMMARY_LINE_BYTES) {
+    throw draftFailure(
+      "FRAMING_INVALID",
+      `SpecificationDraftV3 SUMMARY line exceeds ${MAX_SPECIFICATION_SUMMARY_LINE_BYTES} UTF-8 bytes`
     );
   }
   const summary = parsePersistedSpecificationRoutingSummary(summaryLine);
@@ -4550,16 +4585,34 @@ function parseV3CandidateFraming(bytes: Uint8Array): {
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(coreLine.slice("SPECIFICATION_CORE:".length));
+    parsed = JSON.parse(coreLine.slice(SPECIFICATION_CORE_PREFIX.length));
   } catch {
     throw draftFailure("JSON_INVALID", "SpecificationDraftV3 core footer is not JSON");
   }
+  if (
+    parsed !== null &&
+    typeof parsed === "object" &&
+    Object.hasOwn(parsed, "specification_report")
+  ) {
+    if (mode === "authoring") {
+      throw draftFailure(
+        "SCHEMA_INVALID",
+        "/specification_report belongs in the prose before SPECIFICATION_CORE, not in the footer JSON"
+      );
+    }
+    // Replay exact previously sealed bytes using the historical interpretation: only prose was used.
+    Reflect.deleteProperty(parsed, "specification_report");
+  }
   let draft: SpecificationDraftV3;
   try {
-    draft = parseSpecificationDraftV3Shape({
-      ...(parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}),
-      specification_report: lines.slice(0, coreIndex).join("\n"),
-    });
+    const core = validateSkillSchema(
+      SpecificationDraftV3FooterSchema,
+      parsed,
+      "SpecificationDraftV3 footer"
+    );
+    const report = lines.slice(0, coreIndex).join("\n");
+    validateSpecificationReport(report, "SpecificationDraftV3 specification report");
+    draft = { ...core, specification_report: report };
   } catch (error) {
     throw draftFailure(
       "SCHEMA_INVALID",
@@ -4576,11 +4629,14 @@ function parseV3CandidateFraming(bytes: Uint8Array): {
 }
 
 /** Shape/framing-only read used by the exact-base repair applier. */
-export function parseSpecificationDraftV3Candidate(bytes: Uint8Array): {
+export function parseSpecificationDraftV3Candidate(
+  bytes: Uint8Array,
+  mode: SpecificationDraftV3ReadMode = "authoring"
+): {
   readonly draft: SpecificationDraftV3;
   readonly summary: SpecificationRoutingSummaryV1;
 } {
-  return parseV3CandidateFraming(bytes);
+  return parseV3CandidateFraming(bytes, mode);
 }
 
 export function parseSpecificationDraftV3(
@@ -4590,7 +4646,8 @@ export function parseSpecificationDraftV3(
     readonly frame: DefinitionFrameV2;
     readonly priorSpecification?: unknown;
     readonly admission?: EvidenceAdmissionV2;
-  }
+  },
+  mode: SpecificationDraftV3ReadMode = "authoring"
 ): {
   readonly draft: SpecificationDraftV3;
   readonly summary: SpecificationRoutingSummaryV1;
@@ -4598,7 +4655,7 @@ export function parseSpecificationDraftV3(
   readonly compatibilityDraft: SpecificationDraftV2;
 } {
   const request = validateDefinitionRequest(input.request);
-  const { draft, summary } = parseV3CandidateFraming(bytes);
+  const { draft, summary } = parseV3CandidateFraming(bytes, mode);
   const sealIssues = v3DraftSealIssues(draft, request);
   if (sealIssues.length > 0) {
     throw new SpecificationDraftValidationError(
@@ -4663,8 +4720,9 @@ export function parseSpecificationDraftV3(
 export function persistedSpecificationDraftV3(draft: SpecificationDraftV3): Uint8Array {
   const checked = parseSpecificationDraftV3Shape(draft);
   const { specification_report: report, ...core } = checked;
+  validateSpecificationReport(report, "SpecificationDraftV3 specification report");
   return Buffer.from(
-    `${report}\nSPECIFICATION_CORE:${canonicalJson(core)}\nSUMMARY:${canonicalJson({ confidence: checked.specification.confidence, complete: true })}`,
+    `${report}\n${SPECIFICATION_CORE_PREFIX}${canonicalJson(core)}\n${SPECIFICATION_SUMMARY_PREFIX}${canonicalJson({ confidence: checked.specification.confidence, complete: true })}`,
     "utf8"
   );
 }
@@ -4674,9 +4732,6 @@ export function parseSpecificationDraftRepair(bytes: Uint8Array): {
   readonly summary: SpecificationRoutingSummaryV1;
 } {
   const body = Buffer.from(bytes);
-  if (body.length === 0 || body.length > 131_072) {
-    throw draftFailure("FRAMING_INVALID", "SpecificationDraftRepairV1 exceeds 128 KiB");
-  }
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(body);

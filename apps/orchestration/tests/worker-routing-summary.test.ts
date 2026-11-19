@@ -98,26 +98,6 @@ describe("registration-owned phase result projection", () => {
     );
     expect(parsePersistedRoutingSummary("PRODUCE_REVIEW:{}")).toBeUndefined();
   });
-
-  it("does not grant the catalog projection seam to host-private phases", () => {
-    const base = resolvePlaybook("knowledge-base");
-    const produce = PRODUCE_PLAYBOOK_REGISTRATION;
-    if (
-      base === undefined ||
-      base.worker.kind !== "host-private" ||
-      produce.worker.kind !== "catalog-agent"
-    )
-      throw new Error("worker kinds absent");
-    const projection = produce.worker.phases.get("verifying_artifact")?.result_projection;
-    if (projection === undefined) throw new Error("projector absent");
-    const phases = new Map(
-      [...base.worker.phases].map(
-        ([state, phase]) => [state, { ...phase, result_projection: projection }] as const
-      )
-    );
-    const changed: PlaybookRegistration = { ...base, worker: { ...base.worker, phases } };
-    expect(() => validateRegistrationContract(changed)).toThrow(/host-private/u);
-  });
 });
 
 describe("persisted assistant SUMMARY routing", () => {

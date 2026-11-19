@@ -28,11 +28,11 @@ A few examples of what this looks like in practice:
 
 ## Where the Human Fits
 
-Human gates are consequence-conditioned, not a universal phase count. When a planned gate is required, place it immediately before expensive, external, or hard-to-reverse work and offer approve / refine / deny. The seven ordinary generic-child peers currently add no planned approval gate; knowledge-base publication paths use host-mediated review and approval where their operation requires it. Blocking ambiguity still uses the unplanned escalation seam rather than guessing.
+Human gates are consequence-conditioned, not a universal phase count. When a planned gate is required, place it immediately before expensive, external, or hard-to-reverse work and offer approve / refine / deny. The seven ordinary generic-child peers currently add no planned approval gate. Blocking ambiguity still uses the unplanned escalation seam rather than guessing.
 
 ## How Review Order Is Chosen
 
-Separate evidence verification from subjective critique when both are needed, but order authorship and review by the failure each phase prevents. The current catalog deliberately varies: `assess` moves from Annie analysis to Carren authoring to Vera verification; `decide` verifies the produced decision with Vera before Carren critiques it; `diagnose` uses Vera as its sole review stage after diagnosis production; `plan` verifies the produced strategy with Vera before Carren critiques it; `produce` sends the produced artifact to Carren before Vera; `research` validates Synthia's synthesis with Vera before optional Carren report critique (and may critique its plan earlier); and knowledge-base work moves from Synthia composition to Carren lint to Vera support verification and consequence-conditioned human review. There is no universal “verifier before critic” sequence.
+Separate evidence verification from subjective critique when both are needed, but order authorship and review by the failure each phase prevents. The current catalog deliberately varies: `assess` moves from Annie analysis to Carren authoring to Vera verification; `decide` verifies the produced decision with Vera before Carren critiques it; `diagnose` uses Vera as its sole review stage after diagnosis production; `plan` verifies the produced strategy with Vera before Carren critiques it; `produce` sends the produced artifact to Carren before Vera; `research` validates Synthia's synthesis with Vera before optional Carren report critique (and may critique its plan earlier). There is no universal “verifier before critic” sequence.
 
 ## Where the Knowledge Lives
 

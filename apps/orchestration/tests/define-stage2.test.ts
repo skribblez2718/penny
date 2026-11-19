@@ -6,6 +6,7 @@ import {
   OrchestrationService,
   DefinePlaybook,
   DEFINE_PLAYBOOK_REGISTRATION,
+  SpecificationDraftV3FooterSchema,
   canonicalJson,
   sha256,
   MAX_DEFINITION_TRACE_BYTES,
@@ -169,6 +170,21 @@ describe("active Define stage 2", () => {
       second.execute({ schema_version: 2, action: "recover", identity: start(runId).identity })
     ).rejects.toThrow(/unexpected Define worker/u);
     expect(review.invocations[0]?.stateId).toBe("verifying_specification");
+    const contractLine = client.invocations[1]?.task
+      .split("\n")
+      .find((line) => line.startsWith("MECHANICALLY_PROJECTED_SPECIFICATION_DRAFT_CONTRACT:"));
+    if (contractLine === undefined) throw new Error("Rhea's wire contract is absent");
+    const projected: unknown = JSON.parse(contractLine.slice(contractLine.indexOf(":") + 1));
+    expect(projected).toMatchObject({
+      schema: SpecificationDraftV3FooterSchema,
+      transport: {
+        report: { schema: { type: "string" } },
+        core_line_prefix: "SPECIFICATION_CORE:",
+        summary_line_prefix: "SUMMARY:",
+      },
+    });
+    expect(projected).not.toHaveProperty("schema.properties.specification_report");
+    expect(projected).not.toHaveProperty("transport.report.schema.maxLength");
     const selected = second.checkpointer.loadRunById(runId)?.selectedArtifacts ?? [];
     const traceRef = selected.find((ref) => ref.kind === "definition-trace");
     const product = selected.find((ref) => ref.kind === "specification");

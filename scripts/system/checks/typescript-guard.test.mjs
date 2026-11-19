@@ -36,6 +36,7 @@ import {
 const SCOPED_ROOTS = [
   ".pi/extensions",
   ".pi/lib",
+  "apps/knowledge-base",
   "apps/observability",
   "apps/orchestration",
   "apps/platform-memory",
@@ -141,7 +142,7 @@ function buildPositiveFixture(root) {
     type: "module",
     scripts: {
       typecheck:
-        "tsc -p .pi/lib/tsconfig.json && tsc -p apps/observability/tsconfig.json && tsc -p apps/orchestration/tsconfig.json && tsc -p apps/platform-memory/tsconfig.json && tsc -p apps/sca-service/tsconfig.json",
+        "tsc -p .pi/lib/tsconfig.json && tsc -p apps/knowledge-base/tsconfig.json && tsc -p apps/observability/tsconfig.json && tsc -p apps/orchestration/tsconfig.json && tsc -p apps/platform-memory/tsconfig.json && tsc -p apps/sca-service/tsconfig.json",
     },
     devDependencies: {
       "@earendil-works/pi-agent-core": "0.84.2",
@@ -193,7 +194,13 @@ function buildPositiveFixture(root) {
   write(root, ".pi/lib/owned.d.ts", "export interface OwnedDeclaration { value: string }\n");
   write(root, ".pi/lib/fresh-untracked.ts", "export const discoveredFromDisk = true;\n");
 
-  for (const application of ["observability", "orchestration", "platform-memory", "sca-service"]) {
+  for (const application of [
+    "knowledge-base",
+    "observability",
+    "orchestration",
+    "platform-memory",
+    "sca-service",
+  ]) {
     writeJson(root, `apps/${application}/tsconfig.json`, strictTsconfig());
     write(
       root,
@@ -249,21 +256,30 @@ function buildRunnerFixture(root) {
     "extension unit layout passes"
   );
 
-  runnerPackage(root, "apps/observability", {
-    "test:unit": "vitest run --config vitest.config.ts",
-    "test:all": "bun run test:unit",
-  });
-  runnerConfig(root, "apps/observability/vitest.config.ts", "tests/**/*.test.ts");
-  passingTest(root, "apps/observability/tests/passing.test.ts", "application layout passes");
+  for (const application of ["knowledge-base", "observability"]) {
+    const directory = `apps/${application}`;
+    runnerPackage(root, directory, {
+      "test:unit": "vitest run --config vitest.config.ts",
+      "test:all": "bun run test:unit",
+    });
+    runnerConfig(root, `${directory}/vitest.config.ts`, "tests/**/*.test.ts");
+    passingTest(root, `${directory}/tests/passing.test.ts`, `${application} layout passes`);
+  }
 
   runnerPackage(root, "apps/orchestration", {
     "test:unit": "vitest run --config vitest.config.ts",
-    "test:kb-model-smoke": "vitest run --config vitest.kb-model-smoke.config.ts",
-    "test:kb-model-smoke:aggregate": "vitest run --config vitest.kb-model-smoke.config.ts",
-    "test:all": "bun run test:unit && bun run test:kb-model-smoke:aggregate",
+    "test:child-workflow-model-smoke":
+      "vitest run --config vitest.child-workflow-model-smoke.config.ts",
+    "test:child-workflow-model-smoke:aggregate":
+      "vitest run --config vitest.child-workflow-model-smoke.config.ts",
+    "test:all": "bun run test:unit && bun run test:child-workflow-model-smoke:aggregate",
   });
   runnerConfig(root, "apps/orchestration/vitest.config.ts", "tests/**/*.test.ts");
-  runnerConfig(root, "apps/orchestration/vitest.kb-model-smoke.config.ts", "smoke/**/*.test.ts");
+  runnerConfig(
+    root,
+    "apps/orchestration/vitest.child-workflow-model-smoke.config.ts",
+    "smoke/**/*.test.ts"
+  );
   passingTest(root, "apps/orchestration/tests/passing.test.ts", "orchestration layout passes");
   passingTest(root, "apps/orchestration/smoke/passing.test.ts", "gated smoke layout passes");
 
@@ -614,7 +630,8 @@ try {
     write(baseFixture, "outside-scope/not-owned.ts", "export const outside: any = 1;\n");
     const report = await analyzeTypeScriptGuard(guardOptions(baseFixture));
     assert.deepEqual(report.violations, []);
-    assert.equal(report.summary.files, 10);
+    assert.equal(report.summary.files, 11);
+    assert(report.files.some((file) => file.path === "apps/knowledge-base/src/index.ts"));
     assert(report.files.some((file) => file.path === ".pi/lib/fresh-untracked.ts"));
     assert(!report.files.some((file) => file.path.includes("outside-scope")));
     assert.equal(report.evaluation.exitPass, true);
@@ -1431,7 +1448,7 @@ try {
     try {
       buildRunnerFixture(fixture);
       const targets = collectTypeScriptTestTargets(fixture);
-      assert.equal(targets.length, 6);
+      assert.equal(targets.length, 7);
       assert.equal(targets.filter((target) => target.gatedLiveModel).length, 1);
 
       updateJson(fixture, ".pi/extensions/demo/package.json", (manifest) => {
@@ -1454,6 +1471,10 @@ try {
       [
         ".pi/extensions/demo/tests/unit/generated-negative.test.ts",
         "TS420_EXTENSION_RUNNER_FAILURE",
+      ],
+      [
+        "apps/knowledge-base/tests/generated-negative.test.ts",
+        "TS420_KNOWLEDGE_BASE_RUNNER_FAILURE",
       ],
       ["apps/observability/tests/generated-negative.test.ts", "TS420_APPLICATION_RUNNER_FAILURE"],
       ["apps/orchestration/tests/generated-negative.test.ts", "TS420_ORCHESTRATION_RUNNER_FAILURE"],
@@ -1478,7 +1499,7 @@ try {
         () => runTypeScriptTests(fixture, { captureOutput: true, quiet: true }),
         (error) => {
           assert(error instanceof Error);
-          assert.match(error.message, /6 TypeScript test runner\(s\) failed/u);
+          assert.match(error.message, /7 TypeScript test runner\(s\) failed/u);
           for (const [, sentinel] of negatives)
             assert.match(error.message, new RegExp(sentinel, "u"));
           return true;
@@ -1487,7 +1508,7 @@ try {
 
       for (const [relative] of negatives) rmSync(path.join(fixture, relative), { force: true });
       const targets = runTypeScriptTests(fixture, { captureOutput: true, quiet: true });
-      assert.equal(targets.length, 6);
+      assert.equal(targets.length, 7);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
       assert.equal(existsSync(fixture), false);

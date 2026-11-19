@@ -7,6 +7,9 @@ import {
   validateProtectedDefinitionDraft,
   parseSpecificationDraftV2Shape,
   parseSpecificationDraftV3,
+  parseSpecificationDraftV3Candidate,
+  SpecificationDraftV3FooterSchema,
+  validateContract,
   persistedSpecificationDraftV3 as serializeSpecificationDraftV3,
   checkDefinitionSupportLocator,
   canonicalizeDefinitionFrameV2,
@@ -980,6 +983,52 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
     expect(
       mixed.supersession.find((entry) => entry.prior_item_id === removal.prior_item_id)
     ).toMatchObject({ replacement_item_id: null });
+  });
+
+  it("round-trips the published V3 footer and does not silently discard a report in JSON", () => {
+    const fixture = genericSpecificationFixture();
+    const draft = keyedSpecificationDraft(fixture.draft, fixture.request);
+    const text = Buffer.from(serializeSpecificationDraftV3(draft)).toString("utf8");
+    const lines = text.split("\n");
+    const footerLine = lines.at(-2);
+    if (footerLine === undefined) throw new Error("missing footer");
+    const footer = validateContract(
+      SpecificationDraftV3FooterSchema,
+      JSON.parse(footerLine.slice("SPECIFICATION_CORE:".length)),
+      "serialized Define footer"
+    );
+    expect(Object.keys(footer).sort()).toEqual([
+      "schema_version",
+      "specification",
+      "support_claims",
+    ]);
+    expect(parseSpecificationDraftV3Candidate(Buffer.from(`${text}\n`)).draft).toEqual(draft);
+    const embedded = text.replace(
+      footerLine,
+      `SPECIFICATION_CORE:${canonicalJson({ ...footer, specification_report: "A different report." })}`
+    );
+    expect(() => parseSpecificationDraftV3Candidate(Buffer.from(embedded))).toThrow(
+      /SCHEMA_INVALID.*specification_report belongs in the prose/u
+    );
+    expect(parseSpecificationDraftV3Candidate(Buffer.from(embedded), "replay").draft).toEqual(
+      draft
+    );
+    for (const malformed of [
+      `\ufeff${text}`,
+      `${text}\n\n`,
+      `${text}\nTrailing text.`,
+      `SUMMARY:{}\n${text}`,
+      text.replace(footerLine, `${footerLine}\n${footerLine}`),
+    ]) {
+      expect(() => parseSpecificationDraftV3Candidate(Buffer.from(malformed))).toThrow(
+        /FRAMING_INVALID/u
+      );
+    }
+    expect(() =>
+      parseSpecificationDraftV3Candidate(
+        Buffer.from(text.replace("SUMMARY:", `SUMMARY:${" ".repeat(256)}`))
+      )
+    ).toThrow(/SUMMARY line exceeds 256 UTF-8 bytes/u);
   });
 
   it("diagnoses keyed V3 relational defects at stable semantic paths", () => {

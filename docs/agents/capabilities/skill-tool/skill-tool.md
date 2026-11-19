@@ -28,8 +28,7 @@ Durable memory and historical skill rooms are not handoff or resume authority. T
 ## Registration and model visibility
 
 The `skill` tool resolves only `ingress:skill` registrations from the sole executable
-`PLAYBOOK_REGISTRY`. `.pi/skills` is the one package root. Knowledge Base remains on
-`knowledge_base`. A model-visible package omits `disable-model-invocation`; only a hidden package
+`PLAYBOOK_REGISTRY`. `.pi/skills` is the one package root. A model-visible package omits `disable-model-invocation`; only a hidden package
 sets `disable-model-invocation: true`. Redundant `false` is not permitted. Pi loads both classes
 through normal native discovery. Visible packages are advertised to the model and available to
 the user or Penny; hidden packages are omitted from automatic model advertising and remain

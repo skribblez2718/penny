@@ -30,7 +30,7 @@ import type {
 } from "../contracts.js";
 import type { RunContext } from "../context.js";
 import type { ArtifactReader } from "../artifact-store.js";
-import type { Checkpointer, ReserveOperationEventGroupInput } from "../checkpointer.js";
+import type { Checkpointer } from "../checkpointer.js";
 
 /**
  * Mandatory surface. Every registered playbook implements all of it.
@@ -191,32 +191,6 @@ export interface GenericGateResponseStorageCapabilityV1 {
   genericGateResponseStorage(context: RunContext): GenericGateResponseStorageModeV1;
 }
 
-export interface ExternalStartOperationGroupCapabilityV1 {
-  externalStartOperationGroup(context: RunContext): ReserveOperationEventGroupInput | undefined;
-}
-
-export interface HostReviewedGateValidationCapabilityV1 {
-  validateHostReviewedGate(context: RunContext, kind: "content_review" | "promotion"): void;
-}
-
-export interface ApprovedPromotionCompletionCapabilityV1 {
-  completeApprovedPromotion(
-    run: RunContext,
-    outcome: {
-      status: "complete" | "failed" | "blocked_external_drift";
-      receiptId: string;
-      receiptSha256: string;
-      transactionId: string;
-      targetCount: number;
-      postApplyVerified: boolean;
-    }
-  ): Directive;
-}
-
-export interface ReviewInvalidationCapabilityV1 {
-  invalidateReview(run: RunContext, reason: string): Directive;
-}
-
 /** Optional host-only capture after shared input enrichment, before dispatch checkpointing.
  * Must not change the directive or add model operands. Recovery captures explicit output rebinds. */
 export interface DispatchBindingCapabilityV1 {
@@ -234,11 +208,7 @@ export type Playbook = PlaybookCore &
   Partial<RepairProgressCapabilityV1> &
   Partial<HostContinuationCapabilityV1> &
   Partial<GenericResponsePolicyCapabilityV1> &
-  Partial<GenericGateResponseStorageCapabilityV1> &
-  Partial<ExternalStartOperationGroupCapabilityV1> &
-  Partial<HostReviewedGateValidationCapabilityV1> &
-  Partial<ApprovedPromotionCompletionCapabilityV1> &
-  Partial<ReviewInvalidationCapabilityV1>;
+  Partial<GenericGateResponseStorageCapabilityV1>;
 
 /**
  * Structural capability probes.
@@ -295,30 +265,6 @@ export function hasGenericGateResponseStorage(
   playbook: Playbook
 ): playbook is PlaybookCore & GenericGateResponseStorageCapabilityV1 {
   return typeof playbook.genericGateResponseStorage === "function";
-}
-
-export function hasExternalStartOperationGroup(
-  playbook: Playbook
-): playbook is PlaybookCore & ExternalStartOperationGroupCapabilityV1 {
-  return typeof playbook.externalStartOperationGroup === "function";
-}
-
-export function hasHostReviewedGateValidation(
-  playbook: Playbook
-): playbook is PlaybookCore & HostReviewedGateValidationCapabilityV1 {
-  return typeof playbook.validateHostReviewedGate === "function";
-}
-
-export function hasApprovedPromotionCompletion(
-  playbook: Playbook
-): playbook is PlaybookCore & ApprovedPromotionCompletionCapabilityV1 {
-  return typeof playbook.completeApprovedPromotion === "function";
-}
-
-export function hasReviewInvalidation(
-  playbook: Playbook
-): playbook is PlaybookCore & ReviewInvalidationCapabilityV1 {
-  return typeof playbook.invalidateReview === "function";
 }
 
 /** Host-owned receipt predicate. Predicate IDs are fixed by registrations, never model input. */

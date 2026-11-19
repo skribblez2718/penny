@@ -1,4 +1,4 @@
-.PHONY: setup setup-ready setup-dev setup-browser doctor state-status memory-status verify-runtime preflight-core preflight-js preflight-python config-check venv install-py install-js build-orchestration build-observability init clean test test-integration check-public check-agents-links check-doc-links check-kb-privacy check-tool-profiles check-tool-descriptions check-skill-structure check-capability-registry check-agent-roster lint typecheck verify-publication format
+.PHONY: setup setup-ready setup-dev setup-browser doctor state-status memory-status verify-runtime preflight-core preflight-js preflight-python config-check venv install-py install-js build-orchestration build-observability init clean test test-integration check-public check-agents-links check-doc-links check-tool-profiles check-tool-descriptions check-skill-structure check-capability-registry check-agent-roster lint typecheck verify-publication format
 
 # ── Setup ───────────────────────────────────────────────────────────────────
 
@@ -107,9 +107,6 @@ test:
 	@echo ""
 	@echo "==================== local Markdown link guard ===================="
 	@.venv/bin/python scripts/system/checks/check_markdown_links.py
-	@echo "==================== knowledge-base privacy guard ===================="
-	@.venv/bin/python scripts/system/checks/check_kb_privacy.py
-	@echo ""
 	@echo "==================== provider-visible tool guidance guard ===================="
 	@.venv/bin/python scripts/system/checks/check_tool_descriptions.py
 	@echo ""
@@ -160,12 +157,6 @@ check-agents-links:
 check-doc-links:
 	@.venv/bin/python scripts/system/checks/check_markdown_links.py
 
-# Knowledge-base privacy gate: the docs/kb scaffold stays exactly five tracked files with a
-# default-deny ignore grammar, no live KB path is ever tracked, and root admission is
-# default-deny for any registry-resolved root. See docs/agents/knowledge-base/privacy-and-promotion.md.
-check-kb-privacy:
-	@.venv/bin/python scripts/system/checks/check_kb_privacy.py
-
 # Tool-authority conformance: each agent's `tools:` must be exactly the expansion of
 # its declared `tool_profiles:`. Fails on drift, forbidden tools, and any non-modifying
 # role exceeding the browser authority ceiling. See docs/agents/agents/tool-profiles.md.
@@ -205,7 +196,6 @@ lint:
 	.venv/bin/python scripts/system/checks/check_skill_structure.py
 	.venv/bin/python scripts/system/checks/check_agents_links.py
 	.venv/bin/python scripts/system/checks/check_markdown_links.py
-	.venv/bin/python scripts/system/checks/check_kb_privacy.py
 	.venv/bin/python scripts/system/generate_agent_roster.py --check
 
 typecheck:
@@ -231,7 +221,6 @@ verify-publication:
 	$(MAKE) test
 	$(MAKE) test-integration
 	$(MAKE) check-public
-	$(MAKE) check-kb-privacy
 	bun run security:secrets:staged
 
 format:

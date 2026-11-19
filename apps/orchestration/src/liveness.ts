@@ -141,17 +141,6 @@ export const RESEARCH_BUDGET_POLICY = makeResearchBudgetPolicy({
   deep: researchLivenessPolicy("deep"),
 });
 
-export function kbLivenessPolicy(input: {
-  readonly action: "ingest" | "save" | "query" | "promote";
-  /** Caller telemetry only; it cannot grant or impose a reader-call quota. */
-  readonly readerMaxCallsPerPhase?: number;
-}): LivenessPolicy {
-  return ordinaryLivenessPolicy({
-    scope: "knowledge-base",
-    preset: `kb-${input.action}`,
-  });
-}
-
 export function isExternalCallTool(toolName: string): boolean {
   return (
     toolName === "web_search" ||
@@ -178,7 +167,7 @@ export function malformedErrorDigest(input: {
   );
 }
 
-export function kbProtocolErrorDigest(input: {
+function protocolErrorDigest(input: {
   stateId: string;
   toolName: string;
   errorCode: AgentSessionProtocolErrorCodeV1;
@@ -707,7 +696,7 @@ export class LivenessController {
       }
       return;
     }
-    const digest = kbProtocolErrorDigest({
+    const digest = protocolErrorDigest({
       stateId: input.stateId,
       toolName: event.tool_name,
       errorCode: event.error_code,

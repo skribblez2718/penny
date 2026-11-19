@@ -1,0 +1,65 @@
+# Local GraphRAG operations
+
+This dedicated Neo4j instance stores a rebuildable projection of **admitted current worktree files**. The original files remain authoritative. Do not mount, open, import or reuse private advisory state, another Neo4j volume, or another installation's credentials.
+
+## Prepare a fresh dedicated instance (new host only)
+
+Skip this section if the dedicated image, binding, and volume already exist. Do not create replacement credentials or reuse a volume to recover from a failed start. On a new, trusted Linux host, an authorized operator provisions the following prerequisites before starting Penny:
+
+1. Use the local Docker engine and host inspection prerequisites below. Reserve `127.0.0.1:17474` and `127.0.0.1:17687`. If an authorized image pull is needed, pull the exact digest in `compose.yaml`, not a floating tag.
+2. In the operator's protected configuration manager, generate a new project name (`penny-graphrag-` plus 24 random lowercase hexadecimal characters) and an independent password (64 random lowercase hexadecimal characters). Configure the ignored operator-owned, single-link, mode-0600 `$PROJECT_ROOT/.env` with `PENNY_KB_DOCKER_PROJECT`, `PENNY_KB_NEO4J_PASSWORD` and `PENNY_KB_HTTP_PORT=17474`, as unquoted `KEY=value` lines. Preserve unrelated entries. Stop if a GraphRAG binding already exists; never echo, export, or pass the password as a command argument. Do not execute `.env` as shell code.
+3. Provision an **empty new** local Docker volume named `<project>_graph-data`, with driver `local`, no driver options, and labels `com.docker.compose.project=<project>` and `com.docker.compose.volume=graph-data`. Use the actual newly generated project name in place of `<project>`. Verify the name is unused _before_ creation; a successful create-by-name can return an existing volume. Keep the name reserved during provisioning. Do not adopt foreign resources or attach this volume to inspect its contents. Create no container or network in this step.
+4. If preparation is interrupted, reconcile the recorded project, volume identity, and creation record before proceeding. If ownership is uncertain, stop without starting the service or deleting resources. Otherwise proceed with `resume` and read-only `verify` below. Fresh-host provisioning and live persistence require validation on the target host.
+
+## Start the prepared service or resume the failed dedicated install
+
+Use this path only when the pinned [Neo4j Community image](https://hub.docker.com/_/neo4j), protected binding, and dedicated volume are present, but no container or network exists for the project. **Keep Penny disconnected until `resume` and `verify` both pass.** This is not a migration path for another container or volume.
+
+- Use a trusted, native Linux host with Docker Engine 28 or newer, Docker Compose 5.7.1 or newer, and the conventional local Unix Docker socket. Do not use remote Docker, a socket proxy, or Docker Desktop. Run from the host PID and network namespaces; the verifier needs `CAP_SYS_PTRACE` to inspect Neo4j's process file descriptors. If the coordinator's shell lacks it, an authorized operator can use `sudo -- python3 -I apps/knowledge-base/neo4j-local.py resume` from the **trusted** checkout. The script still requires `.env` to belong to the invoking operator. Do not grant persistent capabilities or relax `/proc` restrictions to get a pass.
+- Keep the existing untracked, ignored, single-link mode-0600 `$PROJECT_ROOT/.env`. The recorded project, HTTP port `17474`, and credentials must remain unchanged. Do not export GraphRAG settings or enable shell tracing. Do not dump `.env`, Compose config, process arguments/environment, or raw logs.
+
+```bash
+cd "$PROJECT_ROOT"
+python3 apps/knowledge-base/neo4j-local.py resume
+```
+
+`resume` checks the pinned local image and the exact project and volume labels, refuses existing containers in this scope or using the volume, and checks for the old bridge, port conflicts, and Docker publications. It creates one container without pulling, building, replacing a service, or creating a volume or network. It checks that candidate before starting it by full ID. It then verifies both live listeners, checks that unauthenticated queries receive HTTP 401, runs authenticated health, and initializes and checks the three uniqueness indexes. If admission fails after the start attempt, it stops only that candidate by full ID and leaves all data and credentials in place. A blocked run can leave a stopped or never-started candidate; do not blindly rerun or remove resources. If stop was not confirmed, keep Penny disconnected and have the coordinator reconcile that exact ID.
+
+### Host networking tradeoff
+
+[Linux host networking](https://docs.docker.com/engine/network/drivers/host/) avoids creating the failed bridge: Neo4j shares the host network namespace and binds directly, with no Docker port publishing. HTTP listens on `127.0.0.1:17474`. This Neo4j release starts the Query API's in-process Bolt connector only when Bolt is enabled, so its separate TCP Bolt listener is bound to `127.0.0.1:17687`. HTTPS, Bolt's Unix socket, and fleet discovery are disabled. No native IPv6, wildcard, off-loopback, or UDP listener is allowed. The verifier accepts an IPv4-mapped socket only when it binds exactly `127.0.0.1` on the approved port.
+
+This is **not** network isolation or an egress firewall: the container can reach host-local services and can use host routes. Other local workloads can reach both loopback ports. HTTP Basic auth here is for a trusted single-host deployment only. Do not forward either port, add a reverse proxy, expose either endpoint, or change the host kernel, firewall, Docker daemon, networks, or other workloads. Stop and escalate if host forwarding makes loopback reachable from elsewhere.
+
+The existing named volume is the only persistent data mount. Defaults remain 2 CPU cores, 1536 MiB container memory, 512 MiB max heap, 256 MiB page cache, 256 MiB total transaction memory, 30 s transaction timeout, and 256 PIDs. Container logs and the `/logs` tmpfs are size-bounded. The volume has **no disk quota**; monitor disk usage. Protect `/data` because it contains graph bytes, authentication state, and transactions.
+
+Only the create operation receives the dedicated bootstrap secret source. Compose copies an owner-only file into the container, and the pinned entrypoint reads it via `NEO4J_AUTH_PATH`. Trusted host/Docker operators can inspect the file and the internal initial-password process. Keep Docker access restricted and do not distribute the writable layer. Changing the bootstrap file or `.env` alone does not rotate an initialized database's password.
+
+## Penny integration and authority
+
+The trusted local extension/host supplies `PENNY_KB_HTTP_PORT` (default `17474`), `PENNY_KB_NEO4J_PASSWORD`, and username `neo4j`. It binds the validated port, auth, approved SHA-256 `worktreeId`, and explicit `timeoutMs`, `maxRequestBytes`, `maxResponseBytes`, `maxRecords`, `maxPageSize`, and `maxConcurrentOperations` limits to `createNeo4jReader(config)` or `createNeo4jPublisher(config)` in `src/neo4j.ts`. The adapter reads neither files nor ambient configuration. Never accept a port, worktree binding, credential, raw HTTP request, or Cypher statement from a model or UI. Keep the transport and publisher out of public routing; give public-facing actions access only to admitted, bounded reader operations and safe results. Use the [Pi extension runbook](../../.pi/extensions/knowledge-base/README.md) for actual tool admission, or the [operator CLI](README.md#operator-cli) for local status and publication. Service installation itself does not authorize or populate a corpus.
+
+**Community does not enforce a separate read-only role.** `createNeo4jReader` exposes only fixed, parameterized reads; `createNeo4jPublisher` exposes only the fixed maintenance publication transaction. These are host application checks, not database grants. The `neo4j` credential can issue unrestricted database queries if used directly. It must stay in the trusted host, never in untrusted worker environments, client code, tool arguments or output. An exact tool list does not isolate environment secrets from a process with shell or equivalent access. Do not enable this topology for untrusted workers that can inherit or open the credential binding; use a separately trusted host-bound reader without passing the secret. Worktree IDs scope the fixed operations, not the database credential. Use separate approved instances for different trust boundaries. If database-enforced read-only access or untrusted direct clients are required, do not use this topology.
+
+### Read and publish contracts
+
+- `health()` checks a fixed authenticated query, not coverage or freshness. `status(expectedIndexIdentity)` distinguishes `missing`, `stale`, `unverified`, `current`, and `unavailable`. Compute the expected identity from **current admitted membership and bytes** plus derivation/config version, not the stored value or Git HEAD. Revalidate authoritative files before delivery; stale bytes must not satisfy a current read.
+- `getItem`, `pageItems`, `chunks`, and `neighbors` require `{ mode: "current", headId, expectedIndexIdentity }` for current evidence. Use `{ mode: "previous", headId, previousId }` only for historical impact. On `stale`, discard pages and resolve a new status. A non-null `nextAfter` is incomplete: continue only with the same selection. `neighbors` returns directional edges linked to evidence chunks. A chunk's heading and inclusive line span, and its document's relative path and revision, identify the evidence; an edge kind does not prove the assertion. Do not log graph bodies or Cypher parameters.
+- For maintenance, take `status().current?.generationId ?? null` **before** building a complete schema-version-1 projection. Recheck membership and bytes before `publish(expectedHeadId, projection)`. Do not publish partial extraction. Publication atomically replaces current, retains the former current as historical, and prunes its predecessor for that worktree. After `conflict`, rescan from a fresh status. After `unknown`, compare the proposal ID with current/previous before deciding whether it committed; absence may also mean that it was superseded and pruned. Do not blindly retry or call that absence a rollback.
+
+## Verify the running service
+
+```bash
+cd "$PROJECT_ROOT"
+python3 apps/knowledge-base/neo4j-local.py verify
+```
+
+Use the same host inspection permissions as for `resume` (if needed, `sudo -- python3 -I apps/knowledge-base/neo4j-local.py verify`). This command is read-only. It checks the scoped Docker metadata, then joins socket inodes held by the candidate's processes with the Linux TCP/UDP tables for both address families. The host namespace table alone is not ownership evidence. The verifier also confirms the accepted HTTP connection belongs to those processes before sending any HTTP request. It checks health and schema metadata, not worktrees or graph bodies. A pass is a live observation, not continuous enforcement; repeat it after every restart or change. If it fails, keep Penny disconnected. For an unexpected listener after admission, the coordinator may stop only the confirmed candidate by full ID; `verify` never stops a container.
+
+To qualify Penny's adapter after `verify` passes, use fixed read methods and, only if approved, publish one wholly synthetic projection with a fresh randomly generated 256-bit `worktreeId`. First require `status()` to be `missing`; then publish with expected head `null`. Require the new generation to be `current` for the synthetic index identity and check `getItem`, `pageItems`, `chunks`, and `neighbors` against synthetic data only. Leave the fixture in its separate scope. Do not test deletion, replacement, or prune on a populated persistent worktree. The coordinator owns real index population and separate Penny integration acceptance.
+
+## Restart, recovery and routing rollback
+
+- Automatic Docker restart is disabled. For an approved restart, disconnect Penny first, use only the full ID from a successful `verify` for the exact unchanged candidate, and run `verify` again before reconnecting. Do not restart a candidate that failed admission. For durability acceptance, compare the same synthetic generation and locator results before and after restart. Never use `down -v`, `volume prune`, or another installation's volume to clear a failure.
+- If a replacement is required, keep Penny disconnected until an approved new scope is provisioned and rebuilt from current originals. Preserve the old volume pending an explicit disposition decision. Historical evidence unavailable from the replacement must be disclosed; do not promote an old pointer or treat restored bytes as current without verification.
+- Roll back Penny's routing independently using the integration owner's approved procedure. Read current originals instead, including any changed or missing required reads. Disabling routing does not stop the service, delete its data, or revoke credentials.

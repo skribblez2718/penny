@@ -126,5 +126,4 @@ legacy replay and are never minted for new calls.
 - [ ] Gate and terminal routes are independently tested.
 - [ ] Recovery and cancellation preserve honest terminal truth.
 
-Reference: `apps/orchestration/src/playbooks/research.ts` and
-`apps/orchestration/src/playbooks/knowledge-base.ts`.
+Reference: `apps/orchestration/src/playbooks/research.ts`.

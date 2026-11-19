@@ -73,9 +73,7 @@ export function runtimeRegistrationSha256(registration: PlaybookRegistration): s
           result_transport: registration.worker.result_transport,
           opening_policy: registration.worker.opening_policy,
           model_policy: registration.worker.model_policy,
-          phases: [...registration.worker.phases.entries()]
-            .sort(([left], [right]) => left.localeCompare(right))
-            .map(([state_id, phase]) => ({ state_id, agent: phase.agent })),
+          phases: [],
         };
   return sha256(
     canonicalJson({

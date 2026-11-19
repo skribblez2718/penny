@@ -1158,20 +1158,75 @@ describe("project-bound composition assurance", () => {
       code: "SPECIFICATION_ASSURANCE_BINDING_INVALID",
     });
   });
+  it("seals and reviews a V3 draft above all former authored byte caps, without truncation", async () => {
+    const fixture = streamingDefinitionFixture();
+    const { draft } = parseSpecificationDraftV3Candidate(Buffer.from(fixture.outputs[1]), "replay");
+    const expectedReport = `${draft.specification_report}\n${"Public synthetic résumé context.\n".repeat(3_500)}`;
+    const source = draft.specification.source_coverage.find(
+      (row) => row.disposition === "incorporated"
+    );
+    if (source === undefined) throw new Error("missing incorporated source");
+    const draftBytes = serializeSpecificationDraftV3({
+      ...draft,
+      specification_report: expectedReport,
+      specification: {
+        ...draft.specification,
+        risks: [
+          ...draft.specification.risks,
+          ...Array.from({ length: 32 }, (_, index) => ({
+            draft_key: `large-fixture-risk-${index}`,
+            statement: `Synthetic risk ${index}: ${"Example repeated condition. ".repeat(125)}`,
+            impact: "A notice might be delayed.",
+            mitigation: "Check delivery and retry as appropriate.",
+            source_item_indexes: [source.source_item_index],
+          })),
+        ],
+      },
+    });
+    const text = Buffer.from(draftBytes).toString("utf8");
+    expect(Buffer.byteLength(expectedReport)).toBeGreaterThan(65_536);
+    expect(Buffer.byteLength(text.split("\n").at(-2) ?? "")).toBeGreaterThan(98_304);
+    expect(draftBytes.byteLength).toBeGreaterThan(196_608);
+    using owner = new OrchestrationService({
+      projectRoot,
+      env: environment(),
+      playbookName: "define",
+      modelClient: new Client(
+        [fixture.outputs[0], text, fixture.outputs[2], fixture.outputs[3]],
+        false
+      ),
+    });
+    const ref = await completed(owner, "large-v3-draft", fixture.request);
+    const sealed = validateSpecification(
+      JSON.parse(owner.artifacts.readById(ref.artifact_id).toString("utf8"))
+    );
+    expect(sealed.specification_report).toBe(expectedReport);
+    expect(sealed.risks.some((risk) => risk.statement.startsWith("Synthetic risk 31:"))).toBe(true);
+    expect(prepareCompositionAssurance(admission(owner, ref))).toMatchObject({
+      status: "prepared",
+      assurance: { mode: "reviewed_definition" },
+    });
+  });
+
   it.each(["observed", "larger"] as const)(
     "admits the %s reviewed source independently of streaming event count, including continuing custody",
     async (size) => {
       const fixture = streamingDefinitionFixture();
       const outputs = [...fixture.outputs];
-      if (size === "larger") {
-        const { draft } = parseSpecificationDraftV3Candidate(Buffer.from(fixture.outputs[1]));
-        outputs[1] = Buffer.from(
-          serializeSpecificationDraftV3({
-            ...draft,
-            specification_report: `${draft.specification_report}\n${"Public synthetic notice context. ".repeat(1_600)}`,
-          })
-        ).toString("utf8");
-      }
+      const { draft } = parseSpecificationDraftV3Candidate(
+        Buffer.from(fixture.outputs[1]),
+        "replay"
+      );
+      outputs[1] = Buffer.from(
+        serializeSpecificationDraftV3(
+          size === "larger"
+            ? {
+                ...draft,
+                specification_report: `${draft.specification_report}\n${"Public synthetic notice context. ".repeat(1_600)}`,
+              }
+            : draft
+        )
+      ).toString("utf8");
       const env = environment();
       using owner = new OrchestrationService({
         projectRoot,

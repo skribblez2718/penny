@@ -29,8 +29,7 @@ coverage guarantee.
 
 `make verify-publication` is the installed aggregate local publication gate. It installs frozen
 dependencies and runs the complete offline-safe check set, but does not stage files, create a commit,
-or contact a Git remote. It never opts into a live model itself; with `PENNY_KB_MODEL_SMOKE` unset,
-the live config prints its skip. Candidate-tree, range, and remote verification remain explicit
+or contact a Git remote. It never opts into a live model itself; live cohorts print their opt-in status. Candidate-tree, range, and remote verification remain explicit
 Phase-5 procedures.
 
 ## Sequential type-aware lint
@@ -87,9 +86,7 @@ A newly added but unmapped test fails inventory rather than silently disappearin
 
 ## Live-model gate
 
-Live-model configurations are explicitly gated. The KB cohort,
-`apps/orchestration/vitest.kb-model-smoke.config.ts`, is routed through
-`test:kb-model-smoke:aggregate` and skips unless `PENNY_KB_MODEL_SMOKE=1`. The disposable active
+Live-model configurations are explicitly gated. The disposable active
 child-workflow cohort, `apps/orchestration/vitest.child-workflow-model-smoke.config.ts`, is routed
 through `test:child-workflow-model-smoke:aggregate` and skips unless
 `PENNY_CHILD_WORKFLOW_MODEL_SMOKE=1`. Its Ollama model defaults to `qwen3.8:latest` and can be pinned

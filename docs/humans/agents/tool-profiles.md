@@ -60,8 +60,8 @@ is neither read-only nor OS/process isolation; authorization and effective runti
 still govern its use.
 
 The cumulative `browser.execute` surface is unchanged. Unsafe Node execution remains
-forbidden to every catalog agent, and tracing stays on that unassigned rung. Existing
-agents keep exactly their prior expanded tools; read/inspect roles remain capped at
+forbidden to every catalog agent, and tracing stays on that unassigned rung. The
+browser surface of existing agents is unchanged; read/inspect roles remain capped at
 `browser.reveal`. Emma's shell access remains unbounded and is not a containment boundary.
 
 ## Why the shell profile is called `shell.unbounded`
@@ -106,6 +106,20 @@ One detail worth recording, because it nearly went the other way: Synthia held o
 not the full observe bundle. Giving it `filesystem.observe` would have made the table
 tidier and **broadened** its authority from one filesystem tool to four. A narrower
 `filesystem.read` rung was added instead. Tidiness is not a reason to grant permissions.
+
+## Rolling out documentation graph reads
+
+Echo alone can use `knowledge_base_read` in direct delegation to discover relevant
+Markdown and read the admitted originals. The graph is a navigation aid, not a source
+of policy or proof that every required document was read. This grant adds no graph
+maintenance. Decide, Define, Plan, Research, and VideoGen do not gain the reader.
+Their Echo phases tighten from 51 tools to 49 by removing the two SCA query tools.
+Direct Echo keeps its full 52-tool catalog list.
+
+Update the catalog, extension, and orchestration build together, then start fresh Pi
+and worker processes before delegating to Echo. Finish or stop affected workflows
+before the update: their old registrations cannot resume under the new build. See the
+[rollout details](../../agents/agents/tool-profiles.md#documentation-graph-reads).
 
 ## Where the details live
 

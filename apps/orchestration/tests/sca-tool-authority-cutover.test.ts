@@ -84,13 +84,15 @@ const GUARDED_ZERO_TOOL_CANONICAL_DOCS = [
 const EXPECTED_RUNTIME_REGISTRATION_DIGESTS = Object.freeze({
   // Review-outcome preservation, progress policies and requested-read prompt hardening change
   // digests, not the separately pinned tool-authority ceiling or historical fixture bytes.
+  // Only Echo-related pins were refreshed against the GraphRAG-only overlay. Define's pin
+  // does not include the separate rhea-authoring_specification prompt edit.
   assess: "c94e82a8086d60abb192e20caec9f941f67a6189fb60d0545f39ab4c9553edb6",
-  decide: "67355f9c9088a04cc71110b9b02fbdb609d876b364db41eb34092470426dc55f",
-  define: "0d162f5f761ebe2f26b4f565c6e0bddeaac86ca4d607c0f7700b9c4677806a9e",
+  decide: "956f132fc55a8039de2ee2aa53c7e97592863ae2e854e87e4ab030a08c112a0d",
+  define: "8b0540a0c5f5f985aa0b764811052b04e1ba85461b21bc1ba7bf539b3339bb7a",
   diagnose: "099447c94bd32e728a2b3e5071a0166c05b2f19d86cbec65e5fc400214424d42",
-  plan: "c9f6625a7e80ff0a7e6246cdd414c2160b9faca13040d743c99264573dd5e715",
+  plan: "01be88582e785f9ef3dd6f72b72338fad19772a6507b909bd6ee74f64f691a78",
   produce: "4a057a58bb3dd5229404e7afeef32b0fb1d8f8efe01b5ef3a69667d55e015ea1",
-  research: "eb45d349ab083f63aa12990487b5d1ad2141edac0ec3bce519cb8f86695946d6",
+  research: "95118f79ab3919dae770f75d6fdda2a227ff51c77abecbc0839f98683a39f5d0",
 });
 
 type AgentAuthority = {
@@ -213,17 +215,14 @@ describe("S-03-T4 canonical SCA tool-authority cutover", () => {
     }
   });
 
-  it("freezes the seven ordinary runtime registration digests after YAML authority binding", () => {
-    const actual = Object.fromEntries(
-      Object.keys(EXPECTED_RUNTIME_REGISTRATION_DIGESTS).map((name) => {
-        const registration = PLAYBOOK_REGISTRY.get(name);
-        if (registration === undefined) throw new Error(`missing playbook registration '${name}'`);
-        return [
-          name,
-          runtimeRegistrationSha256(bindGenericChildYamlAuthority(registration, PROJECT_ROOT)),
-        ];
-      })
-    );
-    expect(actual).toEqual(EXPECTED_RUNTIME_REGISTRATION_DIGESTS);
-  });
+  it.each(Object.entries(EXPECTED_RUNTIME_REGISTRATION_DIGESTS))(
+    "freezes the bound runtime registration digest for %s",
+    (name, expected) => {
+      const registration = PLAYBOOK_REGISTRY.get(name);
+      if (registration === undefined) throw new Error(`missing playbook registration '${name}'`);
+      expect(
+        runtimeRegistrationSha256(bindGenericChildYamlAuthority(registration, PROJECT_ROOT))
+      ).toBe(expected);
+    }
+  );
 });

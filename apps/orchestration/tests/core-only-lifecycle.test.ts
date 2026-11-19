@@ -10,13 +10,9 @@ import type { Directive, RunIdentity } from "../dist/contracts.js";
 import { OrchestrationEngine } from "../dist/engine.js";
 import type { AgentCompletion, AgentInvocation, ModelClient } from "../dist/model-client.js";
 import {
-  hasApprovedPromotionCompletion,
-  hasExternalStartOperationGroup,
   hasFanAggregate,
   hasGenericResponsePolicy,
-  hasHostReviewedGateValidation,
   hasLivenessTerminal,
-  hasReviewInvalidation,
   hasRoutingRepair,
   hasStateAwareRepair,
 } from "../dist/playbooks/playbook.js";
@@ -274,10 +270,6 @@ describe("W1 core-only lifecycle", () => {
     expect(hasLivenessTerminal(playbook)).toBe(false);
     expect(hasStateAwareRepair(playbook)).toBe(false);
     expect(hasGenericResponsePolicy(playbook)).toBe(false);
-    expect(hasExternalStartOperationGroup(playbook)).toBe(false);
-    expect(hasHostReviewedGateValidation(playbook)).toBe(false);
-    expect(hasApprovedPromotionCompletion(playbook)).toBe(false);
-    expect(hasReviewInvalidation(playbook)).toBe(false);
     expect(PLAYBOOK_REGISTRY.has(CORE_ONLY_PLAYBOOK_NAME)).toBe(false);
   });
 });

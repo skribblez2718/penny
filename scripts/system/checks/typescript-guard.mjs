@@ -45,19 +45,6 @@ export const SUPPORTED_PI_PACKAGES = Object.freeze([
 
 export const EXACT_TEST_HOST_EXCEPTIONS = Object.freeze([
   Object.freeze({
-    path: "apps/orchestration/tests/kb-loader-policy.test.ts",
-    site: "150:34:unusedContextHost as unknown as UnusedToolContext",
-    rule: "DOUBLE_ASSERTION",
-    eslintRule: "@typescript-eslint/no-unsafe-type-assertion",
-    suppressionLine: 149,
-    rationale:
-      "Pi requires a complete tool-execution context although these context-free KB tools do not read it.",
-    removalCondition:
-      "Remove when Pi makes the tool-execution context optional for context-free tools or exports a supported test factory.",
-    focusedTest:
-      "apps/orchestration/tests/kb-loader-policy.test.ts#terminates on typed submit without host-context reads and rejects duplicate/body metadata",
-  }),
-  Object.freeze({
     path: ".pi/extensions/powerpoint/tests/helpers/contracts.ts",
     site: "123:15:guardedHost as ExtensionAPI",
     rule: "UNSAFE_ASSERTION",

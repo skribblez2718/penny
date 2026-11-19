@@ -72,4 +72,3 @@ See:
 - `docs/agents/state-management/state-machine-reference.md`
 - `docs/agents/state-management/orchestration-integration.md`
 - `apps/orchestration/src/playbooks/research.ts`
-- `apps/orchestration/src/playbooks/knowledge-base.ts`
