@@ -19,7 +19,7 @@ Durable conclusions were separation of decomposition/evidence/synthesis/verifica
 | Scale effort to complexity | Quick, Standard, and Deep select workflow/rigor; iteration and correction values come from actual operator policy, not mode constants. |
 | Parallel evidence gathering | `researching` is a dynamic Echo fan bounded by `max_fan_width`; explicit quick is one branch. |
 | Planning | Piper plans Standard/Deep; Deep may run Carren plan critique before evidence acquisition. |
-| Semantic production | Synthia emits a closed `ResearchSemanticDraftV1`; deterministic host projection assigns owner fields, verifies excerpts/hashes and lineage, and seals canonical core bytes before review. |
+| Semantic production | Synthia emits a closed `ResearchSemanticDraft`; deterministic host projection assigns owner fields, verifies excerpts/hashes and lineage, and seals canonical core bytes before review. |
 | Objective grounding | Host seals the immutable semantic core; Vera verifies every mode. |
 | Quality critique | Deep report Carren follows Vera PASS. A defect creates a new core that must pass Vera before Carren repeats. |
 | Evidence repair | Vera may name `evidence_needed`; Echo → Synthia typed draft → host projection/sealing → Vera repeats under actual operator policy and measured progress/error controls. |

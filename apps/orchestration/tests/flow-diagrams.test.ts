@@ -19,7 +19,6 @@ import { IMAGEGEN_FLOW } from "../dist/playbooks/imagegen.js";
 import { PLAN_FLOW } from "../dist/playbooks/plan.js";
 import { PRODUCE_FLOW } from "../dist/playbooks/produce.js";
 import { RESEARCH_FLOW } from "../dist/playbooks/research.js";
-import { SCA_FLOW } from "../dist/playbooks/sca.js";
 
 type EdgeKind = "fwd" | "gate" | "loop" | "exit" | "abort" | "esc";
 
@@ -73,7 +72,6 @@ const EXPECTED: Readonly<Record<string, ExpectedFlow>> = {
   produce: tupleFlow(PRODUCE_FLOW),
   assess: tupleFlow(ASSESS_FLOW),
   imagegen: tupleFlow(IMAGEGEN_FLOW),
-  sca: tupleFlow(SCA_FLOW),
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

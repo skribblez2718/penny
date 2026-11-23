@@ -483,7 +483,7 @@ describe("frozen research contract fixture", () => {
         engine.handle(
           start(root, identity(`terminal-${scenario.id}`), {
             mode: "quick",
-            max_iterations: 1,
+            max_evaluator_attempts_per_loop: 1,
           })
         )
       );
@@ -761,7 +761,7 @@ describe("research behavioral parity", () => {
       engine.handle(
         start(root, identity("loop-exhaustion"), {
           mode: "deep",
-          max_iterations: 1,
+          max_evaluator_attempts_per_loop: 1,
         })
       )
     );

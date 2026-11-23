@@ -52,7 +52,7 @@ describe("P3 research documentation truthfulness oracle", () => {
     ]) {
       const document = text(relative);
       expect(document, relative).toMatch(
-        /sole active output|authoritative output|authoritative `GroundedSynthesisV1`/iu
+        /sole active output|authoritative output|authoritative `GroundedSynthesis`/iu
       );
       expect(document, relative).toMatch(
         /P3[\s\S]{0,120}(activates|topology|graph)|activated P3/iu
@@ -142,13 +142,13 @@ describe("P3 research documentation truthfulness oracle", () => {
     expect(skill).not.toMatch(/^\| `rigor_escalation` \|/mu);
   });
 
-  it("keeps rigor_escalated decoder-only and makes report_format reach exact consumers", () => {
+  it("keeps rigor_escalated decoder-only and documents caller output-shape context for exact consumers", () => {
     const playbook = text("apps/orchestration/src/playbooks/research.ts");
     const durable = text("apps/orchestration/src/durable-state.ts");
     const schemas = text("apps/orchestration/src/skill-contracts/research.ts");
     expect(durable).toContain("rigor_escalated: Type.Boolean()");
     expect(playbook).not.toContain("rigor_escalated: research.rigor_escalated");
-    expect(schemas).toContain('binding_kind: "caller_input"');
+    expect(schemas).toContain('binding_kind: Type.Literal("caller_input")');
     expect(schemas).toContain("output_shape_guidance: [");
     for (const state of ["synthesizing", "critiquing_report", "validating"]) {
       expect(schemas).toContain(`"${state}"`);

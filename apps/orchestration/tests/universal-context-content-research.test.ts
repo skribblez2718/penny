@@ -17,6 +17,7 @@ import {
   validateResearchProductGraph,
   validateResearchRequest,
 } from "../dist/skill-contracts/research.js";
+import { EXPECTED_ECHO_WORKFLOW_TOOLS } from "./fixtures/echo-workflow-tools.js";
 import { requireArrayItem, requireStringArray, requireValue } from "./helpers/narrowing.js";
 import {
   ContentFixtureOwner,
@@ -214,7 +215,12 @@ function assertNativePath(
   for (const [invocationIndex, invocation] of client.invocations.entries()) {
     expect(invocation.task).toContain("NONBINDING context slot");
     expect(invocation.inputArtifacts).toContainEqual(script.source);
-    expect(invocation.registration.allowed_tools).toBeUndefined();
+    if (invocation.stateId === "researching") {
+      expect(invocation.agent).toBe("echo");
+      expect(invocation.registration.allowed_tools).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
+    } else {
+      expect(invocation.registration.allowed_tools).toBeUndefined();
+    }
     const reads = client.reads.filter((row) => row.invocationIndex === invocationIndex);
     expect(reads.map((row) => row.ref)).toEqual(invocation.inputArtifacts);
     for (const read of reads) {

@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import {
   buildProjection,
   projectionMetadataId,
@@ -5,6 +6,7 @@ import {
 } from "../src/projection.js";
 import { buildProvenanceGraph } from "../src/provenance.js";
 import { fingerprint, insist, sha, type Sources } from "./files.js";
+import { selectorsFor } from "./selectors.js";
 import { inactiveIndexReferences } from "./transition.js";
 
 interface Claim {
@@ -19,25 +21,17 @@ interface Claim {
   }[];
 }
 
+const modalities = new Map([
+  ["MUST READ FOR", "required"],
+  ["READ WHEN", "conditional"],
+  ["CONSULT WHEN", "optional"],
+]);
+
 const docs = (files: Sources) =>
   [...files]
     .filter(([path]) => path !== "AGENTS.md")
     .map(([path, text]) => ({ path, text, digest: sha(text) }));
 
-const knownLinks: Readonly<Record<string, string>> = {
-  "docs/agents/coding/conventions.md -> docs/agents/coding/AGENTS.md":
-    "Operational topic selector. Search each task facet across Coding claims, including combined concerns; a read of conventions is not closure.",
-  "docs/agents/coding/conventions.md -> docs/agents/coding/security/AGENTS.md":
-    "Required baseline and triggered security guides. Route to security-invariants.md and every applicable security claim, not just the baseline.",
-  "docs/agents/coding/lit/lit.md -> docs/agents/coding/security/AGENTS.md":
-    "Required baseline and triggered security guides still apply in addition to Lit-specific reminders.",
-  "docs/agents/coding/lit/lit.md -> docs/agents/coding/tailwind/AGENTS.md":
-    "Load-bearing only for caller-selected Lit + Tailwind. Use the Tailwind guide and its current upstream topic map, not installation of Tailwind or an unconditional read.",
-  "docs/agents/coding/tailwind/tailwind.md -> docs/agents/coding/lit/AGENTS.md":
-    "Load-bearing only for caller-selected Tailwind + Lit. Consult the Lit guide and current styles API for this integration.",
-  "docs/agents/coding/refactoring/data-models.md -> docs/agents/coding/data-systems/AGENTS.md":
-    "Load-bearing for durable data or external formats. Select all applicable Data Systems routes; the refactoring guide alone does not satisfy them.",
-};
 const proseAssessments: Readonly<Record<string, string>> = {
   "docs/agents/pi-platform.md":
     "Describes startup/ordinary-read behavior. Check prompt assembly separately; no path substitution for this description.",
@@ -133,8 +127,7 @@ export function auditReferences(incumbent: Sources, candidate: Sources, claims: 
       graphRecognized,
       quotation: incumbent.get(path)?.split(/\r?\n/u)[line - 1],
       assessment:
-        knownLinks[`${path} -> ${target}`] ??
-        "Unclassified retired-index relationship; inspect in context before relying on it.",
+        "Retired-index relationship; inspect in context before relying on it. Candidate notes are not redirects.",
       directClaimNotes: [...new Set(replacement.map(({ to }) => to.path))].sort(),
     };
   });
@@ -161,22 +154,53 @@ export function checkDraftProjection(candidate: Sources, claims: readonly Claim[
   const direct = new Map(
     claims.map((claim) => [JSON.stringify([claim.to.path, claim.to.last]), claim])
   );
+  // One ordinary backlink per selector per note, including every split part.
+  const memberships = new Set(
+    claims.flatMap(({ to, ancestry }) =>
+      selectorsFor(ancestry).map(({ anchor }) => JSON.stringify([to.path, anchor]))
+    )
+  );
+  const selectorBacklinks = memberships.size;
   let gatedTargets = 0;
   for (const edge of generation.edges) {
     const evidence = readProjectionMetadata(
       meta.get(projectionMetadataId("edge", edge.id)) ?? null
     );
     if (evidence?.kind !== "reference") continue;
-    const { from, target, route, syntax } = evidence.reference;
+    const { from, target, route, syntax, rawTarget } = evidence.reference;
     if (!claimPaths.has(from.locator.path)) continue;
     const key = JSON.stringify([from.locator.path, from.locator.startLine]);
     const claim = direct.get(key);
-    insist(claim, "Unexpected overlay link in installed projection");
+    if (!claim) {
+      const anchor = posix.join(posix.dirname(from.locator.path), rawTarget);
+      insist(
+        edge.kind === "explicit" &&
+          syntax === "inline" &&
+          route === null &&
+          target.status === "resolved" &&
+          target.sectionId !== null &&
+          edge.to === target.sectionId &&
+          memberships.delete(JSON.stringify([from.locator.path, anchor])),
+        `Unexpected or unresolved selector backlink in ${from.locator.path}: ${rawTarget}`
+      );
+      continue;
+    }
     const chunk = chunks.get(edge.evidenceChunkId);
+    const leaf = claim.ancestry.at(-1);
+    const ancestorScopes = claim.ancestry
+      .slice(0, -1)
+      .map(({ modality, scope }) => `${modality} ${scope}`);
+
     insist(
       edge.kind === "explicit" &&
         syntax === "inline" &&
-        route === null &&
+        leaf !== undefined &&
+        route !== null &&
+        modalities.get(leaf.modality) === route.modality &&
+        route.scope ===
+          `${leaf.scope} (within all ancestor scopes: ${ancestorScopes.join("; ")})` &&
+        route.description === leaf.description &&
+        route.locator.startLine === claim.to.last &&
         target.status === "resolved" &&
         target.locator.path === claim.target &&
         target.sectionId === null &&
@@ -196,10 +220,12 @@ export function checkDraftProjection(candidate: Sources, claims: readonly Claim[
     if (claim.protocol) gatedTargets++;
   }
   insist(direct.size === 0, "Installed projection omitted a direct route claim");
+  insist(memberships.size === 0, "Installed projection omitted a topic selector backlink");
   return {
     documents: generation.documents.length,
     directClaims: claims.length,
+    selectorBacklinks,
     gatedTargets,
-    representation: "explicit-links-with-source-qualifications; not typed index routes",
+    representation: "typed-authored-routes-with-inherited-scope",
   };
 }

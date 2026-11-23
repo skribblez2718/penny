@@ -50,7 +50,7 @@ skill({
 });
 ```
 
-The request port is `penny.research-request.v1` v1. Caller artifacts must be exact admitted ports; ordinary constraints cannot set host liveness.
+The request port is `penny.research-request.v1` v1. Caller artifacts must match an exact admitted port. Untyped agent-output is not accepted; ordinary constraints cannot set host liveness.
 
 ### Contract I/O
 
@@ -88,10 +88,6 @@ The request port is `penny.research-request.v1` v1. Caller artifacts must be exa
     },
     "scope": {
       "type": "object",
-      "required": [
-        "include",
-        "exclude"
-      ],
       "properties": {
         "include": {
           "type": "array",
@@ -113,18 +109,20 @@ The request port is `penny.research-request.v1` v1. Caller artifacts must be exa
           "maxItems": 32,
           "uniqueItems": true
         }
-      },
-      "additionalProperties": false
+      }
     },
     "verification_model_override": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "validate_model": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "budget_overrides": {
       "type": "object",
@@ -172,17 +170,7 @@ The request port is `penny.research-request.v1` v1. Caller artifacts must be exa
       "minimum": 1,
       "maximum": 9007199254740991
     },
-    "max_research_rounds": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 9007199254740991
-    },
     "max_evaluator_attempts_per_loop": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 9007199254740991
-    },
-    "max_iterations": {
       "type": "integer",
       "minimum": 1,
       "maximum": 9007199254740991
@@ -373,11 +361,6 @@ The request port is `penny.research-request.v1` v1. Caller artifacts must be exa
         ]
       },
       "maxItems": 9
-    },
-    "report_format": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 32768
     }
   },
   "additionalProperties": false
@@ -388,13 +371,15 @@ The request port is `penny.research-request.v1` v1. Caller artifacts must be exa
 
 New V3 runs use host-enforced renewable inactivity leases rather than ordinary model-turn, phase-admission, tool-call, external-call, or total elapsed-work quotas. Trusted non-empty Pi generation/tool activity and durable workflow convergence renew the lease; host-operation inactivity leases renew on trusted progress; routing repair and malformed/protocol handling retain their separate measured-error/inactivity and actual operator controls. Historical fields are not finite defaults for new runs. Exact V1/V2 duration fields remain telemetry and do not abort live work. Current liveness/cancellation qualification requires separate runtime evidence; this guidance change does not certify it. See [Qualification evidence](resources/reference.md#qualification-evidence) for the historical result and evidence limits; it is not fresh or current qualification.
 
+A goal alone is valid: without `constraints.mode`, planning declares the mode and can select Quick. Set `mode: "quick"` to skip planning. Use `verification_model_override` for a verifier model identifier, `total_research_rounds` and `max_evaluator_attempts_per_loop` for limits (either at the top level or in `budget_overrides`), and `context_bindings` with `binding_kind: "caller_input"` and `slot: "output_shape_guidance"` for output-shape guidance.
+
 ## Exact Artifact Handoff
 
 Every cognitive directive carries exact `input_artifacts` plus an owner output contract. Agents read every needed predecessor with `artifact_read` and `next_range`, return complete stage content, and emit routing-only `SUMMARY` data. Owner persistence and exact-byte re-read precede routing. Research remains correct without memory.
 
-Typed `prior_grounded_synthesis` imports require canonical `penny.grounded-synthesis.v1` bytes in a matching `semantic-core` artifact. Untyped historical `agent-output` inputs remain accepted through `legacy_context`. Envelope, render, or receipt substitution fails before model work.
+Typed `prior_grounded_synthesis` imports require canonical `penny.grounded-synthesis.v1` bytes in a matching `semantic-core` artifact. `legacy_context` still accepts exact `penny.research-legacy-agent-output.v1` v1 refs as context only. Untyped `agent-output`, envelopes, renders, and receipts are not substitutes for a matching input port.
 
-Resolver-v2 admissions persist metadata-only `ContextSourceRefV2` envelopes. Admission-only compatibility may create exact V1 envelopes, and exact V1 bytes remain readable, but neither can dispatch external context without resolver-v2 revalidation. Every external use requires a resolver-v2 response containing the exact current source/revision/approval identity, bytes, freshness, provider eligibility, and conflict state. The owner validates that one snapshot immediately before each worker/model-client dispatch, including retries, restart, and queued branches. `valid_from` is inclusive and `valid_through` is exclusive, so equality is expired; missing, unavailable, future-dated, stale, revoked, ineligible, conflicted, drifted, or admission-only resolution fails before model input. An exact V1 envelope can proceed only after resolver-v2 revalidation and is never rewritten.
+Resolver-v2 admissions persist metadata-only `ContextSourceRef` envelopes. Earlier envelopes remain readable only for replay; they cannot dispatch external context without current resolver revalidation. Every external use requires a resolver-v2 response containing the exact current source/revision/approval identity, bytes, freshness, provider eligibility, and conflict state. The owner validates that one snapshot immediately before each worker/model-client dispatch, including retries, restart, and queued branches. `valid_from` is inclusive and `valid_through` is exclusive, so equality is expired; missing, unavailable, future-dated, stale, revoked, ineligible, conflicted, drifted, or admission-only resolution fails before model input. An exact V1 envelope can proceed only after resolver-v2 revalidation and is never rewritten.
 
 Caller-supplied output-shape context remains fixed to its originally admitted bytes across restart and receives no invented external approval. Approved-KB content must already be approved and pre-resolved; research performs no KB query, ingestion, promotion, approval, or write. Private KB bodies never enter checkpoints, generic artifacts, receipts, renders, envelopes, or telemetry. Context never changes YAML tools. Eligibility is a bounded dispatch-time snapshot: revocation after validation and before or during the model call remains the unavoidable residual race, not a continuous-monitoring guarantee.
 
@@ -404,12 +389,12 @@ One approved P3 graph serves every mode:
 
 ```text
 intake → optional planning → optional plan critique → Echo evidence fan
-→ Synthia typed `ResearchSemanticDraftV1`
+→ Synthia typed `ResearchSemanticDraft`
 → deterministic host projection/core sealing → Vera grounding
 → optional report Carren → host rendering/product checks → completion admission
 ```
 
-- Every Synthia revision passes through deterministic host projection/core sealing and Vera. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Every rejected draft, including the last, gets its own `SealDiagnosticV1`. Product and diagnostic refs are separate draft-addressed version-1 operations; recovery adopts exact bytes. A negative terminal exposes `seal_diagnostics` and labels the rejected draft separately from any earlier accepted best partial core and semantic `repair_diagnostics`.
+- Every Synthia revision passes through deterministic host projection/core sealing and Vera. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Every rejected draft, including the last, gets its own `SealDiagnostic`. Product and diagnostic refs are separate draft-addressed version-1 operations; recovery adopts exact bytes. A negative terminal exposes `seal_diagnostics` and labels the rejected draft separately from any earlier accepted best partial core and semantic `repair_diagnostics`.
 - Vera evidence gaps route to Echo; synthesis defects route to Synthia.
 - Carren quality defects route to Synthia, then a new core, Vera, and Carren again.
 - No changed core can proceed directly to Carren, rendering, or completion.
@@ -417,7 +402,7 @@ intake → optional planning → optional plan critique → Echo evidence fan
 
 ## Product and Terminal Truth
 
-The sole active output port is `grounded_synthesis`. Positive terminal `output_artifact_ref` and chain handoff are the latest exact canonical `GroundedSynthesisV1` `semantic-core` ref—not the envelope, render, receipt, or Synthia draft artifact.
+The sole active output port is `grounded_synthesis`. Positive terminal `output_artifact_ref` and chain handoff are the latest exact canonical `GroundedSynthesis` `semantic-core` ref—not the envelope, render, receipt, or Synthia draft artifact.
 
 The acyclic graph is:
 

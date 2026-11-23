@@ -62,7 +62,7 @@ Prompts stay thin and reference resources; resources never contain run-specific 
 Each active phase schema owns its required, optional, and forbidden keys, literal values, framing,
 and escalation behavior. Keep routing data separate from product content, but do not infer that
 informational or confidence fields are optional. For example, Plan's closed
-`StrategyRoutingSummaryV1` requires `confidence` and `complete: true` and rejects extra keys.
+`StrategyRoutingSummary` requires `confidence` and `complete: true` and rejects extra keys.
 Add `needs_clarification` or `clarifying_questions` only where the phase schema permits them;
 use its declared escalation seam rather than appending a generic trio. Preserve the confidence
 wire vocabulary CERTAIN / PROBABLE / POSSIBLE / UNCERTAIN where used. Violation lists must be
@@ -82,10 +82,7 @@ Choose an authoring order that resolves the actual dependencies:
 
 - Establish why orchestration is warranted and record state/order → failure-mode rationale in README.
 - Resolve shared decisions before their consumers; place required approval before consequences.
-- Assign agents by capability. The roster below is generated from catalog frontmatter:
-    <!-- BEGIN GENERATED: role_semantics -->
-  (`annie` analyzes, `carren` critiques, `emma` experiments, `echo` explores, `synthia` synthesizes, `vera` verifies, `demetri` decides, `ida` ideates, `piper` plans, `rhea` specifies, `skribble` generates, `tabitha` taskifies)
-  <!-- END GENERATED -->
+- Assign agents by capability using the [current catalog](../agents/capability-registry.md#roster).
 - Co-design closed phase contracts, registered repair/budget routes, playbook, resources, and prompts.
   Use [Flow Diagrams](flow-diagrams.md) when producing the required `resources/flow.html` from the
   safe template. The descriptor is topology authority; diagram-first is optional, final drift and

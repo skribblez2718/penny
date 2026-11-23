@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "../skill-contracts/product-identities.js";
 import { Type } from "typebox";
 
 import type {
@@ -24,26 +25,26 @@ import { RunContext } from "../context.js";
 import { ordinaryLivenessPolicy } from "../liveness.js";
 import {
   AssessmentDraftValidationError,
-  AssessmentRequestConstraintsV1Schema,
-  assertAssessmentLineageV2,
-  assessmentDraftPromptContractV2,
-  assessmentProductEnvelopeIdV2,
-  assessmentProductIntegrityIdV2,
+  AssessmentRequestConstraintsSchema,
+  assertAssessmentLineage,
+  assessmentDraftPromptContract,
+  assessmentProductEnvelopeId,
+  assessmentProductIntegrityId,
   assessmentRequestConstraints,
-  assessmentValidityReceiptIdV2,
+  assessmentValidityReceiptId,
   canonicalizeAssessmentRequest,
-  parsePersistedAssessmentDraftV2,
-  sealAssessmentDraftV2,
-  validateAssessmentProductEnvelopeV2,
-  validateAssessmentProductIntegrityV2,
+  parsePersistedAssessmentDraft,
+  sealAssessmentDraft,
+  validateAssessmentProductEnvelope,
+  validateAssessmentProductIntegrity,
   validateAssessmentRequest,
-  validateAssessmentValidityReceiptV2,
-  validateCanonicalAssessmentV2Bytes,
-  type AssessmentDraftV2,
-  type AssessmentProductEnvelopeV2,
-  type AssessmentProductIntegrityV2,
-  type AssessmentRequestV1,
-  type AssessmentValidityReceiptV2,
+  validateAssessmentValidityReceipt,
+  validateCanonicalAssessmentBytes,
+  type AssessmentDraft,
+  type AssessmentProductEnvelope,
+  type AssessmentProductIntegrity,
+  type AssessmentRequest,
+  type AssessmentValidityReceipt,
 } from "../skill-contracts/assess.js";
 import {
   ASSESS_EFFECT_PHASES,
@@ -240,8 +241,8 @@ export const ASSESS_SKILL_CONTRACT: SkillContract = {
         name: "assessment",
         direction: "output",
         transport: "artifact",
-        schema_id: "penny.assessment.v2",
-        schema_version_required: 2,
+        schema_id: PRODUCT_IDENTITY.assessment.schema_id,
+        schema_version_required: PRODUCT_IDENTITY.assessment.schema_version,
         artifact_kind: "semantic-core",
         source: "skill",
         min_items: 1,
@@ -299,8 +300,8 @@ export const ASSESS_SKILL_CONTRACT: SkillContract = {
     required_receipt_predicates: ["assess_latest_verified_assessment_dod.v1"],
     latest_product: {
       selector: "terminal_artifact",
-      schema_id: "penny.assessment.v2",
-      product_schema_version: 2,
+      schema_id: PRODUCT_IDENTITY.assessment.schema_id,
+      product_schema_version: PRODUCT_IDENTITY.assessment.schema_version,
       artifact_kind: "semantic-core",
       producing_state: "sealing_assessment",
     },
@@ -355,7 +356,7 @@ function admittedAssessmentRequestArtifact(context: RunContext): ArtifactRef {
     context,
     (artifact) => artifact.kind === "assessment-request" && artifact.phase === "intake"
   );
-  if (request === undefined) throw new Error("admitted AssessmentRequestV1 artifact is absent");
+  if (request === undefined) throw new Error("admitted AssessmentRequest artifact is absent");
   return request;
 }
 
@@ -381,8 +382,8 @@ function latestAssessmentArtifact(context: RunContext): ArtifactRef | undefined 
         artifact.run_id === context.identity.run_id &&
         artifact.kind === "semantic-core" &&
         artifact.phase === "sealing_assessment" &&
-        artifact.content_schema?.schema_id === "penny.assessment.v2" &&
-        artifact.content_schema.schema_version === 2
+        artifact.content_schema?.schema_id === PRODUCT_IDENTITY.assessment.schema_id &&
+        artifact.content_schema.schema_version === PRODUCT_IDENTITY.assessment.schema_version
     );
 }
 
@@ -464,24 +465,24 @@ function legacyAssessmentEffectArtifact(context: RunContext): ArtifactRef | unde
 function canonicalAssessmentRequest(
   store: Pick<ArtifactReader, "readById">,
   context: RunContext
-): AssessmentRequestV1 {
+): AssessmentRequest {
   const artifact = admittedAssessmentRequestArtifact(context);
   const bytes = store.readById(artifact.artifact_id).toString("utf8");
   let value: unknown;
   try {
     value = JSON.parse(bytes);
   } catch {
-    throw new Error("admitted AssessmentRequestV1 artifact is not JSON");
+    throw new Error("admitted AssessmentRequest artifact is not JSON");
   }
   const request = validateAssessmentRequest(value);
   if (canonicalJson(request) !== bytes) {
-    throw new Error("admitted AssessmentRequestV1 artifact is not canonical JSON");
+    throw new Error("admitted AssessmentRequest artifact is not canonical JSON");
   }
   return request;
 }
 
 function persistAssessmentRequestArtifact(input: {
-  readonly request: AssessmentRequestV1;
+  readonly request: AssessmentRequest;
   readonly runId: string;
   readonly store?: ArtifactHostStore;
 }): ArtifactRef | undefined {
@@ -525,7 +526,7 @@ export const ASSESS_START_ADMISSION: StartAdmissionV1 = {
   schema_version: 1,
   prepare: (request): PreparedStartV1 => {
     if (request.input_artifacts !== undefined) {
-      throw new Error("Assess V1 accepts a closed inline target and no caller artifact inputs");
+      throw new Error("Assess accepts a closed inline target and no caller artifact inputs");
     }
     const assessmentRequest = canonicalizeAssessmentRequest({
       goal: request.goal,
@@ -593,7 +594,7 @@ function refsForState(context: RunContext, state: AssessWorkerState): readonly A
     return uniqueRefs([request, analysis, draft, assessment, vera, sealFeedback]);
   }
   if (draft === undefined || assessment === undefined) {
-    throw new Error("Vera requires the exact latest Carren draft and sealed AssessmentV2");
+    throw new Error("Vera requires the exact latest Carren draft and sealed Assessment");
   }
   return uniqueRefs([request, analysis, draft, assessment, vera]);
 }
@@ -602,7 +603,8 @@ function slotForRef(ref: ArtifactRef): string {
   if (ref.kind === "assessment-request") return "assessment-request";
   if (ref.phase === "analyzing_assessment") return "latest-annie-analysis";
   if (ref.kind === "assessment-draft") return "latest-carren-assessment-draft";
-  if (ref.content_schema?.schema_id === "penny.assessment.v2") return "latest-assessment";
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.assessment.schema_id)
+    return "latest-assessment";
   if (ref.phase === "verifying_assessment") return "latest-vera-report";
   if (ref.kind === "seal-diagnostic") return "current-seal-diagnostic";
   if (ref.kind === "assessment-seal-feedback") return "assessment-seal-feedback";
@@ -621,13 +623,13 @@ function taskForState(state: AssessWorkerState): string {
     case "authoring_assessment":
       return [
         boundary,
-        `MECHANICALLY_PROJECTED_ASSESSMENT_DRAFT_CONTRACT:${assessmentDraftPromptContractV2()}`,
-        "As the subjective quality judge, author one complete replacement AssessmentDraftV2 from the exact request and current Annie analysis. Include one outcome per exact criterion, evidence-linked strengths and gaps, bounded advice-only improvements, assumptions, uncertainties, complete request coverage, and the truthful categorical disposition. Use no numeric score. Repair all applicable Vera or current-epoch seal-diagnostic findings in one replacement draft.",
+        `MECHANICALLY_PROJECTED_ASSESSMENT_DRAFT_CONTRACT:${assessmentDraftPromptContract()}`,
+        "As the subjective quality judge, author one complete replacement AssessmentDraft from the exact request and current Annie analysis. Include one outcome per exact criterion, evidence-linked strengths and gaps, bounded advice-only improvements, assumptions, uncertainties, complete request coverage, and the truthful categorical disposition. Use no numeric score. Repair all applicable Vera or current-epoch seal-diagnostic findings in one replacement draft.",
       ].join("\n\n");
     case "verifying_assessment":
       return [
         boundary,
-        "Independently verify the exact latest host-sealed AssessmentV2 against the exact request, Annie analysis, and Carren draft. The latest earlier Vera report, if supplied, is historical regression context only: check its findings against the new product; its PASS cannot approve this product. Check every criterion index exactly once, supplied-evidence index fidelity, supporting/contradicting separation, disposition invariants, strengths/gaps/improvement linkage, complete request coverage, exact request/analysis/draft/source lineage, canonical no-score product shape, and the host-authored versioned effect graph. Treat unknown effect observations or controls as unknown, not as proof of absence. Do not replace Carren's subjective judgment with your own quality judgment and do not repair the product.",
+        "Independently verify the exact latest host-sealed Assessment against the exact request, Annie analysis, and Carren draft. The latest earlier Vera report, if supplied, is historical regression context only: check its findings against the new product; its PASS cannot approve this product. Check every criterion index exactly once, supplied-evidence index fidelity, supporting/contradicting separation, disposition invariants, strengths/gaps/improvement linkage, complete request coverage, exact request/analysis/draft/source lineage, canonical no-score product shape, and the host-authored versioned effect graph. Treat unknown effect observations or controls as unknown, not as proof of absence. Do not replace Carren's subjective judgment with your own quality judgment and do not repair the product.",
         "HOST_MECHANICAL_CHECKS records native host checks already executed for this exact product, not semantic approval or effect absence. Do not compute hashes or request post-review receipts, integrity or envelopes. Unknown effect evidence alone is not a defect. PASS only when every objective check holds. FAIL uses analysis_gap/annie for target or criterion decomposition defects, evidence_gap/annie for supplied-evidence mapping defects, or assessment_product_gap/carren for authored product defects. When required verification evidence or capability is unavailable, use UNVERIFIABLE/verification_incomplete/none with findings and evidence limitations; no author repair or positive admission follows. This differs from a valid inconclusive product. The complete source SUMMARY is the closed judgment; routing repair may preserve it but never invent or strengthen it. Never emit a target state.",
       ].join("\n\n");
   }
@@ -725,9 +727,9 @@ function persistSealedAssessment(input: {
   readonly request: ArtifactRef;
   readonly analysis: ArtifactRef;
   readonly draft: ArtifactRef;
-  readonly draftValue: AssessmentDraftV2;
+  readonly draftValue: AssessmentDraft;
 }): { readonly artifact: ArtifactRef; readonly added: boolean } {
-  const assessment = sealAssessmentDraftV2({
+  const assessment = sealAssessmentDraft({
     request: canonicalAssessmentRequest(input.store, input.context),
     draft: input.draftValue,
     requestRef: input.request,
@@ -752,12 +754,12 @@ function persistSealedAssessment(input: {
     project: () => ({
       status: "sealed",
       content: canonicalJson(assessment),
-      content_schema: { schema_id: "penny.assessment.v2", schema_version: 2 },
+      content_schema: PRODUCT_IDENTITY.assessment,
       upstream_refs: [input.request, input.analysis],
       revision_parent_ref: null,
     }),
     validate_product_bytes: (bytes, ref) => {
-      validateCanonicalAssessmentV2Bytes(bytes, ref);
+      validateCanonicalAssessmentBytes(bytes, ref);
     },
   });
   if (attempt.status !== "sealed")
@@ -842,14 +844,14 @@ function exactAcceptedExecutionGroup(input: {
   return match;
 }
 
-interface AssessmentSubjectV1 {
+interface AssessmentSubject {
   readonly request: ArtifactRef;
   readonly analysis: ArtifactRef;
   readonly draft: ArtifactRef;
   readonly assessment: ArtifactRef;
 }
 
-function currentAssessmentSubject(context: RunContext): AssessmentSubjectV1 {
+function currentAssessmentSubject(context: RunContext): AssessmentSubject {
   const request = admittedAssessmentRequestArtifact(context);
   const analysis = latestAnalysisArtifact(context);
   const draft = latestDraftArtifact(context);
@@ -860,7 +862,7 @@ function currentAssessmentSubject(context: RunContext): AssessmentSubjectV1 {
   return { request, analysis, draft, assessment };
 }
 
-function subjectRefs(subject: AssessmentSubjectV1): readonly ArtifactRef[] {
+function subjectRefs(subject: AssessmentSubject): readonly ArtifactRef[] {
   return [subject.request, subject.analysis, subject.draft, subject.assessment];
 }
 
@@ -877,14 +879,14 @@ function validatedAssessmentSubject(context: RunContext, store: ArtifactHostStor
       throw new Error("assessment subject custody diverged");
   }
   const request = canonicalAssessmentRequest(store, context);
-  const draft = parsePersistedAssessmentDraftV2(store.readById(subject.draft.artifact_id), {
+  const draft = parsePersistedAssessmentDraft(store.readById(subject.draft.artifact_id), {
     request,
   }).draft;
-  const assessment = validateCanonicalAssessmentV2Bytes(
+  const assessment = validateCanonicalAssessmentBytes(
     store.readById(subject.assessment.artifact_id),
     subject.assessment
   );
-  assertAssessmentLineageV2({
+  assertAssessmentLineage({
     assessment,
     request,
     draft,
@@ -918,7 +920,7 @@ function acceptedVerificationEvidence(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
-  readonly subject: AssessmentSubjectV1;
+  readonly subject: AssessmentSubject;
 }):
   | {
       readonly report: ArtifactRef;
@@ -998,15 +1000,15 @@ function readCanonicalJson<T>(
 function matchingValidityReceipt(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
-  readonly subject: AssessmentSubjectV1;
+  readonly subject: AssessmentSubject;
   readonly evidence: {
     readonly report: ArtifactRef;
     readonly result: PhaseResult;
   };
-}): { readonly artifact: ArtifactRef; readonly value: AssessmentValidityReceiptV2 } | undefined {
+}): { readonly artifact: ArtifactRef; readonly value: AssessmentValidityReceipt } | undefined {
   const artifact = latestValidityReceiptArtifact(input.context);
   if (artifact === undefined) return undefined;
-  const value = readCanonicalJson(input.store, artifact, validateAssessmentValidityReceiptV2);
+  const value = readCanonicalJson(input.store, artifact, validateAssessmentValidityReceipt);
   return canonicalJson(value.request_ref) === canonicalJson(input.subject.request) &&
     canonicalJson(value.analysis_ref) === canonicalJson(input.subject.analysis) &&
     canonicalJson(value.draft_ref) === canonicalJson(input.subject.draft) &&
@@ -1026,7 +1028,7 @@ function ensureValidityReceipt(input: {
   readonly effectEvidenceProvider?: EffectEvidenceProviderV1;
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: AssessmentValidityReceiptV2;
+  readonly value: AssessmentValidityReceipt;
   readonly added: boolean;
 } {
   const subject = currentAssessmentSubject(input.context);
@@ -1034,7 +1036,7 @@ function ensureValidityReceipt(input: {
   if (evidence === undefined) throw new Error("latest-product Vera PASS is absent");
   const existing = matchingValidityReceipt({ ...input, subject, evidence });
   if (existing !== undefined) return { ...existing, added: false };
-  const body: Omit<AssessmentValidityReceiptV2, "receipt_id"> = {
+  const body: Omit<AssessmentValidityReceipt, "receipt_id"> = {
     schema_id: "penny.assessment-validity-receipt.v2",
     schema_version: 2,
     run_id: input.context.identity.run_id,
@@ -1057,9 +1059,9 @@ function ensureValidityReceipt(input: {
     }),
     minted_by: "host:assessment-validity-authority",
   };
-  const value = validateAssessmentValidityReceiptV2({
+  const value = validateAssessmentValidityReceipt({
     ...body,
-    receipt_id: assessmentValidityReceiptIdV2(body),
+    receipt_id: assessmentValidityReceiptId(body),
   });
   const persisted = persistVersionedHostArtifact({
     context: input.context,
@@ -1100,23 +1102,23 @@ function ensureProductIntegrity(input: {
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
   readonly validity: {
     readonly artifact: ArtifactRef;
-    readonly value: AssessmentValidityReceiptV2;
+    readonly value: AssessmentValidityReceipt;
   };
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: AssessmentProductIntegrityV2;
+  readonly value: AssessmentProductIntegrity;
   readonly added: boolean;
 } {
   const subject = currentAssessmentSubject(input.context);
   const request = canonicalAssessmentRequest(input.store, input.context);
-  const draft = parsePersistedAssessmentDraftV2(input.store.readById(subject.draft.artifact_id), {
+  const draft = parsePersistedAssessmentDraft(input.store.readById(subject.draft.artifact_id), {
     request,
   }).draft;
-  const assessment = validateCanonicalAssessmentV2Bytes(
+  const assessment = validateCanonicalAssessmentBytes(
     input.store.readById(subject.assessment.artifact_id),
     subject.assessment
   );
-  assertAssessmentLineageV2({
+  assertAssessmentLineage({
     assessment,
     request,
     draft,
@@ -1130,7 +1132,7 @@ function ensureProductIntegrity(input: {
     checkpointer: input.checkpointer,
     artifacts: [subject.analysis, subject.draft, input.validity.value.vera_report_ref],
   });
-  const body: Omit<AssessmentProductIntegrityV2, "integrity_id"> = {
+  const body: Omit<AssessmentProductIntegrity, "integrity_id"> = {
     schema_id: "penny.assessment-product-integrity.v2",
     schema_version: 2,
     status: "PASS",
@@ -1155,9 +1157,9 @@ function ensureProductIntegrity(input: {
     product_effect_evidence_sha256: effectEvidenceSha256(assessment.effect_evidence),
     effect_evidence: input.validity.value.effect_evidence,
   };
-  const value = validateAssessmentProductIntegrityV2({
+  const value = validateAssessmentProductIntegrity({
     ...body,
-    integrity_id: assessmentProductIntegrityIdV2(body),
+    integrity_id: assessmentProductIntegrityId(body),
   });
   const persisted = persistVersionedHostArtifact({
     context: input.context,
@@ -1183,16 +1185,16 @@ function ensureProductEnvelope(input: {
   readonly store: ArtifactHostStore;
   readonly validity: {
     readonly artifact: ArtifactRef;
-    readonly value: AssessmentValidityReceiptV2;
+    readonly value: AssessmentValidityReceipt;
   };
   readonly integrity: ArtifactRef;
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: AssessmentProductEnvelopeV2;
+  readonly value: AssessmentProductEnvelope;
   readonly added: boolean;
 } {
   const subject = currentAssessmentSubject(input.context);
-  const body: Omit<AssessmentProductEnvelopeV2, "envelope_id"> = {
+  const body: Omit<AssessmentProductEnvelope, "envelope_id"> = {
     schema_id: "penny.assessment-product-envelope.v2",
     schema_version: 2,
     run_id: input.context.identity.run_id,
@@ -1206,9 +1208,9 @@ function ensureProductEnvelope(input: {
     integrity_ref: input.integrity,
     effect_evidence: input.validity.value.effect_evidence,
   };
-  const value = validateAssessmentProductEnvelopeV2({
+  const value = validateAssessmentProductEnvelope({
     ...body,
-    envelope_id: assessmentProductEnvelopeIdV2(body),
+    envelope_id: assessmentProductEnvelopeId(body),
   });
   const persisted = persistVersionedHostArtifact({
     context: input.context,
@@ -1749,9 +1751,9 @@ export class AssessPlaybook
     const requestValue = canonicalAssessmentRequest(store, context);
     const anchor = latestAssessmentArtifact(context) ?? null;
     const previous = currentSealDiagnostic(context, store);
-    let draftValue: AssessmentDraftV2;
+    let draftValue: AssessmentDraft;
     try {
-      draftValue = parsePersistedAssessmentDraftV2(store.readById(draft.artifact_id), {
+      draftValue = parsePersistedAssessmentDraft(store.readById(draft.artifact_id), {
         request: requestValue,
       }).draft;
     } catch (error) {
@@ -1864,7 +1866,7 @@ export class AssessPlaybook
     if (supplied !== undefined) return supplied;
     const receiptRef = latestValidityReceiptArtifact(context);
     if (receiptRef !== undefined && this.artifactStore !== undefined) {
-      return readCanonicalJson(this.artifactStore, receiptRef, validateAssessmentValidityReceiptV2)
+      return readCanonicalJson(this.artifactStore, receiptRef, validateAssessmentValidityReceipt)
         .effect_evidence;
     }
     return unknownEffectEvidenceGraph({
@@ -1970,7 +1972,7 @@ export class AssessPlaybook
 
 function expectedValidityExecution(
   input: Parameters<CompletionReceiptPredicateV1>[0],
-  receipt: AssessmentValidityReceiptV2
+  receipt: AssessmentValidityReceipt
 ): PhaseResult | undefined {
   const result = input.checkpointer.receiptResultById(receipt.execution_receipt_id);
   if (
@@ -2015,14 +2017,14 @@ export function evaluateAssessLatestVerifiedAssessmentDod(
       return { passed: false, evidence_refs: [] };
     }
     const request = canonicalAssessmentRequest(reader, input.context);
-    const draft = parsePersistedAssessmentDraftV2(reader.readById(subject.draft.artifact_id), {
+    const draft = parsePersistedAssessmentDraft(reader.readById(subject.draft.artifact_id), {
       request,
     }).draft;
-    const assessment = validateCanonicalAssessmentV2Bytes(
+    const assessment = validateCanonicalAssessmentBytes(
       reader.readById(subject.assessment.artifact_id),
       subject.assessment
     );
-    assertAssessmentLineageV2({
+    assertAssessmentLineage({
       assessment,
       request,
       draft,
@@ -2043,9 +2045,9 @@ export function evaluateAssessLatestVerifiedAssessmentDod(
     ) {
       return { passed: false, evidence_refs: [] };
     }
-    const validity = readCanonicalJson(reader, validityRef, validateAssessmentValidityReceiptV2);
-    const integrity = readCanonicalJson(reader, integrityRef, validateAssessmentProductIntegrityV2);
-    const envelope = readCanonicalJson(reader, envelopeRef, validateAssessmentProductEnvelopeV2);
+    const validity = readCanonicalJson(reader, validityRef, validateAssessmentValidityReceipt);
+    const integrity = readCanonicalJson(reader, integrityRef, validateAssessmentProductIntegrity);
+    const envelope = readCanonicalJson(reader, envelopeRef, validateAssessmentProductEnvelope);
     const expectedExecutionReceiptIds = exactExecutionReceiptIds({
       context: input.context,
       checkpointer: input.checkpointer,
@@ -2147,7 +2149,7 @@ export const ASSESS_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
   ingress: "skill",
   start_admission: ASSESS_START_ADMISSION,
   caller_documentation: {
-    constraints_schema: AssessmentRequestConstraintsV1Schema,
+    constraints_schema: AssessmentRequestConstraintsSchema,
     example: {
       goal: "Assess whether the supplied note satisfies the communication criteria.",
       constraints: {

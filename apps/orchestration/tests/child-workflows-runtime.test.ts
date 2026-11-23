@@ -33,9 +33,9 @@ import {
 import { decisionRequest, persistedDecisionDraft } from "./fixtures/decision-fixtures.js";
 import {
   genericSpecificationFixture,
-  persistedSpecificationDraftV3,
+  persistedSpecificationDraft,
 } from "./fixtures/define-fixtures.js";
-import { defineRequestConstraints } from "../dist/skill-contracts/define.js";
+import { definitionRequestConstraints } from "../dist/skill-contracts/define.js";
 import { persistEvidenceContext } from "./helpers/evidence-context.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -73,7 +73,7 @@ function childOutputs(): readonly string[] {
       gap_kind: "none",
       repair_owner: "none",
       findings: [],
-      evidence: ["Exact latest DecisionV2 satisfies request and lineage checks."],
+      evidence: ["Exact latest Decision satisfies request and lineage checks."],
       strategy_delta: "Advance the exact product to independent quality critique.",
     }),
     summary({
@@ -759,7 +759,7 @@ describe("projected child gates", () => {
 });
 
 describe("lease-bound depth-one child-workflow owner", () => {
-  it("refuses an uncommitted SpecificationV1 under explicit strict policy before child run reservation", async () => {
+  it("refuses an uncommitted Specification under explicit strict policy before child run reservation", async () => {
     const env = environment();
     const projectId = loadRuntimeConfig(PROJECT_ROOT, env).projectId;
     const fixture = genericSpecificationFixture();
@@ -886,7 +886,7 @@ describe("lease-bound depth-one child-workflow owner", () => {
       playbookName: "define",
       modelClient: new ScriptedClient([
         orientation,
-        Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+        Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
         pass,
         approve,
       ]),
@@ -902,7 +902,11 @@ describe("lease-bound depth-one child-workflow owner", () => {
         engine_owner: "typescript",
       },
       goal: fixture.request.goal,
-      constraints: defineRequestConstraints(fixture.request),
+      constraints: {
+        schema_version: 2,
+        request: definitionRequestConstraints(fixture.request),
+        specification_assurance: "semantic_only",
+      },
       project_root: PROJECT_ROOT,
       trust_profile: "hardened-untrusted",
     });

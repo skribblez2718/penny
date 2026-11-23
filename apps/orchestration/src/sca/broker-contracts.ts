@@ -74,17 +74,12 @@ export const SCA_BROKER_PROGRESS_LIMITS_V1 = Object.freeze({
   max_work_units: 1_000_000,
 });
 
+// Legacy broker wire identifiers. These do not declare or register Pi tools.
 export const SCA_TOOL_OPERATION_MAP = Object.freeze({
   sca_source_query: "source_query",
   sca_graph_query: "graph_query",
   sca_application_test: "application_test",
 } as const);
-
-export const SCA_MODEL_TOOL_ROSTER = Object.freeze([
-  "sca_source_query",
-  "sca_graph_query",
-  "sca_application_test",
-] as const);
 
 export const ScaBrokerToolNameSchema = Type.Union(
   [
@@ -917,6 +912,8 @@ const SCHEMA_DEFINITIONS_V1 = [
   readonly schema: TSchema;
 }[];
 
+// Fixed protocol-lock preimages: the retired consumer path is historical metadata,
+// not a dependency or runtime registration. Keep the legacy wire digests stable.
 const CONSUMER_EXPECTATIONS_V1 = [
   {
     module_path: "apps/sca-service/src/contracts.ts",

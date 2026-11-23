@@ -18,7 +18,7 @@ export const SpecificationProfileIdSchema = Type.Union([
 ]);
 export type SpecificationProfileId = Static<typeof SpecificationProfileIdSchema>;
 
-const SpecificationProfileBodyV1Schema = Type.Object(
+const SpecificationProfileBodySchema = Type.Object(
   {
     schema_version: Type.Literal(1),
     profile_id: SpecificationProfileIdSchema,
@@ -37,8 +37,8 @@ const SpecificationProfileBodyV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-type SpecificationProfileBodySchemaValue = Static<typeof SpecificationProfileBodyV1Schema>;
-export type SpecificationProfileBodyV1 = Readonly<
+type SpecificationProfileBodySchemaValue = Static<typeof SpecificationProfileBodySchema>;
+export type SpecificationProfileBody = Readonly<
   Omit<
     SpecificationProfileBodySchemaValue,
     "required_requirement_categories" | "required_standard_categories"
@@ -48,15 +48,15 @@ export type SpecificationProfileBodyV1 = Readonly<
   }
 >;
 
-export const SpecificationProfileV1Schema = Type.Object(
+export const SpecificationProfileSchema = Type.Object(
   {
-    ...SpecificationProfileBodyV1Schema.properties,
+    ...SpecificationProfileBodySchema.properties,
     profile_sha256: Sha256Schema,
   },
   { additionalProperties: false }
 );
-type SpecificationProfileSchemaValue = Static<typeof SpecificationProfileV1Schema>;
-export type SpecificationProfileV1 = Readonly<
+type SpecificationProfileSchemaValue = Static<typeof SpecificationProfileSchema>;
+export type SpecificationProfile = Readonly<
   Omit<
     SpecificationProfileSchemaValue,
     "required_requirement_categories" | "required_standard_categories"
@@ -69,23 +69,19 @@ export type SpecificationProfileV1 = Readonly<
 export function specificationProfileSha256(value: unknown): string {
   return sha256(
     canonicalJson(
-      validateSkillSchema(SpecificationProfileBodyV1Schema, value, "SpecificationProfileBodyV1")
+      validateSkillSchema(SpecificationProfileBodySchema, value, "SpecificationProfileBody")
     )
   );
 }
 
-export function validateSpecificationProfile(value: unknown): SpecificationProfileV1 {
-  const profile = validateSkillSchema(
-    SpecificationProfileV1Schema,
-    value,
-    "SpecificationProfileV1"
-  );
-  assertText(profile.title, "SpecificationProfileV1.title", {
+export function validateSpecificationProfile(value: unknown): SpecificationProfile {
+  const profile = validateSkillSchema(SpecificationProfileSchema, value, "SpecificationProfile");
+  assertText(profile.title, "SpecificationProfile.title", {
     minBytes: 1,
     maxBytes: 128,
     trimmedNonEmpty: true,
   });
-  assertText(profile.description, "SpecificationProfileV1.description", {
+  assertText(profile.description, "SpecificationProfile.description", {
     minBytes: 1,
     maxBytes: 1_024,
     multiline: true,
@@ -93,21 +89,21 @@ export function validateSpecificationProfile(value: unknown): SpecificationProfi
   });
   assertUnique(
     profile.required_requirement_categories,
-    "SpecificationProfileV1 required requirement categories"
+    "SpecificationProfile required requirement categories"
   );
   assertUnique(
     profile.required_standard_categories,
-    "SpecificationProfileV1 required standard categories"
+    "SpecificationProfile required standard categories"
   );
   const { profile_sha256: ignoredDigest, ...body } = profile;
   void ignoredDigest;
   if (profile.profile_sha256 !== specificationProfileSha256(body)) {
-    throw new Error("SpecificationProfileV1 profile_sha256 is invalid");
+    throw new Error("SpecificationProfile profile_sha256 is invalid");
   }
   return profile;
 }
 
-function profile(value: Omit<SpecificationProfileV1, "profile_sha256">): SpecificationProfileV1 {
+function profile(value: Omit<SpecificationProfile, "profile_sha256">): SpecificationProfile {
   const sealed = validateSpecificationProfile({
     ...value,
     profile_sha256: specificationProfileSha256(value),
@@ -189,9 +185,9 @@ const PROFILES = Object.freeze([
     ],
     required_standard_categories: ["ethics", "data_handling"],
   }),
-] as const satisfies readonly SpecificationProfileV1[]);
+] as const satisfies readonly SpecificationProfile[]);
 
-const PROFILE_BY_ID: ReadonlyMap<SpecificationProfileId, SpecificationProfileV1> = new Map(
+const PROFILE_BY_ID: ReadonlyMap<SpecificationProfileId, SpecificationProfile> = new Map(
   PROFILES.map((entry) => [entry.profile_id, entry])
 );
 
@@ -200,13 +196,13 @@ export const SPECIFICATION_PROFILE_IDS: readonly SpecificationProfileId[] = Obje
 );
 
 /** Return a detached, validated profile. Callers cannot mutate the registry. */
-export function specificationProfile(profileId: SpecificationProfileId): SpecificationProfileV1 {
+export function specificationProfile(profileId: SpecificationProfileId): SpecificationProfile {
   const entry = PROFILE_BY_ID.get(profileId);
   if (entry === undefined) throw new Error(`unknown specification profile '${profileId}'`);
   return structuredClone(entry);
 }
 
 /** Return detached profiles in canonical registry order. */
-export function specificationProfiles(): readonly SpecificationProfileV1[] {
+export function specificationProfiles(): readonly SpecificationProfile[] {
   return PROFILES.map((entry) => structuredClone(entry));
 }

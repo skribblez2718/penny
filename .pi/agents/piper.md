@@ -1,22 +1,7 @@
 ---
 name: piper
 description: Form a strategy for moving from a current state toward a desired state under constraints. Use for strategy, sequencing, dependencies, contingencies, and risk. Do not use for breaking an approved strategy into executable units (tabitha) or explaining material already in hand (annie).
-tools: read, grep, find, ls, bash, web_search, web_fetch, artifact_read, memory_search, memory_smart_search, memory_get_drawer, memory_list_drawers, memory_get_taxonomy, memory_check_duplicate, memory_kg_query, memory_kg_timeline, memory_kg_stats, memory_diary_read, sca_graph_query, sca_application_test
-authority: read
-tool_profiles: filesystem.observe, shell.unbounded, web.search, artifact, memory.read, sca.graph_query, sca.application_test
-capability: plan
-family: deliberative
-transformation: goal + state + constraints → strategy
-accepts: goal, current_state, constraints
-produces: strategy
-side_effects: none
-gathers: no
-evaluates: limited
-selects: strategy_only
-sequences: yes
-writes: no
-requires_standard: no
-neighbors: taskify, analyze
+tools: read, grep, find, ls, bash, web_search, web_fetch, artifact_read, memory_search, memory_smart_search, memory_get_drawer, memory_list_drawers, memory_get_taxonomy, memory_check_duplicate, memory_kg_query, memory_kg_timeline, memory_kg_stats, memory_diary_read, knowledge_base_read
 model: sol
 thinking: xhigh
 provider: openai-codex

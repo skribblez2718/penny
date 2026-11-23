@@ -24,19 +24,16 @@ import { initializePennyState } from "../dist/state/setup.js";
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const temporaryRoots: string[] = [];
 
-// Current pins include source-SUMMARY preservation, exact-fingerprint opt-ins, the closed
-// UNVERIFIABLE variant and requested-read prompt hardening. Produce retains its stronger
-// review-core policy. The GraphRAG-only refresh binds the fixed Echo phase subset and Echo
-// catalog source, not provider qualification or historical-state migration. Define's pin
-// does not include the separate rhea-authoring_specification prompt edit.
+// Current registrations bind catalog source bytes even for phases with a strict tool subset.
+// Updating these pins does not qualify a provider or migrate historical state.
 const CURRENT_BOUND_REGISTRATION_DIGESTS = {
-  assess: "c94e82a8086d60abb192e20caec9f941f67a6189fb60d0545f39ab4c9553edb6",
-  decide: "956f132fc55a8039de2ee2aa53c7e97592863ae2e854e87e4ab030a08c112a0d",
-  define: "8b0540a0c5f5f985aa0b764811052b04e1ba85461b21bc1ba7bf539b3339bb7a",
-  diagnose: "099447c94bd32e728a2b3e5071a0166c05b2f19d86cbec65e5fc400214424d42",
-  plan: "01be88582e785f9ef3dd6f72b72338fad19772a6507b909bd6ee74f64f691a78",
-  produce: "4a057a58bb3dd5229404e7afeef32b0fb1d8f8efe01b5ef3a69667d55e015ea1",
-  research: "95118f79ab3919dae770f75d6fdda2a227ff51c77abecbc0839f98683a39f5d0",
+  assess: "408dac0728f578493829fab529ebe8e9194c3381c20ae2d2051f063d7bc68f86",
+  decide: "521cd76bbe586309fd66ab7406cb7b0890691a1f3c78ea0d29423dd60a426d73",
+  define: "20abb424ccbf9505b4a928b813cee5f236c0fa176cdb3e67323d586535646e2e",
+  diagnose: "d59f2abd191f4efd862a6ca4c811ba2822b0ecd627cec8ca013f70915c0aa3a5",
+  plan: "4fc0973f37832703795063fe4e5bc4726d1388aafe6374ac2842072f55c36776",
+  produce: "8c966c49f9a17ef060ee92513e26621d24005b6d327ed382c4737d3e0ecc3e83",
+  research: "9711a573e83a5527534c840f00b7f91994d44e40d08139e5f7da87f0fb15fa83",
 } as const;
 
 const SOURCE_SUMMARY_PHASES = {

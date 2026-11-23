@@ -1473,11 +1473,7 @@ describe("inactive P07 exact handoff", () => {
     cancelled.controller.abort();
     await expect(adapter.run(cancelled.context)).rejects.toThrow("cancelled");
     expect([...PLAYBOOK_REGISTRY.keys()]).not.toContain(SCA_P07_OPERATION_KIND);
-    const activeSca = PLAYBOOK_REGISTRY.get("sca");
-    if (activeSca === undefined || activeSca.worker.kind !== "catalog-agent") {
-      throw new Error("active SCA registration absent");
-    }
-    expect([...activeSca.worker.phases.keys()]).not.toContain("p07");
+    expect(PLAYBOOK_REGISTRY.has("sca")).toBe(false);
     expect(canonicalJson(declaration)).not.toContain("model");
   });
 });

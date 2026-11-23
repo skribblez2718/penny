@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  PRODUCE_EFFECT_PHASES,
   ProduceDraftValidationError,
   SEMANTIC_PRODUCT_VALIDATORS,
   canonicalJson,
@@ -9,29 +10,27 @@ import {
   parsePersistedArtifactApproach,
   parsePersistedArtifactApproachDecision,
   parsePersistedProducedArtifactDraft,
-  readProducedArtifactProduct,
+  producedArtifactSourceLineageSha256,
   sealProducedArtifact,
   sha256,
+  unknownEffectEvidenceGraph,
   validateArtifactApproach,
   validateArtifactApproachDecision,
   validateCanonicalProducedArtifactBytes,
   validateProduceRequest,
   validateProducedArtifact,
   validateProducedArtifactDraft,
-  type ArtifactApproachDecisionV1,
-  type ArtifactApproachV1,
+  type ArtifactApproachDecision,
+  type ArtifactApproach,
   type ArtifactRef,
   type ProduceArtifactKind,
-  type ProduceRequestV1,
-  type ProducedArtifactDraftV1,
+  type ProduceRequest,
+  type ProducedArtifactDraft,
 } from "../dist/index.js";
 
 const RUN_ID = "run-produce-contract";
 
-function request(
-  kind: ProduceArtifactKind = "text",
-  outputName = "artifact.txt"
-): ProduceRequestV1 {
+function request(kind: ProduceArtifactKind = "text", outputName = "artifact.txt"): ProduceRequest {
   return {
     schema_version: 1,
     purpose_statement: "Create one concise artifact from the supplied facts.",
@@ -62,9 +61,9 @@ function draft(
   kind: ProduceArtifactKind = "text",
   outputName = "artifact.txt",
   content = "Hello."
-): ProducedArtifactDraftV1 {
+): ProducedArtifactDraft {
   return {
-    schema_version: 1,
+    schema_version: 2,
     disposition: "produced",
     output_name: outputName,
     artifact_kind: kind,
@@ -75,13 +74,20 @@ function draft(
     uncertainties: ["No prose style preference was supplied."],
     request_coverage: coverage(),
     confidence: "PROBABLE",
+  };
+}
+
+function retiredDraft(value: ProducedArtifactDraft) {
+  return {
+    ...value,
+    schema_version: 1,
     external_actions_performed: false,
     filesystem_writes_performed: false,
     tests_executed: false,
   };
 }
 
-function approach(): ArtifactApproachV1 {
+function approach(): ArtifactApproach {
   return {
     schema_version: 1,
     approaches: [
@@ -106,7 +112,7 @@ function persistedApproach(value = approach()): string {
   return `ARTIFACT_APPROACH:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true}`;
 }
 
-function decision(): ArtifactApproachDecisionV1 {
+function decision(): ArtifactApproachDecision {
   return {
     schema_version: 1,
     disposition: "selected",
@@ -134,7 +140,7 @@ function persistedDecision(value = decision()): string {
   return `ARTIFACT_APPROACH_DECISION:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true,"disposition":"${value.disposition}"}`;
 }
 
-function persistedDraft(value: ProducedArtifactDraftV1): string {
+function persistedDraft(value: ProducedArtifactDraft | ReturnType<typeof retiredDraft>): string {
   return `PRODUCED_ARTIFACT_DRAFT:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true}`;
 }
 
@@ -166,7 +172,7 @@ function ref(input: {
   };
 }
 
-describe("closed ProduceRequestV1", () => {
+describe("closed ProduceRequest", () => {
   it("canonicalizes the exact brief and rejects unknown, missing, path, and caller-action fields", () => {
     const value = request();
     const { purpose_statement: goal, ...constraints } = value;
@@ -183,7 +189,7 @@ describe("closed ProduceRequestV1", () => {
   });
 });
 
-describe("ArtifactApproachV1, ArtifactApproachDecisionV1, and ProducedArtifactDraftV1", () => {
+describe("ArtifactApproach, ArtifactApproachDecision, and ProducedArtifactDraft", () => {
   it("accepts one to four bounded unranked options and requires a separate exact Demetri decision", () => {
     expect(validateArtifactApproach(approach()).approaches).toHaveLength(2);
     expect(parsePersistedArtifactApproach(Buffer.from(persistedApproach()))).toEqual({
@@ -219,7 +225,7 @@ describe("ArtifactApproachV1, ArtifactApproachDecisionV1, and ProducedArtifactDr
   });
 
   it("permits an honest unresolved Demetri disposition and forbids a hidden selection", () => {
-    const unresolved: ArtifactApproachDecisionV1 = {
+    const unresolved: ArtifactApproachDecision = {
       ...decision(),
       disposition: "unresolved",
       selected_approach_id: null,
@@ -248,11 +254,19 @@ describe("ArtifactApproachV1, ArtifactApproachDecisionV1, and ProducedArtifactDr
       });
       expect(parsed.draft).toEqual(value);
       expect(parsed.summary).toEqual({ confidence: "PROBABLE", complete: true });
-      expect(parsed.draft).toMatchObject({
-        external_actions_performed: false,
-        filesystem_writes_performed: false,
-        tests_executed: false,
-      });
+      expect(parsed.draft).not.toHaveProperty("effect_evidence");
+      expect(parsed.draft).not.toHaveProperty("tests_executed");
+    }
+  });
+
+  it("refuses the retired draft wire and V2 drafts with legacy false assertions", () => {
+    const old = retiredDraft(draft());
+    for (const value of [old, { ...old, schema_version: 2 }]) {
+      expect(() =>
+        parsePersistedProducedArtifactDraft(Buffer.from(persistedDraft(value)), {
+          request: request(),
+        })
+      ).toThrow(/SCHEMA_INVALID/u);
     }
   });
 
@@ -286,7 +300,7 @@ describe("ArtifactApproachV1, ArtifactApproachDecisionV1, and ProducedArtifactDr
   });
 
   it("accepts truthful empty not_applicable and rejects partial coverage or content", () => {
-    const value: ProducedArtifactDraftV1 = {
+    const value: ProducedArtifactDraft = {
       ...draft(),
       disposition: "not_applicable",
       content: "",
@@ -317,7 +331,7 @@ describe("ArtifactApproachV1, ArtifactApproachDecisionV1, and ProducedArtifactDr
 describe("provider-free production conformance", () => {
   it("accepts meaning-preserving rationale variation without exact-string grading", () => {
     const original = draft();
-    const varied: ProducedArtifactDraftV1 = {
+    const varied: ProducedArtifactDraft = {
       ...original,
       rationale: "The artifact directly reproduces the one supplied fact.",
       uncertainties: ["The caller supplied no additional style direction."],
@@ -353,7 +367,7 @@ describe("provider-free production conformance", () => {
   });
 });
 
-describe("canonical ProducedArtifactV1 sealing", () => {
+describe("canonical ProducedArtifact sealing", () => {
   it("binds exact request, Ida, Demetri, Skribble, and inline-source lineage", () => {
     const requestValue = request();
     const draftValue = draft();
@@ -391,7 +405,11 @@ describe("canonical ProducedArtifactV1 sealing", () => {
       kind: "produced-artifact-draft",
       producer: "agent:skribble",
       content: draftContent,
-      schema: { schema_id: "penny.produced-artifact-draft.v1", schema_version: 1 },
+      schema: { schema_id: "penny.produced-artifact-draft.v2", schema_version: 2 },
+    });
+    const effectEvidence = unknownEffectEvidenceGraph({
+      runId: RUN_ID,
+      phases: PRODUCE_EFFECT_PHASES,
     });
     const product = sealProducedArtifact({
       request: requestValue,
@@ -400,6 +418,7 @@ describe("canonical ProducedArtifactV1 sealing", () => {
       approachRef,
       decisionRef,
       draftRef,
+      effectEvidence,
     });
     const content = canonicalJson(product);
     const productRef = ref({
@@ -408,29 +427,13 @@ describe("canonical ProducedArtifactV1 sealing", () => {
       kind: "semantic-core",
       producer: "host:artifact-sealer",
       content,
-      schema: { schema_id: "penny.produced-artifact.v1", schema_version: 1 },
+      schema: { schema_id: "penny.produced-artifact.v2", schema_version: 2 },
     });
     expect(validateCanonicalProducedArtifactBytes(Buffer.from(content), productRef)).toEqual(
       product
     );
-    expect(
-      readProducedArtifactProduct(product, {
-        runId: RUN_ID,
-        phases: [
-          "exploring_artifact_approaches",
-          "selecting_artifact_approach",
-          "materializing_artifact",
-          "critiquing_artifact",
-          "verifying_artifact",
-        ],
-      })
-    ).toMatchObject({
-      contract_version: 1,
-      interpretation: "legacy_unverified_assertion",
-      effect_evidence: { assurance: "unknown" },
-    });
     expect(product).toMatchObject({
-      schema_id: "penny.produced-artifact.v1",
+      schema_id: "penny.produced-artifact.v2",
       content_sha256: sha256(draftValue.content),
       source_lineage: {
         request_artifact_id: requestRef.artifact_id,
@@ -445,17 +448,36 @@ describe("canonical ProducedArtifactV1 sealing", () => {
           },
         ],
       },
-      external_actions_performed: false,
-      filesystem_writes_performed: false,
-      tests_executed: false,
+      effect_evidence: effectEvidence,
     });
     expect(() => validateProducedArtifact({ ...product, content_sha256: "0".repeat(64) })).toThrow(
       /content digest drifted/u
     );
-    expect(SEMANTIC_PRODUCT_VALIDATORS.get("penny.produced-artifact.v1")).toMatchObject({
-      schema_version: 1,
-      artifact_kind: "semantic-core",
-    });
+    const oldDraft = retiredDraft(draftValue);
+    const { lineage_sha256: _lineageDigest, ...lineage } = product.source_lineage;
+    const oldLineage = {
+      ...lineage,
+      draft_sha256: sha256(canonicalJson(oldDraft)),
+      draft_artifact_sha256: sha256(persistedDraft(oldDraft)),
+    };
+    const { effect_evidence: _effects, ...subject } = product;
+    const oldProduct = {
+      ...subject,
+      ...oldDraft,
+      schema_id: "penny.produced-artifact.v1",
+      source_lineage: {
+        ...oldLineage,
+        lineage_sha256: producedArtifactSourceLineageSha256(oldLineage),
+      },
+    };
+    expect(() => validateProducedArtifact(oldProduct)).toThrow(/schema_id/u);
+    expect(() =>
+      validateProducedArtifact({ ...product, schema_id: oldProduct.schema_id })
+    ).toThrow();
+    expect(() =>
+      validateProducedArtifact({ ...product, schema_version: oldProduct.schema_version })
+    ).toThrow();
+    expect(SEMANTIC_PRODUCT_VALIDATORS.has("penny.produced-artifact.v1")).toBe(false);
     expect(() =>
       sealProducedArtifact({
         request: requestValue,
@@ -464,6 +486,7 @@ describe("canonical ProducedArtifactV1 sealing", () => {
         approachRef: { ...approachRef, run_id: "wrong-run" },
         decisionRef,
         draftRef,
+        effectEvidence,
       })
     ).toThrow(/cross-run/u);
     expect(() =>

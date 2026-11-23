@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "./product-identities.js";
 import { Type, type Static } from "typebox";
 
 import { canonicalJson, sha256 } from "../checkpointer.js";
@@ -5,7 +6,7 @@ import { ArtifactRefSchema, ConfidenceSchema, type ArtifactRef } from "../contra
 import {
   validateCanonicalSpecificationBytes,
   validateSpecification,
-  type SpecificationV1,
+  type Specification,
 } from "./define.js";
 import {
   ArtifactIdSchema,
@@ -24,7 +25,7 @@ const MAX_STRATEGY_CORE_LINE_BYTES = 49_152;
 const MAX_STRATEGY_SUMMARY_LINE_BYTES = 256;
 export const MAX_PERSISTED_STRATEGY_DRAFT_BYTES = 131_072;
 
-const CurrentStateV1Schema = Type.Union([
+const CurrentStateSchema = Type.Union([
   Type.Object(
     {
       status: Type.Literal("provided"),
@@ -44,7 +45,7 @@ const CurrentStateV1Schema = Type.Union([
   ),
 ]);
 
-const KnownUncertaintyV1Schema = Type.Object(
+const KnownUncertaintySchema = Type.Object(
   {
     statement: TextSchema({ maxBytes: 4_096, multiline: true }),
     material: Type.Boolean(),
@@ -52,7 +53,7 @@ const KnownUncertaintyV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const PriorDecisionV1Schema = Type.Object(
+const PriorDecisionSchema = Type.Object(
   {
     statement: TextSchema({ maxBytes: 4_096, multiline: true }),
     binding_effect: TextSchema({ maxBytes: 4_096, multiline: true }),
@@ -66,27 +67,27 @@ const PlanRequestConstraintProperties = {
     minItems: 1,
     maxItems: 24,
   }),
-  current_state: CurrentStateV1Schema,
+  current_state: CurrentStateSchema,
   hard_constraints: Type.Array(TextSchema({ maxBytes: 4_096, multiline: true }), {
     maxItems: 64,
   }),
   non_goals: Type.Array(TextSchema({ maxBytes: 4_096, multiline: true }), {
     maxItems: 32,
   }),
-  known_uncertainties: Type.Array(KnownUncertaintyV1Schema, { maxItems: 32 }),
-  prior_decisions: Type.Array(PriorDecisionV1Schema, { maxItems: 32 }),
+  known_uncertainties: Type.Array(KnownUncertaintySchema, { maxItems: 32 }),
+  prior_decisions: Type.Array(PriorDecisionSchema, { maxItems: 32 }),
 };
 
-export const PlanRequestConstraintsV1Schema = Type.Object(PlanRequestConstraintProperties, {
+export const PlanRequestConstraintsSchema = Type.Object(PlanRequestConstraintProperties, {
   additionalProperties: false,
 });
-export type PlanRequestConstraintsV1 = Readonly<Static<typeof PlanRequestConstraintsV1Schema>>;
+export type PlanRequestConstraints = Readonly<Static<typeof PlanRequestConstraintsSchema>>;
 
 /** Invocation assurance is transport policy; the native request and Strategy stay unchanged. */
-export const PlanInvocationV2Schema = Type.Object(
+export const PlanInvocationSchema = Type.Object(
   {
     schema_version: Type.Literal(2),
-    request: PlanRequestConstraintsV1Schema,
+    request: PlanRequestConstraintsSchema,
     specification_assurance: Type.Union([
       Type.Literal("reviewed_definition"),
       Type.Literal("semantic_only"),
@@ -94,38 +95,22 @@ export const PlanInvocationV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type PlanInvocationV2 = Readonly<Static<typeof PlanInvocationV2Schema>>;
-export function validatePlanInvocation(value: unknown): {
-  readonly request: PlanRequestConstraintsV1;
-  readonly specification_assurance: PlanInvocationV2["specification_assurance"];
-} {
-  if (typeof value !== "object" || value === null || !("schema_version" in value)) {
-    throw new Error("Plan invocation requires a supported schema_version");
-  }
-  if (value.schema_version === 1) {
-    return {
-      request: validateSkillSchema(PlanRequestConstraintsV1Schema, value, "PlanInvocationV1"),
-      specification_assurance: "semantic_only",
-    };
-  }
-  const invocation = validateSkillSchema(PlanInvocationV2Schema, value, "PlanInvocationV2");
-  return {
-    request: invocation.request,
-    specification_assurance: invocation.specification_assurance,
-  };
+export type PlanInvocation = Readonly<Static<typeof PlanInvocationSchema>>;
+export function validatePlanInvocation(value: unknown): PlanInvocation {
+  return validateSkillSchema(PlanInvocationSchema, value, "PlanInvocation");
 }
 
-export const PlanRequestV1Schema = Type.Object(
+export const PlanRequestSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
     request_id: OpaqueIdSchema,
     goal: TextSchema({ minBytes: 1, maxBytes: 16_384, multiline: true }),
-    desired_outcomes: PlanRequestConstraintsV1Schema.properties.desired_outcomes,
-    current_state: CurrentStateV1Schema,
-    hard_constraints: PlanRequestConstraintsV1Schema.properties.hard_constraints,
-    non_goals: PlanRequestConstraintsV1Schema.properties.non_goals,
-    known_uncertainties: PlanRequestConstraintsV1Schema.properties.known_uncertainties,
-    prior_decisions: PlanRequestConstraintsV1Schema.properties.prior_decisions,
+    desired_outcomes: PlanRequestConstraintsSchema.properties.desired_outcomes,
+    current_state: CurrentStateSchema,
+    hard_constraints: PlanRequestConstraintsSchema.properties.hard_constraints,
+    non_goals: PlanRequestConstraintsSchema.properties.non_goals,
+    known_uncertainties: PlanRequestConstraintsSchema.properties.known_uncertainties,
+    prior_decisions: PlanRequestConstraintsSchema.properties.prior_decisions,
     input_artifact_ids: Type.Array(ArtifactIdSchema, {
       maxItems: MAX_PLAN_INPUTS,
       uniqueItems: true,
@@ -133,21 +118,21 @@ export const PlanRequestV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type PlanRequestV1 = Readonly<Static<typeof PlanRequestV1Schema>>;
+export type PlanRequest = Readonly<Static<typeof PlanRequestSchema>>;
 
-const StrategyDispositionV1Schema = Type.Union([
+const StrategyDispositionSchema = Type.Union([
   Type.Literal("ready"),
   Type.Literal("blocked"),
   Type.Literal("not_applicable"),
 ]);
-const StrategyDependencyKindV1Schema = Type.Union([
+const StrategyDependencyKindSchema = Type.Union([
   Type.Literal("causal"),
   Type.Literal("temporal"),
   Type.Literal("resource"),
   Type.Literal("informational"),
 ]);
 
-const StrategyOutcomeCoreV1Schema = Type.Object(
+const StrategyOutcomeCoreSchema = Type.Object(
   {
     statement: TextSchema({ minBytes: 1, maxBytes: 512, multiline: true }),
     desired_outcome_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
@@ -160,16 +145,16 @@ const StrategyOutcomeCoreV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const StrategyDependencyCoreV1Schema = Type.Object(
+const StrategyDependencyCoreSchema = Type.Object(
   {
     from_outcome_index: Type.Integer({ minimum: 0 }),
     to_outcome_index: Type.Integer({ minimum: 0 }),
-    kind: StrategyDependencyKindV1Schema,
+    kind: StrategyDependencyKindSchema,
   },
   { additionalProperties: false }
 );
 
-const StrategyCoverageCoreV1Schema = Type.Object(
+const StrategyCoverageCoreSchema = Type.Object(
   {
     current_state_fact_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
       maxItems: 64,
@@ -204,15 +189,14 @@ const StrategyCoverageCoreV1Schema = Type.Object(
 );
 
 const StrategyCoreProperties = {
-  schema_version: Type.Literal(1),
-  disposition: StrategyDispositionV1Schema,
+  disposition: StrategyDispositionSchema,
   applicability_reason: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
-  outcomes: Type.Array(StrategyOutcomeCoreV1Schema, { maxItems: 24 }),
-  dependencies: Type.Array(StrategyDependencyCoreV1Schema, {
+  outcomes: Type.Array(StrategyOutcomeCoreSchema, { maxItems: 24 }),
+  dependencies: Type.Array(StrategyDependencyCoreSchema, {
     maxItems: 96,
     uniqueItems: true,
   }),
-  request_coverage: StrategyCoverageCoreV1Schema,
+  request_coverage: StrategyCoverageCoreSchema,
   blockers: Type.Array(TextSchema({ minBytes: 1, maxBytes: 512, multiline: true }), {
     maxItems: 16,
     uniqueItems: true,
@@ -220,25 +204,7 @@ const StrategyCoreProperties = {
   confidence: ConfidenceSchema,
 };
 
-export const StrategyCoreV1Schema = Type.Object(StrategyCoreProperties, {
-  additionalProperties: false,
-});
-export type StrategyCoreV1 = Readonly<Static<typeof StrategyCoreV1Schema>>;
-
-export const StrategyDraftV1Schema = Type.Object(
-  {
-    strategy_report: TextSchema({
-      minBytes: 1,
-      maxBytes: MAX_STRATEGY_PROSE_BYTES,
-      multiline: true,
-    }),
-    ...StrategyCoreProperties,
-  },
-  { additionalProperties: false }
-);
-export type StrategyDraftV1 = Readonly<Static<typeof StrategyDraftV1Schema>>;
-
-export type StrategyDraftFailureClassV1 =
+export type StrategyDraftFailureClass =
   | "FRAMING_INVALID"
   | "JSON_INVALID"
   | "SCHEMA_INVALID"
@@ -246,7 +212,7 @@ export type StrategyDraftFailureClassV1 =
 
 export class StrategyDraftValidationError extends Error {
   constructor(
-    readonly failureClass: StrategyDraftFailureClassV1,
+    readonly failureClass: StrategyDraftFailureClass,
     readonly issues: readonly string[]
   ) {
     super(`${failureClass}: ${issues.join("; ")}`);
@@ -254,28 +220,7 @@ export class StrategyDraftValidationError extends Error {
   }
 }
 
-export const StrategySealFeedbackV1Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.strategy-seal-feedback.v1"),
-    schema_version: Type.Literal(1),
-    attempt: Type.Literal(1),
-    rejected_draft_artifact_id: ArtifactIdSchema,
-    failure_class: Type.Union([
-      Type.Literal("FRAMING_INVALID"),
-      Type.Literal("JSON_INVALID"),
-      Type.Literal("SCHEMA_INVALID"),
-      Type.Literal("SEMANTIC_INVALID"),
-    ]),
-    issues: Type.Array(TextSchema({ minBytes: 1, maxBytes: 512 }), {
-      minItems: 1,
-      maxItems: 1_024,
-    }),
-  },
-  { additionalProperties: false }
-);
-export type StrategySealFeedbackV1 = Readonly<Static<typeof StrategySealFeedbackV1Schema>>;
-
-export const StrategyProductIntegrityV1Schema = Type.Object(
+export const StrategyProductIntegritySchema = Type.Object(
   {
     schema_id: Type.Literal("penny.strategy-product-integrity.v1"),
     schema_version: Type.Literal(1),
@@ -314,9 +259,9 @@ export const StrategyProductIntegrityV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type StrategyProductIntegrityV1 = Readonly<Static<typeof StrategyProductIntegrityV1Schema>>;
+export type StrategyProductIntegrity = Readonly<Static<typeof StrategyProductIntegritySchema>>;
 
-export const StrategyProductEnvelopeV1Schema = Type.Object(
+export const StrategyProductEnvelopeSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.strategy-product-envelope.v1"),
     schema_version: Type.Literal(1),
@@ -339,18 +284,18 @@ export const StrategyProductEnvelopeV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type StrategyProductEnvelopeV1 = Readonly<Static<typeof StrategyProductEnvelopeV1Schema>>;
+export type StrategyProductEnvelope = Readonly<Static<typeof StrategyProductEnvelopeSchema>>;
 
-const StrategyRoutingSummaryV1Schema = Type.Object(
+const StrategyRoutingSummarySchema = Type.Object(
   {
     confidence: ConfidenceSchema,
     complete: Type.Literal(true),
   },
   { additionalProperties: false }
 );
-export type StrategyRoutingSummaryV1 = Readonly<Static<typeof StrategyRoutingSummaryV1Schema>>;
+export type StrategyRoutingSummary = Readonly<Static<typeof StrategyRoutingSummarySchema>>;
 
-const StrategyOutcomeV1Schema = Type.Object(
+const StrategyOutcomeSchema = Type.Object(
   {
     outcome_id: OpaqueIdSchema,
     statement: TextSchema({ minBytes: 1, maxBytes: 512, multiline: true }),
@@ -364,16 +309,16 @@ const StrategyOutcomeV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const StrategyDependencyV1Schema = Type.Object(
+const StrategyDependencySchema = Type.Object(
   {
     from_outcome_id: OpaqueIdSchema,
     to_outcome_id: OpaqueIdSchema,
-    kind: StrategyDependencyKindV1Schema,
+    kind: StrategyDependencyKindSchema,
   },
   { additionalProperties: false }
 );
 
-const StrategyCoverageV1Schema = Type.Object(
+const StrategyCoverageSchema = Type.Object(
   {
     current_state_fact_ids: Type.Array(OpaqueIdSchema, { maxItems: 64, uniqueItems: true }),
     input_artifact_ids: Type.Array(ArtifactIdSchema, {
@@ -393,11 +338,11 @@ const StrategyCoverageV1Schema = Type.Object(
 );
 
 const StrategySemanticProperties = {
-  disposition: StrategyDispositionV1Schema,
+  disposition: StrategyDispositionSchema,
   applicability_reason: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
-  outcomes: Type.Array(StrategyOutcomeV1Schema, { maxItems: 24 }),
-  dependencies: Type.Array(StrategyDependencyV1Schema, { maxItems: 96, uniqueItems: true }),
-  request_coverage: StrategyCoverageV1Schema,
+  outcomes: Type.Array(StrategyOutcomeSchema, { maxItems: 24 }),
+  dependencies: Type.Array(StrategyDependencySchema, { maxItems: 96, uniqueItems: true }),
+  request_coverage: StrategyCoverageSchema,
   blockers: Type.Array(TextSchema({ minBytes: 1, maxBytes: 512, multiline: true }), {
     maxItems: 16,
     uniqueItems: true,
@@ -405,7 +350,7 @@ const StrategySemanticProperties = {
   confidence: ConfidenceSchema,
 };
 
-export const StrategySemanticProjectionV1Schema = Type.Object(
+export const StrategySemanticProjectionSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
     ...StrategySemanticProperties,
@@ -413,11 +358,9 @@ export const StrategySemanticProjectionV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type StrategySemanticProjectionV1 = Readonly<
-  Static<typeof StrategySemanticProjectionV1Schema>
->;
+export type StrategySemanticProjection = Readonly<Static<typeof StrategySemanticProjectionSchema>>;
 
-const StrategySourceLineagePreimageV1Schema = Type.Object(
+const StrategySourceLineagePreimageSchema = Type.Object(
   {
     request_artifact_id: ArtifactIdSchema,
     draft_artifact_id: ArtifactIdSchema,
@@ -429,48 +372,29 @@ const StrategySourceLineagePreimageV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type StrategySourceLineagePreimageV1 = Readonly<
-  Static<typeof StrategySourceLineagePreimageV1Schema>
+export type StrategySourceLineagePreimage = Readonly<
+  Static<typeof StrategySourceLineagePreimageSchema>
 >;
 
-export const StrategySourceLineageV1Schema = Type.Object(
+export const StrategySourceLineageSchema = Type.Object(
   {
-    ...StrategySourceLineagePreimageV1Schema.properties,
+    ...StrategySourceLineagePreimageSchema.properties,
     lineage_sha256: Sha256Schema,
   },
   { additionalProperties: false }
 );
 
-export const StrategyV1Schema = Type.Object(
-  {
-    schema_version: Type.Literal(1),
-    strategy_id: OpaqueIdSchema,
-    strategy_report: TextSchema({
-      minBytes: 1,
-      maxBytes: MAX_STRATEGY_PROSE_BYTES,
-      multiline: true,
-    }),
-    ...StrategySemanticProperties,
-    request: PlanRequestV1Schema,
-    request_sha256: Sha256Schema,
-    source_lineage: StrategySourceLineageV1Schema,
-    execution_started: Type.Literal(false),
-  },
-  { additionalProperties: false }
-);
-export type StrategyV1 = Readonly<Static<typeof StrategyV1Schema>>;
-
-const StrategySourceDispositionV2Schema = Type.Union([
+const StrategySourceDispositionSchema = Type.Union([
   Type.Literal("addressed"),
   Type.Literal("blocked"),
   Type.Literal("deferred"),
   Type.Literal("not_applicable"),
 ]);
 
-const DraftSourceItemCoverageV2Schema = Type.Object(
+const DraftSourceItemCoverageSchema = Type.Object(
   {
     source_item_index: Type.Integer({ minimum: 0, maximum: 511 }),
-    disposition: StrategySourceDispositionV2Schema,
+    disposition: StrategySourceDispositionSchema,
     strategy_outcome_indexes: Type.Array(Type.Integer({ minimum: 0, maximum: 23 }), {
       maxItems: 24,
       uniqueItems: true,
@@ -480,7 +404,7 @@ const DraftSourceItemCoverageV2Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const DraftUnsupportedStrategyElementV2Schema = Type.Object(
+const DraftUnsupportedStrategyElementSchema = Type.Object(
   {
     strategy_outcome_index: Type.Union([Type.Integer({ minimum: 0, maximum: 23 }), Type.Null()]),
     statement: TextSchema({ minBytes: 1, maxBytes: 2_048, multiline: true }),
@@ -489,42 +413,38 @@ const DraftUnsupportedStrategyElementV2Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const { schema_version: ignoredStrategyCoreSchemaVersion, ...StrategyCoreV2BaseProperties } =
-  StrategyCoreProperties;
-void ignoredStrategyCoreSchemaVersion;
-
-export const StrategyCoreV2Schema = Type.Object(
+export const StrategyCoreSchema = Type.Object(
   {
     schema_version: Type.Literal(2),
-    ...StrategyCoreV2BaseProperties,
-    source_item_coverage: Type.Array(DraftSourceItemCoverageV2Schema, { maxItems: 512 }),
-    unsupported_strategy_elements: Type.Array(DraftUnsupportedStrategyElementV2Schema, {
+    ...StrategyCoreProperties,
+    source_item_coverage: Type.Array(DraftSourceItemCoverageSchema, { maxItems: 512 }),
+    unsupported_strategy_elements: Type.Array(DraftUnsupportedStrategyElementSchema, {
       maxItems: 64,
     }),
   },
   { additionalProperties: false }
 );
-export type StrategyCoreV2 = Readonly<Static<typeof StrategyCoreV2Schema>>;
+export type StrategyCore = Readonly<Static<typeof StrategyCoreSchema>>;
 
-export const StrategyDraftV2Schema = Type.Object(
+export const StrategyDraftSchema = Type.Object(
   {
     strategy_report: TextSchema({
       minBytes: 1,
       maxBytes: MAX_STRATEGY_PROSE_BYTES,
       multiline: true,
     }),
-    ...StrategyCoreV2Schema.properties,
+    ...StrategyCoreSchema.properties,
   },
   { additionalProperties: false }
 );
-export type StrategyDraftV2 = Readonly<Static<typeof StrategyDraftV2Schema>>;
+export type StrategyDraft = Readonly<Static<typeof StrategyDraftSchema>>;
 
-export const StrategySourceItemCoverageV2Schema = Type.Object(
+export const StrategySourceItemCoverageSchema = Type.Object(
   {
     source_artifact_id: ArtifactIdSchema,
     source_item_id: OpaqueIdSchema,
     source_item_type: OpaqueIdSchema,
-    disposition: StrategySourceDispositionV2Schema,
+    disposition: StrategySourceDispositionSchema,
     strategy_outcome_ids: Type.Array(OpaqueIdSchema, {
       maxItems: 24,
       uniqueItems: true,
@@ -533,11 +453,9 @@ export const StrategySourceItemCoverageV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type StrategySourceItemCoverageV2 = Readonly<
-  Static<typeof StrategySourceItemCoverageV2Schema>
->;
+export type StrategySourceItemCoverage = Readonly<Static<typeof StrategySourceItemCoverageSchema>>;
 
-export const UnsupportedStrategyElementV2Schema = Type.Object(
+export const UnsupportedStrategyElementSchema = Type.Object(
   {
     strategy_outcome_id: Type.Union([OpaqueIdSchema, Type.Null()]),
     statement: TextSchema({ minBytes: 1, maxBytes: 2_048, multiline: true }),
@@ -545,11 +463,9 @@ export const UnsupportedStrategyElementV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type UnsupportedStrategyElementV2 = Readonly<
-  Static<typeof UnsupportedStrategyElementV2Schema>
->;
+export type UnsupportedStrategyElement = Readonly<Static<typeof UnsupportedStrategyElementSchema>>;
 
-export const StrategyV2Schema = Type.Object(
+export const StrategySchema = Type.Object(
   {
     schema_version: Type.Literal(2),
     strategy_id: OpaqueIdSchema,
@@ -559,20 +475,20 @@ export const StrategyV2Schema = Type.Object(
       multiline: true,
     }),
     ...StrategySemanticProperties,
-    source_item_coverage: Type.Array(StrategySourceItemCoverageV2Schema, { maxItems: 512 }),
-    unsupported_strategy_elements: Type.Array(UnsupportedStrategyElementV2Schema, {
+    source_item_coverage: Type.Array(StrategySourceItemCoverageSchema, { maxItems: 512 }),
+    unsupported_strategy_elements: Type.Array(UnsupportedStrategyElementSchema, {
       maxItems: 64,
     }),
-    request: PlanRequestV1Schema,
+    request: PlanRequestSchema,
     request_sha256: Sha256Schema,
-    source_lineage: StrategySourceLineageV1Schema,
+    source_lineage: StrategySourceLineageSchema,
     execution_started: Type.Literal(false),
   },
   { additionalProperties: false }
 );
-export type StrategyV2 = Readonly<Static<typeof StrategyV2Schema>>;
+export type Strategy = Readonly<Static<typeof StrategySchema>>;
 
-export interface SpecificationStrategySourceItemV2 {
+export interface SpecificationStrategySourceItem {
   readonly source_item_id: string;
   readonly source_item_type: string;
   readonly required: boolean;
@@ -640,9 +556,9 @@ export function stablePlanId(namespace: string, value: unknown): string {
 
 function planRequestSeed(input: {
   readonly goal: string;
-  readonly constraints: PlanRequestConstraintsV1;
+  readonly constraints: PlanRequestConstraints;
   readonly inputArtifactIds: readonly string[];
-}): Omit<PlanRequestV1, "request_id"> {
+}): Omit<PlanRequest, "request_id"> {
   return {
     schema_version: 1,
     goal: input.goal,
@@ -656,77 +572,73 @@ function planRequestSeed(input: {
   };
 }
 
-function validatePlanRequestContent(request: PlanRequestV1): void {
+function validatePlanRequestContent(request: PlanRequest): void {
   const issues: string[] = [];
-  collectIssue(issues, () => validateBoundedText(request.goal, "PlanRequestV1.goal", 16_384, 1));
+  collectIssue(issues, () => validateBoundedText(request.goal, "PlanRequest.goal", 16_384, 1));
   for (const value of request.desired_outcomes) {
-    collectIssue(issues, () =>
-      validateBoundedText(value, "PlanRequestV1 desired outcome", 4_096, 1)
-    );
+    collectIssue(issues, () => validateBoundedText(value, "PlanRequest desired outcome", 4_096, 1));
   }
   if (request.current_state.status === "provided") {
     const facts = request.current_state.facts;
     for (const value of facts) {
       collectIssue(issues, () =>
-        validateBoundedText(value, "PlanRequestV1 current-state fact", 8_192)
+        validateBoundedText(value, "PlanRequest current-state fact", 8_192)
       );
     }
-    collectIssue(issues, () => assertCanonicalUnique(facts, "PlanRequestV1 current-state facts"));
+    collectIssue(issues, () => assertCanonicalUnique(facts, "PlanRequest current-state facts"));
   } else {
     const reason = request.current_state.reason;
     collectIssue(issues, () =>
-      validateBoundedText(reason, "PlanRequestV1 unavailable reason", 4_096, 1)
+      validateBoundedText(reason, "PlanRequest unavailable reason", 4_096, 1)
     );
   }
   for (const value of [...request.hard_constraints, ...request.non_goals]) {
-    collectIssue(issues, () =>
-      validateBoundedText(value, "PlanRequestV1 constraint context", 4_096)
-    );
+    collectIssue(issues, () => validateBoundedText(value, "PlanRequest constraint context", 4_096));
   }
   for (const value of request.known_uncertainties) {
     collectIssue(issues, () =>
-      validateBoundedText(value.statement, "PlanRequestV1 uncertainty", 4_096)
+      validateBoundedText(value.statement, "PlanRequest uncertainty", 4_096)
     );
   }
   for (const value of request.prior_decisions) {
     collectIssue(issues, () =>
-      validateBoundedText(value.statement, "PlanRequestV1 prior decision", 4_096)
+      validateBoundedText(value.statement, "PlanRequest prior decision", 4_096)
     );
     collectIssue(issues, () =>
-      validateBoundedText(value.binding_effect, "PlanRequestV1 prior binding effect", 4_096)
+      validateBoundedText(value.binding_effect, "PlanRequest prior binding effect", 4_096)
     );
   }
   collectIssue(issues, () =>
-    assertCanonicalUnique(request.desired_outcomes, "PlanRequestV1 desired outcomes")
+    assertCanonicalUnique(request.desired_outcomes, "PlanRequest desired outcomes")
   );
   collectIssue(issues, () =>
-    assertCanonicalUnique(request.hard_constraints, "PlanRequestV1 hard constraints")
+    assertCanonicalUnique(request.hard_constraints, "PlanRequest hard constraints")
   );
-  collectIssue(issues, () => assertCanonicalUnique(request.non_goals, "PlanRequestV1 non-goals"));
+  collectIssue(issues, () => assertCanonicalUnique(request.non_goals, "PlanRequest non-goals"));
   collectIssue(issues, () =>
-    assertCanonicalUnique(request.known_uncertainties, "PlanRequestV1 known uncertainties")
+    assertCanonicalUnique(request.known_uncertainties, "PlanRequest known uncertainties")
   );
   collectIssue(issues, () =>
-    assertCanonicalUnique(request.prior_decisions, "PlanRequestV1 prior decisions")
+    assertCanonicalUnique(request.prior_decisions, "PlanRequest prior decisions")
   );
-  collectIssue(issues, () => assertUnique(request.input_artifact_ids, "PlanRequestV1 input IDs"));
+  collectIssue(issues, () => assertUnique(request.input_artifact_ids, "PlanRequest input IDs"));
   if (
     canonicalJson(request.input_artifact_ids) !==
     canonicalJson(sortedStrings(request.input_artifact_ids))
   ) {
-    issues.push("PlanRequestV1 input artifact IDs must be lexicographically sorted");
+    issues.push("PlanRequest input artifact IDs must be lexicographically sorted");
   }
   const { request_id: ignoredRequestId, ...seed } = request;
   void ignoredRequestId;
   if (request.request_id !== stablePlanId("plan-request", seed)) {
-    issues.push("PlanRequestV1 request_id does not match its canonical request seed");
+    issues.push("PlanRequest request_id does not match its canonical request seed");
   }
   const safe = sanitizedIssues(issues);
-  if (safe.length > 0) throw new SkillSchemaValidationError("PlanRequestV1", safe);
+  if (safe.length > 0) throw new SkillSchemaValidationError("PlanRequest", safe);
 }
 
-export function validatePlanRequest(value: unknown): PlanRequestV1 {
-  const request = validateSkillSchema(PlanRequestV1Schema, value, "PlanRequestV1");
+export function validatePlanRequest(value: unknown): PlanRequest {
+  const request = validateSkillSchema(PlanRequestSchema, value, "PlanRequest");
   validatePlanRequestContent(request);
   return request;
 }
@@ -735,15 +647,15 @@ export function canonicalizePlanRequest(input: {
   readonly goal: string;
   readonly constraints: unknown;
   readonly exactInputArtifactIds: readonly string[];
-}): PlanRequestV1 {
-  validateBoundedText(input.goal, "PlanRequestV1 admitted goal", 16_384, 1);
+}): PlanRequest {
+  validateBoundedText(input.goal, "PlanRequest admitted goal", 16_384, 1);
   const constraints = validateSkillSchema(
-    PlanRequestConstraintsV1Schema,
+    PlanRequestConstraintsSchema,
     input.constraints,
-    "PlanRequestConstraintsV1"
+    "PlanRequestConstraints"
   );
   if (input.exactInputArtifactIds.length > MAX_PLAN_INPUTS) {
-    throw new SkillSchemaValidationError("PlanRequestV1", [
+    throw new SkillSchemaValidationError("PlanRequest", [
       `at most ${MAX_PLAN_INPUTS} exact inputs are permitted`,
     ]);
   }
@@ -758,7 +670,7 @@ export function canonicalizePlanRequest(input: {
   });
 }
 
-export function planRequestConstraints(value: unknown): PlanRequestConstraintsV1 {
+export function planRequestConstraints(value: unknown): PlanRequestConstraints {
   const request = validatePlanRequest(value);
   return {
     schema_version: 1,
@@ -775,7 +687,7 @@ export function planRequestSha256(value: unknown): string {
   return sha256(canonicalJson(validatePlanRequest(value)));
 }
 
-export interface PlanRequestItemIdsV1 {
+export interface PlanRequestItemIds {
   readonly desired_outcome_ids: readonly string[];
   readonly current_state_fact_ids: readonly string[];
   readonly hard_constraint_ids: readonly string[];
@@ -784,7 +696,7 @@ export interface PlanRequestItemIdsV1 {
   readonly prior_decision_ids: readonly string[];
 }
 
-export function planRequestItemIds(value: unknown): PlanRequestItemIdsV1 {
+export function planRequestItemIds(value: unknown): PlanRequestItemIds {
   const request = validatePlanRequest(value);
   return {
     desired_outcome_ids: request.desired_outcomes.map((item) =>
@@ -803,36 +715,34 @@ export function planRequestItemIds(value: unknown): PlanRequestItemIdsV1 {
   };
 }
 
-function validateCoreShape(value: unknown): StrategyCoreV1 {
-  const core = validateSkillSchema(StrategyCoreV1Schema, value, "StrategyCoreV1");
+type StrategyOutcomeGraph = Pick<StrategyCore, keyof typeof StrategyCoreProperties>;
+
+function validateGraphShape(core: StrategyOutcomeGraph): void {
   const issues: string[] = [];
   collectIssue(issues, () =>
-    validateBoundedText(core.applicability_reason, "StrategyCoreV1 applicability reason", 4_096, 1)
+    validateBoundedText(core.applicability_reason, "StrategyCore applicability reason", 4_096, 1)
   );
   for (const outcome of core.outcomes) {
     collectIssue(issues, () =>
-      validateBoundedText(outcome.statement, "StrategyCoreV1 outcome statement", 512, 1)
+      validateBoundedText(outcome.statement, "StrategyCore outcome statement", 512, 1)
     );
     collectIssue(issues, () =>
-      validateBoundedText(outcome.success_signal, "StrategyCoreV1 success signal", 512, 1)
+      validateBoundedText(outcome.success_signal, "StrategyCore success signal", 512, 1)
     );
     collectIssue(issues, () =>
       assertUnique(
         outcome.desired_outcome_indexes.map(String),
-        "StrategyCoreV1 desired-outcome indexes"
+        "StrategyCore desired-outcome indexes"
       )
     );
   }
   for (const blocker of core.blockers) {
-    collectIssue(issues, () => validateBoundedText(blocker, "StrategyCoreV1 blocker", 512, 1));
+    collectIssue(issues, () => validateBoundedText(blocker, "StrategyCore blocker", 512, 1));
   }
-  collectIssue(issues, () =>
-    assertCanonicalUnique(core.dependencies, "StrategyCoreV1 dependencies")
-  );
-  collectIssue(issues, () => assertCanonicalUnique(core.blockers, "StrategyCoreV1 blockers"));
+  collectIssue(issues, () => assertCanonicalUnique(core.dependencies, "StrategyCore dependencies"));
+  collectIssue(issues, () => assertCanonicalUnique(core.blockers, "StrategyCore blockers"));
   const safe = sanitizedIssues(issues);
-  if (safe.length > 0) throw new SkillSchemaValidationError("StrategyCoreV1", safe);
-  return core;
+  if (safe.length > 0) throw new SkillSchemaValidationError("StrategyCore", safe);
 }
 
 function indexesInRange(
@@ -847,10 +757,7 @@ function indexesInRange(
   if (new Set(values).size !== values.length) issues.push(`${label} contains a duplicate index`);
 }
 
-function graphHasCycle(
-  outcomeCount: number,
-  dependencies: StrategyCoreV1["dependencies"]
-): boolean {
+function graphHasCycle(outcomeCount: number, dependencies: StrategyCore["dependencies"]): boolean {
   const outgoing = Array.from({ length: outcomeCount }, () => new Set<number>());
   for (const dependency of dependencies) {
     if (
@@ -876,7 +783,7 @@ function graphHasCycle(
   return range(outcomeCount).some((index) => visit(index));
 }
 
-function expectedCoverageLengths(request: PlanRequestV1) {
+function expectedCoverageLengths(request: PlanRequest) {
   return {
     current: request.current_state.status === "provided" ? request.current_state.facts.length : 0,
     inputs: request.input_artifact_ids.length,
@@ -888,7 +795,10 @@ function expectedCoverageLengths(request: PlanRequestV1) {
   };
 }
 
-function strategySemanticIssues(core: StrategyCoreV1, request: PlanRequestV1): readonly string[] {
+function strategySemanticIssues(
+  core: StrategyOutcomeGraph,
+  request: PlanRequest
+): readonly string[] {
   const issues: string[] = [];
   const lengths = expectedCoverageLengths(request);
   for (const outcome of core.outcomes) {
@@ -987,78 +897,8 @@ function strategySemanticIssues(core: StrategyCoreV1, request: PlanRequestV1): r
   return sanitizedIssues(issues);
 }
 
-export function validateStrategyCore(
-  value: unknown,
-  input: { readonly request: unknown }
-): StrategyCoreV1 {
-  const request = validatePlanRequest(input.request);
-  let core: StrategyCoreV1;
-  try {
-    core = validateCoreShape(value);
-  } catch (error) {
-    const issues =
-      error instanceof SkillSchemaValidationError
-        ? error.issues
-        : [error instanceof Error ? error.message : "closed schema validation failed"];
-    throw new StrategyDraftValidationError("SCHEMA_INVALID", sanitizedIssues(issues));
-  }
-  const issues = strategySemanticIssues(core, request);
-  if (issues.length > 0) throw new StrategyDraftValidationError("SEMANTIC_INVALID", issues);
-  return core;
-}
-
-function coreFromDraft(draft: StrategyDraftV1): StrategyCoreV1 {
-  return {
-    schema_version: draft.schema_version,
-    disposition: draft.disposition,
-    applicability_reason: draft.applicability_reason,
-    outcomes: draft.outcomes,
-    dependencies: draft.dependencies,
-    request_coverage: draft.request_coverage,
-    blockers: draft.blockers,
-    confidence: draft.confidence,
-  };
-}
-
-function validateDraftShape(value: unknown): StrategyDraftV1 {
-  const draft = validateSkillSchema(StrategyDraftV1Schema, value, "StrategyDraftV1");
-  const issues: string[] = [];
-  collectIssue(issues, () =>
-    validateBoundedText(
-      draft.strategy_report,
-      "StrategyDraftV1 strategy report",
-      MAX_STRATEGY_PROSE_BYTES,
-      1
-    )
-  );
-  collectIssue(issues, () => validateCoreShape(coreFromDraft(draft)));
-  const safe = sanitizedIssues(issues);
-  if (safe.length > 0) throw new SkillSchemaValidationError("StrategyDraftV1", safe);
-  return draft;
-}
-
-export function validateStrategyDraft(
-  value: unknown,
-  input: { readonly request: unknown }
-): StrategyDraftV1 {
-  const request = validatePlanRequest(input.request);
-  let draft: StrategyDraftV1;
-  try {
-    draft = validateDraftShape(value);
-  } catch (error) {
-    const issues =
-      error instanceof SkillSchemaValidationError
-        ? error.issues
-        : [error instanceof Error ? error.message : "closed schema validation failed"];
-    throw new StrategyDraftValidationError("SCHEMA_INVALID", sanitizedIssues(issues));
-  }
-  const semantic = strategySemanticIssues(coreFromDraft(draft), request);
-  if (semantic.length > 0) throw new StrategyDraftValidationError("SEMANTIC_INVALID", semantic);
-  return draft;
-}
-
 function draftFailure(
-  failureClass: StrategyDraftFailureClassV1,
+  failureClass: StrategyDraftFailureClass,
   issues: string | readonly string[]
 ): StrategyDraftValidationError {
   return new StrategyDraftValidationError(
@@ -1073,7 +913,7 @@ function countLineStartMarker(value: string, marker: string): number {
 
 export function parsePersistedStrategyRoutingSummary(
   value: string
-): StrategyRoutingSummaryV1 | undefined {
+): StrategyRoutingSummary | undefined {
   if (
     Buffer.byteLength(value, "utf8") > MAX_STRATEGY_SUMMARY_LINE_BYTES ||
     !value.startsWith("SUMMARY:")
@@ -1088,111 +928,13 @@ export function parsePersistedStrategyRoutingSummary(
   }
   try {
     return validateSkillSchema(
-      StrategyRoutingSummaryV1Schema,
+      StrategyRoutingSummarySchema,
       parsed,
-      "StrategyDraftV1 routing summary"
+      "StrategyDraft routing summary"
     );
   } catch {
     return undefined;
   }
-}
-
-export function parseStrategyDraft(
-  bytes: Uint8Array,
-  input: { readonly request: unknown }
-): { readonly draft: StrategyDraftV1; readonly summary: StrategyRoutingSummaryV1 } {
-  const body = Buffer.from(bytes);
-  if (body.byteLength === 0 || body.byteLength > MAX_PERSISTED_STRATEGY_DRAFT_BYTES) {
-    throw draftFailure(
-      "FRAMING_INVALID",
-      `StrategyDraftV1 output must be 1..${MAX_PERSISTED_STRATEGY_DRAFT_BYTES} bytes`
-    );
-  }
-  const framingIssues: string[] = [];
-  if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) {
-    framingIssues.push("StrategyDraftV1 output forbids BOM");
-  }
-  if (body.includes(0)) framingIssues.push("StrategyDraftV1 output forbids NUL");
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
-  } catch {
-    throw draftFailure("FRAMING_INVALID", "StrategyDraftV1 output is not strict UTF-8");
-  }
-  if (text.includes("\ufeff")) framingIssues.push("StrategyDraftV1 output forbids BOM");
-  if (text.includes("\r")) framingIssues.push("StrategyDraftV1 output forbids CR");
-  if (text.includes("```")) framingIssues.push("StrategyDraftV1 output forbids code fences");
-  const framed = text.endsWith("\n") ? text.slice(0, -1) : text;
-  if (framed.endsWith("\n")) framingIssues.push("StrategyDraftV1 permits at most one trailing LF");
-  if (countLineStartMarker(framed, "STRATEGY_CORE:") !== 1) {
-    framingIssues.push("StrategyDraftV1 requires exactly one line-start STRATEGY_CORE marker");
-  }
-  if (countLineStartMarker(framed, "SUMMARY:") !== 1) {
-    framingIssues.push("StrategyDraftV1 requires exactly one line-start SUMMARY marker");
-  }
-  const lines = framed.split("\n");
-  const nonemptyIndexes = lines.flatMap((line, index) => (line.length === 0 ? [] : [index]));
-  const coreIndex = nonemptyIndexes.at(-2);
-  const summaryIndex = nonemptyIndexes.at(-1);
-  const coreLine = coreIndex === undefined ? "" : (lines[coreIndex] ?? "");
-  const summaryLine = summaryIndex === undefined ? "" : (lines[summaryIndex] ?? "");
-  if (!coreLine.startsWith("STRATEGY_CORE:") || !summaryLine.startsWith("SUMMARY:")) {
-    framingIssues.push("STRATEGY_CORE and SUMMARY must be the final two nonempty lines");
-  }
-  if (
-    Buffer.byteLength(coreLine, "utf8") > MAX_STRATEGY_CORE_LINE_BYTES ||
-    coreLine.slice("STRATEGY_CORE:".length).includes("\n")
-  ) {
-    framingIssues.push(`STRATEGY_CORE line must be at most ${MAX_STRATEGY_CORE_LINE_BYTES} bytes`);
-  }
-  if (Buffer.byteLength(summaryLine, "utf8") > MAX_STRATEGY_SUMMARY_LINE_BYTES) {
-    framingIssues.push(`SUMMARY line must be at most ${MAX_STRATEGY_SUMMARY_LINE_BYTES} bytes`);
-  }
-  const summary = parsePersistedStrategyRoutingSummary(summaryLine);
-  if (summary === undefined) framingIssues.push("StrategyDraftV1 SUMMARY is invalid");
-  let strategyReport = "";
-  if (coreIndex !== undefined) {
-    const prefixLines = lines.slice(0, coreIndex);
-    strategyReport = prefixLines.join("\n");
-  }
-  const reportBytes = Buffer.byteLength(strategyReport, "utf8");
-  if (
-    reportBytes < 1 ||
-    reportBytes > MAX_STRATEGY_PROSE_BYTES ||
-    strategyReport.trim().length === 0
-  ) {
-    framingIssues.push(
-      `strategy prose must be nonempty and at most ${MAX_STRATEGY_PROSE_BYTES} UTF-8 bytes`
-    );
-  }
-  if (framingIssues.length > 0 || summary === undefined) {
-    throw draftFailure("FRAMING_INVALID", framingIssues);
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(coreLine.slice("STRATEGY_CORE:".length));
-  } catch {
-    throw draftFailure("JSON_INVALID", "StrategyDraftV1 STRATEGY_CORE footer is not JSON");
-  }
-  let draft: StrategyDraftV1;
-  try {
-    const core = validateCoreShape(parsed);
-    draft = validateDraftShape({ strategy_report: strategyReport, ...core });
-  } catch (error) {
-    const issues =
-      error instanceof SkillSchemaValidationError
-        ? error.issues
-        : [error instanceof Error ? error.message : "closed schema validation failed"];
-    throw draftFailure("SCHEMA_INVALID", issues);
-  }
-  const semanticIssues = [
-    ...strategySemanticIssues(coreFromDraft(draft), validatePlanRequest(input.request)),
-    ...(draft.confidence === summary.confidence
-      ? []
-      : ["StrategyDraftV1 footer and SUMMARY confidence must match"]),
-  ];
-  if (semanticIssues.length > 0) throw draftFailure("SEMANTIC_INVALID", semanticIssues);
-  return { draft, summary };
 }
 
 function mappedValues<T>(indexes: readonly number[], values: readonly T[], label: string): T[] {
@@ -1203,12 +945,10 @@ function mappedValues<T>(indexes: readonly number[], values: readonly T[], label
   });
 }
 
-export function projectStrategyDraft(
-  value: unknown,
-  input: { readonly request: unknown }
-): StrategySemanticProjectionV1 {
-  const request = validatePlanRequest(input.request);
-  const draft = validateStrategyDraft(value, { request });
+function projectStrategyOutcomes(
+  draft: StrategyDraft,
+  request: PlanRequest
+): StrategySemanticProjection {
   const itemIds = planRequestItemIds(request);
   const outcomeEntries = draft.outcomes.map((outcome) => {
     const seed = {
@@ -1252,7 +992,7 @@ export function projectStrategyDraft(
     throw new Error("strategy dependency projection failed");
   }
   return validateSkillSchema(
-    StrategySemanticProjectionV1Schema,
+    StrategySemanticProjectionSchema,
     {
       schema_version: 1,
       disposition: draft.disposition,
@@ -1318,29 +1058,17 @@ export function strategySourceLineageSha256(value: unknown): string {
   return sha256(
     canonicalJson(
       validateSkillSchema(
-        StrategySourceLineagePreimageV1Schema,
+        StrategySourceLineagePreimageSchema,
         value,
-        "StrategyV1 source lineage preimage"
+        "Strategy source lineage preimage"
       )
     )
   );
 }
 
-function strategyIdSeed(input: {
-  readonly projection: StrategySemanticProjectionV1;
-  readonly requestSha256: string;
-  readonly strategyReport: string;
-}): unknown {
-  return {
-    semantic_product: input.projection,
-    request_sha256: input.requestSha256,
-    strategy_report_sha256: sha256(Buffer.from(input.strategyReport, "utf8")),
-  };
-}
-
-function semanticProjectionFromStrategy(strategy: StrategyV1): StrategySemanticProjectionV1 {
+function semanticProjectionFromStrategy(strategy: Strategy): StrategySemanticProjection {
   return validateSkillSchema(
-    StrategySemanticProjectionV1Schema,
+    StrategySemanticProjectionSchema,
     {
       schema_version: 1,
       disposition: strategy.disposition,
@@ -1352,11 +1080,11 @@ function semanticProjectionFromStrategy(strategy: StrategyV1): StrategySemanticP
       confidence: strategy.confidence,
       execution_started: strategy.execution_started,
     },
-    "StrategyV1 semantic projection"
+    "Strategy semantic projection"
   );
 }
 
-function coreFromStrategy(strategy: StrategyV1, request: PlanRequestV1): StrategyCoreV1 {
+function coreFromStrategy(strategy: Strategy, request: PlanRequest): StrategyOutcomeGraph {
   const itemIds = planRequestItemIds(request);
   const outcomeIndex = new Map(
     strategy.outcomes.map((outcome, index) => [outcome.outcome_id, index])
@@ -1372,7 +1100,6 @@ function coreFromStrategy(strategy: StrategyV1, request: PlanRequestV1): Strateg
       return index;
     });
   return {
-    schema_version: 1,
     disposition: strategy.disposition,
     applicability_reason: strategy.applicability_reason,
     outcomes: strategy.outcomes.map((outcome) => {
@@ -1381,14 +1108,13 @@ function coreFromStrategy(strategy: StrategyV1, request: PlanRequestV1): Strateg
         desired_outcome_ids: outcome.desired_outcome_ids,
         success_signal: outcome.success_signal,
       });
-      if (outcome.outcome_id !== expectedId)
-        throw new Error("StrategyV1 outcome stable ID drifted");
+      if (outcome.outcome_id !== expectedId) throw new Error("Strategy outcome stable ID drifted");
       return {
         statement: outcome.statement,
         desired_outcome_indexes: indexValues(
           outcome.desired_outcome_ids,
           itemIds.desired_outcome_ids,
-          "StrategyV1 desired outcomes"
+          "Strategy desired outcomes"
         ),
         success_signal: outcome.success_signal,
       };
@@ -1397,44 +1123,44 @@ function coreFromStrategy(strategy: StrategyV1, request: PlanRequestV1): Strateg
       const from = outcomeIndex.get(dependency.from_outcome_id);
       const to = outcomeIndex.get(dependency.to_outcome_id);
       if (from === undefined || to === undefined)
-        throw new Error("StrategyV1 dependency endpoint is unknown");
+        throw new Error("Strategy dependency endpoint is unknown");
       return { from_outcome_index: from, to_outcome_index: to, kind: dependency.kind };
     }),
     request_coverage: {
       current_state_fact_indexes: indexValues(
         strategy.request_coverage.current_state_fact_ids,
         itemIds.current_state_fact_ids,
-        "StrategyV1 current-state coverage"
+        "Strategy current-state coverage"
       ),
       input_artifact_slots: indexValues(
         strategy.request_coverage.input_artifact_ids,
         request.input_artifact_ids,
-        "StrategyV1 input coverage"
+        "Strategy input coverage"
       ),
       hard_constraint_indexes: indexValues(
         strategy.request_coverage.hard_constraint_ids,
         itemIds.hard_constraint_ids,
-        "StrategyV1 hard-constraint coverage"
+        "Strategy hard-constraint coverage"
       ),
       non_goal_indexes: indexValues(
         strategy.request_coverage.non_goal_ids,
         itemIds.non_goal_ids,
-        "StrategyV1 non-goal coverage"
+        "Strategy non-goal coverage"
       ),
       uncertainty_indexes: indexValues(
         strategy.request_coverage.uncertainty_ids,
         itemIds.uncertainty_ids,
-        "StrategyV1 uncertainty coverage"
+        "Strategy uncertainty coverage"
       ),
       prior_decision_indexes: indexValues(
         strategy.request_coverage.prior_decision_ids,
         itemIds.prior_decision_ids,
-        "StrategyV1 prior-decision coverage"
+        "Strategy prior-decision coverage"
       ),
       blocked_desired_outcome_indexes: indexValues(
         strategy.request_coverage.blocked_desired_outcome_ids,
         itemIds.desired_outcome_ids,
-        "StrategyV1 blocked desired outcomes"
+        "Strategy blocked desired outcomes"
       ),
     },
     blockers: strategy.blockers,
@@ -1448,19 +1174,18 @@ function assertSorted(values: readonly string[], label: string): void {
   }
 }
 
-export function validateStrategy(value: unknown): StrategyV1 {
-  const strategy = validateSkillSchema(StrategyV1Schema, value, "StrategyV1");
+function validateStrategyLineageAndGraph(strategy: Strategy): void {
   const request = validatePlanRequest(strategy.request);
   validateBoundedText(
     strategy.strategy_report,
-    "StrategyV1 strategy report",
+    "Strategy strategy report",
     MAX_STRATEGY_PROSE_BYTES,
     1
   );
   if (strategy.request_sha256 !== planRequestSha256(request)) {
-    throw new Error("StrategyV1 request digest drifted");
+    throw new Error("Strategy request digest drifted");
   }
-  const lineagePreimage: StrategySourceLineagePreimageV1 = {
+  const lineagePreimage: StrategySourceLineagePreimage = {
     request_artifact_id: strategy.source_lineage.request_artifact_id,
     draft_artifact_id: strategy.source_lineage.draft_artifact_id,
     draft_sha256: strategy.source_lineage.draft_sha256,
@@ -1472,24 +1197,24 @@ export function validateStrategy(value: unknown): StrategyV1 {
       lineagePreimage.draft_artifact_id,
       ...lineagePreimage.input_artifact_ids,
     ],
-    "StrategyV1 lineage artifact IDs"
+    "Strategy lineage artifact IDs"
   );
-  assertSorted(lineagePreimage.input_artifact_ids, "StrategyV1 lineage input artifact IDs");
+  assertSorted(lineagePreimage.input_artifact_ids, "Strategy lineage input artifact IDs");
   if (
     canonicalJson(lineagePreimage.input_artifact_ids) !== canonicalJson(request.input_artifact_ids)
   ) {
-    throw new Error("StrategyV1 lineage inputs drifted from the request");
+    throw new Error("Strategy lineage inputs drifted from the request");
   }
   if (strategy.source_lineage.lineage_sha256 !== strategySourceLineageSha256(lineagePreimage)) {
-    throw new Error("StrategyV1 lineage digest drifted");
+    throw new Error("Strategy lineage digest drifted");
   }
   assertSorted(
     strategy.outcomes.map((outcome) => outcome.outcome_id),
-    "StrategyV1 outcomes"
+    "Strategy outcomes"
   );
-  assertSorted(strategy.blockers, "StrategyV1 blockers");
+  assertSorted(strategy.blockers, "Strategy blockers");
   for (const outcome of strategy.outcomes) {
-    assertSorted(outcome.desired_outcome_ids, "StrategyV1 outcome desired IDs");
+    assertSorted(outcome.desired_outcome_ids, "Strategy outcome desired IDs");
   }
   for (const [values, label] of [
     [strategy.request_coverage.current_state_fact_ids, "current-state coverage"],
@@ -1500,148 +1225,25 @@ export function validateStrategy(value: unknown): StrategyV1 {
     [strategy.request_coverage.prior_decision_ids, "prior-decision coverage"],
     [strategy.request_coverage.blocked_desired_outcome_ids, "blocked desired outcomes"],
   ] as const) {
-    assertSorted(values, `StrategyV1 ${label}`);
+    assertSorted(values, `Strategy ${label}`);
   }
   const sortedDependencies = [...strategy.dependencies].sort((left, right) =>
     canonicalJson(left).localeCompare(canonicalJson(right))
   );
   if (canonicalJson(sortedDependencies) !== canonicalJson(strategy.dependencies)) {
-    throw new Error("StrategyV1 dependencies are not in canonical order");
+    throw new Error("Strategy dependencies are not in canonical order");
   }
-  validateStrategyCore(coreFromStrategy(strategy, request), { request });
-  const projection = semanticProjectionFromStrategy(strategy);
-  const expectedStrategyId = stablePlanId(
-    "strategy",
-    strategyIdSeed({
-      projection,
-      requestSha256: strategy.request_sha256,
-      strategyReport: strategy.strategy_report,
-    })
-  );
-  if (strategy.strategy_id !== expectedStrategyId)
-    throw new Error("StrategyV1 strategy_id drifted");
-  return strategy;
+  const graph = coreFromStrategy(strategy, request);
+  validateGraphShape(graph);
+  const issues = strategySemanticIssues(graph, request);
+  if (issues.length) throw new StrategyDraftValidationError("SEMANTIC_INVALID", issues);
 }
-
-export function sealStrategy(input: {
-  readonly request: unknown;
-  readonly draft: unknown;
-  readonly draftBytes: Uint8Array;
-  readonly requestSha256: string;
-  readonly sourceRequestArtifactId: string;
-  readonly sourceDraftArtifactId: string;
-  readonly exactInputArtifactIds: readonly string[];
-}): StrategyV1 {
-  const request = validatePlanRequest(input.request);
-  const requestSha256 = planRequestSha256(request);
-  if (input.requestSha256 !== requestSha256) throw new Error("StrategyV1 request binding is stale");
-  const inputArtifactIds = sortedStrings(input.exactInputArtifactIds);
-  if (canonicalJson(inputArtifactIds) !== canonicalJson(request.input_artifact_ids)) {
-    throw new Error("StrategyV1 exact inputs drifted from the request");
-  }
-  const parsed = parseStrategyDraft(input.draftBytes, { request });
-  const draft = validateStrategyDraft(input.draft, { request });
-  if (canonicalJson(parsed.draft) !== canonicalJson(draft)) {
-    throw new Error("StrategyV1 source draft bytes and parsed draft disagree");
-  }
-  const projection = projectStrategyDraft(draft, { request });
-  const sourceLineage: StrategySourceLineagePreimageV1 = validateSkillSchema(
-    StrategySourceLineagePreimageV1Schema,
-    {
-      request_artifact_id: input.sourceRequestArtifactId,
-      draft_artifact_id: input.sourceDraftArtifactId,
-      draft_sha256: sha256(Buffer.from(input.draftBytes)),
-      input_artifact_ids: inputArtifactIds,
-    },
-    "StrategyV1 source lineage"
-  );
-  return validateStrategy({
-    schema_version: 1,
-    strategy_id: stablePlanId(
-      "strategy",
-      strategyIdSeed({
-        projection,
-        requestSha256,
-        strategyReport: draft.strategy_report,
-      })
-    ),
-    strategy_report: draft.strategy_report,
-    disposition: projection.disposition,
-    applicability_reason: projection.applicability_reason,
-    outcomes: projection.outcomes,
-    dependencies: projection.dependencies,
-    request_coverage: projection.request_coverage,
-    blockers: projection.blockers,
-    confidence: projection.confidence,
-    request,
-    request_sha256: requestSha256,
-    source_lineage: {
-      ...sourceLineage,
-      lineage_sha256: strategySourceLineageSha256(sourceLineage),
-    },
-    execution_started: false,
-  });
-}
-
-export function assertStrategyLineage(input: {
-  readonly strategy: unknown;
-  readonly request: unknown;
-  readonly draft: unknown;
-  readonly draftBytes: Uint8Array;
-  readonly requestArtifactId: string;
-  readonly draftArtifactId: string;
-  readonly exactInputArtifactIds: readonly string[];
-}): StrategyV1 {
-  const request = validatePlanRequest(input.request);
-  const expected = sealStrategy({
-    request,
-    draft: input.draft,
-    draftBytes: input.draftBytes,
-    requestSha256: planRequestSha256(request),
-    sourceRequestArtifactId: input.requestArtifactId,
-    sourceDraftArtifactId: input.draftArtifactId,
-    exactInputArtifactIds: input.exactInputArtifactIds,
-  });
-  const strategy = validateStrategy(input.strategy);
-  if (canonicalJson(strategy) !== canonicalJson(expected)) {
-    throw new Error("StrategyV1 request, draft, or host-sealed lineage diverged");
-  }
-  return strategy;
-}
-
-export function validateCanonicalStrategyBytes(bytes: Uint8Array, ref?: ArtifactRef): StrategyV1 {
-  const body = Buffer.from(bytes);
-  if (
-    ref !== undefined &&
-    (ref.kind !== "strategy" ||
-      ref.content_schema?.schema_id !== "penny.strategy.v1" ||
-      ref.content_schema.schema_version !== 1 ||
-      ref.byte_length !== body.byteLength ||
-      ref.content_digest !== sha256(body) ||
-      ref.store_ref !== `artifact://sha256/${ref.content_digest}`)
-  ) {
-    throw new Error("StrategyV1 artifact ref is stale or has the wrong semantic identity");
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body.toString("utf8"));
-  } catch {
-    throw new Error("StrategyV1 artifact is not JSON");
-  }
-  const strategy = validateStrategy(parsed);
-  if (canonicalJson(strategy) !== body.toString("utf8")) {
-    throw new Error("StrategyV1 artifact bytes are not canonical JSON");
-  }
-  return strategy;
-}
-
-export const validateCanonicalStrategyV1Bytes = validateCanonicalStrategyBytes;
 
 export function specificationStrategySourceItems(
   value: unknown
-): readonly SpecificationStrategySourceItemV2[] {
+): readonly SpecificationStrategySourceItem[] {
   const specification = validateSpecification(value, { skipRevisionClosure: true });
-  const entries: SpecificationStrategySourceItemV2[] = [
+  const entries: SpecificationStrategySourceItem[] = [
     ...specification.requirements.map((entry) => ({
       source_item_id: entry.item_id,
       source_item_type: "requirement",
@@ -1684,12 +1286,12 @@ export function specificationStrategySourceItems(
   );
   assertUnique(
     entries.map((entry) => entry.source_item_id),
-    "SpecificationV1 strategy source item IDs"
+    "Specification strategy source item IDs"
   );
   return entries;
 }
 
-export const PlanSpecificationSourceIndexV1Schema = Type.Object(
+export const PlanSpecificationSourceIndexSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.plan-specification-source-index.v1"),
     schema_version: Type.Literal(1),
@@ -1710,7 +1312,7 @@ export const PlanSpecificationSourceIndexV1Schema = Type.Object(
             Type.Literal("standard"),
           ]),
           required: Type.Boolean(),
-          // JSON pointer into the exact canonical SpecificationV1, not a prose locator.
+          // JSON pointer into the exact canonical Specification, not a prose locator.
           source_locator: Type.String({
             pattern:
               "^/(requirements|constraints|non_goals|assumptions|risks|open_questions|standards_status)/[0-9]+$",
@@ -1724,15 +1326,15 @@ export const PlanSpecificationSourceIndexV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type PlanSpecificationSourceIndexV1 = Readonly<
-  Static<typeof PlanSpecificationSourceIndexV1Schema>
+export type PlanSpecificationSourceIndex = Readonly<
+  Static<typeof PlanSpecificationSourceIndexSchema>
 >;
 
 /** Complete deterministic namespace; full source semantics stay in the exact specification. */
 export function planSpecificationSourceIndex(
   specificationBytes: Uint8Array,
   specificationRef: ArtifactRef
-): PlanSpecificationSourceIndexV1 {
+): PlanSpecificationSourceIndex {
   const specification = validateCanonicalSpecificationBytes(specificationBytes, specificationRef);
   const locators = new Map<string, { source_locator: string; source_value_sha256: string }>();
   for (const collection of [
@@ -1757,7 +1359,7 @@ export function planSpecificationSourceIndex(
     return { index, ...entry, ...locator };
   });
   return validateSkillSchema(
-    PlanSpecificationSourceIndexV1Schema,
+    PlanSpecificationSourceIndexSchema,
     {
       schema_id: "penny.plan-specification-source-index.v1",
       schema_version: 1,
@@ -1765,7 +1367,7 @@ export function planSpecificationSourceIndex(
       specification_sha256: sha256(specificationBytes),
       entries,
     },
-    "PlanSpecificationSourceIndexV1"
+    "PlanSpecificationSourceIndex"
   );
 }
 
@@ -1774,82 +1376,62 @@ export function validatePlanSpecificationSourceIndex(
   value: unknown,
   specificationBytes: Uint8Array,
   specificationRef: ArtifactRef
-): PlanSpecificationSourceIndexV1 {
+): PlanSpecificationSourceIndex {
   const index = validateSkillSchema(
-    PlanSpecificationSourceIndexV1Schema,
+    PlanSpecificationSourceIndexSchema,
     value,
-    "PlanSpecificationSourceIndexV1"
+    "PlanSpecificationSourceIndex"
   );
   if (
     canonicalJson(index) !==
     canonicalJson(planSpecificationSourceIndex(specificationBytes, specificationRef))
   ) {
-    throw new Error("PlanSpecificationSourceIndexV1 differs from its exact specification source");
+    throw new Error("PlanSpecificationSourceIndex differs from its exact specification source");
   }
   return index;
 }
 
-function strategyCoreV1FromV2(core: StrategyCoreV2): StrategyCoreV1 {
-  return {
-    schema_version: 1,
-    disposition: core.disposition,
-    applicability_reason: core.applicability_reason,
-    outcomes: core.outcomes,
-    dependencies: core.dependencies,
-    request_coverage: core.request_coverage,
-    blockers: core.blockers,
-    confidence: core.confidence,
-  };
-}
-
-function strategyDraftV1FromV2(draft: StrategyDraftV2): StrategyDraftV1 {
-  return {
-    strategy_report: draft.strategy_report,
-    ...strategyCoreV1FromV2(draft),
-  };
-}
-
-function validateStrategyDraftV2Shape(value: unknown): StrategyDraftV2 {
-  const draft = validateSkillSchema(StrategyDraftV2Schema, value, "StrategyDraftV2");
+function validateStrategyDraftShape(value: unknown): StrategyDraft {
+  const draft = validateSkillSchema(StrategyDraftSchema, value, "StrategyDraft");
   validateBoundedText(
     draft.strategy_report,
-    "StrategyDraftV2 strategy report",
+    "StrategyDraft strategy report",
     MAX_STRATEGY_PROSE_BYTES,
     1
   );
-  validateDraftShape(strategyDraftV1FromV2(draft));
+  validateGraphShape(draft);
   for (const entry of draft.source_item_coverage) {
-    validateBoundedText(entry.rationale, "StrategyDraftV2 source coverage rationale", 2_048, 1);
+    validateBoundedText(entry.rationale, "StrategyDraft source coverage rationale", 2_048, 1);
   }
   for (const entry of draft.unsupported_strategy_elements) {
-    validateBoundedText(entry.statement, "StrategyDraftV2 unsupported statement", 2_048, 1);
-    validateBoundedText(entry.rationale, "StrategyDraftV2 unsupported rationale", 2_048, 1);
+    validateBoundedText(entry.statement, "StrategyDraft unsupported statement", 2_048, 1);
+    validateBoundedText(entry.rationale, "StrategyDraft unsupported rationale", 2_048, 1);
   }
-  assertCanonicalUnique(draft.source_item_coverage, "StrategyDraftV2 source item coverage");
+  assertCanonicalUnique(draft.source_item_coverage, "StrategyDraft source item coverage");
   assertCanonicalUnique(
     draft.unsupported_strategy_elements,
-    "StrategyDraftV2 unsupported strategy elements"
+    "StrategyDraft unsupported strategy elements"
   );
   return draft;
 }
 
-function strategyDraftV2SourceIssues(input: {
-  readonly draft: StrategyDraftV2;
-  readonly request: PlanRequestV1;
-  readonly specification?: SpecificationV1;
+function strategyDraftSourceIssues(input: {
+  readonly draft: StrategyDraft;
+  readonly request: PlanRequest;
+  readonly specification?: Specification;
   readonly specificationArtifactId?: string;
 }): readonly string[] {
   const { draft, request, specification, specificationArtifactId } = input;
   const issues: string[] = [];
   if (specification === undefined) {
     if (specificationArtifactId !== undefined) {
-      issues.push("specification artifact ID requires SpecificationV1 bytes");
+      issues.push("specification artifact ID requires Specification bytes");
     }
     if (draft.source_item_coverage.length !== 0) {
-      issues.push("standalone StrategyDraftV2 cannot fabricate source item coverage");
+      issues.push("standalone StrategyDraft cannot fabricate source item coverage");
     }
     if (draft.unsupported_strategy_elements.length !== 0) {
-      issues.push("standalone StrategyDraftV2 cannot fabricate unsupported source elements");
+      issues.push("standalone StrategyDraft cannot fabricate unsupported source elements");
     }
     return issues;
   }
@@ -1857,12 +1439,12 @@ function strategyDraftV2SourceIssues(input: {
     specificationArtifactId === undefined ||
     !request.input_artifact_ids.includes(specificationArtifactId)
   ) {
-    issues.push("specification-informed StrategyDraftV2 lacks the exact admitted source artifact");
+    issues.push("specification-informed StrategyDraft lacks the exact admitted source artifact");
     return issues;
   }
   const sourceItems = specificationStrategySourceItems(specification);
   if (!specification.planning_handoff.planning_ready && draft.disposition !== "blocked") {
-    issues.push("a clarification-required SpecificationV1 requires a blocked strategy");
+    issues.push("a clarification-required Specification requires a blocked strategy");
   }
   const coveredIndexes = draft.source_item_coverage.map((entry) => entry.source_item_index);
   indexesInRange(issues, coveredIndexes, sourceItems.length, "source item coverage");
@@ -1884,7 +1466,7 @@ function strategyDraftV2SourceIssues(input: {
       (entry.disposition === "blocked" || entry.disposition === "deferred") &&
       sourceItems[entry.source_item_index]?.required === true
     ) {
-      issues.push("ready StrategyDraftV2 cannot block or defer a required source item");
+      issues.push("ready StrategyDraft cannot block or defer a required source item");
     }
   }
   const coveredSet = new Set(coveredIndexes);
@@ -1926,19 +1508,20 @@ function strategyDraftV2SourceIssues(input: {
   return sanitizedIssues(issues);
 }
 
-export function validateStrategyDraftV2(
+export function validateStrategyDraft(
   value: unknown,
   input: {
     readonly request: unknown;
     readonly specification?: unknown;
     readonly specificationArtifactId?: string;
   }
-): StrategyDraftV2 {
+): StrategyDraft {
   const request = validatePlanRequest(input.request);
-  let draft: StrategyDraftV2;
+  let draft: StrategyDraft;
   try {
-    draft = validateStrategyDraftV2Shape(value);
-    validateStrategyDraft(strategyDraftV1FromV2(draft), { request });
+    draft = validateStrategyDraftShape(value);
+    const issues = strategySemanticIssues(draft, request);
+    if (issues.length) throw new StrategyDraftValidationError("SEMANTIC_INVALID", issues);
   } catch (error) {
     if (error instanceof StrategyDraftValidationError) throw error;
     const issues =
@@ -1951,7 +1534,7 @@ export function validateStrategyDraftV2(
     input.specification === undefined
       ? undefined
       : validateSpecification(input.specification, { skipRevisionClosure: true });
-  const sourceIssues = strategyDraftV2SourceIssues({
+  const sourceIssues = strategyDraftSourceIssues({
     draft,
     request,
     ...(specification === undefined ? {} : { specification }),
@@ -1965,41 +1548,41 @@ export function validateStrategyDraftV2(
   return draft;
 }
 
-export function parseStrategyDraftV2(
+export function parseStrategyDraft(
   bytes: Uint8Array,
   input: {
     readonly request: unknown;
     readonly specification?: unknown;
     readonly specificationArtifactId?: string;
   }
-): { readonly draft: StrategyDraftV2; readonly summary: StrategyRoutingSummaryV1 } {
+): { readonly draft: StrategyDraft; readonly summary: StrategyRoutingSummary } {
   const body = Buffer.from(bytes);
   if (body.byteLength === 0 || body.byteLength > MAX_PERSISTED_STRATEGY_DRAFT_BYTES) {
     throw draftFailure(
       "FRAMING_INVALID",
-      `StrategyDraftV2 output must be 1..${MAX_PERSISTED_STRATEGY_DRAFT_BYTES} bytes`
+      `StrategyDraft output must be 1..${MAX_PERSISTED_STRATEGY_DRAFT_BYTES} bytes`
     );
   }
   const framingIssues: string[] = [];
   if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf)
-    framingIssues.push("StrategyDraftV2 output forbids BOM");
-  if (body.includes(0)) framingIssues.push("StrategyDraftV2 output forbids NUL");
+    framingIssues.push("StrategyDraft output forbids BOM");
+  if (body.includes(0)) framingIssues.push("StrategyDraft output forbids NUL");
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
   } catch {
-    throw draftFailure("FRAMING_INVALID", "StrategyDraftV2 output is not strict UTF-8");
+    throw draftFailure("FRAMING_INVALID", "StrategyDraft output is not strict UTF-8");
   }
-  if (text.includes("\ufeff")) framingIssues.push("StrategyDraftV2 output forbids BOM");
-  if (text.includes("\r")) framingIssues.push("StrategyDraftV2 output forbids CR");
-  if (text.includes("```")) framingIssues.push("StrategyDraftV2 output forbids code fences");
+  if (text.includes("\ufeff")) framingIssues.push("StrategyDraft output forbids BOM");
+  if (text.includes("\r")) framingIssues.push("StrategyDraft output forbids CR");
+  if (text.includes("```")) framingIssues.push("StrategyDraft output forbids code fences");
   const framed = text.endsWith("\n") ? text.slice(0, -1) : text;
-  if (framed.endsWith("\n")) framingIssues.push("StrategyDraftV2 permits at most one trailing LF");
+  if (framed.endsWith("\n")) framingIssues.push("StrategyDraft permits at most one trailing LF");
   if (countLineStartMarker(framed, "STRATEGY_CORE:") !== 1) {
-    framingIssues.push("StrategyDraftV2 requires exactly one line-start STRATEGY_CORE marker");
+    framingIssues.push("StrategyDraft requires exactly one line-start STRATEGY_CORE marker");
   }
   if (countLineStartMarker(framed, "SUMMARY:") !== 1) {
-    framingIssues.push("StrategyDraftV2 requires exactly one line-start SUMMARY marker");
+    framingIssues.push("StrategyDraft requires exactly one line-start SUMMARY marker");
   }
   const lines = framed.split("\n");
   const nonemptyIndexes = lines.flatMap((line, index) => (line.length === 0 ? [] : [index]));
@@ -2017,7 +1600,7 @@ export function parseStrategyDraftV2(
     framingIssues.push(`SUMMARY line must be at most ${MAX_STRATEGY_SUMMARY_LINE_BYTES} bytes`);
   }
   const summary = parsePersistedStrategyRoutingSummary(summaryLine);
-  if (summary === undefined) framingIssues.push("StrategyDraftV2 SUMMARY is invalid");
+  if (summary === undefined) framingIssues.push("StrategyDraft SUMMARY is invalid");
   const strategyReport = coreIndex === undefined ? "" : lines.slice(0, coreIndex).join("\n");
   if (
     Buffer.byteLength(strategyReport, "utf8") < 1 ||
@@ -2032,36 +1615,35 @@ export function parseStrategyDraftV2(
   try {
     parsed = JSON.parse(coreLine.slice("STRATEGY_CORE:".length));
   } catch {
-    throw draftFailure("JSON_INVALID", "StrategyDraftV2 STRATEGY_CORE footer is not JSON");
+    throw draftFailure("JSON_INVALID", "StrategyDraft STRATEGY_CORE footer is not JSON");
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw draftFailure("SCHEMA_INVALID", "StrategyDraftV2 STRATEGY_CORE footer must be an object");
+    throw draftFailure("SCHEMA_INVALID", "StrategyDraft STRATEGY_CORE footer must be an object");
   }
-  const draft = validateStrategyDraftV2(
+  const draft = validateStrategyDraft(
     Object.assign({ strategy_report: strategyReport }, parsed),
     input
   );
   if (draft.confidence !== summary.confidence) {
     throw draftFailure(
       "SEMANTIC_INVALID",
-      "StrategyDraftV2 footer and SUMMARY confidence must match"
+      "StrategyDraft footer and SUMMARY confidence must match"
     );
   }
   return { draft, summary };
 }
 
-function strategyV2SemanticProjection(
-  draft: StrategyDraftV2,
-  request: PlanRequestV1,
-  specification: SpecificationV1 | undefined,
+function strategySemanticProjection(
+  draft: StrategyDraft,
+  request: PlanRequest,
+  specification: Specification | undefined,
   specificationArtifactId: string | undefined
 ): {
-  readonly base: StrategySemanticProjectionV1;
-  readonly source_item_coverage: readonly StrategySourceItemCoverageV2[];
-  readonly unsupported_strategy_elements: readonly UnsupportedStrategyElementV2[];
+  readonly base: StrategySemanticProjection;
+  readonly source_item_coverage: readonly StrategySourceItemCoverage[];
+  readonly unsupported_strategy_elements: readonly UnsupportedStrategyElement[];
 } {
-  const baseDraft = strategyDraftV1FromV2(draft);
-  const base = projectStrategyDraft(baseDraft, { request });
+  const base = projectStrategyOutcomes(draft, request);
   const requestIds = planRequestItemIds(request);
   const draftOutcomeIds = draft.outcomes.map((outcome) =>
     stablePlanId("strategy-outcome", {
@@ -2082,7 +1664,7 @@ function strategyV2SemanticProjection(
     .map((entry) => {
       const source = sourceItems[entry.source_item_index];
       if (source === undefined || specificationArtifactId === undefined) {
-        throw new Error("StrategyDraftV2 source item projection failed");
+        throw new Error("StrategyDraft source item projection failed");
       }
       return {
         source_artifact_id: specificationArtifactId,
@@ -2117,10 +1699,10 @@ function strategyV2SemanticProjection(
   return { base, source_item_coverage: coverage, unsupported_strategy_elements: unsupported };
 }
 
-function strategyV2IdSeed(input: {
-  readonly base: StrategySemanticProjectionV1;
-  readonly sourceItemCoverage: readonly StrategySourceItemCoverageV2[];
-  readonly unsupportedStrategyElements: readonly UnsupportedStrategyElementV2[];
+function strategyIdSeed(input: {
+  readonly base: StrategySemanticProjection;
+  readonly sourceItemCoverage: readonly StrategySourceItemCoverage[];
+  readonly unsupportedStrategyElements: readonly UnsupportedStrategyElement[];
   readonly requestSha256: string;
   readonly strategyReport: string;
 }): unknown {
@@ -2135,59 +1717,18 @@ function strategyV2IdSeed(input: {
   };
 }
 
-function v1CompatibilityProjection(strategy: StrategyV2): StrategyV1 {
-  const base = validateSkillSchema(
-    StrategySemanticProjectionV1Schema,
-    {
-      schema_version: 1,
-      disposition: strategy.disposition,
-      applicability_reason: strategy.applicability_reason,
-      outcomes: strategy.outcomes,
-      dependencies: strategy.dependencies,
-      request_coverage: strategy.request_coverage,
-      blockers: strategy.blockers,
-      confidence: strategy.confidence,
-      execution_started: strategy.execution_started,
-    },
-    "StrategyV2 V1-compatible projection"
-  );
-  return {
-    schema_version: 1,
-    strategy_id: stablePlanId(
-      "strategy",
-      strategyIdSeed({
-        projection: base,
-        requestSha256: strategy.request_sha256,
-        strategyReport: strategy.strategy_report,
-      })
-    ),
-    strategy_report: strategy.strategy_report,
-    disposition: strategy.disposition,
-    applicability_reason: strategy.applicability_reason,
-    outcomes: strategy.outcomes,
-    dependencies: strategy.dependencies,
-    request_coverage: strategy.request_coverage,
-    blockers: strategy.blockers,
-    confidence: strategy.confidence,
-    request: strategy.request,
-    request_sha256: strategy.request_sha256,
-    source_lineage: strategy.source_lineage,
-    execution_started: false,
-  };
-}
-
-function validateStrategyV2SourceCoverage(input: {
-  readonly strategy: StrategyV2;
-  readonly specification?: SpecificationV1;
+function validateStrategySourceCoverage(input: {
+  readonly strategy: Strategy;
+  readonly specification?: Specification;
   readonly specificationArtifactId?: string;
   readonly strictSourceValidation: boolean;
 }): void {
   const { strategy, specification, specificationArtifactId, strictSourceValidation } = input;
   const outcomeIds = new Set(strategy.outcomes.map((entry) => entry.outcome_id));
-  assertCanonicalUnique(strategy.source_item_coverage, "StrategyV2 source item coverage");
+  assertCanonicalUnique(strategy.source_item_coverage, "Strategy source item coverage");
   assertCanonicalUnique(
     strategy.unsupported_strategy_elements,
-    "StrategyV2 unsupported strategy elements"
+    "Strategy unsupported strategy elements"
   );
   const sortedCoverage = [...strategy.source_item_coverage].sort(
     (left, right) =>
@@ -2195,29 +1736,29 @@ function validateStrategyV2SourceCoverage(input: {
       left.source_item_id.localeCompare(right.source_item_id)
   );
   if (canonicalJson(sortedCoverage) !== canonicalJson(strategy.source_item_coverage)) {
-    throw new Error("StrategyV2 source item coverage is not in canonical order");
+    throw new Error("Strategy source item coverage is not in canonical order");
   }
   const sortedUnsupported = [...strategy.unsupported_strategy_elements].sort((left, right) =>
     canonicalJson(left).localeCompare(canonicalJson(right))
   );
   if (canonicalJson(sortedUnsupported) !== canonicalJson(strategy.unsupported_strategy_elements)) {
-    throw new Error("StrategyV2 unsupported strategy elements are not in canonical order");
+    throw new Error("Strategy unsupported strategy elements are not in canonical order");
   }
   for (const entry of strategy.source_item_coverage) {
-    assertSorted(entry.strategy_outcome_ids, "StrategyV2 coverage outcome IDs");
+    assertSorted(entry.strategy_outcome_ids, "Strategy coverage outcome IDs");
     if (entry.strategy_outcome_ids.some((id) => !outcomeIds.has(id))) {
-      throw new Error("StrategyV2 source coverage references an unknown outcome");
+      throw new Error("Strategy source coverage references an unknown outcome");
     }
     if (entry.disposition === "addressed" && entry.strategy_outcome_ids.length === 0) {
-      throw new Error("addressed StrategyV2 source coverage requires an outcome");
+      throw new Error("addressed Strategy source coverage requires an outcome");
     }
     if (entry.disposition !== "addressed" && entry.strategy_outcome_ids.length > 0) {
-      throw new Error("non-addressed StrategyV2 source coverage cannot claim outcomes");
+      throw new Error("non-addressed Strategy source coverage cannot claim outcomes");
     }
   }
   for (const entry of strategy.unsupported_strategy_elements) {
     if (entry.strategy_outcome_id !== null && !outcomeIds.has(entry.strategy_outcome_id)) {
-      throw new Error("StrategyV2 unsupported element references an unknown outcome");
+      throw new Error("Strategy unsupported element references an unknown outcome");
     }
   }
   if (!strictSourceValidation) return;
@@ -2226,7 +1767,7 @@ function validateStrategyV2SourceCoverage(input: {
       strategy.source_item_coverage.length !== 0 ||
       strategy.unsupported_strategy_elements.length !== 0
     ) {
-      throw new Error("standalone StrategyV2 cannot fabricate itemized source traceability");
+      throw new Error("standalone Strategy cannot fabricate itemized source traceability");
     }
     return;
   }
@@ -2234,24 +1775,24 @@ function validateStrategyV2SourceCoverage(input: {
     specificationArtifactId === undefined ||
     !strategy.request.input_artifact_ids.includes(specificationArtifactId)
   ) {
-    throw new Error("specification-informed StrategyV2 lacks the exact admitted specification");
+    throw new Error("specification-informed Strategy lacks the exact admitted specification");
   }
   const sourceItems = specificationStrategySourceItems(specification);
   if (!specification.planning_handoff.planning_ready && strategy.disposition !== "blocked") {
-    throw new Error("a clarification-required SpecificationV1 requires a blocked StrategyV2");
+    throw new Error("a clarification-required Specification requires a blocked Strategy");
   }
   const sourceById = new Map(sourceItems.map((entry) => [entry.source_item_id, entry]));
   const coveredIds = new Set<string>();
   for (const entry of strategy.source_item_coverage) {
     if (entry.source_artifact_id !== specificationArtifactId) {
-      throw new Error("StrategyV2 source coverage binds the wrong artifact");
+      throw new Error("Strategy source coverage binds the wrong artifact");
     }
     const source = sourceById.get(entry.source_item_id);
     if (source === undefined || source.source_item_type !== entry.source_item_type) {
-      throw new Error("StrategyV2 source coverage binds an unknown source item");
+      throw new Error("Strategy source coverage binds an unknown source item");
     }
     if (coveredIds.has(entry.source_item_id)) {
-      throw new Error("StrategyV2 source item is covered more than once");
+      throw new Error("Strategy source item is covered more than once");
     }
     coveredIds.add(entry.source_item_id);
     if (
@@ -2259,7 +1800,7 @@ function validateStrategyV2SourceCoverage(input: {
       source.required &&
       (entry.disposition === "blocked" || entry.disposition === "deferred")
     ) {
-      throw new Error("ready StrategyV2 blocks or defers a required source item");
+      throw new Error("ready Strategy blocks or defers a required source item");
     }
   }
   for (const source of sourceItems) {
@@ -2274,25 +1815,25 @@ function validateStrategyV2SourceCoverage(input: {
     ),
   ]);
   if (strategy.outcomes.some((entry) => !supportedOutcomeIds.has(entry.outcome_id))) {
-    throw new Error("StrategyV2 outcome lacks source coverage or derived-need rationale");
+    throw new Error("Strategy outcome lacks source coverage or derived-need rationale");
   }
 }
 
-export function validateStrategyV2(
+export function validateStrategy(
   value: unknown,
   options: {
     readonly specification?: unknown;
     readonly specificationArtifactId?: string;
     readonly strictSourceValidation?: boolean;
   } = {}
-): StrategyV2 {
-  const strategy = validateSkillSchema(StrategyV2Schema, value, "StrategyV2");
-  validateStrategy(v1CompatibilityProjection(strategy));
+): Strategy {
+  const strategy = validateSkillSchema(StrategySchema, value, "Strategy");
+  validateStrategyLineageAndGraph(strategy);
   const specification =
     options.specification === undefined
       ? undefined
       : validateSpecification(options.specification, { skipRevisionClosure: true });
-  validateStrategyV2SourceCoverage({
+  validateStrategySourceCoverage({
     strategy,
     ...(specification === undefined ? {} : { specification }),
     ...(options.specificationArtifactId === undefined
@@ -2300,10 +1841,10 @@ export function validateStrategyV2(
       : { specificationArtifactId: options.specificationArtifactId }),
     strictSourceValidation: options.strictSourceValidation === true,
   });
-  const base = semanticProjectionFromStrategy(v1CompatibilityProjection(strategy));
+  const base = semanticProjectionFromStrategy(strategy);
   const expectedId = stablePlanId(
     "strategy-v2",
-    strategyV2IdSeed({
+    strategyIdSeed({
       base,
       sourceItemCoverage: strategy.source_item_coverage,
       unsupportedStrategyElements: strategy.unsupported_strategy_elements,
@@ -2311,11 +1852,11 @@ export function validateStrategyV2(
       strategyReport: strategy.strategy_report,
     })
   );
-  if (strategy.strategy_id !== expectedId) throw new Error("StrategyV2 strategy_id drifted");
+  if (strategy.strategy_id !== expectedId) throw new Error("Strategy strategy_id drifted");
   return strategy;
 }
 
-export function sealStrategyV2(input: {
+export function sealStrategy(input: {
   readonly request: unknown;
   readonly draft: unknown;
   readonly draftBytes: Uint8Array;
@@ -2325,26 +1866,26 @@ export function sealStrategyV2(input: {
   readonly exactInputArtifactIds: readonly string[];
   readonly specification?: unknown;
   readonly specificationArtifactId?: string;
-}): StrategyV2 {
+}): Strategy {
   const request = validatePlanRequest(input.request);
   const requestSha256 = planRequestSha256(request);
-  if (input.requestSha256 !== requestSha256) throw new Error("StrategyV2 request binding is stale");
+  if (input.requestSha256 !== requestSha256) throw new Error("Strategy request binding is stale");
   const inputArtifactIds = sortedStrings(input.exactInputArtifactIds);
   if (canonicalJson(inputArtifactIds) !== canonicalJson(request.input_artifact_ids)) {
-    throw new Error("StrategyV2 exact inputs drifted from request");
+    throw new Error("Strategy exact inputs drifted from request");
   }
   const specification =
     input.specification === undefined
       ? undefined
       : validateSpecification(input.specification, { skipRevisionClosure: true });
-  const parsed = parseStrategyDraftV2(input.draftBytes, {
+  const parsed = parseStrategyDraft(input.draftBytes, {
     request,
     ...(specification === undefined ? {} : { specification }),
     ...(input.specificationArtifactId === undefined
       ? {}
       : { specificationArtifactId: input.specificationArtifactId }),
   });
-  const draft = validateStrategyDraftV2(input.draft, {
+  const draft = validateStrategyDraft(input.draft, {
     request,
     ...(specification === undefined ? {} : { specification }),
     ...(input.specificationArtifactId === undefined
@@ -2352,29 +1893,29 @@ export function sealStrategyV2(input: {
       : { specificationArtifactId: input.specificationArtifactId }),
   });
   if (canonicalJson(parsed.draft) !== canonicalJson(draft)) {
-    throw new Error("StrategyV2 source draft bytes and parsed draft disagree");
+    throw new Error("Strategy source draft bytes and parsed draft disagree");
   }
-  const projection = strategyV2SemanticProjection(
+  const projection = strategySemanticProjection(
     draft,
     request,
     specification,
     input.specificationArtifactId
   );
-  const sourceLineage: StrategySourceLineagePreimageV1 = validateSkillSchema(
-    StrategySourceLineagePreimageV1Schema,
+  const sourceLineage: StrategySourceLineagePreimage = validateSkillSchema(
+    StrategySourceLineagePreimageSchema,
     {
       request_artifact_id: input.sourceRequestArtifactId,
       draft_artifact_id: input.sourceDraftArtifactId,
       draft_sha256: sha256(Buffer.from(input.draftBytes)),
       input_artifact_ids: inputArtifactIds,
     },
-    "StrategyV2 source lineage"
+    "Strategy source lineage"
   );
   const strategy = {
     schema_version: 2 as const,
     strategy_id: stablePlanId(
       "strategy-v2",
-      strategyV2IdSeed({
+      strategyIdSeed({
         base: projection.base,
         sourceItemCoverage: projection.source_item_coverage,
         unsupportedStrategyElements: projection.unsupported_strategy_elements,
@@ -2400,7 +1941,7 @@ export function sealStrategyV2(input: {
     },
     execution_started: false as const,
   };
-  return validateStrategyV2(strategy, {
+  return validateStrategy(strategy, {
     ...(specification === undefined ? {} : { specification }),
     ...(input.specificationArtifactId === undefined
       ? {}
@@ -2409,7 +1950,7 @@ export function sealStrategyV2(input: {
   });
 }
 
-export function assertStrategyV2Lineage(input: {
+export function assertStrategyLineage(input: {
   readonly strategy: unknown;
   readonly request: unknown;
   readonly draft: unknown;
@@ -2419,9 +1960,9 @@ export function assertStrategyV2Lineage(input: {
   readonly exactInputArtifactIds: readonly string[];
   readonly specification?: unknown;
   readonly specificationArtifactId?: string;
-}): StrategyV2 {
+}): Strategy {
   const request = validatePlanRequest(input.request);
-  const expected = sealStrategyV2({
+  const expected = sealStrategy({
     request,
     draft: input.draft,
     draftBytes: input.draftBytes,
@@ -2434,7 +1975,7 @@ export function assertStrategyV2Lineage(input: {
       ? {}
       : { specificationArtifactId: input.specificationArtifactId }),
   });
-  const strategy = validateStrategyV2(input.strategy, {
+  const strategy = validateStrategy(input.strategy, {
     ...(input.specification === undefined ? {} : { specification: input.specification }),
     ...(input.specificationArtifactId === undefined
       ? {}
@@ -2442,12 +1983,12 @@ export function assertStrategyV2Lineage(input: {
     strictSourceValidation: true,
   });
   if (canonicalJson(strategy) !== canonicalJson(expected)) {
-    throw new Error("StrategyV2 request, draft, or host-sealed lineage diverged");
+    throw new Error("Strategy request, draft, or host-sealed lineage diverged");
   }
   return strategy;
 }
 
-export function validateCanonicalStrategyV2Bytes(
+export function validateCanonicalStrategyBytes(
   bytes: Uint8Array,
   ref?: ArtifactRef,
   options: {
@@ -2455,35 +1996,35 @@ export function validateCanonicalStrategyV2Bytes(
     readonly specificationArtifactId?: string;
     readonly strictSourceValidation?: boolean;
   } = {}
-): StrategyV2 {
+): Strategy {
   const body = Buffer.from(bytes);
   if (
     ref !== undefined &&
     (ref.kind !== "strategy" ||
-      ref.content_schema?.schema_id !== "penny.strategy.v2" ||
-      ref.content_schema.schema_version !== 2 ||
+      ref.content_schema?.schema_id !== PRODUCT_IDENTITY.strategy.schema_id ||
+      ref.content_schema.schema_version !== PRODUCT_IDENTITY.strategy.schema_version ||
       ref.byte_length !== body.byteLength ||
       ref.content_digest !== sha256(body) ||
       ref.store_ref !== `artifact://sha256/${ref.content_digest}`)
   ) {
-    throw new Error("StrategyV2 artifact ref is stale or has the wrong semantic identity");
+    throw new Error("Strategy artifact ref is stale or has the wrong semantic identity");
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(body.toString("utf8"));
   } catch {
-    throw new Error("StrategyV2 artifact is not JSON");
+    throw new Error("Strategy artifact is not JSON");
   }
-  const strategy = validateStrategyV2(parsed, options);
-  if (canonicalJson(strategy) !== body.toString("utf8")) {
-    throw new Error("StrategyV2 artifact bytes are not canonical JSON");
+  const strategy = validateStrategy(parsed, options);
+  if (!body.equals(Buffer.from(canonicalJson(strategy), "utf8"))) {
+    throw new Error("Strategy artifact bytes are not canonical JSON");
   }
   return strategy;
 }
 
-export function strategyDraftV2PromptContract(): string {
+export function strategyDraftPromptContract(): string {
   return canonicalJson({
-    schema: StrategyCoreV2Schema,
+    schema: StrategyCoreSchema,
     transport: {
       encoding: "strict UTF-8",
       maximum_output_bytes: MAX_PERSISTED_STRATEGY_DRAFT_BYTES,
@@ -2497,38 +2038,26 @@ export function strategyDraftV2PromptContract(): string {
     desired_outcome_indexing:
       "partition request desired-outcome indexes exactly once across outcomes[].desired_outcome_indexes and request_coverage.blocked_desired_outcome_indexes; ready uses each index exactly once across outcomes with an empty blocked list; blocked uses each index exactly once in either one outcome or the blocked list",
     source_item_indexing:
-      "when SpecificationV1 is supplied, fully read the exact PlanSpecificationSourceIndexV1 artifact in input_artifacts slot plan-specification-source-index; its entries are the only indexed source-item namespace: requirements, constraints, non_goals, assumptions, risks, open_questions, and standards_status ordered by source_item_id then source_item_type; objectives and acceptance_criteria are authoritative semantics but are not source_item_coverage entries; standalone coverage is empty",
+      "when Specification is supplied, fully read the exact PlanSpecificationSourceIndex artifact in input_artifacts slot plan-specification-source-index; its entries are the only indexed source-item namespace: requirements, constraints, non_goals, assumptions, risks, open_questions, and standards_status ordered by source_item_id then source_item_type; objectives and acceptance_criteria are authoritative semantics but are not source_item_coverage entries; standalone coverage is empty",
     traceability:
       "every required source item has exactly one disposition; addressed maps to outcomes; every outcome has exactly one basis: source coverage or one derived-need rationale, never both; each outcome index appears at most once in unsupported_strategy_elements",
     ids: "model emits indexes only; host assigns every stable ID",
     execution: "forbidden; host product always sets execution_started:false",
-    summary: { schema: StrategyRoutingSummaryV1Schema, confidence_must_equal_core: true },
+    summary: { schema: StrategyRoutingSummarySchema, confidence_must_equal_core: true },
   });
 }
 
-export function validateStrategySealFeedback(value: unknown): StrategySealFeedbackV1 {
-  const feedback = validateSkillSchema(
-    StrategySealFeedbackV1Schema,
-    value,
-    "StrategySealFeedbackV1"
-  );
-  for (const issue of feedback.issues) {
-    validateBoundedText(issue, "StrategySealFeedbackV1 issue", 512, 1);
-  }
-  return feedback;
-}
-
 export function strategyProductIntegrityId(
-  value: Omit<StrategyProductIntegrityV1, "integrity_id">
+  value: Omit<StrategyProductIntegrity, "integrity_id">
 ): string {
   return sha256(canonicalJson(value));
 }
 
-export function validateStrategyProductIntegrity(value: unknown): StrategyProductIntegrityV1 {
+export function validateStrategyProductIntegrity(value: unknown): StrategyProductIntegrity {
   const integrity = validateSkillSchema(
-    StrategyProductIntegrityV1Schema,
+    StrategyProductIntegritySchema,
     value,
-    "StrategyProductIntegrityV1"
+    "StrategyProductIntegrity"
   );
   const expectedChecks = [
     "canonical_strategy",
@@ -2539,7 +2068,7 @@ export function validateStrategyProductIntegrity(value: unknown): StrategyProduc
     "no_execution",
   ];
   if (canonicalJson(integrity.checks) !== canonicalJson(expectedChecks)) {
-    throw new Error("StrategyProductIntegrityV1 checks are incomplete or reordered");
+    throw new Error("StrategyProductIntegrity checks are incomplete or reordered");
   }
   const refs = [
     integrity.request_ref,
@@ -2559,7 +2088,7 @@ export function validateStrategyProductIntegrity(value: unknown): StrategyProduc
   ];
   assertUnique(
     refs.map((ref) => ref.artifact_id),
-    "StrategyProductIntegrityV1 artifact refs"
+    "StrategyProductIntegrity artifact refs"
   );
   if (
     integrity.request_ref.kind !== "plan-request" ||
@@ -2573,26 +2102,26 @@ export function validateStrategyProductIntegrity(value: unknown): StrategyProduc
     integrity.validity_receipt_ref.kind !== "review-receipt" ||
     integrity.quality_receipt_ref.kind !== "review-receipt"
   ) {
-    throw new Error("StrategyProductIntegrityV1 artifact roles disagree");
+    throw new Error("StrategyProductIntegrity artifact roles disagree");
   }
   const { integrity_id: integrityId, ...body } = integrity;
   if (integrityId !== strategyProductIntegrityId(body)) {
-    throw new Error("StrategyProductIntegrityV1 integrity_id is invalid");
+    throw new Error("StrategyProductIntegrity integrity_id is invalid");
   }
   return integrity;
 }
 
 export function strategyProductEnvelopeId(
-  value: Omit<StrategyProductEnvelopeV1, "envelope_id">
+  value: Omit<StrategyProductEnvelope, "envelope_id">
 ): string {
   return sha256(canonicalJson(value));
 }
 
-export function validateStrategyProductEnvelope(value: unknown): StrategyProductEnvelopeV1 {
+export function validateStrategyProductEnvelope(value: unknown): StrategyProductEnvelope {
   const envelope = validateSkillSchema(
-    StrategyProductEnvelopeV1Schema,
+    StrategyProductEnvelopeSchema,
     value,
-    "StrategyProductEnvelopeV1"
+    "StrategyProductEnvelope"
   );
   const refs = [
     envelope.request_ref,
@@ -2613,7 +2142,7 @@ export function validateStrategyProductEnvelope(value: unknown): StrategyProduct
   ];
   assertUnique(
     refs.map((ref) => ref.artifact_id),
-    "StrategyProductEnvelopeV1 artifact refs"
+    "StrategyProductEnvelope artifact refs"
   );
   if (
     envelope.request_ref.kind !== "plan-request" ||
@@ -2628,43 +2157,11 @@ export function validateStrategyProductEnvelope(value: unknown): StrategyProduct
     envelope.quality_receipt_ref.kind !== "review-receipt" ||
     envelope.integrity_ref.kind !== "strategy-product-integrity"
   ) {
-    throw new Error("StrategyProductEnvelopeV1 artifact roles disagree");
+    throw new Error("StrategyProductEnvelope artifact roles disagree");
   }
   const { envelope_id: envelopeId, ...body } = envelope;
   if (envelopeId !== strategyProductEnvelopeId(body)) {
-    throw new Error("StrategyProductEnvelopeV1 envelope_id is invalid");
+    throw new Error("StrategyProductEnvelope envelope_id is invalid");
   }
   return envelope;
-}
-
-export function strategyDraftPromptContract(): string {
-  return canonicalJson({
-    schema: StrategyCoreV1Schema,
-    transport: {
-      encoding: "strict UTF-8",
-      maximum_output_bytes: MAX_PERSISTED_STRATEGY_DRAFT_BYTES,
-      strategy_prose_bytes: { minimum: 1, maximum: MAX_STRATEGY_PROSE_BYTES },
-      strategy_core_line_maximum_bytes: MAX_STRATEGY_CORE_LINE_BYTES,
-      summary_line_maximum_bytes: MAX_STRATEGY_SUMMARY_LINE_BYTES,
-      framing:
-        "bounded strategy prose, STRATEGY_CORE:<single-line JSON>, then final SUMMARY; footer and summary are the final two nonempty lines",
-      forbidden: ["BOM", "NUL", "CR", "code fences", "duplicate markers", "trailing content"],
-      json_key_order_significant: false,
-      insignificant_json_whitespace_significant: false,
-    },
-    prose_coverage: [
-      "goal and current state",
-      "outcomes",
-      "meaningful dependencies",
-      "assumptions with risks",
-      "information gaps",
-      "constraints and non-goals",
-      "contingencies",
-      "trade-offs",
-      "disposition",
-    ],
-    ids: "model emits indexes only; host assigns every stable ID",
-    execution: "forbidden; host product always sets execution_started:false",
-    summary: { schema: StrategyRoutingSummaryV1Schema, confidence_must_equal_core: true },
-  });
 }

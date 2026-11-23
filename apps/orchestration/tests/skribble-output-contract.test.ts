@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { buildCatalogPrompt } from "../dist/catalog-prompt.js";
 import { validateContract } from "../dist/contracts.js";
 import { PRODUCE_PLAYBOOK_REGISTRATION } from "../dist/playbooks/produce.js";
-import { parsePersistedProducedArtifactDraftV2 } from "../dist/skill-contracts/produce.js";
+import { parsePersistedProducedArtifactDraft } from "../dist/skill-contracts/produce.js";
 import { parsePersistedRoutingSummary } from "../dist/worker.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -80,7 +80,7 @@ describe("Skribble direct versus registered output contracts", () => {
         known_uncertainties: [],
       },
     };
-    const result = parsePersistedProducedArtifactDraftV2(Buffer.from(output), input);
+    const result = parsePersistedProducedArtifactDraft(Buffer.from(output), input);
     expect(result.draft.content).toBe("Hello.");
     expect(result.summary).toEqual({ confidence: "PROBABLE", complete: true });
     if (PRODUCE_PLAYBOOK_REGISTRATION.worker.kind !== "catalog-agent") {
@@ -100,7 +100,7 @@ describe("Skribble direct versus registered output contracts", () => {
       `Validation Results: not run\n${output}`,
       output.replace('"complete":true}', '"complete":true,"files_created":[],"issues":[]}'),
     ]) {
-      expect(() => parsePersistedProducedArtifactDraftV2(Buffer.from(invalid), input)).toThrow();
+      expect(() => parsePersistedProducedArtifactDraft(Buffer.from(invalid), input)).toThrow();
     }
   });
 });

@@ -5,54 +5,51 @@ import { canonicalJson, sha256 } from "./checkpointer.js";
 import type { ArtifactRef, OutputArtifactMetadata } from "./contracts.js";
 import {
   CONTEXT_CONSUMER_STATES,
-  type ContextSourceRef,
-  type ContextSourceRefV1,
-  type ContextSourceRefV2,
-  type ResearchContextBindingRequestV1,
-  type ResearchRequestV1,
-  type ResolvedApprovedKbResultV2,
-  type ResolvedContextMetadataV2,
-  type ResolvedContextV2,
-  type ResolvedVersionedDocumentV2,
+  type AdmittedContextSourceRef,
+  type ResearchContextBindingRequest,
+  type ResearchRequest,
+  type ResolvedApprovedKbResult,
+  type ResolvedContextMetadata,
+  type ResolvedContext,
+  type ResolvedVersionedDocument,
+  type StoredContextSourceRef,
   assertContextOverlayBudget,
   assertResolvedContextContent,
+  decodeStoredContextSourceRef,
   researchRequestSha256,
-  validateContextSourceRef,
-  validateContextSourceRefV2,
-  validateContextSourceUseV2,
+  validateAdmittedContextSourceRef,
+  validateContextSourceUse,
   validateResearchRequest,
-  validateResolvedContextV2,
-  validateVersionedContextSourceRef,
+  validateResolvedContext,
 } from "./skill-contracts/research.js";
-import { SkillSchemaValidationError, assertOpaqueId } from "./skill-contracts/common.js";
+import { SkillSchemaValidationError } from "./skill-contracts/common.js";
 
 export type {
-  ResolvedApprovedKbResultV2,
-  ResolvedVersionedDocumentV2,
+  ResolvedApprovedKbResult,
+  ResolvedVersionedDocument,
 } from "./skill-contracts/research.js";
 
-export type ResearchContextMediaType = "text/plain" | "text/markdown" | "application/json";
-export type ResearchContextClockV2 = () => number;
+export type ResearchContextClock = () => number;
 
 const MAX_RESEARCH_CONTEXT_ADMISSION_RESOLUTIONS = 9;
 const MAX_RESEARCH_CONTEXT_RESOLUTION_BYTES = 32_768;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
-export interface ResearchContextProgressV2 {
+export interface ResearchContextProgress {
   readonly activity_class: "provider_activity" | "source_resolved";
   readonly observed_units: number;
 }
 
 /** Host-owned renewable inactivity boundary passed to every use-time resolver. */
-export interface ResearchContextUseBoundaryV2 {
+export interface ResearchContextUseBoundary {
   readonly signal: AbortSignal;
   readonly inactivity_interval_ms: number;
   /** Content-free trusted progress projection; listener failures remain observational. */
-  readonly on_progress?: (progress: ResearchContextProgressV2) => void;
+  readonly on_progress?: (progress: ResearchContextProgress) => void;
 }
 
 /** Cooperative controls delivered to one trusted in-process provider adapter. */
-export interface ResearchContextResolverControlV2 {
+export interface ResearchContextResolverControl {
   readonly purpose: "use_time";
   readonly signal: AbortSignal;
   readonly inactivity_interval_ms: number;
@@ -78,71 +75,22 @@ export class ResearchContextResolutionCancelledError extends Error {
   }
 }
 
-type ContextRole = ContextSourceRefV1["role"];
-type ContextFreshness = ContextSourceRefV1["freshness"];
-type ContextConflict = ContextSourceRefV1["conflict"];
-type ContextDisposition = ContextSourceRefV1["verification_disposition"];
-type ContextProviderEvidence = ContextSourceRefV1["provider"];
-type ContextUpstreamLocator = ContextSourceRefV1["upstream_locators"][number];
-
-export interface VersionedDocumentResolutionRequestV1 {
+export interface VersionedDocumentResolutionRequest {
+  readonly resolver_contract_version: 2;
   readonly source_id: string;
   readonly document_id: string;
   readonly revision_id: string;
   readonly expected_sha256: string;
-  readonly slot: ResearchContextBindingRequestV1["slot"];
+  readonly slot: ResearchContextBindingRequest["slot"];
 }
 
-export interface ApprovedKbResultResolutionRequestV1 {
+export interface ApprovedKbResultResolutionRequest {
+  readonly resolver_contract_version: 2;
   readonly source_id: string;
   readonly kb_profile_id: string;
   readonly result_id: string;
   readonly expected_sha256: string;
-  readonly slot: ResearchContextBindingRequestV1["slot"];
-}
-
-export interface VersionedDocumentResolutionRequestV2 extends VersionedDocumentResolutionRequestV1 {
-  readonly resolver_contract_version: 2;
-}
-
-export interface ApprovedKbResultResolutionRequestV2 extends ApprovedKbResultResolutionRequestV1 {
-  readonly resolver_contract_version: 2;
-}
-
-export interface ResolvedContextBaseV1 {
-  readonly content: string | Uint8Array;
-  readonly media_type: ResearchContextMediaType;
-  readonly role: ContextRole;
-  readonly scope_id: string;
-  readonly freshness: ContextFreshness;
-  readonly upstream_locators: readonly ContextUpstreamLocator[];
-  readonly provider: ContextProviderEvidence;
-  readonly verification_disposition: ContextDisposition;
-  readonly conflict: ContextConflict;
-}
-
-export type ResolvedVersionedDocumentV1 = ResolvedContextBaseV1;
-
-export interface ResolvedApprovedKbResultV1 extends ResolvedContextBaseV1 {
-  readonly approval_id: string;
-  readonly approval_sha256: string;
-}
-
-/**
- * Admission-only compatibility. Reuse through this contract previously consumed
- * only returned content, so it cannot establish current eligibility at use time.
- * Its synchronous handlers are never invoked from the model-use path.
- */
-export interface ResearchContextProviderHandlersV1 {
-  readonly resolver_contract_version?: 1;
-  readonly versionedDocument?: (
-    request: VersionedDocumentResolutionRequestV1
-  ) => ResolvedVersionedDocumentV1;
-  readonly approvedKbResult?: (
-    request: ApprovedKbResultResolutionRequestV1
-  ) => ResolvedApprovedKbResultV1;
-  /** Legacy synchronous caller recovery is admission-only and refused at model use. */
-  readonly callerInput?: (source: ContextSourceRef, runId: string) => string | Uint8Array;
+  readonly slot: ResearchContextBindingRequest["slot"];
 }
 
 /**
@@ -155,67 +103,55 @@ export interface ResearchContextProviderHandlersV1 {
  * synchronous work after a trusted adapter starts; untrusted implementations require an
  * interruptible worker/process boundary behind this adapter.
  */
-export interface ResearchContextProviderHandlersV2 {
+export interface ResearchContextProviderHandlers {
   readonly resolver_contract_version: 2;
   readonly provider_execution: "trusted_in_process";
   /** Bounded pre-resolved admission snapshots; bodies are never persisted in envelopes. */
-  readonly admission_resolutions: readonly ResolvedContextV2[];
+  readonly admission_resolutions: readonly ResolvedContext[];
   readonly versionedDocument?: (
-    request: VersionedDocumentResolutionRequestV2,
-    control: ResearchContextResolverControlV2
-  ) => Promise<ResolvedVersionedDocumentV2>;
+    request: VersionedDocumentResolutionRequest,
+    control: ResearchContextResolverControl
+  ) => Promise<ResolvedVersionedDocument>;
   /** Exact pre-resolved approved result only. This seam never accepts a query or search. */
   readonly approvedKbResult?: (
-    request: ApprovedKbResultResolutionRequestV2,
-    control: ResearchContextResolverControlV2
-  ) => Promise<ResolvedApprovedKbResultV2>;
+    request: ApprovedKbResultResolutionRequest,
+    control: ResearchContextResolverControl
+  ) => Promise<ResolvedApprovedKbResult>;
   /** Exact fixed caller bytes; this is recovery, not external approval. */
   readonly callerInput?: (
-    source: ContextSourceRef,
+    source: StoredContextSourceRef,
     runId: string,
-    control: ResearchContextResolverControlV2
+    control: ResearchContextResolverControl
   ) => Promise<string | Uint8Array>;
 }
 
-export type ResearchContextProviderHandlers =
-  | ResearchContextProviderHandlersV1
-  | ResearchContextProviderHandlersV2;
-
-export interface ResearchContextArtifactOwnerV1 {
+export interface ResearchContextArtifactOwner {
   persist(input: PersistArtifactInput): ArtifactRef;
   refById(artifactId: string): ArtifactRef | undefined;
   readById(artifactId: string): Buffer;
 }
 
-/** Historical direct-overlay shape retained for non-owner compatibility tests. */
-export interface ResearchContextOverlayV1 {
-  readonly source: ContextSourceRefV1;
-  readonly content: string;
-}
-
-export interface ResearchContextOverlayV2 {
-  readonly source: ContextSourceRef;
+/** A worker overlay is always validated, even when replaying an older envelope. */
+export interface ResearchContextOverlay {
+  readonly source: StoredContextSourceRef;
   readonly content: string;
   readonly validation:
     | { readonly authority_kind: "caller_fixed" }
     | {
         readonly authority_kind: "resolver_v2";
         readonly validated_at: string;
-        readonly current: ResolvedContextMetadataV2;
+        readonly current: ResolvedContextMetadata;
       };
 }
 
-export type ResearchContextOverlay = ResearchContextOverlayV1 | ResearchContextOverlayV2;
-
 type PreparedBinding = {
-  readonly binding: ResearchContextBindingRequestV1;
-  readonly source: ContextSourceRef;
+  readonly source: AdmittedContextSourceRef;
   readonly bytes: Buffer;
 };
 
 function outputMetadata(input: {
   readonly runId: string;
-  readonly source: ContextSourceRef;
+  readonly source: AdmittedContextSourceRef;
 }): OutputArtifactMetadata {
   return {
     schema_version: 2,
@@ -240,7 +176,7 @@ function contentBuffer(content: string | Uint8Array): Buffer {
   return typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
 }
 
-function decodeContent(source: ContextSourceRef, bytes: Uint8Array): string {
+function decodeContent(source: StoredContextSourceRef, bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
@@ -250,51 +186,7 @@ function decodeContent(source: ContextSourceRef, bytes: Uint8Array): string {
   }
 }
 
-function sourceIdentity(binding: ResearchContextBindingRequestV1): string {
-  if (binding.binding_kind === "versioned_document") {
-    return canonicalJson({
-      document_id: binding.document_id,
-      revision_id: binding.revision_id,
-      source_id: binding.source_id,
-    });
-  }
-  if (binding.binding_kind === "approved_kb_result") {
-    return canonicalJson({
-      kb_profile_id: binding.kb_profile_id,
-      result_id: binding.result_id,
-      source_id: binding.source_id,
-    });
-  }
-  return canonicalJson({ source_id: binding.source_id });
-}
-
-function isResolvedApprovedKbV1(
-  resolved: ResolvedContextBaseV1 | ResolvedApprovedKbResultV1
-): resolved is ResolvedApprovedKbResultV1 {
-  return (
-    "approval_id" in resolved &&
-    typeof resolved.approval_id === "string" &&
-    "approval_sha256" in resolved &&
-    typeof resolved.approval_sha256 === "string"
-  );
-}
-
-function assertResolutionBaseV1(resolved: ResolvedContextBaseV1, label: string): void {
-  assertOpaqueId(resolved.scope_id, `${label}.scope_id`);
-  assertOpaqueId(resolved.provider.provider_id, `${label}.provider.provider_id`);
-  assertOpaqueId(
-    resolved.provider.eligibility_record_id,
-    `${label}.provider.eligibility_record_id`
-  );
-}
-
-function isProvidersV2(
-  providers: ResearchContextProviderHandlers
-): providers is ResearchContextProviderHandlersV2 {
-  return providers.resolver_contract_version === 2;
-}
-
-const EMPTY_TRUSTED_PROVIDERS_V2: ResearchContextProviderHandlersV2 = {
+const EMPTY_TRUSTED_PROVIDERS: ResearchContextProviderHandlers = {
   resolver_contract_version: 2,
   provider_execution: "trusted_in_process",
   admission_resolutions: [],
@@ -314,7 +206,7 @@ function throwIfUseBoundaryClosed(control: { readonly signal: AbortSignal }): vo
   throwIfResolutionAborted(control.signal);
 }
 
-function validateUseBoundary(boundary: ResearchContextUseBoundaryV2): void {
+function validateUseBoundary(boundary: ResearchContextUseBoundary): void {
   if (
     !Number.isSafeInteger(boundary.inactivity_interval_ms) ||
     boundary.inactivity_interval_ms <= 0 ||
@@ -346,8 +238,8 @@ function deferProviderInvocation(signal: AbortSignal): Promise<void> {
 }
 
 async function runWithinUseBoundary<T>(
-  boundary: ResearchContextUseBoundaryV2,
-  operation: (control: ResearchContextResolverControlV2) => Promise<T>
+  boundary: ResearchContextUseBoundary,
+  operation: (control: ResearchContextResolverControl) => Promise<T>
 ): Promise<T> {
   validateUseBoundary(boundary);
   const controller = new AbortController();
@@ -362,7 +254,7 @@ async function runWithinUseBoundary<T>(
       controller.abort(new ResearchContextResolutionTimeoutError());
     }, boundary.inactivity_interval_ms);
   };
-  const renew = (progress: ResearchContextProgressV2): void => {
+  const renew = (progress: ResearchContextProgress): void => {
     if (controller.signal.aborted) throw resolutionBoundaryError(controller.signal);
     if (
       !Number.isSafeInteger(progress.observed_units) ||
@@ -405,16 +297,16 @@ async function runWithinUseBoundary<T>(
   }
 }
 
-export class ResearchContextOwnerV2 {
+export class ResearchContextOwner {
   private readonly callerContent = new Map<string, Buffer>();
 
   constructor(
-    private readonly artifacts: ResearchContextArtifactOwnerV1,
-    private readonly providers: ResearchContextProviderHandlers = EMPTY_TRUSTED_PROVIDERS_V2,
-    private readonly clock: ResearchContextClockV2 = Date.now
+    private readonly artifacts: ResearchContextArtifactOwner,
+    private readonly providers: ResearchContextProviderHandlers = EMPTY_TRUSTED_PROVIDERS,
+    private readonly clock: ResearchContextClock = Date.now
   ) {}
 
-  prepare(requestValue: ResearchRequestV1, runId: string): ArtifactRef[] {
+  prepare(requestValue: ResearchRequest, runId: string): ArtifactRef[] {
     const request = validateResearchRequest(requestValue);
     const requestDigest = researchRequestSha256(request);
     const boundSourceIds = request.context_bindings.map((binding) => binding.source_id);
@@ -436,12 +328,12 @@ export class ResearchContextOwnerV2 {
         ]);
       }
     }
-    return prepared.map(({ binding, source, bytes }) => {
+    return prepared.map(({ source, bytes }) => {
       const ref = this.artifacts.persist({
         metadata: outputMetadata({ runId, source }),
         content: canonicalJson(source),
       });
-      if (binding.binding_kind === "caller_input") {
+      if (source.source_kind === "caller_input") {
         this.callerContent.set(ref.artifact_id, bytes);
       }
       return ref;
@@ -457,8 +349,8 @@ export class ResearchContextOwnerV2 {
   async resolveOverlays(
     refs: readonly ArtifactRef[],
     state: string,
-    boundary: ResearchContextUseBoundaryV2
-  ): Promise<ResearchContextOverlayV2[]> {
+    boundary: ResearchContextUseBoundary
+  ): Promise<ResearchContextOverlay[]> {
     validateUseBoundary(boundary);
     const contextRefs = refs.filter((ref) => ref.kind === "context-source-ref");
     const sources = contextRefs.map((ref) => this.readEnvelope(ref));
@@ -486,7 +378,7 @@ export class ResearchContextOwnerV2 {
     );
   }
 
-  readEnvelope(ref: ArtifactRef): ContextSourceRef {
+  readEnvelope(ref: ArtifactRef): StoredContextSourceRef {
     const schemaVersion = ref.content_schema?.schema_version;
     const validSchema =
       (ref.content_schema?.schema_id === "penny.context-source-ref.v1" && schemaVersion === 1) ||
@@ -515,7 +407,7 @@ export class ResearchContextOwnerV2 {
         "safe envelope is not JSON",
       ]);
     }
-    const source = validateVersionedContextSourceRef(parsed);
+    const source = decodeStoredContextSourceRef(parsed, schemaVersion);
     if (
       canonicalJson(source) !== bytes.toString("utf8") ||
       ref.content_digest !== sha256(bytes) ||
@@ -529,101 +421,37 @@ export class ResearchContextOwnerV2 {
   }
 
   private prepareBinding(
-    binding: ResearchContextBindingRequestV1,
+    binding: ResearchContextBindingRequest,
     requestDigest: string,
     boundSourceIds: readonly string[]
   ): PreparedBinding {
     if (binding.binding_kind === "caller_input") {
       const bytes = contentBuffer(binding.content);
-      const source = validateContextSourceRefV2(
+      const source = validateAdmittedContextSourceRef(
         this.callerEnvelope(binding, requestDigest, bytes),
         boundSourceIds
       );
       assertResolvedContextContent(source, bytes);
-      return { binding, source, bytes };
+      return { source, bytes };
     }
-    if (isProvidersV2(this.providers)) {
-      const resolution = this.admissionResolution(binding);
-      const source = validateContextSourceRefV2(
-        this.currentEnvelope(binding, resolution),
-        boundSourceIds
-      );
-      validateContextSourceUseV2({
-        source,
-        resolution,
-        now: this.clock(),
-        boundSourceIds,
-      });
-      return { binding, source, bytes: contentBuffer(resolution.content) };
-    }
-    const resolution = this.resolveLegacyBinding(binding);
-    const source = validateContextSourceRef(
-      this.legacyEnvelope(binding, resolution),
+    const resolution = this.admissionResolution(binding);
+    const source = validateAdmittedContextSourceRef(
+      this.currentEnvelope(binding, resolution),
       boundSourceIds
     );
-    const bytes = contentBuffer(resolution.content);
-    assertResolvedContextContent(source, bytes);
-    return { binding, source, bytes };
-  }
-
-  private resolveLegacyBinding(
-    binding: Exclude<ResearchContextBindingRequestV1, { binding_kind: "caller_input" }>
-  ): ResolvedContextBaseV1 | ResolvedApprovedKbResultV1 {
-    if (isProvidersV2(this.providers)) {
-      throw new SkillSchemaValidationError("legacy research context", [
-        "resolver-v2 providers cannot be called through the admission-only contract",
-      ]);
-    }
-    const providers = this.providers;
-    if (binding.binding_kind === "versioned_document") {
-      const handler = providers.versionedDocument;
-      if (handler === undefined) {
-        throw new SkillSchemaValidationError("versioned research context", [
-          `no provider resolves source '${binding.source_id}'`,
-        ]);
-      }
-      const resolved = handler({
-        source_id: binding.source_id,
-        document_id: binding.document_id,
-        revision_id: binding.revision_id,
-        expected_sha256: binding.expected_sha256,
-        slot: binding.slot,
-      });
-      assertResolutionBaseV1(resolved, "resolved versioned document");
-      if (sha256(contentBuffer(resolved.content)) !== binding.expected_sha256) {
-        throw new SkillSchemaValidationError("versioned research context", [
-          `source '${binding.source_id}' digest drifted`,
-        ]);
-      }
-      return resolved;
-    }
-    const handler = providers.approvedKbResult;
-    if (handler === undefined) {
-      throw new SkillSchemaValidationError("approved KB research context", [
-        `no provider resolves source '${binding.source_id}'`,
-      ]);
-    }
-    const resolved = handler({
-      source_id: binding.source_id,
-      kb_profile_id: binding.kb_profile_id,
-      result_id: binding.result_id,
-      expected_sha256: binding.expected_sha256,
-      slot: binding.slot,
+    validateContextSourceUse({
+      source,
+      resolution,
+      now: this.clock(),
+      boundSourceIds,
     });
-    assertResolutionBaseV1(resolved, "resolved approved KB result");
-    assertOpaqueId(resolved.approval_id, "resolved approved KB result.approval_id");
-    if (sha256(contentBuffer(resolved.content)) !== binding.expected_sha256) {
-      throw new SkillSchemaValidationError("approved KB research context", [
-        `source '${binding.source_id}' digest drifted`,
-      ]);
-    }
-    return resolved;
+    return { source, bytes: contentBuffer(resolution.content) };
   }
 
-  private assertV2ProviderContract(): ResearchContextProviderHandlersV2 {
-    if (!isProvidersV2(this.providers)) {
+  private requireTrustedProviderContract(): ResearchContextProviderHandlers {
+    if (this.providers.resolver_contract_version !== 2) {
       throw new SkillSchemaValidationError("current research context", [
-        "resolver contract v2 is required before external context use",
+        "resolver contract v2 is required for context admission and re-resolution",
       ]);
     }
     if (this.providers.provider_execution !== "trusted_in_process") {
@@ -643,12 +471,12 @@ export class ResearchContextOwnerV2 {
   }
 
   private admissionResolution(
-    binding: Exclude<ResearchContextBindingRequestV1, { binding_kind: "caller_input" }>
-  ): ResolvedContextV2 {
-    const providers = this.assertV2ProviderContract();
+    binding: Exclude<ResearchContextBindingRequest, { binding_kind: "caller_input" }>
+  ): ResolvedContext {
+    const providers = this.requireTrustedProviderContract();
     const candidates = providers.admission_resolutions
       .map((value) => {
-        const resolution = validateResolvedContextV2(value);
+        const resolution = validateResolvedContext(value);
         const bytes =
           typeof resolution.content === "string"
             ? Buffer.byteLength(resolution.content, "utf8")
@@ -693,13 +521,13 @@ export class ResearchContextOwnerV2 {
   }
 
   private async resolveCurrentBinding(
-    binding: Exclude<ResearchContextBindingRequestV1, { binding_kind: "caller_input" }>,
-    control: ResearchContextResolverControlV2
-  ): Promise<ResolvedContextV2> {
-    const providers = this.assertV2ProviderContract();
+    binding: Exclude<ResearchContextBindingRequest, { binding_kind: "caller_input" }>,
+    control: ResearchContextResolverControl
+  ): Promise<ResolvedContext> {
+    const providers = this.requireTrustedProviderContract();
     await deferProviderInvocation(control.signal);
     throwIfUseBoundaryClosed(control);
-    let promise: Promise<ResolvedContextV2>;
+    let promise: Promise<ResolvedContext>;
     if (binding.binding_kind === "versioned_document") {
       const handler = providers.versionedDocument;
       if (handler === undefined) {
@@ -770,65 +598,16 @@ export class ResearchContextOwnerV2 {
       );
     }
     throwIfUseBoundaryClosed(control);
-    const resolution = validateResolvedContextV2(value);
+    const resolution = validateResolvedContext(value);
     throwIfUseBoundaryClosed(control);
     return resolution;
   }
 
-  private legacyEnvelope(
-    binding: Exclude<ResearchContextBindingRequestV1, { binding_kind: "caller_input" }>,
-    resolved: ResolvedContextBaseV1 | ResolvedApprovedKbResultV1
-  ): ContextSourceRefV1 {
-    const bytes = contentBuffer(resolved.content);
-    let revision: ContextSourceRefV1["revision"];
-    if (binding.binding_kind === "versioned_document") {
-      revision = {
-        kind: "document",
-        document_id: binding.document_id,
-        revision_id: binding.revision_id,
-      };
-    } else {
-      if (!isResolvedApprovedKbV1(resolved)) {
-        throw new SkillSchemaValidationError("approved KB research context", [
-          "provider omitted exact approval identity",
-        ]);
-      }
-      revision = {
-        kind: "approved_kb",
-        kb_profile_id: binding.kb_profile_id,
-        result_id: binding.result_id,
-        approval_id: resolved.approval_id,
-        approval_sha256: resolved.approval_sha256,
-      };
-    }
-    return {
-      schema_id: "penny.context-source-ref.v1",
-      schema_version: 1,
-      source_kind: binding.binding_kind,
-      source_id: binding.source_id,
-      slot: binding.slot,
-      role: resolved.role,
-      scope_id: resolved.scope_id,
-      content: {
-        sha256: sha256(bytes),
-        utf8_bytes: bytes.length,
-        media_type: resolved.media_type,
-      },
-      revision,
-      freshness: resolved.freshness,
-      upstream_locators: [...resolved.upstream_locators],
-      provider: resolved.provider,
-      verification_disposition: resolved.verification_disposition,
-      conflict: resolved.conflict,
-      consumer_states: [...CONTEXT_CONSUMER_STATES[binding.slot]],
-    };
-  }
-
   private callerEnvelope(
-    binding: Extract<ResearchContextBindingRequestV1, { binding_kind: "caller_input" }>,
+    binding: Extract<ResearchContextBindingRequest, { binding_kind: "caller_input" }>,
     requestDigest: string,
     bytes: Buffer
-  ): ContextSourceRefV2 {
+  ): AdmittedContextSourceRef {
     return {
       schema_id: "penny.context-source-ref.v2",
       schema_version: 2,
@@ -848,7 +627,7 @@ export class ResearchContextOwnerV2 {
       provider: {
         provider_id: "caller",
         configuration_sha256: requestDigest,
-        eligibility_record_id: `caller-input-${sha256(sourceIdentity(binding)).slice(0, 32)}`,
+        eligibility_record_id: `caller-input-${sha256(canonicalJson({ source_id: binding.source_id })).slice(0, 32)}`,
         eligibility_sha256: sha256(
           canonicalJson({
             request_sha256: requestDigest,
@@ -864,11 +643,11 @@ export class ResearchContextOwnerV2 {
   }
 
   private currentEnvelope(
-    binding: Exclude<ResearchContextBindingRequestV1, { binding_kind: "caller_input" }>,
-    resolution: ResolvedContextV2
-  ): ContextSourceRefV2 {
+    binding: Exclude<ResearchContextBindingRequest, { binding_kind: "caller_input" }>,
+    resolution: ResolvedContext
+  ): AdmittedContextSourceRef {
     const bytes = contentBuffer(resolution.content);
-    const revision: ContextSourceRefV2["revision"] =
+    const revision: AdmittedContextSourceRef["revision"] =
       binding.binding_kind === "versioned_document"
         ? {
             kind: "document",
@@ -920,21 +699,16 @@ export class ResearchContextOwnerV2 {
 
   private async resolveExisting(
     ref: ArtifactRef,
-    source: ContextSourceRef,
+    source: StoredContextSourceRef,
     boundSourceIds: readonly string[],
-    control: ResearchContextResolverControlV2
-  ): Promise<ResearchContextOverlayV2> {
+    control: ResearchContextResolverControl
+  ): Promise<ResearchContextOverlay> {
     throwIfUseBoundaryClosed(control);
     if (source.source_kind === "caller_input") {
       const cached = this.callerContent.get(ref.artifact_id);
       let resolved = cached;
       if (resolved === undefined) {
-        if (!isProvidersV2(this.providers)) {
-          throw new SkillSchemaValidationError("caller research context", [
-            `fixed source '${source.source_id}' requires async resolver contract v2 after owner restart`,
-          ]);
-        }
-        const providers = this.assertV2ProviderContract();
+        const providers = this.requireTrustedProviderContract();
         const handler = providers.callerInput;
         if (handler === undefined) {
           throw new SkillSchemaValidationError("caller research context", [
@@ -976,12 +750,7 @@ export class ResearchContextOwnerV2 {
         validation: { authority_kind: "caller_fixed" },
       };
     }
-    if (!isProvidersV2(this.providers)) {
-      throw new SkillSchemaValidationError("current research context", [
-        `source '${source.source_id}' requires resolver contract v2; admission-only providers cannot establish current approval`,
-      ]);
-    }
-    let resolution: ResolvedContextV2;
+    let resolution: ResolvedContext;
     if (source.source_kind === "versioned_document") {
       if (source.revision.kind !== "document") {
         throw new SkillSchemaValidationError("versioned research context", [
@@ -1020,7 +789,7 @@ export class ResearchContextOwnerV2 {
       );
     }
     throwIfUseBoundaryClosed(control);
-    const validated = validateContextSourceUseV2({
+    const validated = validateContextSourceUse({
       source,
       resolution,
       now: this.clock(),
@@ -1038,6 +807,3 @@ export class ResearchContextOwnerV2 {
     };
   }
 }
-
-/** @deprecated Use ResearchContextOwnerV2. The compatibility owner has the same fail-closed use path. */
-export class ResearchContextOwnerV1 extends ResearchContextOwnerV2 {}

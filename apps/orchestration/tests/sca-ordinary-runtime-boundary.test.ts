@@ -1,8 +1,8 @@
+import { SCA_PLAYBOOK_REGISTRATION } from "../dist/playbooks/sca.js";
 /** Offline regressions: real admission/engine/owner, scripted cognition, no native dispatch. */
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Type } from "typebox";
 import { validateContract } from "../dist/contracts.js";
 import { OrchestrationService } from "../dist/service.js";
 import { ScaReportProductSchema } from "../dist/sca/ordinary-report.js";
@@ -34,7 +34,7 @@ function isolatedEnvironment() {
 function options(env: NodeJS.ProcessEnv, client = new ScriptedScaClient()) {
   return {
     projectRoot: PROJECT_ROOT,
-    playbookName: "sca",
+    playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
     env,
     modelClient: client,
     hostOperationAdapters: fixtureAdapters("noalert"),
@@ -255,75 +255,5 @@ describe("current ordinary SCA has no VM prerequisite", () => {
           new OrchestrationService({ ...options(env, client), scaAdvanced: { applicationRuntime } })
       ).toThrow("Application runtime config");
     expect(client.invocations).toEqual([]);
-  });
-});
-
-function documentationIssues(text: string) {
-  const issues: string[] = [];
-  if (
-    !/require no KVM access, VM image, guest assets, VM configuration or VM qualification/u.test(
-      text
-    )
-  )
-    issues.push("VM-free scope missing");
-  if (!text.includes("Docker is the current supported application-test containment path"))
-    issues.push("current Docker support missing");
-  if (
-    !/optional legacy VM (?:backend is compatibility|compatibility is not a prerequisite)/iu.test(
-      text
-    )
-  )
-    issues.push("optional compatibility missing");
-  for (const paragraph of text.split(/\n\s*\n/u))
-    if (
-      /Docker|CONTAINER/u.test(paragraph) &&
-      /\btemporary\b|\binterim\b|\bexception\b/iu.test(paragraph)
-    )
-      issues.push("Docker demoted to exception");
-  return issues;
-}
-describe("current documentation, separate from legacy qualification", () => {
-  it("pins current overview/maintained prose and detects restored VM/temporary-Docker wording", () => {
-    const read = (relative: string) => readFileSync(path.join(PROJECT_ROOT, relative), "utf8");
-    for (const file of ["README.md", "resources/reference.md", "SKILL.md"]) {
-      const document = read(`.pi/skills/sca/${file}`).replace(
-        /<!-- PENNY:GENERATED-INVOCATION:START -->[\s\S]*?<!-- PENNY:GENERATED-INVOCATION:END -->/u,
-        ""
-      );
-      expect(documentationIssues(document)).toEqual([]);
-      expect(
-        documentationIssues(document.replace("require no KVM access", "require KVM access"))
-      ).toContain("VM-free scope missing");
-      expect(
-        documentationIssues(
-          document.replace(
-            "Docker is the current supported",
-            "Temporary Docker is the current supported"
-          )
-        )
-      ).toContain("Docker demoted to exception");
-    }
-    const flow = read(".pi/skills/sca/resources/flow.html");
-    const literal = /const N = (.*);/u.exec(flow)?.[1];
-    if (literal === undefined) throw new Error("Missing flow nodes");
-    const nodes = validateContract(
-      Type.Record(
-        Type.String(),
-        Type.Object({ desc: Type.String() }, { additionalProperties: true })
-      ),
-      JSON.parse(literal),
-      "Flow descriptions"
-    );
-    const application = nodes.running_application_tests;
-    if (application === undefined) throw new Error("Missing application node");
-    expect(application.desc).toContain(
-      "explicit Docker CONTAINER (shared kernel), optional legacy VM"
-    );
-    expect(application.desc).not.toMatch(/temporary|exception/iu);
-    expect(flow).toContain("Ordinary analysis and readiness require no VM, KVM or guest assets");
-    expect(read("scripts/setup/CONTROLLED-HOST.md")).toContain("Legacy deployment scope only");
-    expect(read("scripts/sca-vm/README.md")).toContain(
-      "Optional legacy tooling, not ordinary SCA setup"
-    );
   });
 });

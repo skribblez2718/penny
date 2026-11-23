@@ -1,3 +1,4 @@
+import type { IndexedSpecificationFixtureDraft } from "./fixtures/define-fixtures.js";
 import { explicitSealPolicy } from "./helpers/explicit-cycle-policy.js";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,34 +15,33 @@ import {
   OrchestrationService,
   canonicalJson,
   canonicalizeDefinitionRequest,
-  defineRequestConstraints,
+  definitionRequestConstraints,
   evaluateDefineLatestReviewedSpecificationDod,
   initializePennyState,
   specificationLineagePromptContract,
-  persistedSpecificationDraftV3 as serializeKeyedDraftV3,
+  persistedSpecificationDraft as serializeKeyedDraftV3,
   validateContract,
   validateDefinitionRequest,
   validateDefinitionSourceManifest,
-  validateDefinitionFrameV2,
-  validateDefinitionTraceV1,
+  validateDefinitionFrame,
+  validateDefinitionTrace,
   definitionQuestionId,
   validateDefinitionClarificationChallenge,
   validateDefinitionClarificationResponse,
   sha256,
   validateSpecification,
-  validateSpecificationProductEnvelopeV2,
+  validateSpecificationProductEnvelope,
   DEFINE_SEAL_POLICY,
   skillContractSha256,
   runtimeRegistrationSha256,
-  validateSpecificationProductIntegrityV2,
+  validateSpecificationProductIntegrity,
   validateReviewReceiptV2,
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
   type ModelClient,
   type PlaybookRegistration,
-  type SpecificationDraftV1,
-  type SpecificationDraftV3,
+  type SpecificationDraft,
 } from "../dist/index.js";
 import { sealOperationId } from "../dist/playbooks/seal-attempt.js";
 import { validateSkillSchema } from "../dist/skill-contracts/common.js";
@@ -58,7 +58,7 @@ import {
   genericSpecificationCore,
   genericSpecificationFixture,
   fortySixSourceFixture,
-  persistedSpecificationDraftV3,
+  persistedSpecificationDraft,
   keyedSpecificationDraft,
   answeredDefinitionClaim,
 } from "./fixtures/define-fixtures.js";
@@ -101,8 +101,7 @@ class ScriptedDefineClient implements ModelClient {
   }
 }
 
-function start(runId: string) {
-  const request = genericDefinitionRequest();
+function start(runId: string, request = genericDefinitionRequest()) {
   return {
     schema_version: 2 as const,
     action: "start" as const,
@@ -114,7 +113,11 @@ function start(runId: string) {
       engine_owner: "typescript" as const,
     },
     goal: request.goal,
-    constraints: defineRequestConstraints(request),
+    constraints: {
+      schema_version: 2,
+      request: definitionRequestConstraints(request),
+      specification_assurance: "semantic_only",
+    },
     project_root: PROJECT_ROOT,
     trust_profile: "hardened-untrusted" as const,
   };
@@ -163,7 +166,16 @@ function veraPass(): string {
   ].join("\n");
 }
 
-function carrenApprove(): string {
+type QualityFinding = {
+  readonly severity: "minor" | "major" | "critical";
+  readonly message: string;
+};
+const optionalTitle = {
+  severity: "minor",
+  message: "The current title is clear; a shorter title is optional.",
+} as const;
+
+function carrenApprove(findings: readonly QualityFinding[] = []): string {
   return [
     "The specification is coherent, usable, and appropriately bounded.",
     `SUMMARY:${JSON.stringify({
@@ -171,7 +183,7 @@ function carrenApprove(): string {
       verdict: "APPROVE",
       gap_kind: "none",
       repair_owner: "none",
-      findings: [],
+      findings,
       evidence: ["The Vera-passed product remains clear and planning-ready."],
       specification_delta: "No revision is required.",
     })}`,
@@ -180,7 +192,10 @@ function carrenApprove(): string {
 
 function defineReviewGap(
   reviewer: "vera" | "carren",
-  kind: "evidence_gap" | "analysis_gap" | "product_gap"
+  kind: "evidence_gap" | "analysis_gap" | "product_gap",
+  qualityFindings: readonly QualityFinding[] = [
+    { severity: "major", message: `Carren found a ${kind}.` },
+  ]
 ): string {
   return [
     `The reviewed product needs a ${kind} repair.`,
@@ -189,10 +204,7 @@ function defineReviewGap(
       verdict: reviewer === "vera" ? "FAIL" : "NEEDS_REVISION",
       gap_kind: kind,
       repair_owner: kind === "evidence_gap" ? "echo" : kind === "analysis_gap" ? "piper" : "rhea",
-      findings:
-        reviewer === "vera"
-          ? [`Vera found a ${kind}.`]
-          : [{ severity: "major", message: `Carren found a ${kind}.` }],
+      findings: reviewer === "vera" ? [`Vera found a ${kind}.`] : qualityFindings,
       evidence: ["The reviewed product needs correction."],
       specification_delta: `Repair the ${kind} across the full specification.`,
     })}`,
@@ -287,7 +299,7 @@ describe("provider-free orchestrated Define workflow", () => {
       'Verification evidence is unavailable; no product defect is established.\nSUMMARY:{"confidence":"UNCERTAIN","verdict":"UNVERIFIABLE","gap_kind":"verification_incomplete","repair_owner":"none","findings":["Independent verification capability is unavailable."],"evidence":["Host mechanics do not establish semantic validity."],"specification_delta":"Preserve this exact product; do not reauthor it."}';
     const client = new ScriptedDefineClient([
       orientation(),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       report,
     ]);
     const env = environment();
@@ -342,9 +354,59 @@ describe("provider-free orchestrated Define workflow", () => {
     ]);
   });
 
+  it("retains a contradictory minor-only revision as incomplete without another author call or quality approval", async () => {
+    const fixture = genericSpecificationFixture();
+    const report = defineReviewGap("carren", "product_gap", [optionalTitle]);
+    const client = new ScriptedDefineClient([
+      orientation(),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
+      veraPass(),
+      report,
+    ]);
+    const runId = "define-optional-only";
+    const vars = environment();
+    using service = new OrchestrationService({
+      projectRoot: PROJECT_ROOT,
+      env: vars,
+      modelClient: client,
+      playbookRegistration: DEFINE_PLAYBOOK_REGISTRATION,
+    });
+    const terminal = await service.execute(start(runId));
+    expect(terminal).toMatchObject({
+      action: "incomplete",
+      met: false,
+      result: { incomplete_reason: "quality_judgment_inconsistent" },
+    });
+    if (terminal.action !== "incomplete") throw new Error("expected incomplete");
+    const feedback = terminal.artifacts.find(
+      (ref) => ref.phase === "critiquing_specification" && ref.kind === "agent-output"
+    );
+    if (feedback === undefined) throw new Error("original critique was lost");
+    expect(service.artifacts.readById(feedback.artifact_id).toString()).toBe(report);
+    expect(terminal.result.feedback_artifact_refs).toContainEqual(feedback);
+    const context = service.checkpointer.loadRunById(runId);
+    expect(context?.iteration).toBe(0);
+    expect(
+      context?.selectedArtifacts
+        .filter((ref) => ref.kind === "review-receipt")
+        .map((ref) => ref.branch_id)
+    ).toEqual(["validity"]);
+    expect(client.invocations.map((i) => i.agent)).toEqual(["piper", "rhea", "vera", "carren"]);
+    expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
+    using reopened = new OrchestrationService({
+      projectRoot: PROJECT_ROOT,
+      env: vars,
+      modelClient: new ScriptedDefineClient([]),
+      playbookRegistration: DEFINE_PLAYBOOK_REGISTRATION,
+    });
+    expect(
+      await reopened.execute({ schema_version: 2, action: "recover", identity: terminal.identity })
+    ).toEqual(terminal);
+  });
+
   it("supplies current mechanical evidence, preserves contextual recovery, and refuses invalid trace without author repair", async () => {
     const fixture = genericSpecificationFixture();
-    const draft = Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8");
+    const draft = Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8");
     const client = new ScriptedDefineClient([
       orientation(),
       draft,
@@ -434,7 +496,7 @@ describe("provider-free orchestrated Define workflow", () => {
     const context = reopened.checkpointer.loadRun(request.identity);
     const traceRef = context.selectedArtifacts.find((ref) => ref.kind === "definition-trace");
     if (traceRef === undefined) throw new Error("current trace missing");
-    const trace = validateDefinitionTraceV1(readJson(reopened, traceRef.artifact_id));
+    const trace = validateDefinitionTrace(readJson(reopened, traceRef.artifact_id));
     // Valid schema and real immutable custody are insufficient: native trace reprojection must fail.
     const { projection_sha256: _projection, ...traceBody } = trace;
     const forgedBody = {
@@ -455,7 +517,7 @@ describe("provider-free orchestrated Define workflow", () => {
         projection_sha256: sha256(canonicalJson(forgedBody)),
       }),
     });
-    validateDefinitionTraceV1(readJson(reopened, forged.artifact_id));
+    validateDefinitionTrace(readJson(reopened, forged.artifact_id));
     context.selectedArtifacts = context.selectedArtifacts.map((ref) =>
       ref.artifact_id === traceRef.artifact_id ? forged : ref
     );
@@ -486,7 +548,7 @@ describe("provider-free orchestrated Define workflow", () => {
           : defineReviewGap("carren", "product_gap");
       const client = new ScriptedDefineClient([
         orientation(),
-        Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+        Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
         ...(reviewer === "carren" ? [veraPass()] : []),
         original,
         reviewer === "vera" ? veraPass() : carrenApprove(),
@@ -548,7 +610,7 @@ describe("provider-free orchestrated Define workflow", () => {
     "stalls identical %s candidate/failure across reopen despite new refs, framing and strategy prose",
     async (reviewer) => {
       const fixture = genericSpecificationFixture();
-      const draft = Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8");
+      const draft = Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8");
       const gap = defineReviewGap(reviewer, "product_gap");
       const client = new ScriptedDefineClient([
         orientation(),
@@ -556,7 +618,7 @@ describe("provider-free orchestrated Define workflow", () => {
         ...(reviewer === "carren" ? [veraPass()] : []),
         gap,
         Buffer.from(
-          persistedSpecificationDraftV3({
+          persistedSpecificationDraft({
             ...fixture.draft,
             specification_report: "Different report framing, same semantic specification.",
           })
@@ -652,7 +714,10 @@ describe("provider-free orchestrated Define workflow", () => {
     await expect(
       service.execute({
         ...request,
-        constraints: { ...request.constraints, out_of_scope: ["x".repeat(2_049)] },
+        constraints: {
+          ...request.constraints,
+          request: { ...request.constraints.request, out_of_scope: ["x".repeat(2_049)] },
+        },
       })
     ).rejects.toThrow("DEFINITION_PROTECTED_CONTENT_UNREPRESENTABLE");
     expect(service.checkpointer.loadRunById(runId)).toBeUndefined();
@@ -704,6 +769,9 @@ describe("provider-free orchestrated Define workflow", () => {
     const manifest = first[1];
     if (request === undefined || manifest === undefined)
       throw new Error("materialization is incomplete");
+    expect(service.artifacts.read(request).toString("utf8")).toBe(
+      canonicalJson(genericDefinitionRequest())
+    );
     expect(
       validateDefinitionSourceManifest(
         readJson(service, manifest.artifact_id),
@@ -727,13 +795,13 @@ describe("provider-free orchestrated Define workflow", () => {
     const fixture = genericSpecificationFixture();
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       veraPass(),
       defineReviewGap("carren", "evidence_gap"),
       orientation("evidence"),
       'Bounded evidence identifies the applicable standard.\nSUMMARY:{"confidence":"CERTAIN","evidence_complete":true,"findings":["The source resolves the question."],"unresolved":[]}',
       Buffer.from(
-        persistedSpecificationDraftV3(fixture.draft, fixture.request, [
+        persistedSpecificationDraft(fixture.draft, fixture.request, [
           {
             target: {
               kind: "discovered_question",
@@ -832,15 +900,18 @@ describe("provider-free orchestrated Define workflow", () => {
     const fixture = genericSpecificationFixture();
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       veraPass(),
-      defineReviewGap("carren", "analysis_gap"),
+      defineReviewGap("carren", "analysis_gap", [
+        optionalTitle,
+        { severity: "major", message: "The selected audience contradicts the request." },
+      ]),
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       defineReviewGap("vera", "product_gap"),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       veraPass(),
-      carrenApprove(),
+      carrenApprove([optionalTitle]),
     ]);
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
@@ -898,7 +969,7 @@ describe("provider-free orchestrated Define workflow", () => {
     const traces = selectedRefs(context, "definition-trace");
     expect(traces).toHaveLength(3);
     for (const [index, traceRef] of traces.entries()) {
-      const trace = validateDefinitionTraceV1(readJson(service, traceRef.artifact_id));
+      const trace = validateDefinitionTrace(readJson(service, traceRef.artifact_id));
       expect(trace.product_ref).toEqual(products[index]);
     }
     expect(client.invocations[8]?.inputArtifacts).toContainEqual(traces[2]);
@@ -999,7 +1070,7 @@ describe("provider-free orchestrated Define workflow", () => {
     if (integrity === undefined || envelope === undefined)
       throw new Error("current completion graph is absent");
     expect(
-      validateSpecificationProductIntegrityV2(readJson(service, integrity.artifact_id))
+      validateSpecificationProductIntegrity(readJson(service, integrity.artifact_id))
     ).toMatchObject({
       status: "PASS",
       specification_ref: { artifact_id: products[2]?.artifact_id },
@@ -1009,7 +1080,7 @@ describe("provider-free orchestrated Define workflow", () => {
       quality_receipt_ref: { artifact_id: quality.artifact_id },
     });
     expect(
-      validateSpecificationProductEnvelopeV2(readJson(service, envelope.artifact_id))
+      validateSpecificationProductEnvelope(readJson(service, envelope.artifact_id))
     ).toMatchObject({
       status: "complete",
       specification_ref: { artifact_id: products[2]?.artifact_id },
@@ -1022,7 +1093,7 @@ describe("provider-free orchestrated Define workflow", () => {
     const fixture = genericSpecificationFixture();
     const drafts = Array.from({ length: 4 }, (_, index) =>
       Buffer.from(
-        persistedSpecificationDraftV3({
+        persistedSpecificationDraft({
           ...fixture.draft,
           requirements: fixture.draft.requirements.map((entry, i) =>
             i === 0
@@ -1064,11 +1135,11 @@ describe("provider-free orchestrated Define workflow", () => {
     );
   });
 
-  it("completes one reviewed canonical SpecificationV1 without planning or execution", async () => {
+  it("completes one reviewed canonical Specification without planning or execution", async () => {
     const fixture = genericSpecificationFixture();
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       veraPass(),
       carrenApprove(),
     ]);
@@ -1119,13 +1190,13 @@ describe("provider-free orchestrated Define workflow", () => {
     expect(service.artifacts.metadata(ref).upstream_refs).toContainEqual(frameRef);
     expect(specification.source_lineage).not.toHaveProperty("frame_ref");
     expect(
-      validateSpecificationProductIntegrityV2(readJson(service, integrityRef.artifact_id))
+      validateSpecificationProductIntegrity(readJson(service, integrityRef.artifact_id))
     ).toMatchObject({
       status: "PASS",
       frame_ref: frameRef,
     });
     expect(
-      validateSpecificationProductEnvelopeV2(readJson(service, envelopeRef.artifact_id))
+      validateSpecificationProductEnvelope(readJson(service, envelopeRef.artifact_id))
     ).toMatchObject({
       status: "complete",
       frame_ref: frameRef,
@@ -1188,13 +1259,13 @@ describe("provider-free orchestrated Define workflow", () => {
         source_item_indexes: [0],
       })
     );
-    const highFanoutDraft: SpecificationDraftV1 = {
+    const highFanoutDraft: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       constraints: [...fixture.draft.constraints, ...additionalConstraints],
     };
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(highFanoutDraft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(highFanoutDraft)).toString("utf8"),
       veraPass(),
       carrenApprove(),
     ]);
@@ -1280,7 +1351,7 @@ describe("provider-free orchestrated Define workflow", () => {
         source_item_indexes: [1, 4 + (requirement_indexes[0] ?? 0)],
       };
     });
-    const denseDraft: SpecificationDraftV1 = {
+    const denseDraft: IndexedSpecificationFixtureDraft = {
       specification_report:
         "A dense provider-free specification used to exercise stable relational repair.",
       ...genericSpecificationCore(frame),
@@ -1312,7 +1383,7 @@ describe("provider-free orchestrated Define workflow", () => {
       })),
     };
     const keyed = keyedSpecificationDraft(denseDraft, request);
-    const broken: SpecificationDraftV3 = {
+    const broken: SpecificationDraft = {
       ...keyed,
       specification: {
         ...keyed.specification,
@@ -1338,7 +1409,7 @@ describe("provider-free orchestrated Define workflow", () => {
           if (this.authorings === 1) {
             return { text: Buffer.from(serializeKeyedDraftV3(broken)).toString("utf8") };
           }
-          expect(invocation.task).toContain("SpecificationDraftRepairV1");
+          expect(invocation.task).toContain("SpecificationDraftRepair");
           const base = invocation.inputArtifacts.find((ref) => ref.kind === "specification-draft");
           const diagnostic = invocation.inputArtifacts.find(
             (ref) => ref.kind === "seal-diagnostic"
@@ -1383,11 +1454,7 @@ describe("provider-free orchestrated Define workflow", () => {
     });
     sequence += 1;
     const runId = `run-define-dense-keyed-repair-${sequence}`;
-    const terminal = await service.execute({
-      ...start(runId),
-      goal: request.goal,
-      constraints: defineRequestConstraints(request),
-    });
+    const terminal = await service.execute(start(runId, request));
     if (terminal.action !== "complete") {
       throw new Error(`dense repair ended: ${canonicalJson(terminal)}`);
     }
@@ -1402,7 +1469,7 @@ describe("provider-free orchestrated Define workflow", () => {
         path: "/specification/requirements/by-key/req-24/acceptance_coverage",
       })
     );
-    expect(client.invocations[2]?.task).toContain("SpecificationDraftRepairV1");
+    expect(client.invocations[2]?.task).toContain("SpecificationDraftRepair");
     const materialized = context.selectedArtifacts.find(
       (ref) =>
         ref.kind === "specification-draft" && ref.producer === "host:specification-draft-repair"
@@ -1437,8 +1504,8 @@ describe("provider-free orchestrated Define workflow", () => {
     if (traceRef === undefined || integrityRef === undefined) {
       throw new Error("dense repaired trace or integrity evidence is absent");
     }
-    const trace = validateDefinitionTraceV1(readJson(service, traceRef.artifact_id));
-    const integrity = validateSpecificationProductIntegrityV2(
+    const trace = validateDefinitionTrace(readJson(service, traceRef.artifact_id));
+    const integrity = validateSpecificationProductIntegrity(
       readJson(service, integrityRef.artifact_id)
     );
     expect(trace.product_ref).toEqual(productRef);
@@ -1469,7 +1536,7 @@ describe("provider-free orchestrated Define workflow", () => {
     const request = canonicalizeDefinitionRequest({
       goal: base.goal,
       constraints: {
-        ...defineRequestConstraints(base),
+        ...definitionRequestConstraints(base),
         standard_hints: [
           {
             category: "audit",
@@ -1490,7 +1557,7 @@ describe("provider-free orchestrated Define workflow", () => {
       question,
       material: true,
     });
-    const draft: SpecificationDraftV1 = {
+    const draft: IndexedSpecificationFixtureDraft = {
       specification_report:
         "The audit control is represented twice because each row carries different exact evidence.",
       ...core,
@@ -1526,7 +1593,7 @@ describe("provider-free orchestrated Define workflow", () => {
         },
       ],
     };
-    const claims: SpecificationDraftV3["support_claims"] = [
+    const claims: SpecificationDraft["support_claims"] = [
       {
         target: { kind: "discovered_question", question_id: questionId },
         status: "resolved",
@@ -1567,18 +1634,19 @@ describe("provider-free orchestrated Define workflow", () => {
       unresolved: [],
     })}`;
     outputs.push(
-      orientation("evidence"),
+      orientation("evidence").replace(
+        '"evidence_questions":',
+        '"evidence_standard_category":"audit","evidence_questions":'
+      ),
       echo,
-      Buffer.from(persistedSpecificationDraftV3(draft, request, claims)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(draft, request, claims)).toString("utf8"),
       veraPass(),
       carrenApprove()
     );
     sequence += 1;
     const runId = `run-define-standard-key-trace-${sequence}`;
     const terminal = await service.execute({
-      ...start(runId),
-      goal: request.goal,
-      constraints: defineRequestConstraints(request),
+      ...start(runId, request),
       input_artifacts: {
         schema_version: 2,
         artifacts: [{ slot: "evidence_context", ref: imported.ref }],
@@ -1598,7 +1666,7 @@ describe("provider-free orchestrated Define workflow", () => {
     if (traceRef === undefined || nativeRef === undefined) {
       throw new Error("standard trace operands are absent");
     }
-    const trace = validateDefinitionTraceV1(readJson(service, traceRef.artifact_id));
+    const trace = validateDefinitionTrace(readJson(service, traceRef.artifact_id));
     const nativeRow = trace.standard_support.find(
       (row) => row.claim === "Native evidence supports the first audit-control row."
     );
@@ -1613,7 +1681,7 @@ describe("provider-free orchestrated Define workflow", () => {
   it("terminalizes an unrelated closed repair as exact invalid work instead of a host error", async () => {
     const fixture = genericSpecificationFixture();
     const keyed = keyedSpecificationDraft(fixture.draft, fixture.request);
-    const broken: SpecificationDraftV3 = {
+    const broken: SpecificationDraft = {
       ...keyed,
       specification: {
         ...keyed.specification,
@@ -1706,7 +1774,7 @@ describe("provider-free orchestrated Define workflow", () => {
     const keyed = keyedSpecificationDraft(fixture.draft, fixture.request);
     const template = keyed.specification.acceptance_criteria[0];
     if (template === undefined) throw new Error("overflow criterion template is absent");
-    const broken: SpecificationDraftV3 = {
+    const broken: SpecificationDraft = {
       ...keyed,
       specification: {
         ...keyed.specification,
@@ -1790,21 +1858,21 @@ describe("provider-free orchestrated Define workflow", () => {
 
   it("repairs incomplete source rows without requiring a model-authored reverse reference table", async () => {
     const fixture = genericSpecificationFixture();
-    const hostProjectedDraft: SpecificationDraftV1 = {
+    const hostProjectedDraft: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       source_coverage: fixture.draft.source_coverage.map((entry) => ({
         ...entry,
         product_item_refs: [],
       })),
     };
-    const incompleteDraft: SpecificationDraftV1 = {
+    const incompleteDraft: IndexedSpecificationFixtureDraft = {
       ...hostProjectedDraft,
       source_coverage: hostProjectedDraft.source_coverage.slice(0, -1),
     };
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(incompleteDraft)).toString("utf8"),
-      Buffer.from(persistedSpecificationDraftV3(hostProjectedDraft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(incompleteDraft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(hostProjectedDraft)).toString("utf8"),
       veraPass(),
       carrenApprove(),
     ]);
@@ -1859,14 +1927,14 @@ describe("provider-free orchestrated Define workflow", () => {
     const fixture = genericSpecificationFixture();
     const objective = fixture.draft.objectives[0];
     if (objective === undefined) throw new Error("objective fixture is absent");
-    const collision: SpecificationDraftV1 = {
+    const collision: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       objectives: [...fixture.draft.objectives, { ...objective, source_item_indexes: [1] }],
     };
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(collision)).toString("utf8"),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(collision)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       veraPass(),
       carrenApprove(),
     ]);
@@ -1902,12 +1970,10 @@ describe("provider-free orchestrated Define workflow", () => {
     const fixture = fortySixSourceFixture();
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(fixture.replacement, fixture.request)).toString(
+      Buffer.from(persistedSpecificationDraft(fixture.replacement, fixture.request)).toString(
         "utf8"
       ),
-      Buffer.from(persistedSpecificationDraftV3(fixture.repaired, fixture.request)).toString(
-        "utf8"
-      ),
+      Buffer.from(persistedSpecificationDraft(fixture.repaired, fixture.request)).toString("utf8"),
       veraPass(),
       carrenApprove(),
     ]);
@@ -1919,11 +1985,7 @@ describe("provider-free orchestrated Define workflow", () => {
     });
     sequence += 1;
     const runId = `run-define-manifest-46-${sequence}`;
-    const terminal = await service.execute({
-      ...start(runId),
-      goal: fixture.request.goal,
-      constraints: defineRequestConstraints(fixture.request),
-    });
+    const terminal = await service.execute(start(runId, fixture.request));
     if (terminal.action !== "complete")
       throw new Error(`manifest run ended: ${canonicalJson(terminal)}`);
     const context = service.checkpointer.loadRunById(runId);
@@ -1996,17 +2058,17 @@ describe("provider-free orchestrated Define workflow", () => {
 
   it("persists the final seal diagnostic when two corrections remain invalid", async () => {
     const fixture = genericSpecificationFixture();
-    const firstDraft: SpecificationDraftV1 = {
+    const firstDraft: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       source_coverage: fixture.draft.source_coverage.slice(0, -1),
     };
-    const secondDraft: SpecificationDraftV1 = {
+    const secondDraft: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       requirements: fixture.draft.requirements.map((entry, index) =>
         index === 0 ? { ...entry, objective_indexes: [63] } : entry
       ),
     };
-    const thirdDraft: SpecificationDraftV1 = {
+    const thirdDraft: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       acceptance_criteria: fixture.draft.acceptance_criteria.map((entry, index) =>
         index === 0 ? { ...entry, requirement_indexes: [127] } : entry
@@ -2014,9 +2076,9 @@ describe("provider-free orchestrated Define workflow", () => {
     };
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(firstDraft)).toString("utf8"),
-      Buffer.from(persistedSpecificationDraftV3(secondDraft)).toString("utf8"),
-      Buffer.from(persistedSpecificationDraftV3(thirdDraft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(firstDraft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(secondDraft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(thirdDraft)).toString("utf8"),
     ]);
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
@@ -2088,11 +2150,11 @@ describe("provider-free orchestrated Define workflow", () => {
 
   it("grants one seal correction to a later review-repair epoch without carrying stale feedback", async () => {
     const fixture = genericSpecificationFixture();
-    const invalidInitial: SpecificationDraftV1 = {
+    const invalidInitial: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       source_coverage: fixture.draft.source_coverage.slice(0, -1),
     };
-    const invalidReviewRepair: SpecificationDraftV1 = {
+    const invalidReviewRepair: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       supersession_intents: [
         {
@@ -2104,11 +2166,11 @@ describe("provider-free orchestrated Define workflow", () => {
     };
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(invalidInitial)).toString("utf8"),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(invalidInitial)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       defineReviewGap("vera", "product_gap"),
-      Buffer.from(persistedSpecificationDraftV3(invalidReviewRepair)).toString("utf8"),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(invalidReviewRepair)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       veraPass(),
       carrenApprove(),
     ]);
@@ -2162,16 +2224,16 @@ describe("provider-free orchestrated Define workflow", () => {
 
   it("stalls an unchanged reviewed replacement diagnostic without spending the second correction", async () => {
     const fixture = genericSpecificationFixture();
-    const invalid: SpecificationDraftV1 = {
+    const invalid: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       source_coverage: fixture.draft.source_coverage.slice(0, -1),
     };
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       defineReviewGap("vera", "product_gap"),
-      Buffer.from(persistedSpecificationDraftV3(invalid)).toString("utf8"),
-      Buffer.from(persistedSpecificationDraftV3(invalid)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(invalid)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(invalid)).toString("utf8"),
     ]);
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
@@ -2241,7 +2303,7 @@ describe("provider-free orchestrated Define workflow", () => {
   it("recovers exact first seal feedback after interruption without duplicating its revision", async () => {
     const env = environment();
     const fixture = genericSpecificationFixture();
-    const incompleteDraft: SpecificationDraftV1 = {
+    const incompleteDraft: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       source_coverage: fixture.draft.source_coverage.slice(0, -1),
     };
@@ -2260,7 +2322,7 @@ describe("provider-free orchestrated Define workflow", () => {
         env,
         modelClient: new ScriptedDefineClient([
           orientation("author"),
-          Buffer.from(persistedSpecificationDraftV3(incompleteDraft)).toString("utf8"),
+          Buffer.from(persistedSpecificationDraft(incompleteDraft)).toString("utf8"),
         ]),
         playbookRegistration: registration,
       });
@@ -2284,7 +2346,7 @@ describe("provider-free orchestrated Define workflow", () => {
       ).toEqual(manifest);
     }
     const recoveredClient = new ScriptedDefineClient([
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       veraPass(),
       carrenApprove(),
     ]);
@@ -2338,7 +2400,7 @@ describe("provider-free orchestrated Define workflow", () => {
         env,
         modelClient: new ScriptedDefineClient([
           orientation("author"),
-          Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+          Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
         ]),
         playbookRegistration: registration,
       });
@@ -2403,17 +2465,17 @@ describe("provider-free orchestrated Define workflow", () => {
   it("recovers the final seal diagnostic and terminalizes without a third correction", async () => {
     const env = environment();
     const fixture = genericSpecificationFixture();
-    const firstDraft: SpecificationDraftV1 = {
+    const firstDraft: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       source_coverage: fixture.draft.source_coverage.slice(0, -1),
     };
-    const secondDraft: SpecificationDraftV1 = {
+    const secondDraft: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       requirements: fixture.draft.requirements.map((entry, index) =>
         index === 0 ? { ...entry, objective_indexes: [63] } : entry
       ),
     };
-    const thirdDraft: SpecificationDraftV1 = {
+    const thirdDraft: IndexedSpecificationFixtureDraft = {
       ...fixture.draft,
       acceptance_criteria: fixture.draft.acceptance_criteria.map((entry, index) =>
         index === 0 ? { ...entry, requirement_indexes: [127] } : entry
@@ -2438,9 +2500,9 @@ describe("provider-free orchestrated Define workflow", () => {
         env,
         modelClient: new ScriptedDefineClient([
           orientation("author"),
-          Buffer.from(persistedSpecificationDraftV3(firstDraft)).toString("utf8"),
-          Buffer.from(persistedSpecificationDraftV3(secondDraft)).toString("utf8"),
-          Buffer.from(persistedSpecificationDraftV3(thirdDraft)).toString("utf8"),
+          Buffer.from(persistedSpecificationDraft(firstDraft)).toString("utf8"),
+          Buffer.from(persistedSpecificationDraft(secondDraft)).toString("utf8"),
+          Buffer.from(persistedSpecificationDraft(thirdDraft)).toString("utf8"),
         ]),
         playbookRegistration: registration,
       });
@@ -2518,7 +2580,7 @@ describe("provider-free orchestrated Define workflow", () => {
       });
     }
     if (priorRef === undefined) throw new Error("prior specification fixture is absent");
-    const constraints = { ...defineRequestConstraints(prior.request), mode: "revise" as const };
+    const constraints = { ...definitionRequestConstraints(prior.request), mode: "revise" as const };
     const request = canonicalizeDefinitionRequest({
       goal: prior.request.goal,
       constraints,
@@ -2526,7 +2588,7 @@ describe("provider-free orchestrated Define workflow", () => {
     });
     const frame = genericDefinitionFrame(request);
     const core = genericSpecificationCore(frame);
-    const draft: SpecificationDraftV1 = {
+    const draft: IndexedSpecificationFixtureDraft = {
       ...core,
       specification_report:
         "This complete replacement preserves the prior specification's semantics.",
@@ -2538,7 +2600,6 @@ describe("provider-free orchestrated Define workflow", () => {
         {
           source_item_index: 6,
           disposition: "incorporated",
-          product_item_refs: [{ kind: "objective", index: 0 }],
           rationale: "The exact prior specification anchors the replacement.",
         },
       ],
@@ -2546,7 +2607,7 @@ describe("provider-free orchestrated Define workflow", () => {
     outputs.push(
       orientation("author"),
       Buffer.from(
-        persistedSpecificationDraftV3(
+        persistedSpecificationDraft(
           {
             ...draft,
             source_coverage: draft.source_coverage.slice(0, -1),
@@ -2554,15 +2615,14 @@ describe("provider-free orchestrated Define workflow", () => {
           request
         )
       ).toString("utf8"),
-      Buffer.from(persistedSpecificationDraftV3(draft, request)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(draft, request)).toString("utf8"),
       veraPass(),
       carrenApprove()
     );
     sequence += 1;
     const runId = `run-define-revise-${sequence}`;
     const startRequest = {
-      ...start(runId),
-      constraints,
+      ...start(runId, request),
       input_artifacts: {
         schema_version: 2,
         artifacts: [{ slot: "prior-specification", ref: priorRef }],
@@ -2647,7 +2707,7 @@ describe("provider-free orchestrated Define workflow", () => {
       orientation("clarify", questions),
       orientation("author"),
       Buffer.from(
-        persistedSpecificationDraftV3(fixture.draft, fixture.request, [
+        persistedSpecificationDraft(fixture.draft, fixture.request, [
           answeredDefinitionClaim(fixture.request, questions[0] ?? "missing"),
           {
             ...answeredDefinitionClaim(fixture.request, questions[1] ?? "missing"),
@@ -2687,7 +2747,7 @@ describe("provider-free orchestrated Define workflow", () => {
       challengeRef === undefined
     )
       throw new Error("first V2 evidence absent");
-    const frame = validateDefinitionFrameV2(
+    const frame = validateDefinitionFrame(
       readJson(service, frameRef.artifact_id),
       readJson(service, requestRef.artifact_id),
       requestRef,
@@ -2800,7 +2860,7 @@ describe("provider-free orchestrated Define workflow", () => {
       .at(-1);
     if (finalFrameRef === undefined || finalOrientation === undefined)
       throw new Error("final frame absent");
-    const finalFrame = validateDefinitionFrameV2(
+    const finalFrame = validateDefinitionFrame(
       readJson(service, finalFrameRef.artifact_id),
       readJson(service, requestRef.artifact_id),
       requestRef,
@@ -2855,7 +2915,7 @@ describe("provider-free orchestrated Define workflow", () => {
         orientation("clarify", questions),
         orientation("clarify", questions),
         Buffer.from(
-          persistedSpecificationDraftV3(blockedDraft, fixture.request, [
+          persistedSpecificationDraft(blockedDraft, fixture.request, [
             {
               target: { kind: "discovered_question", question_id: declinedId },
               status: "declined",
@@ -2936,7 +2996,7 @@ describe("provider-free orchestrated Define workflow", () => {
       orientation("clarify", [questionText]),
       orientation("author", [questionText]),
       Buffer.from(
-        persistedSpecificationDraftV3(blockedDraft, fixture.request, [
+        persistedSpecificationDraft(blockedDraft, fixture.request, [
           {
             target: { kind: "discovered_question", question_id: questionId },
             status: "declined",
@@ -2986,7 +3046,7 @@ describe("provider-free orchestrated Define workflow", () => {
     const requestRef = selectedRefs(context, "definition-request")[0];
     if (lastFrame === undefined || lastOrientation === undefined || requestRef === undefined)
       throw new Error("reframed evidence absent");
-    const frame = validateDefinitionFrameV2(
+    const frame = validateDefinitionFrame(
       readJson(service, lastFrame.artifact_id),
       readJson(service, requestRef.artifact_id),
       requestRef,
@@ -3128,7 +3188,7 @@ describe("provider-free orchestrated Define workflow", () => {
       modelClient: new ScriptedDefineClient([
         orientation("author"),
         Buffer.from(
-          persistedSpecificationDraftV3(
+          persistedSpecificationDraft(
             genericSpecificationFixture().draft,
             genericSpecificationFixture().request,
             [
@@ -3189,7 +3249,7 @@ describe("provider-free orchestrated Define workflow", () => {
           orientation("clarify"),
           orientation("author"),
           Buffer.from(
-            persistedSpecificationDraftV3(fixture.draft, fixture.request, [
+            persistedSpecificationDraft(fixture.draft, fixture.request, [
               answeredDefinitionClaim(
                 fixture.request,
                 "Which audience is authoritative for acceptance?"
@@ -3312,7 +3372,7 @@ describe("provider-free orchestrated Define workflow", () => {
   });
   it("continues productive seal and review repair beyond the former imposed limits", async () => {
     const fixture = genericSpecificationFixture();
-    const invalidDrafts: SpecificationDraftV1[] = [
+    const invalidDrafts: IndexedSpecificationFixtureDraft[] = [
       { ...fixture.draft, source_coverage: fixture.draft.source_coverage.slice(0, -1) },
       {
         ...fixture.draft,
@@ -3340,13 +3400,13 @@ describe("provider-free orchestrated Define workflow", () => {
     const client = new ScriptedDefineClient([
       orientation("author"),
       ...invalidDrafts.map((value) =>
-        Buffer.from(persistedSpecificationDraftV3(value)).toString("utf8")
+        Buffer.from(persistedSpecificationDraft(value)).toString("utf8")
       ),
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       ...Array.from({ length: 4 }, (_, index) => [
         defineReviewGap("vera", "product_gap"),
         Buffer.from(
-          persistedSpecificationDraftV3({
+          persistedSpecificationDraft({
             ...fixture.draft,
             requirements: fixture.draft.requirements.map((entry, i) =>
               i === 0

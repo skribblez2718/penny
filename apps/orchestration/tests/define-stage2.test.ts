@@ -6,29 +6,31 @@ import {
   OrchestrationService,
   DefinePlaybook,
   DEFINE_PLAYBOOK_REGISTRATION,
-  SpecificationDraftV3FooterSchema,
+  SpecificationDraftFooterSchema,
   canonicalJson,
   sha256,
   MAX_DEFINITION_TRACE_BYTES,
   evidenceAdmissionV2Id,
   DEFINE_SEAL_POLICY,
-  type DefinitionTraceV1,
+  type DefinitionTrace,
   type EvidenceAdmissionV2,
-  defineRequestConstraints,
+  definitionRequestConstraints,
   definitionQuestionId,
   initializePennyState,
-  validateDefinitionTraceV1,
+  validateDefinitionTrace,
+  validateDefinitionRequest,
   validateEvidenceAdmissionV2,
   type AgentCompletion,
   type AgentInvocation,
   type ModelClient,
-  type SpecificationDraftV3,
+  type SpecificationDraft,
 } from "../dist/index.js";
 import { sealOperationId } from "../dist/playbooks/seal-attempt.js";
 import { sealPolicySha256 } from "../dist/skill-contracts/sealing.js";
+import { persistEvidenceContext } from "./helpers/evidence-context.js";
 import {
   genericSpecificationFixture,
-  persistedSpecificationDraftV3,
+  persistedSpecificationDraft,
 } from "./fixtures/define-fixtures.js";
 
 const projectRoot = path.resolve(import.meta.dirname, "../../..");
@@ -48,10 +50,10 @@ function env(): NodeJS.ProcessEnv {
   initializePennyState(projectRoot, { env: vars });
   return vars;
 }
-function draft(supportClaims: SpecificationDraftV3["support_claims"] = []): string {
+function draft(supportClaims: SpecificationDraft["support_claims"] = []): string {
   const fixture = genericSpecificationFixture();
   return Buffer.from(
-    persistedSpecificationDraftV3(fixture.draft, fixture.request, supportClaims)
+    persistedSpecificationDraft(fixture.draft, fixture.request, supportClaims)
   ).toString("utf8");
 }
 function start(runId: string) {
@@ -67,7 +69,11 @@ function start(runId: string) {
       engine_owner: "typescript" as const,
     },
     goal: request.goal,
-    constraints: defineRequestConstraints(request),
+    constraints: {
+      schema_version: 2,
+      request: definitionRequestConstraints(request),
+      specification_assurance: "semantic_only",
+    },
     project_root: projectRoot,
     trust_profile: "hardened-untrusted" as const,
   };
@@ -176,7 +182,7 @@ describe("active Define stage 2", () => {
     if (contractLine === undefined) throw new Error("Rhea's wire contract is absent");
     const projected: unknown = JSON.parse(contractLine.slice(contractLine.indexOf(":") + 1));
     expect(projected).toMatchObject({
-      schema: SpecificationDraftV3FooterSchema,
+      schema: SpecificationDraftFooterSchema,
       transport: {
         report: { schema: { type: "string" } },
         core_line_prefix: "SPECIFICATION_CORE:",
@@ -192,7 +198,7 @@ describe("active Define stage 2", () => {
       throw new Error("review lacks trace or product");
     expect(review.invocations[0]?.inputArtifacts).toContainEqual(traceRef);
     expect(
-      validateDefinitionTraceV1(
+      validateDefinitionTrace(
         JSON.parse(second.artifacts.readById(traceRef.artifact_id).toString("utf8"))
       ).product_ref
     ).toEqual(product);
@@ -283,10 +289,10 @@ describe("active Define stage 2", () => {
   it("rejects an old draft on a new V2 start without persisting a product or trace", async () => {
     const vars = env();
     const runId = "define-stage2-old-draft";
-    const client = new Client([
-      orientation,
-      Buffer.from(genericSpecificationFixture().draftBytes).toString("utf8"),
-    ]);
+    // Keep this retired indexed footer independent of the fixture's current wire serializer.
+    const { specification_report: report, ...core } = genericSpecificationFixture().draft;
+    const retiredDraft = `${report}\nSPECIFICATION_CORE:${canonicalJson(core)}\nSUMMARY:${canonicalJson({ confidence: core.confidence, complete: true })}`;
+    const client = new Client([orientation, retiredDraft]);
     using service = new OrchestrationService({
       projectRoot,
       env: vars,
@@ -302,7 +308,7 @@ describe("active Define stage 2", () => {
     expect(
       selected.find((ref) => ref.kind === "specification-draft")?.content_schema?.schema_id
     ).toBe("penny.specification-draft.v3");
-    expect(client.invocations[1]?.task).toContain("SpecificationDraftV3");
+    expect(client.invocations[1]?.task).toContain("stable draft-local keys");
   });
 
   it("rejects an erased protected caller constraint before product persistence", async () => {
@@ -359,7 +365,7 @@ describe("active Define stage 2", () => {
       findings: ["Source text supports the response."],
       unresolved: [],
     })}`;
-    const claim = (end_exclusive: number): SpecificationDraftV3["support_claims"][number] => ({
+    const claim = (end_exclusive: number): SpecificationDraft["support_claims"][number] => ({
       target: { kind: "discovered_question", question_id: questionId },
       status: "resolved",
       claim: "The exact source answers the question.",
@@ -395,7 +401,7 @@ describe("active Define stage 2", () => {
       if (suffix === "good") {
         const traceRef = selected.find((ref) => ref.kind === "definition-trace");
         if (traceRef === undefined) throw new Error("evidence trace missing");
-        const trace = validateDefinitionTraceV1(
+        const trace = validateDefinitionTrace(
           JSON.parse(service.artifacts.readById(traceRef.artifact_id).toString("utf8"))
         );
         expect(trace.question_resolutions[0]?.support[0]?.ref).toEqual(
@@ -411,6 +417,131 @@ describe("active Define stage 2", () => {
     }
   });
 
+  it("assigns one of two material questions to Echo and rejects its use for the other", async () => {
+    const fixture = genericSpecificationFixture();
+    const questions = ["Which notice period applies?", "Which record format applies?"];
+    const targets = questions.map((question) => ({
+      kind: "discovered_question" as const,
+      question_id: definitionQuestionId({
+        requestId: fixture.request.request_id,
+        owner: "evidence",
+        sourceItemIndex: null,
+        question,
+        material: true,
+      }),
+    }));
+    const framed = orientation
+      .replace('"route":"author"', '"route":"evidence"')
+      .replace('"evidence_questions":[]', `"evidence_questions":${canonicalJson(questions)}`);
+    const echo = `Notice period confirmed by the selected source.\nSUMMARY:${canonicalJson({
+      confidence: "CERTAIN",
+      evidence_complete: true,
+      findings: ["The notice period is confirmed."],
+      unresolved: [],
+    })}`;
+    const forged = draft(
+      targets.map((target) => ({
+        target,
+        status: "resolved" as const,
+        claim: "The report resolves this question.",
+        rationale: "The cited report is claimed to cover this target.",
+        support: [
+          {
+            support_slot: 0,
+            locator: { kind: "utf8_byte_range" as const, start: 0, end_exclusive: 6 },
+          },
+        ],
+      }))
+    );
+    const client = new Client([framed, echo, forged]);
+    using service = new OrchestrationService({
+      projectRoot,
+      env: env(),
+      modelClient: client,
+      playbookRegistration: DEFINE_PLAYBOOK_REGISTRATION,
+    });
+    const runId = "define-stage2-single-acquisition";
+    await expect(service.execute(start(runId))).rejects.toThrow(/unexpected Define worker/u);
+    const assignment = client.invocations[1];
+    const frame = assignment?.inputArtifacts.find((ref) => ref.kind === "definition-frame");
+    const admitted = assignment?.inputArtifacts.find((ref) => ref.kind === "evidence-admission");
+    const first = targets[0];
+    if (
+      assignment?.agent !== "echo" ||
+      frame === undefined ||
+      admitted === undefined ||
+      first === undefined
+    )
+      throw new Error("Echo assignment missing");
+    expect(
+      assignment.task.split("\n").filter((line) => line.startsWith("HOST_DEFINITION_ACQUISITION:"))
+    ).toEqual([
+      `HOST_DEFINITION_ACQUISITION:${canonicalJson({ question_id: first.question_id, frame_artifact_id: frame.artifact_id, admission_artifact_id: admitted.artifact_id })}`,
+    ]);
+    const selected = service.checkpointer.loadRunById(runId)?.selectedArtifacts ?? [];
+    const final = selected.find((ref) => ref.kind === "evidence-admission" && ref.version === 2);
+    if (final === undefined) throw new Error("Final evidence admission missing");
+    expect(
+      validateEvidenceAdmissionV2(
+        JSON.parse(service.artifacts.readById(final.artifact_id).toString())
+      ).support_slots[0]?.allowed_uses
+    ).toEqual([first]);
+    expect(selected.some((ref) => ref.kind === "seal-diagnostic")).toBe(true);
+    expect(
+      selected.some((ref) => ref.kind === "specification" || ref.kind === "definition-trace")
+    ).toBe(false);
+  });
+
+  it("leaves exact imported uses available for questions outside the Echo acquisition", async () => {
+    const questions = ["Which notice period applies?", "Which record format applies?"];
+    const framed = orientation
+      .replace('"route":"author"', '"route":"evidence"')
+      .replace('"evidence_questions":[]', `"evidence_questions":${canonicalJson(questions)}`);
+    const client = new Client([framed]);
+    using service = new OrchestrationService({
+      projectRoot,
+      env: env(),
+      modelClient: client,
+      playbookRegistration: DEFINE_PLAYBOOK_REGISTRATION,
+    });
+    const imported = persistEvidenceContext(service.artifacts, "target-scope").ref;
+    const runId = "define-stage2-imported-uses";
+    await expect(
+      service.execute({
+        ...start(runId),
+        input_artifacts: { schema_version: 2, artifacts: [{ slot: "imported", ref: imported }] },
+      })
+    ).rejects.toThrow(/unexpected Define worker/u);
+    const echo = client.invocations[1];
+    const ref = echo?.inputArtifacts.find((item) => item.kind === "evidence-admission");
+    const requestRef = echo?.inputArtifacts.find((item) => item.kind === "definition-request");
+    if (echo?.agent !== "echo" || ref === undefined || requestRef === undefined)
+      throw new Error("Evidence assignment missing");
+    const request = validateDefinitionRequest(
+      JSON.parse(service.artifacts.readById(requestRef.artifact_id).toString())
+    );
+    const admission = validateEvidenceAdmissionV2(
+      JSON.parse(service.artifacts.readById(ref.artifact_id).toString())
+    );
+    expect(admission.support_slots).toEqual([
+      {
+        ref: imported,
+        role: "imported_evidence",
+        challenge_ref: null,
+        allowed_uses: questions.map((question) => ({
+          kind: "discovered_question",
+          question_id: definitionQuestionId({
+            requestId: request.request_id,
+            question,
+            owner: "evidence",
+            sourceItemIndex: null,
+            material: true,
+          }),
+        })),
+      },
+    ]);
+  });
+
   it("carries an answered caller challenge as an exact response slot across reframing", async () => {
     const question = "Which audience is authoritative for acceptance?";
     const questionId = definitionQuestionId({
@@ -423,7 +554,7 @@ describe("active Define stage 2", () => {
     const clarify = orientation
       .replace('"route":"author"', '"route":"clarify"')
       .replace('"clarification_questions":[]', `"clarification_questions":["${question}"]`);
-    const claim: SpecificationDraftV3["support_claims"][number] = {
+    const claim: SpecificationDraft["support_claims"][number] = {
       target: { kind: "discovered_question", question_id: questionId },
       status: "resolved",
       claim: "The caller supplied the audience.",
@@ -466,7 +597,7 @@ describe("active Define stage 2", () => {
     expect(admission.support_slots[0]?.challenge_ref?.kind).toBe(
       "definition-clarification-challenge"
     );
-    const trace = validateDefinitionTraceV1(
+    const trace = validateDefinitionTrace(
       JSON.parse(service.artifacts.readById(traceRef.artifact_id).toString("utf8"))
     );
     expect(trace.question_resolutions[0]?.support[0]?.ref).toEqual(admission.support_slots[0]?.ref);
@@ -511,7 +642,7 @@ describe("active Define stage 2", () => {
     };
     const fixture = genericSpecificationFixture();
     const bytes = Buffer.from(
-      persistedSpecificationDraftV3(blocked, fixture.request, [claim])
+      persistedSpecificationDraft(blocked, fixture.request, [claim])
     ).toString("utf8");
     const vars = env();
     const runId = "define-stage2-blocked";
@@ -526,7 +657,7 @@ describe("active Define stage 2", () => {
     const selected = service.checkpointer.loadRunById(runId)?.selectedArtifacts ?? [];
     const traceRef = selected.find((ref) => ref.kind === "definition-trace");
     if (traceRef === undefined) throw new Error("blocked trace missing");
-    const trace = validateDefinitionTraceV1(
+    const trace = validateDefinitionTrace(
       JSON.parse(service.artifacts.readById(traceRef.artifact_id).toString("utf8"))
     );
     expect(trace.readiness).toMatchObject({
@@ -600,7 +731,7 @@ describe("active Define stage 2", () => {
     expect(() =>
       validateEvidenceAdmissionV2({ ...overflow, admission_id: evidenceAdmissionV2Id(overflow) })
     ).toThrow();
-    const hash = (trace: Omit<DefinitionTraceV1, "projection_sha256">) => ({
+    const hash = (trace: Omit<DefinitionTrace, "projection_sha256">) => ({
       ...trace,
       projection_sha256: sha256(canonicalJson(trace)),
     });
@@ -621,7 +752,7 @@ describe("active Define stage 2", () => {
       },
       draft_ref: {
         ...ref,
-        content_schema: { schema_id: "penny.specification-draft.v2", schema_version: 2 },
+        content_schema: { schema_id: "penny.specification-draft.v3", schema_version: 3 },
       },
       product_ref: { ...ref, kind: "specification" },
       prior_product_ref: null,
@@ -662,14 +793,14 @@ describe("active Define stage 2", () => {
         unresolved_source_ids: [],
       },
     };
-    expect(validateDefinitionTraceV1(hash(traceBody)).protected_mappings).toHaveLength(160);
+    expect(validateDefinitionTrace(hash(traceBody)).protected_mappings).toHaveLength(160);
     const firstQuestion = traceBody.question_resolutions[0];
     const firstStandard = traceBody.standard_support[0];
     const firstMapping = traceBody.protected_mappings[0];
     if (firstQuestion === undefined || firstStandard === undefined || firstMapping === undefined)
       throw new Error("trace rows missing");
     expect(() =>
-      validateDefinitionTraceV1(
+      validateDefinitionTrace(
         hash({
           ...traceBody,
           question_resolutions: [...traceBody.question_resolutions, firstQuestion],
@@ -677,7 +808,7 @@ describe("active Define stage 2", () => {
       )
     ).toThrow();
     expect(() =>
-      validateDefinitionTraceV1(
+      validateDefinitionTrace(
         hash({
           ...traceBody,
           standard_support: [...traceBody.standard_support, firstStandard],
@@ -685,7 +816,7 @@ describe("active Define stage 2", () => {
       )
     ).toThrow();
     expect(() =>
-      validateDefinitionTraceV1(
+      validateDefinitionTrace(
         hash({
           ...traceBody,
           protected_mappings: [...traceBody.protected_mappings, firstMapping],
@@ -707,6 +838,6 @@ describe("active Define stage 2", () => {
     expect(Buffer.byteLength(canonicalJson(hash(large)))).toBeGreaterThan(
       MAX_DEFINITION_TRACE_BYTES
     );
-    expect(() => validateDefinitionTraceV1(hash(large))).toThrow(/4 MiB/u);
+    expect(() => validateDefinitionTrace(hash(large))).toThrow(/4 MiB/u);
   });
 });

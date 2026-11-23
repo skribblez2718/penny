@@ -1377,13 +1377,10 @@ export function buildAgentOpening(input: {
       : "INPUT ARTIFACTS: none.",
     (input.invocation.contextOverlays?.length ?? 0) > 0
       ? `OWNER-RESOLVED RESEARCH CONTEXT:\n${input.invocation.contextOverlays
-          ?.map((overlay) => {
-            const validation =
-              "validation" in overlay
-                ? `\nUSE-TIME VALIDATION ${canonicalJson(overlay.validation)}`
-                : "";
-            return `SOURCE ENVELOPE ${canonicalJson(overlay.source)}${validation}\nCONTENT:\n${overlay.content}`;
-          })
+          ?.map(
+            (overlay) =>
+              `SOURCE ENVELOPE ${canonicalJson(overlay.source)}\nUSE-TIME VALIDATION ${canonicalJson(overlay.validation)}\nCONTENT:\n${overlay.content}`
+          )
           .join("\n\n")}`
       : "",
     input.providerOpeningAppendix ?? "",

@@ -37,6 +37,7 @@ import {
   EvaluationResultSchema,
   FeedbackRouteEvidenceV1Schema,
   OrchestrationRequestSchema,
+  StartRequestSchema,
   artifactDispatchRecoveryV1,
   type ArtifactDispatchIneligibilityCode,
   type ArtifactDispatchPauseCode,
@@ -93,10 +94,21 @@ import {
   type OrdinaryHostFaultV1,
 } from "./playbooks/registry.js";
 import { ReceiptAuthority, trustedInvocationDigest } from "./receipts.js";
-import type { ResearchContextOwnerV2 } from "./research-context.js";
+import type { ResearchContextOwner } from "./research-context.js";
 import { assertResolvedModelIdentity, validateRequiredModelIdentity } from "./required-model.js";
 import type { ImagegenStartAdmissionProvidersV1 } from "./imagegen/types.js";
 import { CompositionAdmissionError, validateSemanticComposition } from "./composition.js";
+import { validateCompositionAssurance } from "./composition-assurance.js";
+import { validateDefineInvocation } from "./skill-contracts/define.js";
+
+export interface DefineRevisionReview {
+  readonly request: StartRequest;
+  readonly model: string | null;
+  readonly specification: ArtifactRef;
+  readonly producerRegistration: string;
+  readonly currentRegistration: string;
+  readonly bindingSha256: string;
+}
 import { nativeStartRequest, assertAdmittedArtifactInputs } from "./contextual-artifacts.js";
 import { ArtifactStore } from "./artifact-store.js";
 import type { EffectEvidenceProviderV1 } from "./skill-contracts/effects.js";
@@ -123,7 +135,7 @@ export interface EngineOptions {
   /** Project binding for prospective composition assurance (the store and DB are rechecked). */
   readonly assuranceProjectId?: string;
   /** Owner-resolved, metadata-only research context seam. */
-  readonly researchContext?: ResearchContextOwnerV2;
+  readonly researchContext?: ResearchContextOwner;
   /** Private image profile/export/storage registries used only by typed start admission. */
   readonly imagegen?: ImagegenStartAdmissionProvidersV1;
   readonly livenessController?: LivenessController;
@@ -521,7 +533,7 @@ export class OrchestrationEngine {
   private readonly artifactReader: ArtifactReader | undefined;
   private readonly artifactStore: ArtifactHostStore | undefined;
   private readonly trustedClock: () => Date;
-  private readonly researchContext: ResearchContextOwnerV2 | undefined;
+  private readonly researchContext: ResearchContextOwner | undefined;
   private readonly imagegen: ImagegenStartAdmissionProvidersV1 | undefined;
   readonly receiptAuthority: ReceiptAuthority;
   readonly liveness: LivenessController;
@@ -626,7 +638,8 @@ export class OrchestrationEngine {
   private readonly assuranceProjectId: string | undefined;
 
   private assuranceHost(
-    runId: string
+    runId: string,
+    historical = false
   ): import("./playbooks/registry.js").StartAdmissionReadOnlyHostV1["assurance"] {
     if (!(this.artifactStore instanceof ArtifactStore) || this.assuranceProjectId === undefined)
       return undefined;
@@ -637,12 +650,17 @@ export class OrchestrationEngine {
         : runtimeRegistrationSha256(
             bindGenericChildYamlAuthority(defineRegistration, this.catalogAgentProjectRoot)
           );
+    if (historical && supportedDefineRegistrationSha256 !== this.runtimeRegistrationSha256)
+      throw new Error("SPECIFICATION_REVISION_APPROVAL_STALE: active registration changed");
     return {
       artifacts: this.artifactStore,
       checkpointer: this.checkpointer,
       project_id: this.assuranceProjectId,
       project_root: this.projectRoot,
       supported_define_registration_sha256: supportedDefineRegistrationSha256,
+      ...(historical
+        ? { historicalDefineReview: (receipt) => this.receiptAuthority.verify(receipt) }
+        : {}),
       consumer: {
         run_id: runId,
         registration_name: this.registration.name,
@@ -652,7 +670,7 @@ export class OrchestrationEngine {
     };
   }
 
-  private prepareStart(request: StartRequest): PreparedStartV1 | undefined {
+  private prepareStart(request: StartRequest, historical = false): PreparedStartV1 | undefined {
     const hasContext =
       request.input_artifacts?.artifacts.some((binding) => binding.designation === "context") ??
       false;
@@ -666,7 +684,7 @@ export class OrchestrationEngine {
     if (admission === undefined) {
       throw new Error(`skill registration '${this.registration.name}' has no start admission`);
     }
-    const assurance = this.assuranceHost(request.identity.run_id);
+    const assurance = this.assuranceHost(request.identity.run_id, historical);
     const contexts =
       request.input_artifacts?.artifacts.filter((binding) => binding.designation === "context") ??
       [];
@@ -766,10 +784,10 @@ export class OrchestrationEngine {
       return fail();
   }
 
-  private materializeStart(prepared: PreparedStartV1): readonly ArtifactRef[] {
+  private materializeStart(prepared: PreparedStartV1, historical = false): readonly ArtifactRef[] {
     const admission = this.registration.start_admission;
     if (admission === undefined) return [];
-    const assurance = this.assuranceHost(prepared.request.identity.run_id);
+    const assurance = this.assuranceHost(prepared.request.identity.run_id, historical);
     return admission.materialize(prepared, {
       run_id: prepared.request.identity.run_id,
       ...(assurance === undefined ? {} : { assurance }),
@@ -888,10 +906,99 @@ export class OrchestrationEngine {
     );
   }
 
+  /** In-process only: read-only compatibility probe and a single use continuation.
+   * The service keeps the continuation private while the trusted UI owns the decision. */
+  prepareDefineRevisionReview(
+    value: unknown,
+    model: string | null
+  ): {
+    readonly review: DefineRevisionReview;
+    start(signal?: AbortSignal): Directive;
+  } {
+    const readRequest = () => validateContract(StartRequestSchema, value, "Define revision start");
+    const request = structuredClone(readRequest());
+    const refuse = (): never => {
+      throw new Error(
+        "SPECIFICATION_REVISION_APPROVAL_STALE: exact new revision is no longer eligible"
+      );
+    };
+    const check = () => {
+      const invocation = validateDefineInvocation(request.constraints);
+      const fresh = this.assuranceHost(request.identity.run_id);
+      if (
+        this.registration.name !== "define" ||
+        request.identity.playbook !== "define" ||
+        request.trust_profile !== "trusted-interactive" ||
+        request.project_root !== this.projectRoot ||
+        request.constraints.schema_version !== 2 ||
+        invocation.request.mode !== "revise" ||
+        invocation.specification_assurance !== "reviewed_definition" ||
+        this.checkpointer.runExists(request.identity.run_id) ||
+        !parseArtifactDispatchMode(this.dispatchMode()).dispatch_allowed ||
+        fresh === undefined ||
+        fresh.supported_define_registration_sha256 !== this.runtimeRegistrationSha256 ||
+        runtimeRegistrationSha256(this.registration) !== this.runtimeRegistrationSha256
+      )
+        return refuse();
+      const prepared = this.prepareStart(request, true);
+      const data = prepared?.admission_data;
+      if (
+        prepared === undefined ||
+        typeof data !== "object" ||
+        data === null ||
+        !("assurance" in data)
+      )
+        return refuse();
+      const proof = validateCompositionAssurance(data.assurance);
+      if (proof.mode !== "reviewed_definition") return refuse();
+      const review: DefineRevisionReview = {
+        request,
+        model,
+        specification: proof.specification_ref,
+        producerRegistration: proof.producer.registration_sha256,
+        currentRegistration: proof.consumer.registration_sha256,
+        bindingSha256: sha256(canonicalJson({ project: fresh.project_id, request, model, proof })),
+      };
+      return { review, prepared };
+    };
+    const { review } = check();
+    let used = false;
+    return {
+      review: structuredClone(review),
+      start: (signal) => {
+        if (used) return refuse();
+        used = true;
+        signal?.throwIfAborted();
+        if (canonicalJson(readRequest()) !== canonicalJson(request)) return refuse();
+        const current = check();
+        if (current.review.bindingSha256 !== review.bindingSha256) return refuse();
+        signal?.throwIfAborted();
+        return this.handleRequest(request, current.prepared);
+      },
+    };
+  }
+
   handle(value: unknown): Directive {
-    const request = validateContract(OrchestrationRequestSchema, value, "orchestration request");
-    const preparedStart = request.action === "start" ? this.prepareStart(request) : undefined;
+    return this.handleRequest(
+      validateContract(OrchestrationRequestSchema, value, "orchestration request")
+    );
+  }
+
+  private handleRequest(
+    request: import("./contracts.js").OrchestrationRequest,
+    approvedRevision?: PreparedStartV1
+  ): Directive {
+    const preparedStart =
+      approvedRevision ?? (request.action === "start" ? this.prepareStart(request) : undefined);
     const dispatch = parseArtifactDispatchMode(this.dispatchMode());
+    if (
+      approvedRevision !== undefined &&
+      (!dispatch.dispatch_allowed || this.checkpointer.runExists(request.identity.run_id))
+    ) {
+      throw new Error(
+        "SPECIFICATION_REVISION_APPROVAL_STALE: exact new revision is no longer eligible"
+      );
+    }
     if (!dispatch.dispatch_allowed && request.action !== "status" && request.action !== "cancel") {
       if (request.action === "start") {
         if (path.resolve(request.project_root) !== this.projectRoot) {
@@ -983,7 +1090,9 @@ export class OrchestrationEngine {
           return next;
         }
         const materializedRefs =
-          preparedStart === undefined ? [] : [...this.materializeStart(preparedStart)];
+          preparedStart === undefined
+            ? []
+            : [...this.materializeStart(preparedStart, approvedRevision !== undefined)];
         const initialRefs = [
           ...(preparedStart?.input_artifacts?.artifacts.map((binding) => binding.ref) ??
             nativeStartRequest(request).input_artifacts?.artifacts.map((binding) => binding.ref) ??

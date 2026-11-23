@@ -101,11 +101,12 @@ jobs:
         run: >-
           uv run --frozen python -m pytest
           scripts/system/tests/test_setup_exit_status.py
+          scripts/system/tests/test_prepare_fresh_memory.py
           -p no:cacheprovider --tb=short -q
 
       - name: Shell syntax and public-repository boundary
         run: |
-          bash -n scripts/setup/setup.sh scripts/setup/init-external-tools.sh
+          for script in scripts/setup/*.sh; do bash -n "$script"; done
           uv run --frozen python scripts/system/checks/check_public_boundary.py
 
   libreoffice-render:

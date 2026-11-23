@@ -11,7 +11,7 @@ import {
 } from "@penny/orchestration";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { artifactIdFor, type ArtifactRef } from "../../artifact-client.js";
+import { ArtifactClientError, artifactIdFor, type ArtifactRef } from "../../artifact-client.js";
 import type { SkillResult } from "../../skill-utils.js";
 import { createTestExtensionApi } from "../../../../lib/tests/pi-test-host.js";
 import { isRecord } from "../../../../lib/tests/test-narrowers.js";
@@ -457,6 +457,157 @@ describe("generic skill ingress E2E", () => {
     ]);
   });
 
+  it("deduplicates both terminal feedback spellings and repair/seal diagnostics through registered skill.execute", async () => {
+    const runId = "generic-duplicate-feedback";
+    const partial = artifactRef(runId, "authoring");
+    const review = artifactRef(runId, "verifying");
+    const critique = artifactRef(runId, "critiquing");
+    const sealIdentity = { ...artifactRef(runId, "sealing"), kind: "seal-diagnostic" };
+    const seal = { ...sealIdentity, artifact_id: artifactIdFor(sealIdentity) };
+    executeMock.mockImplementationOnce(async (request) => ({
+      ...terminal(request, "cancelled", partial),
+      action: "incomplete",
+      status: "incomplete",
+      result: {
+        // The generic shared refusal historically only sets met on the directive.
+        output_artifact_ref: partial,
+        best_partial_artifact_refs: [partial],
+        feedback_report_refs: [review, seal, review],
+        feedback_artifact_refs: [critique, review],
+        repair_diagnostics: {
+          origin_state: "verifying",
+          feedback_kind: "product_gap",
+          budget: { used: 1, limit: 1 },
+          feedback_report_refs: [review],
+        },
+        seal_diagnostics: {
+          latest_diagnostic_ref: seal,
+          rejected_draft_ref: partial,
+          epoch_anchor_ref: null,
+          corrections_used: 1,
+          correction_limit: 1,
+          disposition: "exhausted",
+        },
+      },
+    }));
+    const body = "BODY OF SYNTHETIC FEEDBACK MUST NOT LEAK";
+    for (const ref of [partial, review, seal, critique]) {
+      readArtifactMock.mockResolvedValueOnce(Buffer.from(`${body} ${ref.artifact_id}`));
+    }
+    const response = await requireTool().execute(
+      "dedupe-feedback",
+      { skill_name: "generic-fixture", goal: "verify diagnostic delivery", session_id: runId },
+      undefined,
+      undefined,
+      context()
+    );
+    expect(response.details).toMatchObject({
+      success: false,
+      result: { met: false },
+      output_artifact_ref: partial,
+      best_partial_artifact_refs: [partial],
+      feedback_report_refs: [review, seal, critique],
+    });
+    const content = response.content[0];
+    if (content?.type !== "text") throw new Error("expected registered text result");
+    expect(content.text).toContain(`Feedback report artifact: ${review.artifact_id}`);
+    expect(content.text).toContain(`Feedback report artifact: ${critique.artifact_id}`);
+    expect(content.text).toContain(`diagnostic: ${seal.artifact_id}`);
+    expect(content.text).toContain("Repair diagnostics");
+    for (const ref of [review, seal, critique]) {
+      expect(content.text.split(ref.artifact_id)).toHaveLength(2);
+    }
+    expect(content.text).not.toContain(body);
+    expect(readArtifactMock.mock.calls.map(([input]) => input.ref)).toEqual([
+      partial,
+      review,
+      seal,
+      critique,
+    ]);
+  });
+
+  it.each([
+    ["wrong shape", (report: ArtifactRef) => ({ feedback_artifact_refs: report })],
+    [
+      "malformed ref",
+      (report: ArtifactRef) => ({
+        feedback_report_refs: [{ ...report, artifact_id: "INVALID_SYNTHETIC_REPORT_BODY" }],
+      }),
+    ],
+    [
+      "conflicting metadata",
+      (report: ArtifactRef) => ({
+        feedback_report_refs: [report],
+        feedback_artifact_refs: [{ ...report, byte_length: report.byte_length + 1 }],
+      }),
+    ],
+    [
+      "oversized field",
+      (report: ArtifactRef) => ({
+        feedback_artifact_refs: Array.from({ length: 129 }, () => report),
+      }),
+    ],
+    [
+      "oversized union",
+      (report: ArtifactRef) => ({
+        feedback_artifact_refs: Array.from({ length: 128 }, (_, index) =>
+          artifactRef(report.run_id, `report-${index}`)
+        ),
+        feedback_report_refs: [report],
+      }),
+    ],
+    ["foreign run", () => ({ feedback_report_refs: [artifactRef("different-run", "verifying")] })],
+    [
+      "overlap with partial product",
+      (_report: ArtifactRef, partial: ArtifactRef) => ({ feedback_report_refs: [partial] }),
+    ],
+  ] as const)(
+    "rejects %s feedback before registered skill.execute reads or formats it",
+    async (_label, fields) => {
+      const runId = "generic-bad-feedback";
+      const partial = artifactRef(runId, "authoring");
+      const report = artifactRef(runId, "verifying");
+      executeMock.mockImplementationOnce(async (request) => {
+        const negative = terminal(request, "cancelled", partial);
+        return { ...negative, result: { ...negative.result, ...fields(report, partial) } };
+      });
+      await expect(
+        requireTool().execute(
+          "reject-feedback",
+          { skill_name: "generic-fixture", goal: "refuse invalid feedback", session_id: runId },
+          undefined,
+          undefined,
+          context()
+        )
+      ).rejects.toThrow(/invalid current skill result|feedback report ref/u);
+      expect(readArtifactMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it("withholds a feedback ID when exact readback fails in registered skill.execute", async () => {
+    const runId = "generic-missing-feedback";
+    const partial = artifactRef(runId, "authoring");
+    const report = artifactRef(runId, "verifying");
+    executeMock.mockImplementationOnce(async (request) => {
+      const negative = terminal(request, "cancelled", partial);
+      return { ...negative, result: { ...negative.result, feedback_report_refs: [report] } };
+    });
+    readArtifactMock.mockResolvedValueOnce(Buffer.from("exact partial"));
+    readArtifactMock.mockRejectedValueOnce(
+      new ArtifactClientError("ARTIFACT_MISSING", "artifact is absent from the manifest")
+    );
+    await expect(
+      requireTool().execute(
+        "missing-feedback",
+        { skill_name: "generic-fixture", goal: "require readable feedback", session_id: runId },
+        undefined,
+        undefined,
+        context()
+      )
+    ).rejects.toMatchObject({ code: "ARTIFACT_MISSING" });
+    expect(readArtifactMock.mock.calls.map(([input]) => input.ref)).toEqual([partial, report]);
+  });
+
   it("projects imagegen's selected PNG from its generic terminal output ref", async () => {
     executeMock.mockImplementationOnce(async (request) =>
       terminal(request, "complete", imagegenArtifactRef(request.identity.run_id))
@@ -545,6 +696,10 @@ describe("generic skill ingress E2E", () => {
       state: "cancelled",
       best_partial_artifact_refs: [artifactRef("generic-cancel")],
     });
+    expect(cancelled.details.feedback_report_refs).toBeUndefined();
+    const message = cancelled.content[0];
+    if (message?.type !== "text") throw new Error("Missing cancellation text");
+    expect(message.text).not.toContain("Feedback report artifact");
 
     loadRunMock.mockReturnValue({
       previousState: "planning",

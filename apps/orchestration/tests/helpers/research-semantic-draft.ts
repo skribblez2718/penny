@@ -4,7 +4,7 @@ import { requireRecord, requireRecordArray, requireValue } from "./narrowing.js"
 import type { AgentInvocation } from "../../dist/model-client.js";
 import {
   validateResearchSemanticDraft,
-  type ResearchSemanticDraftV1,
+  type ResearchSemanticDraft,
 } from "../../dist/skill-contracts/research.js";
 
 export interface ResearchSemanticDraftFixtureOptions {
@@ -45,7 +45,7 @@ export function researchSemanticDraftFixture(
   invocation: AgentInvocation,
   artifacts: ArtifactStore,
   options: ResearchSemanticDraftFixtureOptions = {}
-): ResearchSemanticDraftV1 {
+): ResearchSemanticDraft {
   const evidenceArtifacts = orderedEvidenceArtifacts(invocation);
   if (evidenceArtifacts.length === 0) throw new Error("semantic draft fixture has no evidence");
   const slots = options.citedSlots ?? evidenceArtifacts.map((_ref, slot) => slot);

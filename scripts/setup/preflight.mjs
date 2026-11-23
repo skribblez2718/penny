@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
@@ -78,14 +78,16 @@ export function runPreflight({ projectRoot, profile }) {
     }
     checks.push({ component: "sqlite", status: "ready", version: sqliteVersion.join(".") });
 
-    if (profile === "core" || profile === "javascript") {
+    if (["core", "javascript", "install-js"].includes(profile)) {
       const bunText = commandVersion("bun", ["--version"], "Bun");
       const bunVersion = parseVersion(bunText, "Bun");
       if (compareVersion(bunVersion, [1, 0, 0]) < 0) {
         throw new Error("Bun 1.0.0 or newer is required");
       }
       checks.push({ component: "bun", status: "ready", version: bunVersion.join(".") });
+    }
 
+    if (profile === "core" || profile === "javascript") {
       const piText = commandVersion("pi", ["--version"], "Pi");
       const piVersion = parseVersion(piText, "Pi").join(".");
       if (piVersion !== metadata.piVersion) {
@@ -95,7 +97,12 @@ export function runPreflight({ projectRoot, profile }) {
     }
 
     if (profile === "core" || profile === "python") {
-      const pythonText = commandVersion("python3", ["--version"], "Python");
+      const venvPython = path.join(projectRoot, ".venv", "bin", "python");
+      const pythonText = commandVersion(
+        existsSync(venvPython) ? venvPython : "python3",
+        ["--version"],
+        "Python"
+      );
       const pythonVersion = parseVersion(pythonText, "Python");
       if (compareVersion(pythonVersion, [3, 12, 0]) < 0) {
         throw new Error("Python 3.12.0 or newer is required for core memory");
@@ -135,8 +142,8 @@ export function runPreflight({ projectRoot, profile }) {
 function main() {
   const projectRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
   const profile = process.argv[2] ?? "core";
-  if (!new Set(["core", "javascript", "python", "node"]).has(profile)) {
-    process.stderr.write("usage: preflight.mjs [core|javascript|python|node]\n");
+  if (!new Set(["core", "javascript", "install-js", "python", "node"]).has(profile)) {
+    process.stderr.write("usage: preflight.mjs [core|javascript|install-js|python|node]\n");
     process.exitCode = 2;
     return;
   }

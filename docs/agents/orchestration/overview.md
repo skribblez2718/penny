@@ -76,9 +76,9 @@ sole executable registry. Manifest YAML, visibility, and hidden-development-pack
     owner/attempt/session coordinate; stale or empty activity cannot renew it, activity does not
     manufacture convergence, and expiry aborts the child. Legacy schema-v2 directives and V1 records
     remain exact replay inputs under their original timing policy and are never minted for new calls.
-17. New research starts canonicalize `ResearchRequestV1` and validate typed imported semantic-core bytes before run mutation or model/session work.
+17. New research starts canonicalize `ResearchRequest` and validate typed imported semantic-core bytes before run mutation or model/session work.
 18. Research context persists metadata-only, versioned `ContextSourceRef` artifacts. Resolver-v2 admission uses bounded pre-resolved snapshots, while every selected current or legacy envelope is asynchronously re-resolved immediately before model execution under the current manifest/use-time policy. The worker owns a renewable inactivity lease, `AbortController`, and Promise race; synchronous throws, rejections, non-settling Promises without progress, cancellation, stale output, drift, revocation, conflicts, and unavailable sources fail before `runAgent`. V2 handlers are explicitly trusted in-process adapters and receive the use-time `AbortSignal`, inactivity interval, and `reportProgress` callback. Only real provider progress renews the lease; repeated timer heartbeats do not. Productive resolution has no total-duration cutoff. This does not let JavaScript preempt malicious CPU-infinite synchronous adapter code; untrusted resolver logic requires an interruptible worker/process boundary behind the adapter. Invocation is deferred one event-loop turn so cancellation already requested can win before adapter start. Scope and verification-disposition widening is never inferred for an older selection: it requires a newly admitted binding with its exact source, revision/approval, scope, role, media type, disposition, and provider identity verified.
-19. P3 research returns/forwards the latest canonical `GroundedSynthesisV1` semantic-core ID. Synthia's closed `ResearchSemanticDraftV1` is deterministically projected and sealed by the host before Vera; every changed core re-enters Vera before optional report Carren. Host rendering persists latest-core receipts/renders/envelope and admits success only through the research DoD from `rendering`.
+19. P3 research returns/forwards the latest canonical `GroundedSynthesis` semantic-core ID. Synthia's closed `ResearchSemanticDraft` is deterministically projected and sealed by the host before Vera; every changed core re-enters Vera before optional report Carren. Host rendering persists latest-core receipts/renders/envelope and admits success only through the research DoD from `rendering`.
 20. A catalog phase's optional `browser_network_allowlist` is frozen, canonical, registration-digest-bound, and projected only by `WorkerExecutor`. `browser-policy-contract.ts` is the single v1 parser/bounds/carrier contract used by orchestration and Browser; production accepts only the context-local `orchestration-registration` carrier admitted by `PiAgentClient`. Browser resource closure alone retains a live binding; captured session retirement reclaims it only after owned browser-process exit is confirmed.
 21. Registered asynchronous host operations use only the runner-owned generic boundary in `host-operations/`. Registration fixes adapter and artifact contracts, backend/capability binding, lease/inactivity policy, and limits. The project journal retains full remote correlation privately; the state-root-global fenced lease serializes a backend across projects and quarantines ambiguous acceptance without automatic takeover. Workers cannot execute the directive, and parent routing plus `settled → consumed` is one project transaction. See the [accepted host-operation decision](../architecture/host-operations.md).
 22. A deterministic registered opening or disclosure-policy refusal before provider dispatch is a typed non-retriable boundary. The runner must commit the playbook's negative terminal before returning; recovery returns that terminal without rebuilding the opening or rerunning a worker. No model-dispatch guard may exist for work refused at this boundary. Payload admission reserves deterministic framing capacity, while the final guard measures the complete serialized opening against a stricter ceiling than catalog continuity storage.
@@ -243,8 +243,11 @@ request/draft/product lineage and effect-graph shape.
 Inline-evidence recovery recomputes the checks and requires the exact frozen statement,
 without rewriting the signed task. Missing, duplicate or changed evidence fails closed.
 Mechanical validation failure stops incomplete rather than requesting author repair.
-Neither carrier proves semantic validity or absence of effects. Post-review validity
-receipts, integrity artifacts and product envelopes are not pre-review prerequisites.
+Neither carrier proves semantic validity or absence of effects. Assess and Produce require
+current V2 effect-evidence bindings for completion; mixed versions and old literal-false
+assertions cannot qualify a result. The current graph can record `unknown` with an explicit
+terminal limitation. Post-review validity receipts, integrity artifacts and product envelopes
+are not pre-review prerequisites.
 See [Resilience](../skills/resilience.md#preserve-review-judgment) for verification inability
 and [Loops](../skills/loops.md#exact-repair-recurrence) for conservative repair measurement.
 
@@ -260,9 +263,9 @@ rebinds get their own companion only after the saved assignment matches its prev
 
 Minting and admission recheck source bytes, current native/context roles, accepted execution events,
 the frozen invocation digest and the original receipt signature, including a routed repair's
-receipt when present. Missing companions or verifiers fail closed. V1 review bytes retain strict
-reference validation; this is not an in-place upgrade of old interrupted registrations. Committed
-historical terminals retain their existing replay semantics.
+receipt when present. Missing companions or verifiers fail closed. The review parser accepts only
+the V2 semantic core. The engine's stored-terminal replay rules do not make V1 reviews eligible
+for active admission or recovery.
 
 ## Persistence
 

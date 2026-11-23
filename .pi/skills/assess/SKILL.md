@@ -224,7 +224,7 @@ The request port is `penny.assessment-request.v1` v1. Accepts no caller artifact
 intake (host canonical request)
   → analyzing_assessment (Annie; no final judgment)
   → authoring_assessment (Carren; complete subjective assessment draft)
-  → sealing_assessment (host canonical AssessmentV2 with required-only effect graph)
+  → sealing_assessment (host canonical Assessment with required-only effect graph)
   → verifying_assessment (Vera; objective contract/evidence/lineage verification)
   → admitting_assessment (host current-product validity receipt + integrity/envelope)
   → complete
@@ -234,7 +234,7 @@ Vera `analysis_gap` or `evidence_gap` returns through Annie and then Carren. `as
 
 ## Exact Artifact Handoff
 
-The host canonicalizes and persists `AssessmentRequestV1`. Ordinary workflow phases omit `allowed_tools`, so each phase uses its assigned catalog agent's exact YAML tool list. `artifact_read` remains mandatory for every needed exact workflow predecessor and workers continue through `next_range`; no other tool or channel may substitute for a missing predecessor ref. Memory, temporary files, repository search, historical sessions, and name-only pointers are never fallback handoff channels. Other YAML tools may be used only when materially relevant, permitted by the caller and task, and within the phase consequence boundary; they cannot enlarge the closed supplied-evidence boundary.
+The host canonicalizes and persists `AssessmentRequest`. Ordinary workflow phases omit `allowed_tools`, so each phase uses its assigned catalog agent's exact YAML tool list. `artifact_read` remains mandatory for every needed exact workflow predecessor and workers continue through `next_range`; no other tool or channel may substitute for a missing predecessor ref. Memory, temporary files, repository search, historical sessions, and name-only pointers are never fallback handoff channels. Other YAML tools may be used only when materially relevant, permitted by the caller and task, and within the phase consequence boundary; they cannot enlarge the closed supplied-evidence boundary.
 
 Normal permitted work has no invented model-turn, phase-admission, tool-call, or external-call quota; actual operator limits still apply. A calibrated renewable inactivity lease stops stalled workers, host operations use independent renewable inactivity leases, and routing-only repair remains separate, governed by actual operator policy and measured-error/inactivity controls and grants no authority to browse, externally verify supplied evidence, execute, or mutate. The owner captures and re-reads exact bytes before routing, and memory availability cannot affect correctness.
 

@@ -85,7 +85,7 @@ describe("production ordinary SCA bindings", () => {
     writeFileSync(configFile, canonicalJson(fixture.runnerConfig), { mode: 0o600 });
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       env: { ...env, PENNY_SCA_ORDINARY_OFFLINE_CONFIG: configFile },
       modelClient: client,
       hostOperationAdapters: fixtureAdapters("noalert"),
@@ -351,7 +351,7 @@ print('ANONYMOUS_IPC_ASYNC_OK; SOCKET_CONNECT_V4_V6_UNIX_DENIED; FORK_EXEC_THREA
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
       env,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       modelClient: client,
       hostOperationAdapters: fixtureAdapters("noalert"),
     });

@@ -19,68 +19,71 @@ import {
   ASSESS_EFFECT_PHASES,
   EffectEvidenceGraphV1Schema,
   effectEvidenceSha256,
-  legacyUnverifiedEffectEvidence,
   validateEffectEvidenceGraph,
   type EffectEvidenceGraphV1,
 } from "./effects.js";
+import { PRODUCT_IDENTITY } from "./product-identities.js";
+
+const DRAFT_PREFIX = "ASSESSMENT_DRAFT:";
+const SUMMARY_PREFIX = "SUMMARY:";
 
 const MAX_REQUEST_ITEMS = 64;
 const MAX_ASSESSMENT_ITEMS = 32;
 export const MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES = 131_072;
 
-const StatementV1Schema = Type.Object(
+const StatementSchema = Type.Object(
   { statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }) },
   { additionalProperties: false }
 );
-const SuppliedEvidenceV1Schema = Type.Object(
+const SuppliedEvidenceSchema = Type.Object(
   {
     statement: TextSchema({ minBytes: 1, maxBytes: 16_384, multiline: true }),
     source_label: Type.Optional(TextSchema({ minBytes: 1, maxBytes: 512 })),
   },
   { additionalProperties: false }
 );
-const CriterionV1Schema = Type.Object(
+const CriterionSchema = Type.Object(
   {
     statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
     importance: Type.Union([Type.Literal("required"), Type.Literal("advisory")]),
   },
   { additionalProperties: false }
 );
-const TargetV1Schema = Type.Union([
+const TargetSchema = Type.Union([
   TextSchema({ minBytes: 1, maxBytes: 32_768, multiline: true }),
-  Type.Array(StatementV1Schema, { minItems: 1, maxItems: MAX_REQUEST_ITEMS }),
+  Type.Array(StatementSchema, { minItems: 1, maxItems: MAX_REQUEST_ITEMS }),
 ]);
 
 const AssessmentRequestProperties = {
   schema_version: Type.Literal(1),
   assessment_purpose: TextSchema({ minBytes: 1, maxBytes: 16_384, multiline: true }),
-  target: TargetV1Schema,
-  criteria: Type.Array(CriterionV1Schema, { minItems: 1, maxItems: MAX_REQUEST_ITEMS }),
-  supplied_evidence: Type.Array(SuppliedEvidenceV1Schema, { maxItems: MAX_REQUEST_ITEMS }),
-  hard_constraints: Type.Array(StatementV1Schema, { maxItems: MAX_REQUEST_ITEMS }),
-  non_goals: Type.Array(StatementV1Schema, { maxItems: MAX_REQUEST_ITEMS }),
-  known_uncertainties: Type.Array(StatementV1Schema, { maxItems: MAX_REQUEST_ITEMS }),
+  target: TargetSchema,
+  criteria: Type.Array(CriterionSchema, { minItems: 1, maxItems: MAX_REQUEST_ITEMS }),
+  supplied_evidence: Type.Array(SuppliedEvidenceSchema, { maxItems: MAX_REQUEST_ITEMS }),
+  hard_constraints: Type.Array(StatementSchema, { maxItems: MAX_REQUEST_ITEMS }),
+  non_goals: Type.Array(StatementSchema, { maxItems: MAX_REQUEST_ITEMS }),
+  known_uncertainties: Type.Array(StatementSchema, { maxItems: MAX_REQUEST_ITEMS }),
 };
 
-export const AssessmentRequestV1Schema = Type.Object(AssessmentRequestProperties, {
+export const AssessmentRequestSchema = Type.Object(AssessmentRequestProperties, {
   additionalProperties: false,
 });
-export type AssessmentRequestV1 = Readonly<Static<typeof AssessmentRequestV1Schema>>;
+export type AssessmentRequest = Readonly<Static<typeof AssessmentRequestSchema>>;
 
-export const AssessmentRequestConstraintsV1Schema = Type.Object(
+export const AssessmentRequestConstraintsSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
-    target: AssessmentRequestV1Schema.properties.target,
-    criteria: AssessmentRequestV1Schema.properties.criteria,
-    supplied_evidence: AssessmentRequestV1Schema.properties.supplied_evidence,
-    hard_constraints: AssessmentRequestV1Schema.properties.hard_constraints,
-    non_goals: AssessmentRequestV1Schema.properties.non_goals,
-    known_uncertainties: AssessmentRequestV1Schema.properties.known_uncertainties,
+    target: AssessmentRequestSchema.properties.target,
+    criteria: AssessmentRequestSchema.properties.criteria,
+    supplied_evidence: AssessmentRequestSchema.properties.supplied_evidence,
+    hard_constraints: AssessmentRequestSchema.properties.hard_constraints,
+    non_goals: AssessmentRequestSchema.properties.non_goals,
+    known_uncertainties: AssessmentRequestSchema.properties.known_uncertainties,
   },
   { additionalProperties: false }
 );
-export type AssessmentRequestConstraintsV1 = Readonly<
-  Static<typeof AssessmentRequestConstraintsV1Schema>
+export type AssessmentRequestConstraints = Readonly<
+  Static<typeof AssessmentRequestConstraintsSchema>
 >;
 
 const RequestIndexSchema = Type.Integer({ minimum: 0, maximum: MAX_REQUEST_ITEMS - 1 });
@@ -94,7 +97,7 @@ const RequiredRequestIndexesSchema = Type.Array(RequestIndexSchema, {
   uniqueItems: true,
 });
 
-const CriterionOutcomeV1Schema = Type.Object(
+const CriterionOutcomeSchema = Type.Object(
   {
     criterion_index: RequestIndexSchema,
     verdict: Type.Union([
@@ -110,7 +113,7 @@ const CriterionOutcomeV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const StrengthV1Schema = Type.Object(
+const StrengthSchema = Type.Object(
   {
     statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
     criterion_indexes: RequiredRequestIndexesSchema,
@@ -118,7 +121,7 @@ const StrengthV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const GapV1Schema = Type.Object(
+const GapSchema = Type.Object(
   {
     statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
     criterion_indexes: RequiredRequestIndexesSchema,
@@ -127,7 +130,7 @@ const GapV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const ImprovementSuggestionV1Schema = Type.Object(
+const ImprovementSuggestionSchema = Type.Object(
   {
     suggestion: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
     criterion_indexes: RequiredRequestIndexesSchema,
@@ -135,7 +138,7 @@ const ImprovementSuggestionV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const RequestCoverageV1Schema = Type.Object(
+const RequestCoverageSchema = Type.Object(
   {
     assessment_purpose_covered: Type.Literal(true),
     target_statement_indexes: RequiredRequestIndexesSchema,
@@ -149,7 +152,6 @@ const RequestCoverageV1Schema = Type.Object(
 );
 
 const AssessmentCoreProperties = {
-  schema_version: Type.Literal(1),
   disposition: Type.Union([
     Type.Literal("meets"),
     Type.Literal("partially_meets"),
@@ -157,14 +159,14 @@ const AssessmentCoreProperties = {
     Type.Literal("inconclusive"),
     Type.Literal("not_applicable"),
   ]),
-  criterion_outcomes: Type.Array(CriterionOutcomeV1Schema, {
+  criterion_outcomes: Type.Array(CriterionOutcomeSchema, {
     minItems: 1,
     maxItems: MAX_REQUEST_ITEMS,
   }),
   summary: TextSchema({ minBytes: 1, maxBytes: 16_384, multiline: true }),
-  strengths: Type.Array(StrengthV1Schema, { maxItems: MAX_ASSESSMENT_ITEMS }),
-  gaps: Type.Array(GapV1Schema, { maxItems: MAX_ASSESSMENT_ITEMS }),
-  improvement_suggestions: Type.Array(ImprovementSuggestionV1Schema, {
+  strengths: Type.Array(StrengthSchema, { maxItems: MAX_ASSESSMENT_ITEMS }),
+  gaps: Type.Array(GapSchema, { maxItems: MAX_ASSESSMENT_ITEMS }),
+  improvement_suggestions: Type.Array(ImprovementSuggestionSchema, {
     maxItems: MAX_ASSESSMENT_ITEMS,
   }),
   assumptions: Type.Array(TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }), {
@@ -175,20 +177,11 @@ const AssessmentCoreProperties = {
     maxItems: MAX_ASSESSMENT_ITEMS,
     uniqueItems: true,
   }),
-  request_coverage: RequestCoverageV1Schema,
+  request_coverage: RequestCoverageSchema,
   confidence: ConfidenceSchema,
-  external_actions_performed: Type.Literal(false),
-  filesystem_writes_performed: Type.Literal(false),
-  tests_executed: Type.Literal(false),
-  changes_started: Type.Literal(false),
 };
 
-export const AssessmentDraftV1Schema = Type.Object(AssessmentCoreProperties, {
-  additionalProperties: false,
-});
-export type AssessmentDraftV1 = Readonly<Static<typeof AssessmentDraftV1Schema>>;
-
-export type AssessmentDraftFailureClassV1 =
+export type AssessmentDraftFailureClass =
   | "FRAMING_INVALID"
   | "JSON_INVALID"
   | "SCHEMA_INVALID"
@@ -197,7 +190,7 @@ export type AssessmentDraftFailureClassV1 =
 
 export class AssessmentDraftValidationError extends Error {
   constructor(
-    readonly failureClass: AssessmentDraftFailureClassV1,
+    readonly failureClass: AssessmentDraftFailureClass,
     readonly issues: readonly string[]
   ) {
     super(`${failureClass}: ${issues.join("; ")}`);
@@ -205,38 +198,17 @@ export class AssessmentDraftValidationError extends Error {
   }
 }
 
-export const AssessmentSealFeedbackV1Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.assessment-seal-feedback.v1"),
-    schema_version: Type.Literal(1),
-    attempt: Type.Literal(1),
-    rejected_draft_artifact_id: ArtifactIdSchema,
-    failure_class: Type.Union([
-      Type.Literal("FRAMING_INVALID"),
-      Type.Literal("JSON_INVALID"),
-      Type.Literal("SCHEMA_INVALID"),
-      Type.Literal("SEMANTIC_INVALID"),
-    ]),
-    issues: Type.Array(TextSchema({ minBytes: 1, maxBytes: 512 }), {
-      minItems: 1,
-      maxItems: 1_024,
-    }),
-  },
-  { additionalProperties: false }
-);
-export type AssessmentSealFeedbackV1 = Readonly<Static<typeof AssessmentSealFeedbackV1Schema>>;
-
-const AssessmentRoutingSummaryV1Schema = Type.Object(
+const AssessmentRoutingSummarySchema = Type.Object(
   { confidence: ConfidenceSchema, complete: Type.Literal(true) },
   { additionalProperties: false }
 );
-export type AssessmentRoutingSummaryV1 = Readonly<Static<typeof AssessmentRoutingSummaryV1Schema>>;
+export type AssessmentRoutingSummary = Readonly<Static<typeof AssessmentRoutingSummarySchema>>;
 
-const TargetStatementLineageV1Schema = Type.Object(
+const TargetStatementLineageSchema = Type.Object(
   { target_statement_index: RequestIndexSchema, statement_sha256: Sha256Schema },
   { additionalProperties: false }
 );
-const CriterionLineageV1Schema = Type.Object(
+const CriterionLineageSchema = Type.Object(
   {
     criterion_index: RequestIndexSchema,
     statement_sha256: Sha256Schema,
@@ -244,7 +216,7 @@ const CriterionLineageV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const SuppliedEvidenceLineageV1Schema = Type.Object(
+const SuppliedEvidenceLineageSchema = Type.Object(
   {
     evidence_index: RequestIndexSchema,
     statement_sha256: Sha256Schema,
@@ -253,7 +225,7 @@ const SuppliedEvidenceLineageV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const AssessmentSourceLineagePreimageV1Schema = Type.Object(
+const AssessmentSourceLineagePreimageSchema = Type.Object(
   {
     request_artifact_id: ArtifactIdSchema,
     request_artifact_sha256: Sha256Schema,
@@ -262,144 +234,29 @@ const AssessmentSourceLineagePreimageV1Schema = Type.Object(
     draft_artifact_id: ArtifactIdSchema,
     draft_artifact_sha256: Sha256Schema,
     draft_sha256: Sha256Schema,
-    target_statements: Type.Array(TargetStatementLineageV1Schema, {
+    target_statements: Type.Array(TargetStatementLineageSchema, {
       minItems: 1,
       maxItems: MAX_REQUEST_ITEMS,
     }),
-    criteria: Type.Array(CriterionLineageV1Schema, {
+    criteria: Type.Array(CriterionLineageSchema, {
       minItems: 1,
       maxItems: MAX_REQUEST_ITEMS,
     }),
-    supplied_evidence: Type.Array(SuppliedEvidenceLineageV1Schema, {
+    supplied_evidence: Type.Array(SuppliedEvidenceLineageSchema, {
       maxItems: MAX_REQUEST_ITEMS,
     }),
   },
   { additionalProperties: false }
 );
-export type AssessmentSourceLineagePreimageV1 = Readonly<
-  Static<typeof AssessmentSourceLineagePreimageV1Schema>
+export type AssessmentSourceLineagePreimage = Readonly<
+  Static<typeof AssessmentSourceLineagePreimageSchema>
 >;
 
-export const AssessmentSourceLineageV1Schema = Type.Object(
-  { ...AssessmentSourceLineagePreimageV1Schema.properties, lineage_sha256: Sha256Schema },
+export const AssessmentSourceLineageSchema = Type.Object(
+  { ...AssessmentSourceLineagePreimageSchema.properties, lineage_sha256: Sha256Schema },
   { additionalProperties: false }
 );
-export type AssessmentSourceLineageV1 = Readonly<Static<typeof AssessmentSourceLineageV1Schema>>;
-
-export const AssessmentV1Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.assessment.v1"),
-    ...AssessmentCoreProperties,
-    request: AssessmentRequestV1Schema,
-    request_sha256: Sha256Schema,
-    source_lineage: AssessmentSourceLineageV1Schema,
-  },
-  { additionalProperties: false }
-);
-export type AssessmentV1 = Readonly<Static<typeof AssessmentV1Schema>>;
-
-export const AssessmentValidityReceiptV1Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.assessment-validity-receipt.v1"),
-    schema_version: Type.Literal(1),
-    receipt_id: Type.String({ pattern: "^asvr_[a-f0-9]{64}$" }),
-    run_id: OpaqueIdSchema,
-    verdict: Type.Literal("PASS"),
-    reviewer: Type.Literal("vera"),
-    request_ref: ArtifactRefSchema,
-    analysis_ref: ArtifactRefSchema,
-    draft_ref: ArtifactRefSchema,
-    assessment_ref: ArtifactRefSchema,
-    vera_report_ref: ArtifactRefSchema,
-    execution_receipt_id: OpaqueIdSchema,
-    execution_result_sha256: Sha256Schema,
-    created_at: Rfc3339UtcSchema,
-    external_actions_performed: Type.Literal(false),
-    filesystem_writes_performed: Type.Literal(false),
-    tests_executed: Type.Literal(false),
-    changes_started: Type.Literal(false),
-    minted_by: Type.Literal("host:assessment-validity-authority"),
-  },
-  { additionalProperties: false }
-);
-export type AssessmentValidityReceiptV1 = Readonly<
-  Static<typeof AssessmentValidityReceiptV1Schema>
->;
-
-const ASSESSMENT_INTEGRITY_CHECKS = [
-  "canonical_assessment",
-  "exact_criterion_coverage",
-  "exact_evidence_indexes",
-  "disposition_invariants",
-  "exact_source_lineage",
-  "latest_vera_pass",
-  "signed_worker_evidence",
-  "current_product_receipt",
-  "no_actions_writes_tests_or_changes",
-] as const;
-
-export const AssessmentProductIntegrityV1Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.assessment-product-integrity.v1"),
-    schema_version: Type.Literal(1),
-    integrity_id: Type.String({ pattern: "^asir_[a-f0-9]{64}$" }),
-    status: Type.Literal("PASS"),
-    request_ref: ArtifactRefSchema,
-    analysis_ref: ArtifactRefSchema,
-    draft_ref: ArtifactRefSchema,
-    assessment_ref: ArtifactRefSchema,
-    vera_report_ref: ArtifactRefSchema,
-    validity_receipt_ref: ArtifactRefSchema,
-    execution_receipt_ids: Type.Array(OpaqueIdSchema, {
-      minItems: 3,
-      maxItems: 12,
-      uniqueItems: true,
-    }),
-    checks: Type.Array(
-      Type.Union([
-        Type.Literal("canonical_assessment"),
-        Type.Literal("exact_criterion_coverage"),
-        Type.Literal("exact_evidence_indexes"),
-        Type.Literal("disposition_invariants"),
-        Type.Literal("exact_source_lineage"),
-        Type.Literal("latest_vera_pass"),
-        Type.Literal("signed_worker_evidence"),
-        Type.Literal("current_product_receipt"),
-        Type.Literal("no_actions_writes_tests_or_changes"),
-      ]),
-      { minItems: 9, maxItems: 9, uniqueItems: true }
-    ),
-    external_actions_performed: Type.Literal(false),
-    filesystem_writes_performed: Type.Literal(false),
-    tests_executed: Type.Literal(false),
-    changes_started: Type.Literal(false),
-  },
-  { additionalProperties: false }
-);
-export type AssessmentProductIntegrityV1 = Readonly<
-  Static<typeof AssessmentProductIntegrityV1Schema>
->;
-
-export const AssessmentProductEnvelopeV1Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.assessment-product-envelope.v1"),
-    schema_version: Type.Literal(1),
-    envelope_id: Type.String({ pattern: "^asenv_[a-f0-9]{64}$" }),
-    run_id: OpaqueIdSchema,
-    status: Type.Literal("complete"),
-    request_ref: ArtifactRefSchema,
-    analysis_ref: ArtifactRefSchema,
-    draft_ref: ArtifactRefSchema,
-    assessment_ref: ArtifactRefSchema,
-    vera_report_ref: ArtifactRefSchema,
-    validity_receipt_ref: ArtifactRefSchema,
-    integrity_ref: ArtifactRefSchema,
-  },
-  { additionalProperties: false }
-);
-export type AssessmentProductEnvelopeV1 = Readonly<
-  Static<typeof AssessmentProductEnvelopeV1Schema>
->;
+export type AssessmentSourceLineage = Readonly<Static<typeof AssessmentSourceLineageSchema>>;
 
 function validateText(value: string, label: string, maxBytes: number, multiline = true): void {
   assertText(value, label, {
@@ -443,35 +300,35 @@ function assertCanonicalIndexes(values: readonly number[], length: number, label
   }
 }
 
-function targetStatements(request: AssessmentRequestV1): readonly string[] {
+function targetStatements(request: AssessmentRequest): readonly string[] {
   return typeof request.target === "string"
     ? [request.target]
     : request.target.map((item) => item.statement);
 }
 
-function validateRequestContent(request: AssessmentRequestV1): void {
-  validateText(request.assessment_purpose, "AssessmentRequestV1.assessment_purpose", 16_384);
+function validateRequestContent(request: AssessmentRequest): void {
+  validateText(request.assessment_purpose, "AssessmentRequest.assessment_purpose", 16_384);
   for (const target of targetStatements(request)) {
-    validateText(target, "AssessmentRequestV1 target statement", 32_768);
+    validateText(target, "AssessmentRequest target statement", 32_768);
   }
   for (const criterion of request.criteria) {
-    validateText(criterion.statement, "AssessmentRequestV1 criterion", 8_192);
+    validateText(criterion.statement, "AssessmentRequest criterion", 8_192);
   }
   for (const evidence of request.supplied_evidence) {
-    validateText(evidence.statement, "AssessmentRequestV1 supplied evidence", 16_384);
+    validateText(evidence.statement, "AssessmentRequest supplied evidence", 16_384);
     if (evidence.source_label !== undefined) {
-      validateText(evidence.source_label, "AssessmentRequestV1 source label", 512, false);
+      validateText(evidence.source_label, "AssessmentRequest source label", 512, false);
     }
   }
   for (const group of [request.hard_constraints, request.non_goals, request.known_uncertainties]) {
     for (const item of group) {
-      validateText(item.statement, "AssessmentRequestV1 statement", 8_192);
+      validateText(item.statement, "AssessmentRequest statement", 8_192);
     }
   }
 }
 
-export function validateAssessmentRequest(value: unknown): AssessmentRequestV1 {
-  const request = validateSkillSchema(AssessmentRequestV1Schema, value, "AssessmentRequestV1");
+export function validateAssessmentRequest(value: unknown): AssessmentRequest {
+  const request = validateSkillSchema(AssessmentRequestSchema, value, "AssessmentRequest");
   validateRequestContent(request);
   return request;
 }
@@ -479,12 +336,12 @@ export function validateAssessmentRequest(value: unknown): AssessmentRequestV1 {
 export function canonicalizeAssessmentRequest(input: {
   readonly goal: string;
   readonly constraints: unknown;
-}): AssessmentRequestV1 {
-  validateText(input.goal, "AssessmentRequestV1 goal", 16_384);
+}): AssessmentRequest {
+  validateText(input.goal, "AssessmentRequest goal", 16_384);
   const constraints = validateSkillSchema(
-    AssessmentRequestConstraintsV1Schema,
+    AssessmentRequestConstraintsSchema,
     input.constraints,
-    "AssessmentRequestV1 start constraints"
+    "AssessmentRequest start constraints"
   );
   return validateAssessmentRequest({
     schema_version: 1,
@@ -498,9 +355,7 @@ export function canonicalizeAssessmentRequest(input: {
   });
 }
 
-export function assessmentRequestConstraints(
-  requestValue: unknown
-): AssessmentRequestConstraintsV1 {
+export function assessmentRequestConstraints(requestValue: unknown): AssessmentRequestConstraints {
   const request = validateAssessmentRequest(requestValue);
   return {
     schema_version: 1,
@@ -517,30 +372,9 @@ export function assessmentRequestSha256(value: unknown): string {
   return sha256(canonicalJson(validateAssessmentRequest(value)));
 }
 
-function validateDraftShape(value: unknown): AssessmentDraftV1 {
-  const draft = validateSkillSchema(AssessmentDraftV1Schema, value, "AssessmentDraftV1");
-  validateText(draft.summary, "AssessmentDraftV1.summary", 16_384);
-  for (const outcome of draft.criterion_outcomes) {
-    validateText(outcome.rationale, "AssessmentDraftV1 criterion rationale", 8_192);
-  }
-  for (const strength of draft.strengths) {
-    validateText(strength.statement, "AssessmentDraftV1 strength", 8_192);
-  }
-  for (const gap of draft.gaps) {
-    validateText(gap.statement, "AssessmentDraftV1 gap", 8_192);
-  }
-  for (const improvement of draft.improvement_suggestions) {
-    validateText(improvement.suggestion, "AssessmentDraftV1 improvement", 8_192);
-  }
-  for (const statement of [...draft.assumptions, ...draft.uncertainties]) {
-    validateText(statement, "AssessmentDraftV1 assumption or uncertainty", 8_192);
-  }
-  return draft;
-}
-
 function draftSemanticIssues(
-  draft: AssessmentDraftV1,
-  request: AssessmentRequestV1
+  draft: AssessmentDraft,
+  request: AssessmentRequest
 ): readonly string[] {
   const issues: string[] = [];
   const criterionCount = request.criteria.length;
@@ -687,32 +521,7 @@ function draftSemanticIssues(
   return sanitizeIssues(issues);
 }
 
-export function validateAssessmentDraft(
-  value: unknown,
-  input: { readonly request: unknown }
-): AssessmentDraftV1 {
-  const request = validateAssessmentRequest(input.request);
-  let draft: AssessmentDraftV1;
-  try {
-    draft = validateDraftShape(value);
-  } catch (error) {
-    const issues =
-      error instanceof SkillSchemaValidationError
-        ? sanitizeIssues(error.issues)
-        : sanitizeIssues([
-            error instanceof Error ? error.message : "closed schema validation failed",
-          ]);
-    throw new AssessmentDraftValidationError("SCHEMA_INVALID", issues);
-  }
-  const issues = draftSemanticIssues(draft, request);
-  if (issues.length > 0) throw new AssessmentDraftValidationError("SEMANTIC_INVALID", issues);
-  return draft;
-}
-
-const DRAFT_PREFIX = "ASSESSMENT_DRAFT:";
-const SUMMARY_PREFIX = "SUMMARY:";
-
-function parseExactSummary(value: string): AssessmentRoutingSummaryV1 | undefined {
+function parseExactSummary(value: string): AssessmentRoutingSummary | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);
@@ -721,7 +530,7 @@ function parseExactSummary(value: string): AssessmentRoutingSummaryV1 | undefine
   }
   try {
     const summary = validateSkillSchema(
-      AssessmentRoutingSummaryV1Schema,
+      AssessmentRoutingSummarySchema,
       parsed,
       "Assessment routing summary"
     );
@@ -731,116 +540,14 @@ function parseExactSummary(value: string): AssessmentRoutingSummaryV1 | undefine
   }
 }
 
-export function parsePersistedAssessmentDraft(
-  bytes: Uint8Array,
-  input: { readonly request: unknown }
-): { readonly draft: AssessmentDraftV1; readonly summary: AssessmentRoutingSummaryV1 } {
-  const body = Buffer.from(bytes);
-  if (body.length === 0 || body.length > MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES) {
-    throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      `AssessmentDraftV1 output must be 1..${MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES} bytes`,
-    ]);
-  }
-  if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) {
-    throw new AssessmentDraftValidationError("FRAMING_INVALID", ["AssessmentDraftV1 forbids BOM"]);
-  }
-  if (body.includes(0)) {
-    throw new AssessmentDraftValidationError("FRAMING_INVALID", ["AssessmentDraftV1 forbids NUL"]);
-  }
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
-  } catch {
-    throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV1 is not strict UTF-8",
-    ]);
-  }
-  if (text.includes("\ufeff") || text.includes("\r")) {
-    throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV1 forbids BOM and CR",
-    ]);
-  }
-  const framed = text.endsWith("\n") ? text.slice(0, -1) : text;
-  const lines = framed.split("\n");
-  if (
-    framed.endsWith("\n") ||
-    lines.length !== 2 ||
-    !lines[0]?.startsWith(DRAFT_PREFIX) ||
-    !lines[1]?.startsWith(SUMMARY_PREFIX) ||
-    lines.some((line) => line.trim() !== line || line.includes("`"))
-  ) {
-    throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV1 requires exactly one unwrapped draft line and one compact SUMMARY line",
-    ]);
-  }
-  const draftText = lines[0].slice(DRAFT_PREFIX.length);
-  const summary = parseExactSummary(lines[1].slice(SUMMARY_PREFIX.length));
-  if (draftText.length === 0 || summary === undefined) {
-    throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV1 draft or SUMMARY framing is invalid",
-    ]);
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(draftText);
-  } catch {
-    throw new AssessmentDraftValidationError("JSON_INVALID", ["AssessmentDraftV1 is not JSON"]);
-  }
-  const draft = validateAssessmentDraft(value, input);
-  if (canonicalJson(draft) !== draftText) {
-    throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV1 must be canonical JSON",
-    ]);
-  }
-  if (draft.confidence !== summary.confidence) {
-    throw new AssessmentDraftValidationError("SEMANTIC_INVALID", [
-      "AssessmentDraftV1 confidence must equal SUMMARY confidence",
-    ]);
-  }
-  return { draft, summary };
-}
-
-export function assessmentDraftPromptContract(): string {
-  return canonicalJson({
-    schema: AssessmentDraftV1Schema,
-    transport: {
-      encoding: "strict UTF-8",
-      maximum_output_bytes: MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES,
-      canonical_framing:
-        "exactly ASSESSMENT_DRAFT:<canonical-single-line-JSON> then SUMMARY:<compact-JSON>",
-      digest_and_id_authorship: "host only; the worker never calculates SHA-256 or IDs",
-    },
-    criterion_outcomes:
-      "exactly one ascending outcome for every zero-based request criterion index; evidence indexes refer only to supplied_evidence",
-    dispositions: {
-      meets: "every required criterion met and no major gap",
-      does_not_meet: "at least one required criterion not_met",
-      partially_meets:
-        "at least one required partially_met, all required assessable, and no required not_met",
-      inconclusive:
-        "at least one required not_assessable, no required not_met, and explicit uncertainty",
-      not_applicable:
-        "all criteria not_assessable because the target/criteria make assessment inapplicable, with explicit uncertainty and no strengths",
-    },
-    scoring: "numeric scores are forbidden",
-    coverage: "every coverage array equals the complete ascending exact request index set",
-    consequence_flags: {
-      external_actions_performed: false,
-      filesystem_writes_performed: false,
-      tests_executed: false,
-      changes_started: false,
-    },
-  });
-}
-
-function targetLineage(request: AssessmentRequestV1) {
+function targetLineage(request: AssessmentRequest) {
   return targetStatements(request).map((statement, target_statement_index) => ({
     target_statement_index,
     statement_sha256: sha256(statement),
   }));
 }
 
-function criterionLineage(request: AssessmentRequestV1) {
+function criterionLineage(request: AssessmentRequest) {
   return request.criteria.map((criterion, criterion_index) => ({
     criterion_index,
     statement_sha256: sha256(criterion.statement),
@@ -848,7 +555,7 @@ function criterionLineage(request: AssessmentRequestV1) {
   }));
 }
 
-function suppliedEvidenceLineage(request: AssessmentRequestV1) {
+function suppliedEvidenceLineage(request: AssessmentRequest) {
   return request.supplied_evidence.map((evidence, evidence_index) => ({
     evidence_index,
     statement_sha256: sha256(evidence.statement),
@@ -860,186 +567,12 @@ export function assessmentSourceLineageSha256(value: unknown): string {
   return sha256(
     canonicalJson(
       validateSkillSchema(
-        AssessmentSourceLineagePreimageV1Schema,
+        AssessmentSourceLineagePreimageSchema,
         value,
-        "AssessmentV1 source lineage preimage"
+        "Assessment source lineage preimage"
       )
     )
   );
-}
-
-function assertAssessmentSealRefs(input: {
-  readonly requestRef: ArtifactRef;
-  readonly analysisRef: ArtifactRef;
-  readonly draftRef: ArtifactRef;
-}): void {
-  const refs = [input.requestRef, input.analysisRef, input.draftRef];
-  if (
-    input.requestRef.kind !== "assessment-request" ||
-    input.requestRef.phase !== "intake" ||
-    input.requestRef.branch_id !== null ||
-    input.requestRef.producer !== "host:request-admission" ||
-    input.analysisRef.kind !== "agent-output" ||
-    input.analysisRef.phase !== "analyzing_assessment" ||
-    input.analysisRef.branch_id !== null ||
-    input.analysisRef.producer !== "agent:annie" ||
-    input.draftRef.kind !== "assessment-draft" ||
-    input.draftRef.phase !== "authoring_assessment" ||
-    input.draftRef.branch_id !== null ||
-    input.draftRef.producer !== "agent:carren" ||
-    input.draftRef.content_schema?.schema_id !== "penny.assessment-draft.v1" ||
-    input.draftRef.content_schema.schema_version !== 1 ||
-    new Set(refs.map((ref) => ref.artifact_id)).size !== refs.length ||
-    new Set(refs.map((ref) => ref.run_id)).size !== 1
-  ) {
-    throw new Error("AssessmentV1 sealing refs have invalid, stale, or cross-run roles");
-  }
-}
-
-export function sealAssessmentDraft(input: {
-  readonly request: unknown;
-  readonly draft: unknown;
-  readonly requestRef: ArtifactRef;
-  readonly analysisRef: ArtifactRef;
-  readonly draftRef: ArtifactRef;
-}): AssessmentV1 {
-  const request = validateAssessmentRequest(input.request);
-  const draft = validateAssessmentDraft(input.draft, { request });
-  assertAssessmentSealRefs(input);
-  const lineage: AssessmentSourceLineagePreimageV1 = {
-    request_artifact_id: input.requestRef.artifact_id,
-    request_artifact_sha256: input.requestRef.content_digest,
-    analysis_artifact_id: input.analysisRef.artifact_id,
-    analysis_artifact_sha256: input.analysisRef.content_digest,
-    draft_artifact_id: input.draftRef.artifact_id,
-    draft_artifact_sha256: input.draftRef.content_digest,
-    draft_sha256: sha256(canonicalJson(draft)),
-    target_statements: targetLineage(request),
-    criteria: criterionLineage(request),
-    supplied_evidence: suppliedEvidenceLineage(request),
-  };
-  return validateAssessment({
-    schema_id: "penny.assessment.v1",
-    ...draft,
-    request,
-    request_sha256: assessmentRequestSha256(request),
-    source_lineage: { ...lineage, lineage_sha256: assessmentSourceLineageSha256(lineage) },
-  });
-}
-
-function projectDraftUnchecked(assessment: AssessmentV1): AssessmentDraftV1 {
-  return {
-    schema_version: assessment.schema_version,
-    disposition: assessment.disposition,
-    criterion_outcomes: assessment.criterion_outcomes,
-    summary: assessment.summary,
-    strengths: assessment.strengths,
-    gaps: assessment.gaps,
-    improvement_suggestions: assessment.improvement_suggestions,
-    assumptions: assessment.assumptions,
-    uncertainties: assessment.uncertainties,
-    request_coverage: assessment.request_coverage,
-    confidence: assessment.confidence,
-    external_actions_performed: assessment.external_actions_performed,
-    filesystem_writes_performed: assessment.filesystem_writes_performed,
-    tests_executed: assessment.tests_executed,
-    changes_started: assessment.changes_started,
-  };
-}
-
-export function validateAssessment(value: unknown): AssessmentV1 {
-  const assessment = validateSkillSchema(AssessmentV1Schema, value, "AssessmentV1");
-  const request = validateAssessmentRequest(assessment.request);
-  if (assessment.request_sha256 !== assessmentRequestSha256(request)) {
-    throw new Error("AssessmentV1 request digest drifted");
-  }
-  const draft = validateAssessmentDraft(projectDraftUnchecked(assessment), { request });
-  const lineage: AssessmentSourceLineagePreimageV1 = {
-    request_artifact_id: assessment.source_lineage.request_artifact_id,
-    request_artifact_sha256: assessment.source_lineage.request_artifact_sha256,
-    analysis_artifact_id: assessment.source_lineage.analysis_artifact_id,
-    analysis_artifact_sha256: assessment.source_lineage.analysis_artifact_sha256,
-    draft_artifact_id: assessment.source_lineage.draft_artifact_id,
-    draft_artifact_sha256: assessment.source_lineage.draft_artifact_sha256,
-    draft_sha256: assessment.source_lineage.draft_sha256,
-    target_statements: assessment.source_lineage.target_statements,
-    criteria: assessment.source_lineage.criteria,
-    supplied_evidence: assessment.source_lineage.supplied_evidence,
-  };
-  if (assessment.source_lineage.lineage_sha256 !== assessmentSourceLineageSha256(lineage)) {
-    throw new Error("AssessmentV1 source lineage digest drifted");
-  }
-  assertUnique(
-    [lineage.request_artifact_id, lineage.analysis_artifact_id, lineage.draft_artifact_id],
-    "AssessmentV1 source lineage artifact IDs"
-  );
-  if (
-    lineage.draft_sha256 !== sha256(canonicalJson(draft)) ||
-    canonicalJson(lineage.target_statements) !== canonicalJson(targetLineage(request)) ||
-    canonicalJson(lineage.criteria) !== canonicalJson(criterionLineage(request)) ||
-    canonicalJson(lineage.supplied_evidence) !== canonicalJson(suppliedEvidenceLineage(request))
-  ) {
-    throw new Error("AssessmentV1 draft, target, criterion, or supplied-evidence lineage drifted");
-  }
-  return assessment;
-}
-
-export function assertAssessmentLineage(input: {
-  readonly assessment: unknown;
-  readonly request: unknown;
-  readonly draft: unknown;
-  readonly requestRef: ArtifactRef;
-  readonly analysisRef: ArtifactRef;
-  readonly draftRef: ArtifactRef;
-}): AssessmentV1 {
-  const expected = sealAssessmentDraft(input);
-  const assessment = validateAssessment(input.assessment);
-  if (canonicalJson(assessment) !== canonicalJson(expected)) {
-    throw new Error("AssessmentV1 exact request, analysis, draft, or source lineage diverged");
-  }
-  return assessment;
-}
-
-export function validateCanonicalAssessmentBytes(
-  bytes: Uint8Array,
-  ref: ArtifactRef
-): AssessmentV1 {
-  const body = Buffer.from(bytes);
-  if (
-    ref.kind !== "semantic-core" ||
-    ref.phase !== "sealing_assessment" ||
-    ref.branch_id !== null ||
-    ref.producer !== "host:assessment-sealer" ||
-    ref.media_type !== "application/json" ||
-    ref.content_schema?.schema_id !== "penny.assessment.v1" ||
-    ref.content_schema.schema_version !== 1 ||
-    ref.byte_length !== body.length ||
-    ref.content_digest !== sha256(body) ||
-    ref.store_ref !== `artifact://sha256/${ref.content_digest}`
-  ) {
-    throw new Error("AssessmentV1 ref is stale or has the wrong semantic identity");
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(body.toString("utf8"));
-  } catch {
-    throw new Error("AssessmentV1 artifact is not JSON");
-  }
-  const assessment = validateAssessment(value);
-  if (canonicalJson(assessment) !== body.toString("utf8")) {
-    throw new Error("AssessmentV1 artifact bytes are not canonical JSON");
-  }
-  return assessment;
-}
-
-export function validateAssessmentSealFeedback(value: unknown): AssessmentSealFeedbackV1 {
-  const feedback = validateSkillSchema(
-    AssessmentSealFeedbackV1Schema,
-    value,
-    "AssessmentSealFeedbackV1"
-  );
-  for (const issue of feedback.issues) validateText(issue, "Assessment seal issue", 512, false);
-  return feedback;
 }
 
 function assertDerived(value: string, prefix: string, body: unknown, label: string): void {
@@ -1048,206 +581,27 @@ function assertDerived(value: string, prefix: string, body: unknown, label: stri
   }
 }
 
-function assertCurrentSubjectRefs(input: {
-  readonly runId: string;
-  readonly requestRef: ArtifactRef;
-  readonly analysisRef: ArtifactRef;
-  readonly draftRef: ArtifactRef;
-  readonly assessmentRef: ArtifactRef;
-}): void {
-  const refs = [input.requestRef, input.analysisRef, input.draftRef, input.assessmentRef];
-  if (
-    refs.some((ref) => ref.run_id !== input.runId || ref.branch_id !== null) ||
-    input.requestRef.kind !== "assessment-request" ||
-    input.requestRef.phase !== "intake" ||
-    input.requestRef.producer !== "host:request-admission" ||
-    input.analysisRef.kind !== "agent-output" ||
-    input.analysisRef.phase !== "analyzing_assessment" ||
-    input.analysisRef.producer !== "agent:annie" ||
-    input.draftRef.kind !== "assessment-draft" ||
-    input.draftRef.phase !== "authoring_assessment" ||
-    input.draftRef.producer !== "agent:carren" ||
-    input.assessmentRef.kind !== "semantic-core" ||
-    input.assessmentRef.phase !== "sealing_assessment" ||
-    input.assessmentRef.producer !== "host:assessment-sealer" ||
-    input.assessmentRef.content_schema?.schema_id !== "penny.assessment.v1" ||
-    input.assessmentRef.content_schema.schema_version !== 1 ||
-    new Set(refs.map((ref) => ref.artifact_id)).size !== refs.length
-  ) {
-    throw new Error("Assessment current-product subject refs disagree");
-  }
-}
-
-export function assessmentValidityReceiptId(
-  body: Omit<AssessmentValidityReceiptV1, "receipt_id">
-): `asvr_${string}` {
-  return `asvr_${sha256(canonicalJson(body))}`;
-}
-
-export function validateAssessmentValidityReceipt(value: unknown): AssessmentValidityReceiptV1 {
-  const receipt = validateSkillSchema(
-    AssessmentValidityReceiptV1Schema,
-    value,
-    "AssessmentValidityReceiptV1"
-  );
-  assertOpaqueId(receipt.run_id, "AssessmentValidityReceiptV1.run_id");
-  assertRfc3339Utc(receipt.created_at, "AssessmentValidityReceiptV1.created_at");
-  assertCurrentSubjectRefs({
-    runId: receipt.run_id,
-    requestRef: receipt.request_ref,
-    analysisRef: receipt.analysis_ref,
-    draftRef: receipt.draft_ref,
-    assessmentRef: receipt.assessment_ref,
-  });
-  if (
-    receipt.vera_report_ref.run_id !== receipt.run_id ||
-    receipt.vera_report_ref.kind !== "agent-output" ||
-    receipt.vera_report_ref.phase !== "verifying_assessment" ||
-    receipt.vera_report_ref.producer !== "agent:vera" ||
-    receipt.vera_report_ref.branch_id !== null
-  ) {
-    throw new Error("AssessmentValidityReceiptV1 Vera report role disagrees");
-  }
-  const { receipt_id: receiptId, ...body } = receipt;
-  assertDerived(receiptId, "asvr_", body, "AssessmentValidityReceiptV1");
-  return receipt;
-}
-
-export function assessmentProductIntegrityId(
-  body: Omit<AssessmentProductIntegrityV1, "integrity_id">
-): `asir_${string}` {
-  return `asir_${sha256(canonicalJson(body))}`;
-}
-
-export function validateAssessmentProductIntegrity(value: unknown): AssessmentProductIntegrityV1 {
-  const integrity = validateSkillSchema(
-    AssessmentProductIntegrityV1Schema,
-    value,
-    "AssessmentProductIntegrityV1"
-  );
-  if (canonicalJson(integrity.checks) !== canonicalJson(ASSESSMENT_INTEGRITY_CHECKS)) {
-    throw new Error("AssessmentProductIntegrityV1 checks are incomplete or reordered");
-  }
-  const runId = integrity.assessment_ref.run_id;
-  assertCurrentSubjectRefs({
-    runId,
-    requestRef: integrity.request_ref,
-    analysisRef: integrity.analysis_ref,
-    draftRef: integrity.draft_ref,
-    assessmentRef: integrity.assessment_ref,
-  });
-  const refs = [
-    integrity.request_ref,
-    integrity.analysis_ref,
-    integrity.draft_ref,
-    integrity.assessment_ref,
-    integrity.vera_report_ref,
-    integrity.validity_receipt_ref,
-  ];
-  if (
-    refs.some((ref) => ref.run_id !== runId) ||
-    new Set(refs.map((ref) => ref.artifact_id)).size !== refs.length ||
-    integrity.vera_report_ref.kind !== "agent-output" ||
-    integrity.vera_report_ref.phase !== "verifying_assessment" ||
-    integrity.vera_report_ref.producer !== "agent:vera" ||
-    integrity.vera_report_ref.branch_id !== null ||
-    integrity.validity_receipt_ref.kind !== "assessment-validity-receipt" ||
-    integrity.validity_receipt_ref.phase !== "admitting_assessment" ||
-    integrity.validity_receipt_ref.branch_id !== "validity" ||
-    integrity.validity_receipt_ref.producer !== "host:assessment-validity-authority"
-  ) {
-    throw new Error("AssessmentProductIntegrityV1 exact artifact roles disagree");
-  }
-  const { integrity_id: integrityId, ...body } = integrity;
-  assertDerived(integrityId, "asir_", body, "AssessmentProductIntegrityV1");
-  return integrity;
-}
-
-export function assessmentProductEnvelopeId(
-  body: Omit<AssessmentProductEnvelopeV1, "envelope_id">
-): `asenv_${string}` {
-  return `asenv_${sha256(canonicalJson(body))}`;
-}
-
-export function validateAssessmentProductEnvelope(value: unknown): AssessmentProductEnvelopeV1 {
-  const envelope = validateSkillSchema(
-    AssessmentProductEnvelopeV1Schema,
-    value,
-    "AssessmentProductEnvelopeV1"
-  );
-  assertOpaqueId(envelope.run_id, "AssessmentProductEnvelopeV1.run_id");
-  assertCurrentSubjectRefs({
-    runId: envelope.run_id,
-    requestRef: envelope.request_ref,
-    analysisRef: envelope.analysis_ref,
-    draftRef: envelope.draft_ref,
-    assessmentRef: envelope.assessment_ref,
-  });
-  const refs = [
-    envelope.request_ref,
-    envelope.analysis_ref,
-    envelope.draft_ref,
-    envelope.assessment_ref,
-    envelope.vera_report_ref,
-    envelope.validity_receipt_ref,
-    envelope.integrity_ref,
-  ];
-  if (
-    refs.some((ref) => ref.run_id !== envelope.run_id) ||
-    new Set(refs.map((ref) => ref.artifact_id)).size !== refs.length ||
-    envelope.vera_report_ref.kind !== "agent-output" ||
-    envelope.vera_report_ref.phase !== "verifying_assessment" ||
-    envelope.vera_report_ref.producer !== "agent:vera" ||
-    envelope.validity_receipt_ref.kind !== "assessment-validity-receipt" ||
-    envelope.validity_receipt_ref.phase !== "admitting_assessment" ||
-    envelope.validity_receipt_ref.branch_id !== "validity" ||
-    envelope.integrity_ref.kind !== "assessment-product-integrity" ||
-    envelope.integrity_ref.phase !== "admitting_assessment" ||
-    envelope.integrity_ref.branch_id !== "integrity" ||
-    envelope.integrity_ref.producer !== "host:assessment-product-validator"
-  ) {
-    throw new Error("AssessmentProductEnvelopeV1 exact artifact roles disagree");
-  }
-  const { envelope_id: envelopeId, ...body } = envelope;
-  assertDerived(envelopeId, "asenv_", body, "AssessmentProductEnvelopeV1");
-  return envelope;
-}
-
-// ---------------------------------------------------------------------------
-// V2 effect-evidence contracts. V1 declarations above are immutable compatibility
-// contracts: their literal-false fields are historical assertions, not evidence.
-// ---------------------------------------------------------------------------
-
-const {
-  schema_version: _assessmentV1Version,
-  external_actions_performed: _assessmentV1External,
-  filesystem_writes_performed: _assessmentV1Writes,
-  tests_executed: _assessmentV1Tests,
-  changes_started: _assessmentV1Changes,
-  ...AssessmentCoreV2Properties
-} = AssessmentCoreProperties;
-
-export const AssessmentDraftV2Schema = Type.Object(
-  { schema_version: Type.Literal(2), ...AssessmentCoreV2Properties },
+export const AssessmentDraftSchema = Type.Object(
+  { schema_version: Type.Literal(2), ...AssessmentCoreProperties },
   { additionalProperties: false }
 );
-export type AssessmentDraftV2 = Readonly<Static<typeof AssessmentDraftV2Schema>>;
+export type AssessmentDraft = Readonly<Static<typeof AssessmentDraftSchema>>;
 
-export const AssessmentV2Schema = Type.Object(
+export const AssessmentSchema = Type.Object(
   {
-    schema_id: Type.Literal("penny.assessment.v2"),
-    schema_version: Type.Literal(2),
-    ...AssessmentCoreV2Properties,
-    request: AssessmentRequestV1Schema,
+    schema_id: Type.Literal(PRODUCT_IDENTITY.assessment.schema_id),
+    schema_version: Type.Literal(PRODUCT_IDENTITY.assessment.schema_version),
+    ...AssessmentCoreProperties,
+    request: AssessmentRequestSchema,
     request_sha256: Sha256Schema,
-    source_lineage: AssessmentSourceLineageV1Schema,
+    source_lineage: AssessmentSourceLineageSchema,
     effect_evidence: EffectEvidenceGraphV1Schema,
   },
   { additionalProperties: false }
 );
-export type AssessmentV2 = Readonly<Static<typeof AssessmentV2Schema>>;
+export type Assessment = Readonly<Static<typeof AssessmentSchema>>;
 
-export const AssessmentValidityReceiptV2Schema = Type.Object(
+export const AssessmentValidityReceiptSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.assessment-validity-receipt.v2"),
     schema_version: Type.Literal(2),
@@ -1268,11 +622,9 @@ export const AssessmentValidityReceiptV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type AssessmentValidityReceiptV2 = Readonly<
-  Static<typeof AssessmentValidityReceiptV2Schema>
->;
+export type AssessmentValidityReceipt = Readonly<Static<typeof AssessmentValidityReceiptSchema>>;
 
-const ASSESSMENT_INTEGRITY_CHECKS_V2 = [
+const ASSESSMENT_INTEGRITY_CHECKS = [
   "canonical_assessment",
   "exact_criterion_coverage",
   "exact_evidence_indexes",
@@ -1284,7 +636,7 @@ const ASSESSMENT_INTEGRITY_CHECKS_V2 = [
   "effect_evidence_consistency",
 ] as const;
 
-export const AssessmentProductIntegrityV2Schema = Type.Object(
+export const AssessmentProductIntegritySchema = Type.Object(
   {
     schema_id: Type.Literal("penny.assessment-product-integrity.v2"),
     schema_version: Type.Literal(2),
@@ -1320,11 +672,9 @@ export const AssessmentProductIntegrityV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type AssessmentProductIntegrityV2 = Readonly<
-  Static<typeof AssessmentProductIntegrityV2Schema>
->;
+export type AssessmentProductIntegrity = Readonly<Static<typeof AssessmentProductIntegritySchema>>;
 
-export const AssessmentProductEnvelopeV2Schema = Type.Object(
+export const AssessmentProductEnvelopeSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.assessment-product-envelope.v2"),
     schema_version: Type.Literal(2),
@@ -1342,42 +692,29 @@ export const AssessmentProductEnvelopeV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type AssessmentProductEnvelopeV2 = Readonly<
-  Static<typeof AssessmentProductEnvelopeV2Schema>
->;
+export type AssessmentProductEnvelope = Readonly<Static<typeof AssessmentProductEnvelopeSchema>>;
 
-function assessmentDraftV2AsV1(draft: AssessmentDraftV2): AssessmentDraftV1 {
-  return {
-    ...draft,
-    schema_version: 1,
-    external_actions_performed: false,
-    filesystem_writes_performed: false,
-    tests_executed: false,
-    changes_started: false,
-  };
-}
-
-export function validateAssessmentDraftV2(
+export function validateAssessmentDraft(
   value: unknown,
   input: { readonly request: unknown }
-): AssessmentDraftV2 {
+): AssessmentDraft {
   const request = validateAssessmentRequest(input.request);
-  let draft: AssessmentDraftV2;
+  let draft: AssessmentDraft;
   try {
-    draft = validateSkillSchema(AssessmentDraftV2Schema, value, "AssessmentDraftV2");
-    validateText(draft.summary, "AssessmentDraftV2.summary", 16_384);
+    draft = validateSkillSchema(AssessmentDraftSchema, value, "AssessmentDraft");
+    validateText(draft.summary, "AssessmentDraft.summary", 16_384);
     for (const outcome of draft.criterion_outcomes) {
-      validateText(outcome.rationale, "AssessmentDraftV2 criterion rationale", 8_192);
+      validateText(outcome.rationale, "AssessmentDraft criterion rationale", 8_192);
     }
     for (const strength of draft.strengths) {
-      validateText(strength.statement, "AssessmentDraftV2 strength", 8_192);
+      validateText(strength.statement, "AssessmentDraft strength", 8_192);
     }
-    for (const gap of draft.gaps) validateText(gap.statement, "AssessmentDraftV2 gap", 8_192);
+    for (const gap of draft.gaps) validateText(gap.statement, "AssessmentDraft gap", 8_192);
     for (const improvement of draft.improvement_suggestions) {
-      validateText(improvement.suggestion, "AssessmentDraftV2 improvement", 8_192);
+      validateText(improvement.suggestion, "AssessmentDraft improvement", 8_192);
     }
     for (const statement of [...draft.assumptions, ...draft.uncertainties]) {
-      validateText(statement, "AssessmentDraftV2 assumption or uncertainty", 8_192);
+      validateText(statement, "AssessmentDraft assumption or uncertainty", 8_192);
     }
   } catch (error) {
     const issues =
@@ -1388,24 +725,24 @@ export function validateAssessmentDraftV2(
           ]);
     throw new AssessmentDraftValidationError("SCHEMA_INVALID", issues);
   }
-  const issues = draftSemanticIssues(assessmentDraftV2AsV1(draft), request);
+  const issues = draftSemanticIssues(draft, request);
   if (issues.length > 0) throw new AssessmentDraftValidationError("SEMANTIC_INVALID", issues);
   return draft;
 }
 
-export function parsePersistedAssessmentDraftV2(
+export function parsePersistedAssessmentDraft(
   bytes: Uint8Array,
   input: { readonly request: unknown }
-): { readonly draft: AssessmentDraftV2; readonly summary: AssessmentRoutingSummaryV1 } {
+): { readonly draft: AssessmentDraft; readonly summary: AssessmentRoutingSummary } {
   const body = Buffer.from(bytes);
   if (body.length === 0 || body.length > MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES) {
     throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      `AssessmentDraftV2 output must be 1..${MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES} bytes`,
+      `AssessmentDraft output must be 1..${MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES} bytes`,
     ]);
   }
   if ((body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) || body.includes(0)) {
     throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV2 forbids BOM and NUL",
+      "AssessmentDraft forbids BOM and NUL",
     ]);
   }
   let text: string;
@@ -1413,12 +750,12 @@ export function parsePersistedAssessmentDraftV2(
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
   } catch {
     throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV2 is not strict UTF-8",
+      "AssessmentDraft is not strict UTF-8",
     ]);
   }
   if (text.includes("\ufeff") || text.includes("\r")) {
     throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV2 forbids BOM and CR",
+      "AssessmentDraft forbids BOM and CR",
     ]);
   }
   const framed = text.endsWith("\n") ? text.slice(0, -1) : text;
@@ -1432,39 +769,39 @@ export function parsePersistedAssessmentDraftV2(
     lines.some((line) => line.trim() !== line)
   ) {
     throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV2 requires exactly one unwrapped draft line and one compact SUMMARY line",
+      "AssessmentDraft requires exactly one unwrapped draft line and one compact SUMMARY line",
     ]);
   }
   const draftText = lines[0].slice(DRAFT_PREFIX.length);
   const summary = parseExactSummary(lines[1].slice(SUMMARY_PREFIX.length));
   if (draftText.length === 0 || summary === undefined) {
     throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV2 draft or SUMMARY framing is invalid",
+      "AssessmentDraft draft or SUMMARY framing is invalid",
     ]);
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(draftText);
   } catch {
-    throw new AssessmentDraftValidationError("JSON_INVALID", ["AssessmentDraftV2 is not JSON"]);
+    throw new AssessmentDraftValidationError("JSON_INVALID", ["AssessmentDraft is not JSON"]);
   }
-  const draft = validateAssessmentDraftV2(parsed, input);
+  const draft = validateAssessmentDraft(parsed, input);
   if (canonicalJson(draft) !== draftText) {
     throw new AssessmentDraftValidationError("FRAMING_INVALID", [
-      "AssessmentDraftV2 must be canonical JSON",
+      "AssessmentDraft must be canonical JSON",
     ]);
   }
   if (draft.confidence !== summary.confidence) {
     throw new AssessmentDraftValidationError("SEMANTIC_INVALID", [
-      "AssessmentDraftV2 confidence must equal SUMMARY confidence",
+      "AssessmentDraft confidence must equal SUMMARY confidence",
     ]);
   }
   return { draft, summary };
 }
 
-export function assessmentDraftPromptContractV2(): string {
+export function assessmentDraftPromptContract(): string {
   return canonicalJson({
-    schema: AssessmentDraftV2Schema,
+    schema: AssessmentDraftSchema,
     transport: {
       encoding: "strict UTF-8",
       maximum_output_bytes: MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES,
@@ -1491,7 +828,7 @@ export function assessmentDraftPromptContractV2(): string {
   });
 }
 
-function assertAssessmentSealRefsV2(input: {
+function assertAssessmentSealRefs(input: {
   readonly requestRef: ArtifactRef;
   readonly analysisRef: ArtifactRef;
   readonly draftRef: ArtifactRef;
@@ -1515,26 +852,26 @@ function assertAssessmentSealRefsV2(input: {
     new Set(refs.map((ref) => ref.artifact_id)).size !== refs.length ||
     new Set(refs.map((ref) => ref.run_id)).size !== 1
   ) {
-    throw new Error("AssessmentV2 sealing refs have invalid, stale, or cross-run roles");
+    throw new Error("Assessment sealing refs have invalid, stale, or cross-run roles");
   }
 }
 
-export function sealAssessmentDraftV2(input: {
+export function sealAssessmentDraft(input: {
   readonly request: unknown;
   readonly draft: unknown;
   readonly requestRef: ArtifactRef;
   readonly analysisRef: ArtifactRef;
   readonly draftRef: ArtifactRef;
   readonly effectEvidence: unknown;
-}): AssessmentV2 {
+}): Assessment {
   const request = validateAssessmentRequest(input.request);
-  const draft = validateAssessmentDraftV2(input.draft, { request });
-  assertAssessmentSealRefsV2(input);
+  const draft = validateAssessmentDraft(input.draft, { request });
+  assertAssessmentSealRefs(input);
   const effectEvidence = validateEffectEvidenceGraph(input.effectEvidence);
   if (effectEvidence.run_id !== input.requestRef.run_id) {
-    throw new Error("AssessmentV2 effect evidence run disagrees");
+    throw new Error("Assessment effect evidence run disagrees");
   }
-  const lineage: AssessmentSourceLineagePreimageV1 = {
+  const lineage: AssessmentSourceLineagePreimage = {
     request_artifact_id: input.requestRef.artifact_id,
     request_artifact_sha256: input.requestRef.content_digest,
     analysis_artifact_id: input.analysisRef.artifact_id,
@@ -1546,8 +883,8 @@ export function sealAssessmentDraftV2(input: {
     criteria: criterionLineage(request),
     supplied_evidence: suppliedEvidenceLineage(request),
   };
-  return validateAssessmentV2({
-    schema_id: "penny.assessment.v2",
+  return validateAssessment({
+    schema_id: PRODUCT_IDENTITY.assessment.schema_id,
     ...draft,
     request,
     request_sha256: assessmentRequestSha256(request),
@@ -1556,7 +893,7 @@ export function sealAssessmentDraftV2(input: {
   });
 }
 
-function projectDraftV2Unchecked(assessment: AssessmentV2): AssessmentDraftV2 {
+function projectDraftUnchecked(assessment: Assessment): AssessmentDraft {
   return {
     schema_version: 2,
     disposition: assessment.disposition,
@@ -1572,14 +909,14 @@ function projectDraftV2Unchecked(assessment: AssessmentV2): AssessmentDraftV2 {
   };
 }
 
-export function validateAssessmentV2(value: unknown): AssessmentV2 {
-  const assessment = validateSkillSchema(AssessmentV2Schema, value, "AssessmentV2");
+export function validateAssessment(value: unknown): Assessment {
+  const assessment = validateSkillSchema(AssessmentSchema, value, "Assessment");
   const request = validateAssessmentRequest(assessment.request);
   if (assessment.request_sha256 !== assessmentRequestSha256(request)) {
-    throw new Error("AssessmentV2 request digest drifted");
+    throw new Error("Assessment request digest drifted");
   }
-  const draft = validateAssessmentDraftV2(projectDraftV2Unchecked(assessment), { request });
-  const lineage: AssessmentSourceLineagePreimageV1 = {
+  const draft = validateAssessmentDraft(projectDraftUnchecked(assessment), { request });
+  const lineage: AssessmentSourceLineagePreimage = {
     request_artifact_id: assessment.source_lineage.request_artifact_id,
     request_artifact_sha256: assessment.source_lineage.request_artifact_sha256,
     analysis_artifact_id: assessment.source_lineage.analysis_artifact_id,
@@ -1592,11 +929,11 @@ export function validateAssessmentV2(value: unknown): AssessmentV2 {
     supplied_evidence: assessment.source_lineage.supplied_evidence,
   };
   if (assessment.source_lineage.lineage_sha256 !== assessmentSourceLineageSha256(lineage)) {
-    throw new Error("AssessmentV2 source lineage digest drifted");
+    throw new Error("Assessment source lineage digest drifted");
   }
   assertUnique(
     [lineage.request_artifact_id, lineage.analysis_artifact_id, lineage.draft_artifact_id],
-    "AssessmentV2 source lineage artifact IDs"
+    "Assessment source lineage artifact IDs"
   );
   if (
     lineage.draft_sha256 !== sha256(canonicalJson(draft)) ||
@@ -1604,7 +941,7 @@ export function validateAssessmentV2(value: unknown): AssessmentV2 {
     canonicalJson(lineage.criteria) !== canonicalJson(criterionLineage(request)) ||
     canonicalJson(lineage.supplied_evidence) !== canonicalJson(suppliedEvidenceLineage(request))
   ) {
-    throw new Error("AssessmentV2 draft, target, criterion, or supplied-evidence lineage drifted");
+    throw new Error("Assessment draft, target, criterion, or supplied-evidence lineage drifted");
   }
   validateEffectEvidenceGraph(assessment.effect_evidence, {
     runId: assessment.effect_evidence.run_id,
@@ -1613,7 +950,7 @@ export function validateAssessmentV2(value: unknown): AssessmentV2 {
   return assessment;
 }
 
-export function assertAssessmentLineageV2(input: {
+export function assertAssessmentLineage(input: {
   readonly assessment: unknown;
   readonly request: unknown;
   readonly draft: unknown;
@@ -1621,21 +958,18 @@ export function assertAssessmentLineageV2(input: {
   readonly analysisRef: ArtifactRef;
   readonly draftRef: ArtifactRef;
   readonly effectEvidence: unknown;
-}): AssessmentV2 {
-  const expected = sealAssessmentDraftV2(input);
-  const assessment = validateAssessmentV2(input.assessment);
+}): Assessment {
+  const expected = sealAssessmentDraft(input);
+  const assessment = validateAssessment(input.assessment);
   if (canonicalJson(assessment) !== canonicalJson(expected)) {
     throw new Error(
-      "AssessmentV2 exact request, analysis, draft, source, or effect lineage diverged"
+      "Assessment exact request, analysis, draft, source, or effect lineage diverged"
     );
   }
   return assessment;
 }
 
-export function validateCanonicalAssessmentV2Bytes(
-  bytes: Uint8Array,
-  ref: ArtifactRef
-): AssessmentV2 {
+export function validateCanonicalAssessmentBytes(bytes: Uint8Array, ref: ArtifactRef): Assessment {
   const body = Buffer.from(bytes);
   if (
     ref.kind !== "semantic-core" ||
@@ -1643,28 +977,28 @@ export function validateCanonicalAssessmentV2Bytes(
     ref.branch_id !== null ||
     ref.producer !== "host:assessment-sealer" ||
     ref.media_type !== "application/json" ||
-    ref.content_schema?.schema_id !== "penny.assessment.v2" ||
-    ref.content_schema.schema_version !== 2 ||
+    ref.content_schema?.schema_id !== PRODUCT_IDENTITY.assessment.schema_id ||
+    ref.content_schema.schema_version !== PRODUCT_IDENTITY.assessment.schema_version ||
     ref.byte_length !== body.length ||
     ref.content_digest !== sha256(body) ||
     ref.store_ref !== `artifact://sha256/${ref.content_digest}`
   ) {
-    throw new Error("AssessmentV2 ref is stale or has the wrong semantic identity");
+    throw new Error("Assessment ref is stale or has the wrong semantic identity");
   }
   let value: unknown;
   try {
     value = JSON.parse(body.toString("utf8"));
   } catch {
-    throw new Error("AssessmentV2 artifact is not JSON");
+    throw new Error("Assessment artifact is not JSON");
   }
-  const assessment = validateAssessmentV2(value);
-  if (canonicalJson(assessment) !== body.toString("utf8")) {
-    throw new Error("AssessmentV2 artifact bytes are not canonical JSON");
+  const assessment = validateAssessment(value);
+  if (!body.equals(Buffer.from(canonicalJson(assessment), "utf8"))) {
+    throw new Error("Assessment artifact bytes are not canonical JSON");
   }
   return assessment;
 }
 
-function assertCurrentSubjectRefsV2(input: {
+function assertCurrentSubjectRefs(input: {
   readonly runId: string;
   readonly requestRef: ArtifactRef;
   readonly analysisRef: ArtifactRef;
@@ -1688,29 +1022,30 @@ function assertCurrentSubjectRefsV2(input: {
     input.assessmentRef.kind !== "semantic-core" ||
     input.assessmentRef.phase !== "sealing_assessment" ||
     input.assessmentRef.producer !== "host:assessment-sealer" ||
-    input.assessmentRef.content_schema?.schema_id !== "penny.assessment.v2" ||
-    input.assessmentRef.content_schema.schema_version !== 2 ||
+    input.assessmentRef.content_schema?.schema_id !== PRODUCT_IDENTITY.assessment.schema_id ||
+    input.assessmentRef.content_schema.schema_version !==
+      PRODUCT_IDENTITY.assessment.schema_version ||
     new Set(refs.map((ref) => ref.artifact_id)).size !== refs.length
   ) {
-    throw new Error("AssessmentV2 current-product subject refs disagree");
+    throw new Error("Assessment current-product subject refs disagree");
   }
 }
 
-export function assessmentValidityReceiptIdV2(
-  body: Omit<AssessmentValidityReceiptV2, "receipt_id">
+export function assessmentValidityReceiptId(
+  body: Omit<AssessmentValidityReceipt, "receipt_id">
 ): `asvr_${string}` {
   return `asvr_${sha256(canonicalJson(body))}`;
 }
 
-export function validateAssessmentValidityReceiptV2(value: unknown): AssessmentValidityReceiptV2 {
+export function validateAssessmentValidityReceipt(value: unknown): AssessmentValidityReceipt {
   const receipt = validateSkillSchema(
-    AssessmentValidityReceiptV2Schema,
+    AssessmentValidityReceiptSchema,
     value,
-    "AssessmentValidityReceiptV2"
+    "AssessmentValidityReceipt"
   );
-  assertOpaqueId(receipt.run_id, "AssessmentValidityReceiptV2.run_id");
-  assertRfc3339Utc(receipt.created_at, "AssessmentValidityReceiptV2.created_at");
-  assertCurrentSubjectRefsV2({
+  assertOpaqueId(receipt.run_id, "AssessmentValidityReceipt.run_id");
+  assertRfc3339Utc(receipt.created_at, "AssessmentValidityReceipt.created_at");
+  assertCurrentSubjectRefs({
     runId: receipt.run_id,
     requestRef: receipt.request_ref,
     analysisRef: receipt.analysis_ref,
@@ -1724,34 +1059,34 @@ export function validateAssessmentValidityReceiptV2(value: unknown): AssessmentV
     receipt.vera_report_ref.producer !== "agent:vera" ||
     receipt.vera_report_ref.branch_id !== null
   ) {
-    throw new Error("AssessmentValidityReceiptV2 Vera report role disagrees");
+    throw new Error("AssessmentValidityReceipt Vera report role disagrees");
   }
   validateEffectEvidenceGraph(receipt.effect_evidence, {
     runId: receipt.run_id,
     phases: ASSESS_EFFECT_PHASES,
   });
   const { receipt_id: receiptId, ...body } = receipt;
-  assertDerived(receiptId, "asvr_", body, "AssessmentValidityReceiptV2");
+  assertDerived(receiptId, "asvr_", body, "AssessmentValidityReceipt");
   return receipt;
 }
 
-export function assessmentProductIntegrityIdV2(
-  body: Omit<AssessmentProductIntegrityV2, "integrity_id">
+export function assessmentProductIntegrityId(
+  body: Omit<AssessmentProductIntegrity, "integrity_id">
 ): `asir_${string}` {
   return `asir_${sha256(canonicalJson(body))}`;
 }
 
-export function validateAssessmentProductIntegrityV2(value: unknown): AssessmentProductIntegrityV2 {
+export function validateAssessmentProductIntegrity(value: unknown): AssessmentProductIntegrity {
   const integrity = validateSkillSchema(
-    AssessmentProductIntegrityV2Schema,
+    AssessmentProductIntegritySchema,
     value,
-    "AssessmentProductIntegrityV2"
+    "AssessmentProductIntegrity"
   );
-  if (canonicalJson(integrity.checks) !== canonicalJson(ASSESSMENT_INTEGRITY_CHECKS_V2)) {
-    throw new Error("AssessmentProductIntegrityV2 checks are incomplete or reordered");
+  if (canonicalJson(integrity.checks) !== canonicalJson(ASSESSMENT_INTEGRITY_CHECKS)) {
+    throw new Error("AssessmentProductIntegrity checks are incomplete or reordered");
   }
   const runId = integrity.assessment_ref.run_id;
-  assertCurrentSubjectRefsV2({
+  assertCurrentSubjectRefs({
     runId,
     requestRef: integrity.request_ref,
     analysisRef: integrity.analysis_ref,
@@ -1778,31 +1113,31 @@ export function validateAssessmentProductIntegrityV2(value: unknown): Assessment
     integrity.validity_receipt_ref.branch_id !== "validity" ||
     integrity.validity_receipt_ref.producer !== "host:assessment-validity-authority"
   ) {
-    throw new Error("AssessmentProductIntegrityV2 exact artifact roles disagree");
+    throw new Error("AssessmentProductIntegrity exact artifact roles disagree");
   }
   validateEffectEvidenceGraph(integrity.effect_evidence, {
     runId,
     phases: ASSESS_EFFECT_PHASES,
   });
   const { integrity_id: integrityId, ...body } = integrity;
-  assertDerived(integrityId, "asir_", body, "AssessmentProductIntegrityV2");
+  assertDerived(integrityId, "asir_", body, "AssessmentProductIntegrity");
   return integrity;
 }
 
-export function assessmentProductEnvelopeIdV2(
-  body: Omit<AssessmentProductEnvelopeV2, "envelope_id">
+export function assessmentProductEnvelopeId(
+  body: Omit<AssessmentProductEnvelope, "envelope_id">
 ): `asenv_${string}` {
   return `asenv_${sha256(canonicalJson(body))}`;
 }
 
-export function validateAssessmentProductEnvelopeV2(value: unknown): AssessmentProductEnvelopeV2 {
+export function validateAssessmentProductEnvelope(value: unknown): AssessmentProductEnvelope {
   const envelope = validateSkillSchema(
-    AssessmentProductEnvelopeV2Schema,
+    AssessmentProductEnvelopeSchema,
     value,
-    "AssessmentProductEnvelopeV2"
+    "AssessmentProductEnvelope"
   );
-  assertOpaqueId(envelope.run_id, "AssessmentProductEnvelopeV2.run_id");
-  assertCurrentSubjectRefsV2({
+  assertOpaqueId(envelope.run_id, "AssessmentProductEnvelope.run_id");
+  assertCurrentSubjectRefs({
     runId: envelope.run_id,
     requestRef: envelope.request_ref,
     analysisRef: envelope.analysis_ref,
@@ -1832,69 +1167,15 @@ export function validateAssessmentProductEnvelopeV2(value: unknown): AssessmentP
     envelope.integrity_ref.branch_id !== "integrity" ||
     envelope.integrity_ref.producer !== "host:assessment-product-validator"
   ) {
-    throw new Error("AssessmentProductEnvelopeV2 exact artifact roles disagree");
+    throw new Error("AssessmentProductEnvelope exact artifact roles disagree");
   }
   validateEffectEvidenceGraph(envelope.effect_evidence, {
     runId: envelope.run_id,
     phases: ASSESS_EFFECT_PHASES,
   });
   const { envelope_id: envelopeId, ...body } = envelope;
-  assertDerived(envelopeId, "asenv_", body, "AssessmentProductEnvelopeV2");
+  assertDerived(envelopeId, "asenv_", body, "AssessmentProductEnvelope");
   return envelope;
-}
-
-function schemaIdentity(value: unknown): {
-  readonly schema_id?: unknown;
-  readonly schema_version?: unknown;
-} {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as { readonly schema_id?: unknown; readonly schema_version?: unknown })
-    : {};
-}
-
-export type AssessmentCompatibilityView =
-  | {
-      readonly contract_version: 1;
-      readonly interpretation: "legacy_unverified_assertion";
-      readonly value: AssessmentV1;
-      readonly effect_evidence: EffectEvidenceGraphV1;
-    }
-  | {
-      readonly contract_version: 2;
-      readonly interpretation: "effect_evidence_v1";
-      readonly value: AssessmentV2;
-      readonly effect_evidence: EffectEvidenceGraphV1;
-    };
-
-export function readAssessmentProduct(
-  value: unknown,
-  input: { readonly runId: string; readonly phases: readonly string[] }
-): AssessmentCompatibilityView {
-  if (canonicalJson(input.phases) !== canonicalJson(ASSESS_EFFECT_PHASES)) {
-    throw new Error("ASSESSMENT_SCOPE_UNSUPPORTED: phase scope does not match the contract");
-  }
-  const identity = schemaIdentity(value);
-  if (identity.schema_id === "penny.assessment.v1" && identity.schema_version === 1) {
-    const legacy = legacyUnverifiedEffectEvidence(input);
-    return {
-      contract_version: 1,
-      interpretation: legacy.interpretation,
-      value: validateAssessment(value),
-      effect_evidence: legacy.effect_evidence,
-    };
-  }
-  if (identity.schema_id === "penny.assessment.v2" && identity.schema_version === 2) {
-    const assessment = validateAssessmentV2(value);
-    return {
-      contract_version: 2,
-      interpretation: "effect_evidence_v1",
-      value: assessment,
-      effect_evidence: assessment.effect_evidence,
-    };
-  }
-  throw new Error(
-    "ASSESSMENT_VERSION_UNSUPPORTED: refusing unknown or mismatched assessment version"
-  );
 }
 
 export function validateAssessmentEvidenceBundle(input: {
@@ -1904,32 +1185,26 @@ export function validateAssessmentEvidenceBundle(input: {
   readonly validityReceipt: unknown;
   readonly integrity: unknown;
   readonly envelope: unknown;
-}): { readonly contract_version: 1 | 2; readonly effect_evidence: EffectEvidenceGraphV1 } {
-  const versions = [
-    schemaIdentity(input.assessment).schema_version,
-    schemaIdentity(input.validityReceipt).schema_version,
-    schemaIdentity(input.integrity).schema_version,
-    schemaIdentity(input.envelope).schema_version,
-  ];
-  if (versions.every((version) => version === 1)) {
-    validateAssessment(input.assessment);
-    validateAssessmentValidityReceipt(input.validityReceipt);
-    validateAssessmentProductIntegrity(input.integrity);
-    validateAssessmentProductEnvelope(input.envelope);
-    return {
-      contract_version: 1,
-      effect_evidence: legacyUnverifiedEffectEvidence(input).effect_evidence,
-    };
-  }
-  if (!versions.every((version) => version === 2)) {
+}): { readonly contract_version: 2; readonly effect_evidence: EffectEvidenceGraphV1 } {
+  const artifacts = [input.assessment, input.validityReceipt, input.integrity, input.envelope];
+  if (
+    !artifacts.every(
+      (value) =>
+        typeof value === "object" &&
+        value !== null &&
+        !Array.isArray(value) &&
+        "schema_version" in value &&
+        value.schema_version === PRODUCT_IDENTITY.assessment.schema_version
+    )
+  ) {
     throw new Error(
-      "ASSESSMENT_VERSION_PAIRING_UNSUPPORTED: old/new evidence artifacts cannot be mixed"
+      "ASSESSMENT_VERSION_PAIRING_UNSUPPORTED: only current Assessment evidence artifacts are accepted"
     );
   }
-  const assessment = validateAssessmentV2(input.assessment);
-  const validity = validateAssessmentValidityReceiptV2(input.validityReceipt);
-  const integrity = validateAssessmentProductIntegrityV2(input.integrity);
-  const envelope = validateAssessmentProductEnvelopeV2(input.envelope);
+  const assessment = validateAssessment(input.assessment);
+  const validity = validateAssessmentValidityReceipt(input.validityReceipt);
+  const integrity = validateAssessmentProductIntegrity(input.integrity);
+  const envelope = validateAssessmentProductEnvelope(input.envelope);
   const graphJson = canonicalJson(validity.effect_evidence);
   if (
     assessment.effect_evidence.assurance === "policy_violation" ||
@@ -1939,11 +1214,11 @@ export function validateAssessmentEvidenceBundle(input: {
     integrity.product_effect_evidence_sha256 !== effectEvidenceSha256(assessment.effect_evidence)
   ) {
     throw new Error(
-      "AssessmentV2 effect-evidence lineage diverged across receipt/integrity/envelope"
+      "Assessment effect-evidence lineage diverged across receipt/integrity/envelope"
     );
   }
   if (canonicalJson(input.phases) !== canonicalJson(ASSESS_EFFECT_PHASES)) {
-    throw new Error("AssessmentV2 compatibility scope does not match the active phase contract");
+    throw new Error("Assessment evidence bundle scope does not match the active phase contract");
   }
   validateEffectEvidenceGraph(validity.effect_evidence, {
     runId: input.runId,

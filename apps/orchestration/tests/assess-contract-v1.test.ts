@@ -1,26 +1,29 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ASSESS_EFFECT_PHASES,
   AssessmentDraftValidationError,
   SEMANTIC_PRODUCT_VALIDATORS,
   assessmentDraftPromptContract,
+  assessmentSourceLineageSha256,
   canonicalJson,
   canonicalizeAssessmentRequest,
   parsePersistedAssessmentDraft,
-  readAssessmentProduct,
   sealAssessmentDraft,
   sha256,
+  unknownEffectEvidenceGraph,
+  validateAssessment,
   validateAssessmentDraft,
   validateAssessmentRequest,
   validateCanonicalAssessmentBytes,
   type ArtifactRef,
-  type AssessmentDraftV1,
-  type AssessmentRequestV1,
+  type AssessmentDraft,
+  type AssessmentRequest,
 } from "../dist/index.js";
 
 const RUN_ID = "run-assess-contract";
 
-function request(): AssessmentRequestV1 {
+function request(): AssessmentRequest {
   return {
     schema_version: 1,
     assessment_purpose: "Assess whether the supplied release note satisfies the criteria.",
@@ -72,7 +75,7 @@ function outcome(
   };
 }
 
-function draft(disposition: AssessmentDraftV1["disposition"] = "meets"): AssessmentDraftV1 {
+function draft(disposition: AssessmentDraft["disposition"] = "meets"): AssessmentDraft {
   const criterionOutcomes =
     disposition === "meets"
       ? [outcome(0, "met", 0), outcome(1, "met", 1)]
@@ -82,7 +85,7 @@ function draft(disposition: AssessmentDraftV1["disposition"] = "meets"): Assessm
           ? [outcome(0, "not_met", 0), outcome(1, "met", 1)]
           : [outcome(0, "not_assessable"), outcome(1, "not_assessable")];
   return {
-    schema_version: 1,
+    schema_version: 2,
     disposition,
     criterion_outcomes: criterionOutcomes,
     summary: `The assessment disposition is ${disposition}.`,
@@ -127,6 +130,13 @@ function draft(disposition: AssessmentDraftV1["disposition"] = "meets"): Assessm
         : [],
     request_coverage: coverage(),
     confidence: disposition === "inconclusive" ? "UNCERTAIN" : "PROBABLE",
+  };
+}
+
+function retiredDraft(value: AssessmentDraft) {
+  return {
+    ...value,
+    schema_version: 1,
     external_actions_performed: false,
     filesystem_writes_performed: false,
     tests_executed: false,
@@ -134,7 +144,7 @@ function draft(disposition: AssessmentDraftV1["disposition"] = "meets"): Assessm
   };
 }
 
-function persisted(value: AssessmentDraftV1): string {
+function persisted(value: AssessmentDraft | ReturnType<typeof retiredDraft>): string {
   return `ASSESSMENT_DRAFT:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true}`;
 }
 
@@ -165,7 +175,7 @@ function ref(input: {
   };
 }
 
-describe("closed AssessmentRequestV1", () => {
+describe("closed AssessmentRequest", () => {
   it("canonicalizes exact inline constraints and rejects artifacts, action fields, and open criteria", () => {
     const value = request();
     const { assessment_purpose: goal, ...constraints } = value;
@@ -178,7 +188,7 @@ describe("closed AssessmentRequestV1", () => {
   });
 });
 
-describe("AssessmentDraftV1 categorical semantics and framing", () => {
+describe("AssessmentDraft categorical semantics and framing", () => {
   it("accepts all five honest categorical dispositions without a score", () => {
     for (const disposition of [
       "meets",
@@ -230,6 +240,15 @@ describe("AssessmentDraftV1 categorical semantics and framing", () => {
     ).toThrow(/within 0\.\.1/u);
   });
 
+  it("refuses the retired draft wire and V2 drafts with legacy false assertions", () => {
+    const old = retiredDraft(draft());
+    for (const value of [old, { ...old, schema_version: 2 }]) {
+      expect(() =>
+        parsePersistedAssessmentDraft(Buffer.from(persisted(value)), { request: request() })
+      ).toThrow(/SCHEMA_INVALID/u);
+    }
+  });
+
   it("parses only the strict two-line transport with matching confidence", () => {
     const value = draft();
     expect(
@@ -258,7 +277,7 @@ describe("AssessmentDraftV1 categorical semantics and framing", () => {
 describe("provider-free assessment conformance", () => {
   it("accepts meaning-preserving wording variation without exact-string grading", () => {
     const original = draft("meets");
-    const varied: AssessmentDraftV1 = {
+    const varied: AssessmentDraft = {
       ...original,
       summary: "Every supplied criterion is met by the supplied evidence.",
       criterion_outcomes: original.criterion_outcomes.map((item) => ({
@@ -292,7 +311,7 @@ describe("provider-free assessment conformance", () => {
 
   it("rejects a stale draft after a material request mutation and admits the matching draft", () => {
     const originalRequest = request();
-    const mutatedRequest: AssessmentRequestV1 = {
+    const mutatedRequest: AssessmentRequest = {
       ...originalRequest,
       criteria: [
         ...originalRequest.criteria,
@@ -307,7 +326,7 @@ describe("provider-free assessment conformance", () => {
       AssessmentDraftValidationError
     );
 
-    const matching: AssessmentDraftV1 = {
+    const matching: AssessmentDraft = {
       ...draft("meets"),
       criterion_outcomes: [...draft("meets").criterion_outcomes, outcome(2, "met", 2)],
       request_coverage: {
@@ -320,7 +339,7 @@ describe("provider-free assessment conformance", () => {
   });
 });
 
-describe("canonical AssessmentV1 sealing", () => {
+describe("canonical Assessment sealing", () => {
   it("binds exact request, Annie, and Carren lineage and validates canonical bytes", () => {
     const value = draft();
     const requestRef = ref({
@@ -344,7 +363,11 @@ describe("canonical AssessmentV1 sealing", () => {
       kind: "assessment-draft",
       producer: "agent:carren",
       content: persisted(value),
-      schema: { schema_id: "penny.assessment-draft.v1", schema_version: 1 },
+      schema: { schema_id: "penny.assessment-draft.v2", schema_version: 2 },
+    });
+    const effectEvidence = unknownEffectEvidenceGraph({
+      runId: RUN_ID,
+      phases: ASSESS_EFFECT_PHASES,
     });
     const assessment = sealAssessmentDraft({
       request: request(),
@@ -352,6 +375,7 @@ describe("canonical AssessmentV1 sealing", () => {
       requestRef,
       analysisRef,
       draftRef,
+      effectEvidence,
     });
     const content = canonicalJson(assessment);
     const productRef = ref({
@@ -360,23 +384,29 @@ describe("canonical AssessmentV1 sealing", () => {
       kind: "semantic-core",
       producer: "host:assessment-sealer",
       content,
-      schema: { schema_id: "penny.assessment.v1", schema_version: 1 },
+      schema: { schema_id: "penny.assessment.v2", schema_version: 2 },
     });
     expect(validateCanonicalAssessmentBytes(Buffer.from(content), productRef)).toEqual(assessment);
-    expect(
-      readAssessmentProduct(assessment, {
-        runId: RUN_ID,
-        phases: ["analyzing_assessment", "authoring_assessment", "verifying_assessment"],
-      })
-    ).toMatchObject({
-      contract_version: 1,
-      interpretation: "legacy_unverified_assertion",
-      effect_evidence: { assurance: "unknown" },
-    });
-    expect(SEMANTIC_PRODUCT_VALIDATORS.get("penny.assessment.v1")).toMatchObject({
-      schema_version: 1,
-      artifact_kind: "semantic-core",
-    });
+    const oldDraft = retiredDraft(value);
+    const { lineage_sha256: _lineageDigest, ...lineage } = assessment.source_lineage;
+    const oldLineage = {
+      ...lineage,
+      draft_sha256: sha256(canonicalJson(oldDraft)),
+      draft_artifact_sha256: sha256(persisted(oldDraft)),
+    };
+    const { effect_evidence: _effects, ...subject } = assessment;
+    const oldProduct = {
+      ...subject,
+      ...oldDraft,
+      schema_id: "penny.assessment.v1",
+      source_lineage: { ...oldLineage, lineage_sha256: assessmentSourceLineageSha256(oldLineage) },
+    };
+    expect(() => validateAssessment(oldProduct)).toThrow(/schema_id/u);
+    expect(() => validateAssessment({ ...assessment, schema_id: oldProduct.schema_id })).toThrow();
+    expect(() =>
+      validateAssessment({ ...assessment, schema_version: oldProduct.schema_version })
+    ).toThrow();
+    expect(SEMANTIC_PRODUCT_VALIDATORS.has("penny.assessment.v1")).toBe(false);
     expect(() =>
       validateCanonicalAssessmentBytes(Buffer.from(content), {
         ...productRef,
@@ -393,6 +423,7 @@ describe("canonical AssessmentV1 sealing", () => {
         requestRef,
         analysisRef: { ...analysisRef, run_id: "replayed-other-run" },
         draftRef,
+        effectEvidence,
       })
     ).toThrow(/invalid, stale, or cross-run roles/u);
     expect(() =>
@@ -402,6 +433,7 @@ describe("canonical AssessmentV1 sealing", () => {
         requestRef,
         analysisRef: { ...analysisRef, producer: "agent:vera" },
         draftRef,
+        effectEvidence,
       })
     ).toThrow(/invalid, stale, or cross-run roles/u);
     expect(assessment).toMatchObject({
@@ -413,10 +445,7 @@ describe("canonical AssessmentV1 sealing", () => {
         draft_artifact_id: draftRef.artifact_id,
         draft_artifact_sha256: draftRef.content_digest,
       },
-      external_actions_performed: false,
-      filesystem_writes_performed: false,
-      tests_executed: false,
-      changes_started: false,
+      effect_evidence: effectEvidence,
     });
   });
 });

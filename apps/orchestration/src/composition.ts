@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "./skill-contracts/product-identities.js";
 import { canonicalJson } from "./checkpointer.js";
 import {
   validateCanonicalChildWorkflowRequestBytes,
@@ -5,22 +6,13 @@ import {
 } from "./child-workflows/contracts.js";
 import type { ArtifactReader } from "./artifact-store.js";
 import type { ArtifactRef, InputArtifacts, SkillContract } from "./contracts.js";
-import {
-  validateCanonicalAssessmentBytes,
-  validateCanonicalAssessmentV2Bytes,
-} from "./skill-contracts/assess.js";
+import { validateCanonicalAssessmentBytes } from "./skill-contracts/assess.js";
 import { validateCanonicalDecisionBytes } from "./skill-contracts/decide.js";
 import { validateCanonicalDiagnosisBytes } from "./skill-contracts/diagnose.js";
 import { validateCanonicalSpecificationBytes } from "./skill-contracts/define.js";
-import {
-  validateCanonicalProducedArtifactBytes,
-  validateCanonicalProducedArtifactV2Bytes,
-} from "./skill-contracts/produce.js";
+import { validateCanonicalProducedArtifactBytes } from "./skill-contracts/produce.js";
 import { validateCanonicalGroundedSynthesisBytes } from "./skill-contracts/research.js";
-import {
-  validateCanonicalStrategyBytes,
-  validateCanonicalStrategyV2Bytes,
-} from "./skill-contracts/plan.js";
+import { validateCanonicalStrategyBytes } from "./skill-contracts/plan.js";
 
 export interface SemanticProductValidatorV1 {
   readonly schema_id: string;
@@ -50,93 +42,59 @@ export const SEMANTIC_PRODUCT_VALIDATORS: ReadonlyMap<string, SemanticProductVal
       },
     ],
     [
-      "penny.assessment.v1",
+      PRODUCT_IDENTITY.assessment.schema_id,
       {
-        schema_id: "penny.assessment.v1",
-        schema_version: 1,
+        ...PRODUCT_IDENTITY.assessment,
         artifact_kind: "semantic-core",
         validateCanonicalBytes: validateCanonicalAssessmentBytes,
       },
     ],
     [
-      "penny.assessment.v2",
+      PRODUCT_IDENTITY.decision.schema_id,
       {
-        schema_id: "penny.assessment.v2",
-        schema_version: 2,
-        artifact_kind: "semantic-core",
-        validateCanonicalBytes: validateCanonicalAssessmentV2Bytes,
-      },
-    ],
-    [
-      "penny.decision.v2",
-      {
-        schema_id: "penny.decision.v2",
-        schema_version: 2,
+        ...PRODUCT_IDENTITY.decision,
         artifact_kind: "semantic-core",
         validateCanonicalBytes: validateCanonicalDecisionBytes,
       },
     ],
     [
-      "penny.specification.v1",
+      PRODUCT_IDENTITY.specification.schema_id,
       {
-        schema_id: "penny.specification.v1",
-        schema_version: 1,
+        ...PRODUCT_IDENTITY.specification,
         artifact_kind: "specification",
         validateCanonicalBytes: validateCanonicalSpecificationBytes,
       },
     ],
     [
-      "penny.diagnosis.v1",
+      PRODUCT_IDENTITY.diagnosis.schema_id,
       {
-        schema_id: "penny.diagnosis.v1",
-        schema_version: 1,
+        ...PRODUCT_IDENTITY.diagnosis,
         artifact_kind: "semantic-core",
         validateCanonicalBytes: validateCanonicalDiagnosisBytes,
       },
     ],
     [
-      "penny.grounded-synthesis.v1",
+      PRODUCT_IDENTITY.groundedSynthesis.schema_id,
       {
-        schema_id: "penny.grounded-synthesis.v1",
-        schema_version: 1,
+        ...PRODUCT_IDENTITY.groundedSynthesis,
         artifact_kind: "semantic-core",
         validateCanonicalBytes: validateCanonicalGroundedSynthesisBytes,
       },
     ],
     [
-      "penny.strategy.v1",
+      PRODUCT_IDENTITY.strategy.schema_id,
       {
-        schema_id: "penny.strategy.v1",
-        schema_version: 1,
+        ...PRODUCT_IDENTITY.strategy,
         artifact_kind: "strategy",
         validateCanonicalBytes: validateCanonicalStrategyBytes,
       },
     ],
     [
-      "penny.strategy.v2",
+      PRODUCT_IDENTITY.producedArtifact.schema_id,
       {
-        schema_id: "penny.strategy.v2",
-        schema_version: 2,
-        artifact_kind: "strategy",
-        validateCanonicalBytes: validateCanonicalStrategyV2Bytes,
-      },
-    ],
-    [
-      "penny.produced-artifact.v1",
-      {
-        schema_id: "penny.produced-artifact.v1",
-        schema_version: 1,
+        ...PRODUCT_IDENTITY.producedArtifact,
         artifact_kind: "semantic-core",
         validateCanonicalBytes: validateCanonicalProducedArtifactBytes,
-      },
-    ],
-    [
-      "penny.produced-artifact.v2",
-      {
-        schema_id: "penny.produced-artifact.v2",
-        schema_version: 2,
-        artifact_kind: "semantic-core",
-        validateCanonicalBytes: validateCanonicalProducedArtifactV2Bytes,
       },
     ],
   ]

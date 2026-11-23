@@ -9,6 +9,9 @@ import { contains, identity, sourceCoordinates } from "./provenance-source.js";
 import type { Activation, Section, SourceDocument, SourceLocator } from "./provenance-types.js";
 import type { RouteReader, RouteSelection } from "./route-neo4j.js";
 
+// One ordered adjacency page per oversized section, without chasing a continuation.
+const MODEL_SPAN_EDGE_LIMIT = 8;
+
 export function invalidEvidence(): never {
   throw new Neo4jError("invalid-response");
 }
@@ -244,7 +247,28 @@ export function createRouteEvidence(
     }
     return invalidEvidence();
   }
-  return { item, document, section, relationship };
+  async function modelExcerpt(sectionId: string, fits: (text: string) => boolean) {
+    const page = await reader.neighbors(
+      selection,
+      sectionId,
+      { limit: MODEL_SPAN_EDGE_LIMIT },
+      signal
+    );
+    for (const edge of page.items) {
+      if (edge.kind !== "model-span") continue;
+      if (edge.from !== sectionId) return invalidEvidence();
+      const link = await relationship(edge);
+      if (link.trigger !== "not-a-protocol") return invalidEvidence();
+      const { text } = span(link.source);
+      // The published edge ID binds its section and exact quote, plus an occurrence ordinal.
+      const key = `${identity("kb-edge", "model-span", sectionId, text)}:`;
+      if (!edge.id.startsWith(key) || !/^(0|[1-9][0-9]*)$/u.test(edge.id.slice(key.length)))
+        return invalidEvidence();
+      if (fits(text)) return { locator: link.source, text };
+    }
+    return null;
+  }
+  return { item, document, section, relationship, modelExcerpt };
 }
 
 export type RouteEvidence = ReturnType<typeof createRouteEvidence>;

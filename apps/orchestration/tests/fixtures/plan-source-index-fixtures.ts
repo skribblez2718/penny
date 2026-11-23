@@ -1,13 +1,13 @@
+import type { IndexedSpecificationFixtureDraft } from "./define-fixtures.js";
 import {
   definitionRequestSha256,
   sealSpecification,
-  type SpecificationDraftV1,
 } from "../../dist/skill-contracts/define.js";
 import {
   DEFINE_DRAFT_ARTIFACT_ID,
   DEFINE_REQUEST_ARTIFACT_ID,
   genericSpecificationFixture,
-  persistedSpecificationDraft,
+  persistedSpecificationDraft, keyedSpecificationDraft,
 } from "./define-fixtures.js";
 
 /** Public synthetic specification: all seven indexed families, with admitted dense core counts. */
@@ -23,7 +23,7 @@ export function densePlanSpecificationFixture() {
       source_item_indexes: [1],
     })),
   ];
-  const draft: SpecificationDraftV1 = {
+  const draft: IndexedSpecificationFixtureDraft = {
     ...base.draft,
     requirements,
     acceptance_criteria: requirements.map((_, index) => ({
@@ -72,7 +72,7 @@ export function densePlanSpecificationFixture() {
   const specification = sealSpecification({
     request: base.request,
     frame: base.frame,
-    draft,
+    draft: keyedSpecificationDraft(draft, base.request),
     draftBytes,
     requestSha256: definitionRequestSha256(base.request),
     sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,

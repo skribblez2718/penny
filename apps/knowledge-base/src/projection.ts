@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { CorpusCapture } from "./corpus.js";
 import type {
   Neo4jChunk,
@@ -17,7 +18,6 @@ import {
 import {
   projectionCompanion,
   projectionMetadataId,
-  PROJECTION_VERSION,
   type ProjectionEdgeMetadata,
   type ProjectionManifest,
   type ProjectionSectionMetadata,
@@ -28,6 +28,7 @@ export {
   projectionManifestId,
   projectionMetadataId,
   readProjectionMetadata,
+  readRetainedMetadata,
 } from "./projection-metadata.js";
 export type {
   ProjectionEdgeMetadata,
@@ -59,16 +60,14 @@ export interface ProjectionCounts {
   semantic: { status: "not-requested" } | { status: "checked"; admitted: number; rejected: number };
 }
 
-/** Bump the domain when the derivation or persisted interpretation changes. */
-export function projectionIndexIdentity(
-  corpusRevision: string,
-  semanticFingerprint: string | null
-): string {
+/** Content identity for the one active graph; no operator-selected index versions. */
+export function projectionIndexIdentity(manifest: ProjectionManifest, rowsDigest: string): string {
   return sha256(
     JSON.stringify([
-      `penny.kb.projection.v${PROJECTION_VERSION}`,
-      corpusRevision,
-      semanticFingerprint,
+      "penny.kb.projection",
+      manifest.corpusRevision,
+      manifest.semantic?.fingerprint ?? null,
+      rowsDigest,
     ])
   );
 }
@@ -184,7 +183,7 @@ export function buildProjection(
         : null,
   };
 
-  const entities: Neo4jEntity[] = [projectionCompanion(manifest)];
+  const entities: Neo4jEntity[] = [];
   const edges: Neo4jEdge[] = [];
   const originals = new Map(graph.documents.map((source) => [source.path, source]));
   function sourceSpan({ path, start, end }: SourceLocator): string {
@@ -331,9 +330,19 @@ export function buildProjection(
       { kind: "reference", id, reference, confirmations: confirmations.get(reference.id) ?? [] }
     );
   }
+  // Hash deterministic data rows before adding the manifest (no self-reference).
+  // A parser correction can change the graph with no change to the Markdown.
+  const hash = createHash("sha256");
+  for (const rows of [documents, chunks, entities, edges]) {
+    hash.update("[");
+    for (const row of rows) hash.update(JSON.stringify(row)).update("\n");
+    hash.update("]");
+  }
+  const storedManifest = { ...manifest, rowsDigest: hash.digest("hex") };
+  entities.unshift(projectionCompanion(storedManifest));
   return {
     kind: "ready",
-    manifest,
+    manifest: storedManifest,
     counts: {
       documents: documents.length,
       sections: chunks.length,
@@ -348,10 +357,7 @@ export function buildProjection(
     },
     generation: {
       schemaVersion: 1,
-      indexIdentity: projectionIndexIdentity(
-        corpus.revision,
-        manifest.semantic?.fingerprint ?? null
-      ),
+      indexIdentity: projectionIndexIdentity(storedManifest, storedManifest.rowsDigest),
       documents,
       chunks,
       entities,

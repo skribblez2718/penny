@@ -7,7 +7,7 @@ host intake → Annie analysis → Carren assessment draft → host seal
             → Vera objective verification → host validity/integrity/envelope → complete
 ```
 
-Host seal rejection creates a readable `SealDiagnosticV1` for the exact rejected draft, including the final rejection. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Old diagnostics never enter a new epoch. Seal corrections do not spend semantic review repair budget. An exhausted run is incomplete; its rejected draft is not a canonical product.
+Host seal rejection creates a readable `SealDiagnostic` for the exact rejected draft, including the final rejection. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Old diagnostics never enter a new epoch. Seal corrections do not spend semantic review repair budget. An exhausted run is incomplete; its rejected draft is not a canonical product.
 
 ## Order rules and prevented failure modes
 

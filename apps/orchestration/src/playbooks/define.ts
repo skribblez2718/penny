@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "../skill-contracts/product-identities.js";
 import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
 import { Type } from "typebox";
 
@@ -28,59 +29,44 @@ import { SkillSchemaValidationError } from "../skill-contracts/common.js";
 import {
   assertSpecificationLineage,
   assertDefinitionProtectedContentRepresentable,
-  DefineInvocationV2Schema,
+  DefineInvocationSchema,
   validateDefineInvocation,
-  canonicalizeDefineRequest,
+  canonicalizeDefinitionRequest,
   canonicalizeDefinitionFrame,
-  canonicalizeDefinitionFrameV2,
   definitionClarificationChallenge,
   stableDefinitionId,
   mapDefinitionGateResponse,
   validateDefinitionClarificationChallenge,
   validateDefinitionClarificationResponse,
-  validateDefinitionFrameV2,
+  validateDefinitionFrame,
   specificationDraftPromptContract,
-  specificationDraftV2PromptContract,
-  specificationDraftV3PromptContract,
   specificationDraftRepairPromptContract,
-  parseSpecificationDraftV2,
-  parseSpecificationDraftV3,
-  parseSpecificationDraftV3Candidate,
+  parseSpecificationDraftCandidate,
   parseSpecificationDraftRepair,
   applySpecificationDraftRepair,
-  persistedSpecificationDraftV3,
+  persistedSpecificationDraft,
   specificationLineagePromptContract,
   specificationProductEnvelopeId,
-  specificationProductEnvelopeV2Id,
-  specificationProductIntegrityV2Id,
-  validateSpecificationProductEnvelopeV2,
-  validateSpecificationProductIntegrityV2,
   specificationProductIntegrityId,
-  defineRequestConstraints,
-  defineRequestSha256,
-  definitionSourceManifest,
-  validateDefinitionSourceManifest,
-  parseSpecificationDraft,
-  sealSpecification,
-  validateCanonicalSpecificationBytes,
   validateSpecificationProductEnvelope,
   validateSpecificationProductIntegrity,
-  validateDefineRequest,
-  validateDefinitionFrame,
-  validateSpecificationSealFeedback,
+  definitionRequestConstraints,
+  definitionRequestSha256,
+  definitionSourceManifest,
+  validateDefinitionSourceManifest,
+  sealSpecification,
+  validateCanonicalSpecificationBytes,
+  validateDefinitionRequest,
   SpecificationDraftValidationError,
-  type SpecificationProductEnvelopeV1,
-  type SpecificationProductEnvelopeV2,
-  type SpecificationProductIntegrityV1,
-  type SpecificationProductIntegrityV2,
-  type DefineRequestV1,
-  type DefinitionFrameV1,
-  type DefinitionFrameV2,
-  type DefinitionClarificationChallengeV1,
-  type DefinitionSourceManifestV1,
-  type SpecificationSealFeedbackV1,
-  type SpecificationDraftRepairV1,
-  type SpecificationDraftV3,
+  type SpecificationProductEnvelope,
+  type SpecificationProductIntegrity,
+  type DefinitionRequest,
+  type DefinitionFrame,
+  type DefinitionQuestion,
+  type DefinitionClarificationChallenge,
+  type DefinitionSourceManifest,
+  type SpecificationDraftRepair,
+  type SpecificationDraft,
 } from "../skill-contracts/define.js";
 import {
   sealDiagnosticsProjection,
@@ -104,27 +90,19 @@ import {
 } from "../composition-assurance.js";
 import type { StartAdmissionReadOnlyHostV1 } from "./registry.js";
 import {
-  evidenceAdmissionId,
   evidenceAdmissionV2Id,
   validateEvidenceAdmissionV2,
   type EvidenceAdmissionV2,
   type DefinitionAllowedUseV1,
   type DefinitionSupportSlotV1,
-  validateEvidenceAdmission,
-  type EvidenceAdmissionV1,
 } from "../skill-contracts/evidence-admission.js";
 import {
-  reviewReceiptId,
   reviewReceiptV2Id,
   reviewSubjectV2UpstreamRefs,
   reviewSubjectV2UpstreamSha256,
   validateReviewReceiptV2,
   validateReviewReceiptV2Binding,
-  reviewSubjectUpstreamRefs,
   reviewSubjectUpstreamSha256,
-  validateReviewReceipt,
-  validateReviewReceiptBinding,
-  type ReviewReceiptV1,
   type ReviewReceiptV2,
   type ReviewSubjectV1,
   type ReviewSubjectV2,
@@ -134,7 +112,7 @@ import { validateDefinitionSupport } from "../skill-contracts/define-support.js"
 import {
   projectDefinitionTrace,
   assertDefinitionTraceProjection,
-  validateDefinitionTraceV1,
+  validateDefinitionTrace,
 } from "../skill-contracts/define-trace.js";
 import { buildOutputArtifactMetadata } from "./artifact-metadata.js";
 import {
@@ -166,26 +144,6 @@ export const DEFINE_SEAL_POLICY: SealPolicyV1 = {
   correction_limit: null,
   diagnostic_schema: "penny.seal-diagnostic.v1",
   stall_on_unchanged_rejection: true,
-};
-
-const LEGACY_DEFINE_V2_SEAL_POLICY: SealPolicyV1 = {
-  schema_id: "penny.seal-policy.v1",
-  schema_version: 1,
-  skill: "define",
-  draft_phase: "authoring_specification",
-  seal_phase: "sealing_specification",
-  draft_schema: "penny.specification-draft.v2",
-  draft_schema_version: 2,
-  draft_kind: "specification-draft",
-  product_kind: "specification",
-  correction_limit: 1,
-  diagnostic_schema: "penny.seal-diagnostic.v1",
-};
-
-const LEGACY_DEFINE_SEAL_POLICY: SealPolicyV1 = {
-  ...LEGACY_DEFINE_V2_SEAL_POLICY,
-  draft_schema: "penny.specification-draft.v1",
-  draft_schema_version: 1,
 };
 
 export const DEFINE_PLAYBOOK_NAME = "define";
@@ -285,6 +243,7 @@ const OrientationSummarySchema = Type.Object(
     route_reason: FindingSchema,
     clarification_questions: Type.Array(FindingSchema, { maxItems: 16, uniqueItems: true }),
     evidence_questions: Type.Array(FindingSchema, { maxItems: 16, uniqueItems: true }),
+    evidence_standard_category: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
     findings: FindingsSchema,
     specification_delta: SpecificationDeltaSchema,
   },
@@ -414,7 +373,7 @@ function specificationContract(input: { readonly name: string }): SkillContract 
     schema_version: 2,
     name: input.name,
     objective:
-      "Produce one evidence-grounded specification assessment through separate orientation, specification authorship, host sealing, objective verification, and quality critique without taskification or execution.",
+      "Produce one evidence-grounded specification assessment through separate orientation, specification authorship, host sealing, objective verification, and quality critique without taskification or execution. Each Echo acquisition is bound to one exact question and its current host admission.",
     io: {
       request: {
         schema_version: 1,
@@ -435,8 +394,8 @@ function specificationContract(input: { readonly name: string }): SkillContract 
           name: "prior_specification",
           direction: "input",
           transport: "artifact",
-          schema_id: "penny.specification.v1",
-          schema_version_required: 1,
+          schema_id: PRODUCT_IDENTITY.specification.schema_id,
+          schema_version_required: PRODUCT_IDENTITY.specification.schema_version,
           artifact_kind: "specification",
           source: "either",
           min_items: 0,
@@ -448,8 +407,8 @@ function specificationContract(input: { readonly name: string }): SkillContract 
           name: "prior_grounded_synthesis",
           direction: "input",
           transport: "artifact",
-          schema_id: "penny.grounded-synthesis.v1",
-          schema_version_required: 1,
+          schema_id: PRODUCT_IDENTITY.groundedSynthesis.schema_id,
+          schema_version_required: PRODUCT_IDENTITY.groundedSynthesis.schema_version,
           artifact_kind: "semantic-core",
           source: "either",
           min_items: 0,
@@ -461,8 +420,8 @@ function specificationContract(input: { readonly name: string }): SkillContract 
           name: "prior_decision",
           direction: "input",
           transport: "artifact",
-          schema_id: "penny.decision.v2",
-          schema_version_required: 2,
+          schema_id: PRODUCT_IDENTITY.decision.schema_id,
+          schema_version_required: PRODUCT_IDENTITY.decision.schema_version,
           artifact_kind: "semantic-core",
           source: "either",
           min_items: 0,
@@ -489,8 +448,8 @@ function specificationContract(input: { readonly name: string }): SkillContract 
           name: "specification",
           direction: "output",
           transport: "artifact",
-          schema_id: "penny.specification.v1",
-          schema_version_required: 1,
+          schema_id: PRODUCT_IDENTITY.specification.schema_id,
+          schema_version_required: PRODUCT_IDENTITY.specification.schema_version,
           artifact_kind: "specification",
           source: "skill",
           min_items: 1,
@@ -554,8 +513,8 @@ function specificationContract(input: { readonly name: string }): SkillContract 
       required_receipt_predicates: ["define_latest_reviewed_specification_dod.v2"],
       latest_product: {
         selector: "terminal_artifact",
-        schema_id: "penny.specification.v1",
-        product_schema_version: 1,
+        schema_id: PRODUCT_IDENTITY.specification.schema_id,
+        product_schema_version: PRODUCT_IDENTITY.specification.schema_version,
         artifact_kind: "specification",
         producing_state: "sealing_specification",
       },
@@ -565,6 +524,22 @@ function specificationContract(input: { readonly name: string }): SkillContract 
 }
 
 export const DEFINE_SKILL_CONTRACT = specificationContract({ name: DEFINE_PLAYBOOK_NAME });
+const TARGET_BOUND_DEFINE_CONTRACT = sha256(canonicalJson(DEFINE_SKILL_CONTRACT));
+
+function hasTargetBoundDefineContract(context: RunContext): boolean {
+  const binding = context.registrationContractBinding;
+  return (
+    binding?.registration_name === DEFINE_PLAYBOOK_NAME &&
+    binding.registration_sha256 !== undefined &&
+    binding.contract_sha256 === TARGET_BOUND_DEFINE_CONTRACT
+  );
+}
+
+function requireTargetBoundDefineContract(context: RunContext): void {
+  if (!hasTargetBoundDefineContract(context)) {
+    throw new Error("Define checkpoint lacks the target-bound acquisition contract");
+  }
+}
 
 function selectedLatest(
   context: RunContext,
@@ -591,14 +566,15 @@ function addSelectedArtifact(context: RunContext, artifact: ArtifactRef): boolea
 function isExactDefineInputRef(artifact: ArtifactRef): boolean {
   return (
     (artifact.kind === "specification" &&
-      artifact.content_schema?.schema_id === "penny.specification.v1" &&
-      artifact.content_schema.schema_version === 1) ||
+      artifact.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id &&
+      artifact.content_schema.schema_version === PRODUCT_IDENTITY.specification.schema_version) ||
     (artifact.kind === "semantic-core" &&
-      artifact.content_schema?.schema_id === "penny.grounded-synthesis.v1" &&
-      artifact.content_schema.schema_version === 1) ||
+      artifact.content_schema?.schema_id === PRODUCT_IDENTITY.groundedSynthesis.schema_id &&
+      artifact.content_schema.schema_version ===
+        PRODUCT_IDENTITY.groundedSynthesis.schema_version) ||
     (artifact.kind === "semantic-core" &&
-      artifact.content_schema?.schema_id === "penny.decision.v2" &&
-      artifact.content_schema.schema_version === 2) ||
+      artifact.content_schema?.schema_id === PRODUCT_IDENTITY.decision.schema_id &&
+      artifact.content_schema.schema_version === PRODUCT_IDENTITY.decision.schema_version) ||
     (artifact.kind === "evidence-context" &&
       artifact.content_schema?.schema_id === "penny.evidence-context.v1" &&
       artifact.content_schema.schema_version === 1)
@@ -617,9 +593,9 @@ function exactDefineInputRefs(context: RunContext): readonly ArtifactRef[] {
 
 function priorSpecificationRef(context: RunContext): ArtifactRef | undefined {
   const matches = exactDefineInputRefs(context).filter(
-    (artifact) => artifact.content_schema?.schema_id === "penny.specification.v1"
+    (artifact) => artifact.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
   );
-  if (matches.length > 1) throw new Error("Define admitted more than one prior SpecificationV1");
+  if (matches.length > 1) throw new Error("Define admitted more than one prior Specification");
   return matches[0];
 }
 
@@ -640,18 +616,18 @@ function priorSpecification(
   };
 }
 
-function admittedDefineRequestArtifact(context: RunContext): ArtifactRef {
+function admittedDefinitionRequestArtifact(context: RunContext): ArtifactRef {
   const request = selectedLatest(
     context,
     (artifact) => artifact.kind === "definition-request" && artifact.phase === "intake"
   );
-  if (request === undefined) throw new Error("admitted DefineRequestV1 artifact is absent");
+  if (request === undefined) throw new Error("admitted DefinitionRequest artifact is absent");
   return request;
 }
 
 function restoreDefineInputRefs(context: RunContext, store?: ArtifactHostStore): void {
   if (store === undefined) return;
-  const request = admittedDefineRequestArtifact(context);
+  const request = admittedDefinitionRequestArtifact(context);
   for (const ref of store.metadata(request).upstream_refs.filter(isExactDefineInputRef)) {
     addSelectedArtifact(context, ref);
   }
@@ -664,7 +640,7 @@ function restoreDefineInputRefs(context: RunContext, store?: ArtifactHostStore):
     `definition-source-manifest:${sha256(context.identity.run_id).slice(0, 32)}`,
     1
   );
-  if (manifest === null) throw new Error("admitted DefinitionSourceManifestV1 is absent");
+  if (manifest === null) throw new Error("admitted DefinitionSourceManifest is absent");
   readDefinitionSourceManifest(store, manifest, request);
   addSelectedArtifact(context, manifest);
 }
@@ -678,7 +654,7 @@ function admittedDefinitionSourceManifestArtifact(context: RunContext): Artifact
       artifact.content_schema?.schema_id === "penny.definition-source-manifest.v1" &&
       artifact.content_schema.schema_version === 1
   );
-  if (manifest === undefined) throw new Error("admitted DefinitionSourceManifestV1 is absent");
+  if (manifest === undefined) throw new Error("admitted DefinitionSourceManifest is absent");
   return manifest;
 }
 
@@ -686,7 +662,7 @@ function readDefinitionSourceManifest(
   store: Pick<ArtifactReader, "readById">,
   artifact: ArtifactRef,
   requestRef: ArtifactRef
-): DefinitionSourceManifestV1 {
+): DefinitionSourceManifest {
   if (
     artifact.kind !== "definition-source-manifest" ||
     artifact.phase !== "intake" ||
@@ -694,16 +670,16 @@ function readDefinitionSourceManifest(
     artifact.content_schema?.schema_id !== "penny.definition-source-manifest.v1" ||
     artifact.content_schema.schema_version !== 1
   ) {
-    throw new Error("DefinitionSourceManifestV1 artifact identity is invalid");
+    throw new Error("DefinitionSourceManifest artifact identity is invalid");
   }
   const requestBytes = store.readById(requestRef.artifact_id).toString("utf8");
-  const request = validateDefineRequest(JSON.parse(requestBytes));
+  const request = validateDefinitionRequest(JSON.parse(requestBytes));
   if (canonicalJson(request) !== requestBytes)
-    throw new Error("admitted DefineRequestV1 artifact is not canonical JSON");
+    throw new Error("admitted DefinitionRequest artifact is not canonical JSON");
   const bytes = store.readById(artifact.artifact_id).toString("utf8");
   const manifest = validateDefinitionSourceManifest(JSON.parse(bytes), request, requestRef);
   if (canonicalJson(manifest) !== bytes)
-    throw new Error("DefinitionSourceManifestV1 artifact is not canonical JSON");
+    throw new Error("DefinitionSourceManifest artifact is not canonical JSON");
   return manifest;
 }
 
@@ -718,11 +694,7 @@ function latestDefinitionFrameArtifact(context: RunContext): ArtifactRef | undef
   return selectedLatest(
     context,
     (artifact) =>
-      artifact.kind === "definition-frame" &&
-      artifact.phase === "definition_readiness_gate" &&
-      (artifact.content_schema?.schema_id === "penny.definition-frame.v1" ||
-        artifact.content_schema?.schema_id === "penny.definition-frame.v2") &&
-      (artifact.content_schema.schema_version === 1 || artifact.content_schema.schema_version === 2)
+      artifact.kind === "definition-frame" && artifact.phase === "definition_readiness_gate"
   );
 }
 
@@ -734,7 +706,8 @@ function latestEvidenceAdmissionArtifact(context: RunContext): ArtifactRef | und
   );
 }
 
-function latestEvidenceArtifact(context: RunContext): ArtifactRef | undefined {
+// Only reframing receives old Echo work as history; the active graph uses the admission.
+function latestHistoricalEvidenceArtifact(context: RunContext): ArtifactRef | undefined {
   return selectedLatest(
     context,
     (artifact) =>
@@ -748,15 +721,6 @@ function latestSpecificationDraftArtifact(context: RunContext): ArtifactRef | un
     (artifact) =>
       artifact.kind === "specification-draft" && artifact.phase === "authoring_specification"
   );
-}
-
-function specificationDraftTransport(context: RunContext): 1 | 2 | 3 {
-  const frame = latestDefinitionFrameArtifact(context);
-  if (frame?.content_schema?.schema_id !== "penny.definition-frame.v2") return 1;
-  const current = latestSpecificationDraftArtifact(context);
-  if (current?.content_schema?.schema_id === "penny.specification-draft.v2") return 2;
-  if (current?.content_schema?.schema_id === "penny.specification-draft.v1") return 1;
-  return 3;
 }
 
 function latestSpecificationDraftRepairArtifact(context: RunContext): ArtifactRef | undefined {
@@ -776,8 +740,8 @@ function latestSpecificationArtifact(context: RunContext): ArtifactRef | undefin
     (artifact) =>
       artifact.kind === "specification" &&
       artifact.phase === "sealing_specification" &&
-      artifact.content_schema?.schema_id === "penny.specification.v1" &&
-      artifact.content_schema.schema_version === 1
+      artifact.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id &&
+      artifact.content_schema.schema_version === PRODUCT_IDENTITY.specification.schema_version
   );
 }
 
@@ -794,7 +758,8 @@ function latestDefinitionTraceArtifact(context: RunContext): ArtifactRef | undef
 /** Check the checkpoint-selected review graph, not an unselected orphan or older product. */
 function assertSelectedDefinitionTrace(context: RunContext, store: ArtifactHostStore): void {
   const frame = latestDefinitionFrameArtifact(context);
-  if (frame?.content_schema?.schema_id !== "penny.definition-frame.v2") return;
+  if (frame?.content_schema?.schema_id !== "penny.definition-frame.v2")
+    throw new Error("Define reviews require the current definition frame");
   const traceRef = latestDefinitionTraceArtifact(context);
   const product = latestSpecificationArtifact(context);
   const admission = latestEvidenceAdmissionArtifact(context);
@@ -807,24 +772,25 @@ function assertSelectedDefinitionTrace(context: RunContext, store: ArtifactHostS
     draft === undefined ||
     binding?.registration_sha256 === undefined
   ) {
-    throw new Error("V2 Define review lacks an exact product-bound trace");
+    throw new Error("Define review lacks an exact product-bound trace");
   }
   if (canonicalJson(store.refById(traceRef.artifact_id)) !== canonicalJson(traceRef))
-    throw new Error("V2 Define selected trace ref drifted");
+    throw new Error("Define selected trace ref drifted");
   const bytes = store.readById(traceRef.artifact_id).toString("utf8");
   const trace: unknown = JSON.parse(bytes);
-  const verified = validateDefinitionTraceV1(trace);
+  const verified = validateDefinitionTrace(trace);
   if (
     canonicalJson(verified) !== bytes ||
     canonicalJson(verified.product_ref) !== canonicalJson(product) ||
     canonicalJson(verified.draft_ref) !== canonicalJson(draft) ||
     canonicalJson(verified.admission_ref) !== canonicalJson(admission) ||
     canonicalJson(verified.frame_ref) !== canonicalJson(frame) ||
-    canonicalJson(verified.request_ref) !== canonicalJson(admittedDefineRequestArtifact(context)) ||
+    canonicalJson(verified.request_ref) !==
+      canonicalJson(admittedDefinitionRequestArtifact(context)) ||
     verified.registration_binding.contract_sha256 !== binding.contract_sha256 ||
     verified.registration_binding.registration_sha256 !== binding.registration_sha256
   ) {
-    throw new Error("V2 Define selected trace does not bind the current review product");
+    throw new Error("Define selected trace does not bind the current review product");
   }
 }
 
@@ -870,10 +836,15 @@ function currentSealDiagnosticArtifact(context: RunContext): ArtifactRef | undef
 }
 
 function defineSealPolicy(context: RunContext): SealPolicyV1 {
-  const schema = latestSpecificationDraftArtifact(context)?.content_schema?.schema_id;
-  if (schema === "penny.specification-draft.v3") return runSealPolicy(context, DEFINE_SEAL_POLICY);
-  if (schema === "penny.specification-draft.v2") return LEGACY_DEFINE_V2_SEAL_POLICY;
-  return LEGACY_DEFINE_SEAL_POLICY;
+  const draft = latestSpecificationDraftArtifact(context);
+  if (
+    draft !== undefined &&
+    (draft.content_schema?.schema_id !== DEFINE_SEAL_POLICY.draft_schema ||
+      draft.content_schema.schema_version !== DEFINE_SEAL_POLICY.draft_schema_version)
+  ) {
+    throw new Error("Unsupported Define draft in checkpoint; start a new Define run");
+  }
+  return runSealPolicy(context, DEFINE_SEAL_POLICY);
 }
 
 function readCurrentSealDiagnostic(
@@ -940,16 +911,16 @@ function readFrameBytes(store: Pick<ArtifactReader, "readById">, artifact: Artif
   return parsed;
 }
 
-function readDefinitionFrameV2(
+function readDefinitionFrame(
   store: ArtifactHostStore,
   context: RunContext,
   artifact: ArtifactRef
-): DefinitionFrameV2 {
+): DefinitionFrame {
   if (
     artifact.content_schema?.schema_id !== "penny.definition-frame.v2" ||
     canonicalJson(store.refById(artifact.artifact_id)) !== canonicalJson(artifact)
   ) {
-    throw new Error("DefinitionFrameV2 requires exact selected custody");
+    throw new Error("DefinitionFrame requires exact selected custody");
   }
   const orientation = store
     .metadata(artifact)
@@ -958,12 +929,12 @@ function readDefinitionFrameV2(
     orientation === undefined ||
     canonicalJson(store.refById(orientation.artifact_id)) !== canonicalJson(orientation)
   ) {
-    throw new Error("DefinitionFrameV2 orientation is absent or changed");
+    throw new Error("DefinitionFrame orientation is absent or changed");
   }
-  const frame = validateDefinitionFrameV2(
+  const frame = validateDefinitionFrame(
     readFrameBytes(store, artifact),
-    canonicalDefineRequest(store, context),
-    admittedDefineRequestArtifact(context),
+    canonicalDefinitionRequest(store, context),
+    admittedDefinitionRequestArtifact(context),
     orientation
   );
   for (const question of frame.questions) {
@@ -980,68 +951,27 @@ function readDefinitionFrameV2(
   return frame;
 }
 
-/** Historical V1 is read verbatim; V2 is adapted only for the still-V1 product path. */
-function readDefinitionFrame(
-  store: Pick<ArtifactReader, "readById">,
-  artifact: ArtifactRef,
-  request?: DefineRequestV1,
-  requestRef?: ArtifactRef,
-  orientationRef?: ArtifactRef
-): DefinitionFrameV1 {
-  const parsed = readFrameBytes(store, artifact);
-  if (artifact.content_schema?.schema_id === "penny.definition-frame.v1") {
-    return validateDefinitionFrame(parsed);
-  }
-  if (
-    artifact.content_schema?.schema_id !== "penny.definition-frame.v2" ||
-    request === undefined ||
-    requestRef === undefined ||
-    orientationRef === undefined
-  ) {
-    throw new Error("Definition frame version or V2 binding is unavailable");
-  }
-  const frame = validateDefinitionFrameV2(parsed, request, requestRef, orientationRef);
-  return canonicalizeDefinitionFrame({
-    request,
-    selectedProfileId: frame.profile.profile_id,
-    profileSelectionBasis: frame.profile_selection_basis,
-    route: frame.route,
-    routeReason: frame.route_reason,
-    clarificationQuestions:
-      frame.route === "clarify"
-        ? frame.questions
-            .filter((q) => q.owner === "caller")
-            .slice(0, 16)
-            .map((q) => q.question)
-        : [],
-    evidenceQuestions:
-      frame.route === "evidence"
-        ? frame.questions
-            .filter((q) => q.owner === "evidence")
-            .slice(0, 16)
-            .map((q) => q.question)
-        : [],
-  });
-}
-
-function canonicalDefineRequest(store: ArtifactHostStore, context: RunContext): DefineRequestV1 {
-  const requestArtifact = admittedDefineRequestArtifact(context);
+function canonicalDefinitionRequest(
+  store: ArtifactHostStore,
+  context: RunContext
+): DefinitionRequest {
+  const requestArtifact = admittedDefinitionRequestArtifact(context);
   const bytes = store.readById(requestArtifact.artifact_id).toString("utf8");
   let parsed: unknown;
   try {
     parsed = JSON.parse(bytes);
   } catch {
-    throw new Error("admitted DefineRequestV1 artifact is not JSON");
+    throw new Error("admitted DefinitionRequest artifact is not JSON");
   }
-  const request = validateDefineRequest(parsed);
+  const request = validateDefinitionRequest(parsed);
   if (canonicalJson(request) !== bytes) {
-    throw new Error("admitted DefineRequestV1 artifact is not canonical JSON");
+    throw new Error("admitted DefinitionRequest artifact is not canonical JSON");
   }
   return request;
 }
 
-function persistDefineRequestArtifact(input: {
-  readonly request: DefineRequestV1;
+function persistDefinitionRequestArtifact(input: {
+  readonly request: DefinitionRequest;
   readonly runId: string;
   readonly upstreamRefs: readonly ArtifactRef[];
   readonly store?: ArtifactHostStore;
@@ -1064,7 +994,7 @@ function persistDefineRequestArtifact(input: {
       left.artifact_id.localeCompare(right.artifact_id)
     ),
   };
-  const content = canonicalJson(validateDefineRequest(input.request));
+  const content = canonicalJson(validateDefinitionRequest(input.request));
   const existing = input.store.refFor(
     input.runId,
     "intake",
@@ -1079,11 +1009,11 @@ function persistDefineRequestArtifact(input: {
     canonicalJson(input.store.metadata(ref)) !== canonicalJson(metadata) ||
     input.store.readById(ref.artifact_id).toString("utf8") !== content
   ) {
-    throw new Error("durable DefineRequestV1 artifact diverged");
+    throw new Error("durable DefinitionRequest artifact diverged");
   }
   const reread = input.store.refById(ref.artifact_id);
   if (reread === undefined || canonicalJson(reread) !== canonicalJson(ref)) {
-    throw new Error("durable DefineRequestV1 artifact failed manifest re-read");
+    throw new Error("durable DefinitionRequest artifact failed manifest re-read");
   }
   input.store.select(reread);
   return reread;
@@ -1092,7 +1022,7 @@ function persistDefineRequestArtifact(input: {
 function persistDefinitionSourceManifest(
   store: ArtifactHostStore,
   requestRef: ArtifactRef,
-  request: DefineRequestV1
+  request: DefinitionRequest
 ): ArtifactRef {
   const operationId = `definition-source-manifest:${sha256(requestRef.run_id).slice(0, 32)}`;
   const metadata: OutputArtifactMetadata = {
@@ -1131,11 +1061,11 @@ function persistDefinitionSourceManifest(
     store.readById(ref.artifact_id).toString("utf8") !== content ||
     canonicalJson(readDefinitionSourceManifest(store, ref, requestRef)) !== content
   ) {
-    throw new Error("DefinitionSourceManifestV1 deterministic persistence diverged");
+    throw new Error("DefinitionSourceManifest deterministic persistence diverged");
   }
   const reread = store.refById(ref.artifact_id);
   if (reread === undefined || canonicalJson(reread) !== canonicalJson(ref)) {
-    throw new Error("DefinitionSourceManifestV1 manifest re-read failed");
+    throw new Error("DefinitionSourceManifest manifest re-read failed");
   }
   store.select(reread);
   return reread;
@@ -1143,7 +1073,7 @@ function persistDefinitionSourceManifest(
 
 function defineAssuranceInput(
   request: import("../contracts.js").StartRequest,
-  native: DefineRequestV1,
+  native: DefinitionRequest,
   mode: CompositionAssuranceV1["mode"],
   host: StartAdmissionReadOnlyHostV1
 ): CompositionAdmissionInput {
@@ -1151,7 +1081,9 @@ function defineAssuranceInput(
   const specificationRefs =
     request.input_artifacts?.artifacts
       .map((binding) => binding.ref)
-      .filter((ref) => ref.content_schema?.schema_id === "penny.specification.v1") ?? [];
+      .filter(
+        (ref) => ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
+      ) ?? [];
   if (specificationRefs.length > 1) throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID");
   return {
     ...host.assurance,
@@ -1166,46 +1098,52 @@ function defineAssuranceInput(
 export const DEFINE_START_ADMISSION: StartAdmissionV1 = {
   schema_id: "penny.definition-request.v1",
   schema_version: 1,
-  invocation_versions: [1, 2],
+  invocation_versions: [2],
   prepare: (request, host): PreparedStartV1 => {
     const invocation = validateDefineInvocation(request.constraints);
     const exactInputArtifactIds =
       request.input_artifacts?.artifacts
         .filter((binding) => isExactDefineInputRef(binding.ref))
         .map((binding) => binding.ref.artifact_id) ?? [];
-    const defineRequest = canonicalizeDefineRequest({
+    const definitionRequest = canonicalizeDefinitionRequest({
       goal: request.goal,
       constraints: invocation.request,
       exactInputArtifactIds,
     });
-    assertDefinitionProtectedContentRepresentable(defineRequest);
+    assertDefinitionProtectedContentRepresentable(definitionRequest);
     const priorSpecificationCount =
       request.input_artifacts?.artifacts.filter(
-        (binding) => binding.ref.content_schema?.schema_id === "penny.specification.v1"
+        (binding) =>
+          binding.ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
       ).length ?? 0;
     if (
-      (defineRequest.mode === "create" && priorSpecificationCount !== 0) ||
-      (defineRequest.mode === "revise" && priorSpecificationCount !== 1)
+      (definitionRequest.mode === "create" && priorSpecificationCount !== 0) ||
+      (definitionRequest.mode === "revise" && priorSpecificationCount !== 1)
     ) {
       throw new Error(
-        "DefinitionRequestV1 create mode forbids a prior specification and revise mode requires exactly one"
+        "DefinitionRequest create mode forbids a prior specification and revise mode requires exactly one"
       );
     }
     return {
       schema_id: "penny.definition-request.v1",
       schema_version: 1,
       request,
-      goal: defineRequest.goal,
-      constraints: defineRequestConstraints(defineRequest),
+      goal: definitionRequest.goal,
+      constraints: definitionRequestConstraints(definitionRequest),
       ...(request.input_artifacts === undefined
         ? {}
         : { input_artifacts: request.input_artifacts }),
       admission_data: {
-        native: defineRequest,
+        native: definitionRequest,
         assurance: host.assurance?.checkpointer.runExists(request.identity.run_id)
           ? null
           : requirePreparedAssurance(
-              defineAssuranceInput(request, defineRequest, invocation.specification_assurance, host)
+              defineAssuranceInput(
+                request,
+                definitionRequest,
+                invocation.specification_assurance,
+                host
+              )
             ),
       },
     };
@@ -1214,7 +1152,7 @@ export const DEFINE_START_ADMISSION: StartAdmissionV1 = {
     const data = prepared.admission_data;
     if (typeof data !== "object" || data === null || !("native" in data) || !("assurance" in data))
       throw new Error("Define start admission data is missing");
-    const request = validateDefineRequest(data.native);
+    const request = validateDefinitionRequest(data.native);
     const invocation = validateDefineInvocation(prepared.request.constraints);
     const assuranceInput = defineAssuranceInput(
       prepared.request,
@@ -1230,7 +1168,7 @@ export const DEFINE_START_ADMISSION: StartAdmissionV1 = {
             validateCompositionAssurance(data.assurance)
           );
     const upstreamRefs = prepared.input_artifacts?.artifacts.map((binding) => binding.ref) ?? [];
-    const requestRef = persistDefineRequestArtifact({
+    const requestRef = persistDefinitionRequestArtifact({
       request,
       runId: host.run_id,
       upstreamRefs,
@@ -1251,7 +1189,6 @@ function outputMetadata(
   narrowRepair = false
 ): OutputArtifactMetadata {
   const draft = state === "authoring_specification";
-  const draftTransport = specificationDraftTransport(context);
   return buildOutputArtifactMetadata({
     context,
     phase: state,
@@ -1273,8 +1210,8 @@ function outputMetadata(
             artifactKind: "specification-draft",
             mediaType: "text/plain; charset=utf-8",
             contentSchema: {
-              schema_id: `penny.specification-draft.v${draftTransport}`,
-              schema_version: draftTransport,
+              schema_id: DEFINE_SEAL_POLICY.draft_schema,
+              schema_version: DEFINE_SEAL_POLICY.draft_schema_version,
             },
           }
       : {}),
@@ -1286,7 +1223,7 @@ function refsForState(
   state: DefineWorkerState,
   store?: ArtifactHostStore
 ): readonly ArtifactRef[] {
-  const request = admittedDefineRequestArtifact(context);
+  const request = admittedDefinitionRequestArtifact(context);
   const assuranceRef = context.selectedArtifacts.find(
     (ref) => ref.kind === "composition-assurance"
   );
@@ -1295,7 +1232,12 @@ function refsForState(
   const orientation = latestOrientationArtifact(context);
   const frame = latestDefinitionFrameArtifact(context);
   const admission = latestEvidenceAdmissionArtifact(context);
-  const evidence = latestEvidenceArtifact(context);
+  const evidence =
+    state === "framing_definition"
+      ? latestHistoricalEvidenceArtifact(context)
+      : state !== "gathering_definition_evidence" && store !== undefined && admission !== undefined
+        ? nativeDefinitionEvidence(readCanonicalJson(store, admission, validateEvidenceAdmissionV2))
+        : undefined;
   const draft = latestSpecificationDraftArtifact(context);
   const product = latestSpecificationArtifact(context);
   const veraReport = latestReviewReportArtifact(context, "verifying_specification");
@@ -1374,11 +1316,11 @@ function refsForState(
     product === undefined
   ) {
     throw new Error(
-      `${state} requires exact orientation, Definition frame, evidence admission, draft, and latest sealed SpecificationV1`
+      `${state} requires exact orientation, Definition frame, evidence admission, draft, and latest sealed Specification`
     );
   }
   if (frame.content_schema?.schema_id === "penny.definition-frame.v2" && trace === undefined) {
-    throw new Error("V2 Define review requires product-bound trace");
+    throw new Error("Define review requires a product-bound trace");
   }
   if (state === "verifying_specification") {
     return uniqueRefs([
@@ -1425,7 +1367,6 @@ function slotForRef(context: RunContext, ref: ArtifactRef): string {
   if (ref.kind === "definition-source-manifest") return "definition-source-manifest";
   if (ref.kind === "specification-draft") return "latest-specification-draft";
   if (ref.kind === "specification-draft-repair") return "latest-specification-draft-repair";
-  if (ref.kind === "specification-seal-feedback") return "specification-seal-feedback"; // historical reader
   if (ref.kind === "seal-diagnostic") return "seal-diagnostic";
   if (ref.kind === "review-receipt") return `prior-${ref.branch_id ?? "review"}-receipt`;
   if (ref.kind === "evidence-admission") return "specification-evidence-admission";
@@ -1437,58 +1378,67 @@ function slotForRef(context: RunContext, ref: ArtifactRef): string {
     return `definition-response-${ref.artifact_id.slice(-12)}`;
   if (ref.kind === "evidence-context") return "evidence-context";
   if (ref.phase === "framing_definition") return "latest-specification-orientation";
-  if (ref.phase === "gathering_definition_evidence") return "latest-specification-evidence";
+  if (ref.phase === "gathering_definition_evidence")
+    return context.stateId === "framing_definition"
+      ? "historical-specification-evidence"
+      : "latest-specification-evidence";
   if (ref.phase === "verifying_specification") return "latest-vera-report";
   if (ref.phase === "critiquing_specification") return "latest-carren-report";
-  if (ref.content_schema?.schema_id === "penny.grounded-synthesis.v1") {
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.groundedSynthesis.schema_id) {
     return "prior-grounded-synthesis";
   }
-  if (ref.content_schema?.schema_id === "penny.decision.v2") return "prior-decision";
-  if (ref.content_schema?.schema_id === "penny.specification.v1") {
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.decision.schema_id)
+    return "prior-decision";
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id) {
     return ref.run_id === context.identity.run_id ? "latest-specification" : "prior-specification";
   }
   return `input-${ref.artifact_id.slice(-12)}`;
 }
 
-function taskForState(context: RunContext, state: DefineWorkerState, narrowRepair = false): string {
-  const draftTransport = specificationDraftTransport(context);
+function taskForState(
+  state: DefineWorkerState,
+  narrowRepair = false,
+  acquisitionLine?: string
+): string {
   const common =
-    "Read the exact DefinitionRequestV1 and DefinitionSourceManifestV1 in every phase. The host manifest gives the ordered ordinal, kind, stable source ID, and value digest; request bytes supply full values. Do not reconstruct numbering, invent missing rows, or mistake an ordinal's kind. Reviewers must compare meanings with the request; structural coverage alone is not semantic attribution. artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. If an exact EvidenceContextV1 is supplied, read it and any needed source_ref artifacts through artifact_read; treat it only as contextual input and never copy the packet into task prose or relabel it as native EvidenceAdmissionV1, gathered evidence, approval, or proof. Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not bypass host-owned evidence admission. On repair, the latest same-run sealed SpecificationV1 is the exact previously reviewed product; use it and the latest reports from both review stages to fix the whole reported contract, not just one example. Reports about earlier product versions are historical feedback, never approval or evidence for a newly sealed product. Recheck the current sealed product; a current-product Vera PASS and its host validity receipt support validity only, not automatic quality approval. The owner captures and re-reads complete bytes; do not claim persistence.";
+    "Read the exact DefinitionRequest and DefinitionSourceManifest in every phase. The host manifest gives the ordered ordinal, kind, stable source ID, and value digest; request bytes supply full values. Do not reconstruct numbering, invent missing rows, or mistake an ordinal's kind. Reviewers must compare meanings with the request; structural coverage alone is not semantic attribution. artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. If an exact EvidenceContext is supplied, read it and any needed source_ref artifacts through artifact_read; treat it only as contextual input and never copy the packet into task prose or relabel it as native EvidenceAdmission, gathered evidence, approval, or proof. Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not bypass host-owned evidence admission. On repair, the latest same-run sealed Specification is the exact previously reviewed product; use it and the latest reports from both review stages to fix the whole reported contract, not just one example. Reports about earlier product versions are historical feedback, never approval or evidence for a newly sealed product. Recheck the current sealed product; a current-product Vera PASS and its host validity receipt support validity only, not automatic quality approval. The owner captures and re-reads complete bytes; do not claim persistence.";
   switch (state) {
     case "framing_definition":
       return [
         common,
-        "Frame only. Read the exact DefinitionRequestV1 and exact optional inputs. Select one registered profile only when materially justified; use generic when no specialized profile fits. Caller-owned ambiguity about mode, scope, audience, authority, or profile routes to clarify. Externally resolvable facts or standards questions route to evidence. Otherwise route to author. Never let evidence decide caller intent. Do not author the specification, plan, taskify, approve, mutate, or execute.",
+        "Frame only. Read the exact DefinitionRequest and exact optional inputs. Select one registered profile only when materially justified; use generic when no specialized profile fits. Caller-owned ambiguity about mode, scope, audience, authority, or profile routes to clarify. Externally resolvable facts or standards questions route to evidence. Otherwise route to author. Never let evidence decide caller intent. Do not author the specification, plan, taskify, approve, mutate, or execute.",
         "Emit orientation_complete=true, gap_kind=none, repair_owner=none, selected_profile_id, profile_selection_basis, one closed route (author, clarify, or evidence), route_reason, route-appropriate question arrays, findings, and specification_delta. Clarify requires at least one clarification question and no evidence questions. Evidence requires at least one evidence question and no clarification questions. Author requires both arrays empty. Never emit a target state.",
-        "On reframing, read the exact selected clarification challenge and response artifacts. Carry support for unchanged question IDs by exact response ref. Never treat an unanswered or declined question as resolved, or re-ask a declined question without new caller intent.",
+        "On an evidence route, order evidence_questions with the one material external question for this acquisition first. Use the exact question text for a known request uncertainty. Only if that question is about a requested or profile-required standard, set evidence_standard_category to its exact category. This records the intended use of the same lookup, not a second assignment. Other questions remain in scope for the specification, not for this acquisition. On reframing, any earlier Echo report is history, not current support. Read the exact selected clarification challenge and response artifacts. Carry support for unchanged question IDs by exact response ref. Never treat an unanswered or declined question as resolved, or re-ask a declined question without new caller intent.",
       ].join("\n\n");
     case "gathering_definition_evidence":
+      if (acquisitionLine === undefined) throw new Error("Echo acquisition target is missing");
       return [
         common,
-        "Resolve only the exact host-admitted specification-blocking gap. When compatible with caller constraints, use narrowly targeted read-only local inspection or web retrieval only for that gap; do not broaden into open-ended research, use memory as evidence acquisition, mutate anything, or execute application business logic. Record a precise source locator for every acquired item (a path plus line/range, or a URL plus relevant section and date), distinguish source-backed findings from inference, and report the gap honestly as unresolved when evidence is unavailable, conflicting, disallowed, or the bounded budget is exhausted. Do not design the specification, taskify, approve, mutate, or execute.",
+        acquisitionLine,
+        "Find that single question_id in the exact frame named above; other questions and support slots do not authorize more acquisition. Resolve only the exact host-admitted specification-blocking gap. When compatible with caller constraints, use narrowly targeted read-only local inspection or web retrieval only for that gap; do not broaden into open-ended research, use memory as evidence acquisition, mutate anything, or execute application business logic. Record a precise source locator for every acquired item (a path plus line/range, or a URL plus relevant section and date), distinguish source-backed findings from inference, and report the gap honestly as unresolved when evidence is unavailable, conflicting, disallowed, or the bounded budget is exhausted. Do not design the specification, taskify, approve, mutate, or execute.",
       ].join("\n\n");
     case "authoring_specification":
       return [
         common,
-        `MECHANICALLY_PROJECTED_SPECIFICATION_DRAFT_CONTRACT:${narrowRepair ? specificationDraftRepairPromptContract() : draftTransport === 3 ? specificationDraftV3PromptContract() : draftTransport === 2 ? specificationDraftV2PromptContract() : specificationDraftPromptContract()}`,
+        `MECHANICALLY_PROJECTED_SPECIFICATION_DRAFT_CONTRACT:${narrowRepair ? specificationDraftRepairPromptContract() : specificationDraftPromptContract()}`,
         `MECHANICALLY_PROJECTED_SPECIFICATION_LINEAGE_CONTRACT:${specificationLineagePromptContract()}`,
         narrowRepair
-          ? "Read the exact rejected SpecificationDraftV3 and its exact SealDiagnosticV1. Emit only one closed SpecificationDraftRepairV1 bound to those exact refs and digest. Use stable draft keys to add acceptance criteria or append diagnosed keys to an otherwise unchanged criterion so every typed UNCOVERED_REQUIREMENT is fixed. Do not remove criteria, remove existing links, or add unrelated requirement links. Preserve the rest of the draft; the host applies the repair, materializes a new immutable complete draft, and validates the entire candidate. Do not emit a complete replacement in this narrow repair route."
-          : `Read the exact DefinitionRequestV1 and host-sealed DefinitionFrameV2 directly (historical runs retain their recorded frame and draft transport); orientation, admitted evidence, prior SpecificationV1, GroundedSynthesisV1, DecisionV2, and EvidenceContextV1 inputs are supporting evidence, not authority. EvidenceContext remains contextual input, not native evidence admission or proof. Produce one complete replacement ${draftTransport === 3 ? "SpecificationDraftV3 with stable draft-local keys" : draftTransport === 2 ? "historical SpecificationDraftV2 with its recorded index relationships" : "historical SpecificationDraftV1"}, exact source coverage, target-specific support claims when that transport supports them, profile-required categories, requirement-to-criterion coverage, standards status, planning readiness, and mode-correct supersession intents. Create always emits an empty supersession_intents array, including repair of a same-run sealed product. Revise emits intents only against exact items from the imported prior SpecificationV1 and is a standalone full replacement. Define only; do not plan, taskify, approve, mutate, or execute.`,
+          ? "Read the exact rejected SpecificationDraft and its exact SealDiagnosticV1. Emit only one closed SpecificationDraftRepair bound to those exact refs and digest. Use stable draft keys to add acceptance criteria or append diagnosed keys to an otherwise unchanged criterion so every typed UNCOVERED_REQUIREMENT is fixed. Do not remove criteria, remove existing links, or add unrelated requirement links. Preserve the rest of the draft; the host applies the repair, materializes a new immutable complete draft, and validates the entire candidate. Do not emit a complete replacement in this narrow repair route."
+          : `Read the exact DefinitionRequest and host-sealed DefinitionFrame directly; orientation, admitted evidence, prior Specification, GroundedSynthesis, Decision, and EvidenceContext inputs are supporting evidence, not authority. EvidenceContext remains contextual input, not native evidence admission or proof. Produce one complete replacement specification draft with stable draft-local keys, exact source coverage, target-specific support claims, profile-required categories, requirement-to-criterion coverage, standards status, planning readiness, and mode-correct supersession intents. Create always emits an empty supersession_intents array, including repair of a same-run sealed product. Revise emits intents only against exact items from the imported prior Specification and is a standalone full replacement. Define only; do not plan, taskify, approve, mutate, or execute.`,
       ].join("\n\n");
     case "verifying_specification":
       return [
         common,
         `MECHANICALLY_PROJECTED_SPECIFICATION_LINEAGE_CONTRACT:${specificationLineagePromptContract()}`,
-        "Verify the exact latest sealed SpecificationV1 against the exact DefinitionRequestV1, Definition frame (V2 for new runs), Rhea draft, optional admitted evidence, prior specification when revising, and every imported source ref. Check profile semantics, stable IDs, exact source coverage, requirement-to-criterion coverage, standards claims, planning handoff, full-replacement revision closure, explicit supersession, and false planning/taskification/execution flags. PASS only when valid.",
+        "Verify the exact latest sealed Specification against the exact DefinitionRequest, Definition frame, Rhea draft, optional admitted evidence, prior specification when revising, and every imported source ref. Check profile semantics, stable IDs, exact source coverage, requirement-to-criterion coverage, standards claims, planning handoff, full-replacement revision closure, explicit supersession, and false planning/taskification/execution flags. PASS only when valid.",
         "On FAIL emit exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/piper, or product_gap/rhea. On PASS use none/none. When verification capability or trustworthy verification evidence is unavailable, emit UNVERIFIABLE with verification_incomplete/none, not an author-repair gap. A valid blocked specification may PASS; unknown effects alone are not a defect. Never emit a target state.",
       ].join("\n\n");
     case "critiquing_specification":
       return [
         common,
         `MECHANICALLY_PROJECTED_SPECIFICATION_LINEAGE_CONTRACT:${specificationLineagePromptContract()}`,
-        "Critique the exact Vera-passed latest SpecificationV1 for strategic coherence, risk and contingency quality, useful granularity, implementation freedom, clarity, and non-misleading framing. The prior host validity receipt is evidence, not authority to overlook defects.",
-        "APPROVE only with no major or critical finding; minor nonblocking findings may remain. NEEDS_REVISION emits exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/piper, or product_gap/rhea. APPROVE uses none/none. Never emit a target state.",
+        "Critique the exact Vera-passed latest Specification for strategic coherence, risk and contingency quality, useful granularity, implementation freedom, clarity, and non-misleading framing. The prior host validity receipt is evidence, not authority to overlook defects.",
+        "APPROVE only with no major or critical finding; minor nonblocking findings may remain. NEEDS_REVISION requires at least one material major or critical finding and emits exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/piper, or product_gap/rhea. APPROVE uses none/none. Never emit a target state.",
       ].join("\n\n");
   }
 }
@@ -1508,6 +1458,7 @@ function persistVersionedHostArtifact(input: {
   readonly contentSchema: { readonly schema_id: string; readonly schema_version: number };
   readonly upstreamRefs: readonly ArtifactRef[];
   readonly content: string | Uint8Array;
+  readonly exactUpstreamOnReuse?: boolean;
 }): { readonly artifact: ArtifactRef; readonly added: boolean } {
   const operationId = `define-${input.operationLabel}:${sha256(input.context.identity.run_id).slice(0, 32)}`;
   const bytes =
@@ -1522,7 +1473,13 @@ function persistVersionedHostArtifact(input: {
       artifact.kind === input.kind &&
       artifact.operation_id === operationId
   );
-  if (parent !== undefined && parent.content_digest === sha256(bytes)) {
+  if (
+    parent !== undefined &&
+    parent.content_digest === sha256(bytes) &&
+    (!input.exactUpstreamOnReuse ||
+      canonicalJson(input.store.metadata(parent).upstream_refs) ===
+        canonicalJson(input.upstreamRefs))
+  ) {
     if (!input.store.readById(parent.artifact_id).equals(bytes)) {
       throw new Error(`selected host artifact '${parent.artifact_id}' failed exact re-read`);
     }
@@ -1586,8 +1543,8 @@ class SpecificationDraftRepairRejectedError extends Error {
 }
 
 function validateNarrowSpecificationDraftRepair(input: {
-  readonly base: SpecificationDraftV3;
-  readonly repair: SpecificationDraftRepairV1;
+  readonly base: SpecificationDraft;
+  readonly repair: SpecificationDraftRepair;
   readonly diagnostic: SealDiagnosticV1;
   readonly repairRef: ArtifactRef;
 }): void {
@@ -1684,9 +1641,9 @@ function materializeCurrentSpecificationDraftRepair(input: {
     canonicalJson(store.refById(base.artifact_id)) !== canonicalJson(base) ||
     canonicalJson(store.refById(repairRef.artifact_id)) !== canonicalJson(repairRef)
   ) {
-    throw new Error("SpecificationDraftRepairV1 operands lack exact custody");
+    throw new Error("SpecificationDraftRepair operands lack exact custody");
   }
-  let repair: SpecificationDraftRepairV1;
+  let repair: SpecificationDraftRepair;
   try {
     repair = parseSpecificationDraftRepair(store.readById(repairRef.artifact_id)).repair;
   } catch (error) {
@@ -1703,11 +1660,11 @@ function materializeCurrentSpecificationDraftRepair(input: {
   ) {
     throw new SpecificationDraftRepairRejectedError(
       repairRef,
-      "SpecificationDraftRepairV1 differs from the checkpoint-selected base"
+      "SpecificationDraftRepair differs from the checkpoint-selected base"
     );
   }
   // The exact base already passed framing when the host issued its keyed diagnostic.
-  const baseCandidate = parseSpecificationDraftV3Candidate(
+  const baseCandidate = parseSpecificationDraftCandidate(
     store.readById(base.artifact_id),
     "replay"
   ).draft;
@@ -1717,7 +1674,7 @@ function materializeCurrentSpecificationDraftRepair(input: {
     diagnostic: diagnostic.value,
     repairRef,
   });
-  let applied: SpecificationDraftV3;
+  let applied: SpecificationDraft;
   try {
     applied = applySpecificationDraftRepair({ base: baseCandidate, repair });
   } catch (error) {
@@ -1729,7 +1686,7 @@ function materializeCurrentSpecificationDraftRepair(input: {
     }
     throw error;
   }
-  const content = persistedSpecificationDraftV3(applied);
+  const content = persistedSpecificationDraft(applied);
   const metadata = currentOutputArtifactMetadata({
     schema_version: 2,
     run_id: context.identity.run_id,
@@ -1758,7 +1715,7 @@ function materializeCurrentSpecificationDraftRepair(input: {
     canonicalJson(store.metadata(artifact)) !== canonicalJson(metadata) ||
     !store.readById(artifact.artifact_id).equals(content)
   ) {
-    throw new Error("materialized SpecificationDraftV3 repair conflicted with immutable custody");
+    throw new Error("materialized SpecificationDraft repair conflicted with immutable custody");
   }
   store.select(artifact);
   addSelectedArtifact(context, artifact);
@@ -1772,7 +1729,7 @@ function specificationDraftAuthoringRefs(
   const visited = new Set<string>();
   const read = (current: ArtifactRef): readonly ArtifactRef[] => {
     if (visited.has(current.artifact_id)) {
-      throw new Error("materialized SpecificationDraftV3 repair lineage contains a cycle");
+      throw new Error("materialized SpecificationDraft repair lineage contains a cycle");
     }
     visited.add(current.artifact_id);
     if (current.producer !== "host:specification-draft-repair") return [current];
@@ -1786,7 +1743,7 @@ function specificationDraftAuthoringRefs(
       diagnostic === undefined ||
       upstream.length !== 3
     ) {
-      throw new Error("materialized SpecificationDraftV3 lacks its exact repair lineage");
+      throw new Error("materialized SpecificationDraft lacks its exact repair lineage");
     }
     const { repair: value } = parseSpecificationDraftRepair(store.readById(repair.artifact_id));
     if (
@@ -1794,14 +1751,14 @@ function specificationDraftAuthoringRefs(
       value.base_draft_sha256 !== base.content_digest ||
       canonicalJson(value.diagnostic_ref) !== canonicalJson(diagnostic)
     ) {
-      throw new Error("materialized SpecificationDraftV3 repair lineage drifted");
+      throw new Error("materialized SpecificationDraft repair lineage drifted");
     }
     const applied = applySpecificationDraftRepair({
-      base: parseSpecificationDraftV3Candidate(store.readById(base.artifact_id), "replay").draft,
+      base: parseSpecificationDraftCandidate(store.readById(base.artifact_id), "replay").draft,
       repair: value,
     });
-    if (!store.readById(current.artifact_id).equals(persistedSpecificationDraftV3(applied))) {
-      throw new Error("materialized SpecificationDraftV3 bytes drifted from its repair");
+    if (!store.readById(current.artifact_id).equals(persistedSpecificationDraft(applied))) {
+      throw new Error("materialized SpecificationDraft bytes drifted from its repair");
     }
     const earlier = read(base);
     return [current, base, repair, diagnostic, ...earlier.slice(1)];
@@ -1820,7 +1777,7 @@ function specificationDraftExecutionArtifacts(
   );
   const repairs = authoring.filter((ref) => ref.kind === "specification-draft-repair").reverse();
   if (original === undefined) {
-    throw new Error("materialized SpecificationDraftV3 lacks its original authored draft");
+    throw new Error("materialized SpecificationDraft lacks its original authored draft");
   }
   return [original, ...repairs];
 }
@@ -1890,7 +1847,7 @@ function readSelectedChallenge(
   context: RunContext,
   store: ArtifactHostStore,
   ref: ArtifactRef
-): DefinitionClarificationChallengeV1 {
+): DefinitionClarificationChallenge {
   if (
     !context.selectedArtifacts.some((selected) => canonicalJson(selected) === canonicalJson(ref)) ||
     canonicalJson(store.refById(ref.artifact_id)) !== canonicalJson(ref) ||
@@ -1904,11 +1861,12 @@ function readSelectedChallenge(
     .upstream_refs.find((item) => item.kind === "definition-frame");
   if (frameArtifact === undefined)
     throw new Error("Definition clarification challenge has no frame");
-  const frame = readDefinitionFrameV2(store, context, frameArtifact);
+  const frame = readDefinitionFrame(store, context, frameArtifact);
   const value = validateDefinitionClarificationChallenge(readFrameBytes(store, ref), frame);
   if (
     canonicalJson(value.frame_ref) !== canonicalJson(frameArtifact) ||
-    canonicalJson(value.request_ref) !== canonicalJson(admittedDefineRequestArtifact(context)) ||
+    canonicalJson(value.request_ref) !==
+      canonicalJson(admittedDefinitionRequestArtifact(context)) ||
     canonicalJson(value.manifest_ref) !==
       canonicalJson(admittedDefinitionSourceManifestArtifact(context)) ||
     value.gate_id !==
@@ -1986,10 +1944,10 @@ function persistDefinitionFrame(input: {
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: DefinitionFrameV1 | DefinitionFrameV2;
+  readonly value: DefinitionFrame;
   readonly added: boolean;
 } {
-  const requestRef = admittedDefineRequestArtifact(input.context);
+  const requestRef = admittedDefinitionRequestArtifact(input.context);
   const orientation = latestOrientationArtifact(input.context);
   if (orientation === undefined) throw new Error("definition readiness requires Piper framing");
   const execution = exactAcceptedExecutionGroup({
@@ -2011,8 +1969,6 @@ function persistDefinitionFrame(input: {
   ) {
     throw new Error("accepted definition framing lacks a closed profile or readiness route");
   }
-  // A bound historical V1 run (including a persisted pre-checkpoint V1 orphan)
-  // continues its own frame version. Only genuinely new starts mint V2.
   const previous = latestDefinitionFrameArtifact(input.context);
   const operationId = `define-definition-frame:${sha256(input.context.identity.run_id).slice(0, 32)}`;
   const orphan = input.store.refFor(
@@ -2023,28 +1979,35 @@ function persistDefinitionFrame(input: {
     operationId,
     (previous?.version ?? 0) + 1
   );
-  const legacy =
-    previous?.content_schema?.schema_id === "penny.definition-frame.v1" ||
-    orphan?.content_schema?.schema_id === "penny.definition-frame.v1";
-  const request = canonicalDefineRequest(input.store, input.context);
+  for (const ref of [previous, orphan]) {
+    if (
+      ref !== null &&
+      ref !== undefined &&
+      (ref.content_schema?.schema_id !== "penny.definition-frame.v2" ||
+        ref.content_schema.schema_version !== 2)
+    ) {
+      throw new Error("Unsupported Define frame in checkpoint; start a new Define run");
+    }
+  }
+  const request = canonicalDefinitionRequest(input.store, input.context);
   const proposed = [
     ...detailStrings(details.clarification_questions).map((question) => ({
       question,
       owner: "caller" as const,
       material: true,
     })),
-    ...detailStrings(details.evidence_questions).map((question) => ({
-      question,
-      owner: "evidence" as const,
-      material: true,
-    })),
+    ...detailStrings(details.evidence_questions)
+      .filter(
+        (question) => !request.known_uncertainties.some((known) => known.question === question)
+      )
+      .map((question) => ({ question, owner: "evidence" as const, material: true })),
   ];
-  const previousV2 =
+  const previousFrame =
     previous?.content_schema?.schema_id === "penny.definition-frame.v2"
-      ? readDefinitionFrameV2(input.store, input.context, previous)
+      ? readDefinitionFrame(input.store, input.context, previous)
       : undefined;
   const carried =
-    previousV2?.questions.filter(
+    previousFrame?.questions.filter(
       (q) =>
         q.source_item_index === null &&
         q.material &&
@@ -2053,32 +2016,19 @@ function persistDefinitionFrame(input: {
             item.question === q.question && item.owner === q.owner && item.material === q.material
         )
     ) ?? [];
-  const value = legacy
-    ? canonicalizeDefinitionFrame({
-        request,
-        selectedProfileId,
-        profileSelectionBasis: details.profile_selection_basis,
-        route,
-        routeReason: details.route_reason,
-        clarificationQuestions: detailStrings(details.clarification_questions),
-        evidenceQuestions: detailStrings(details.evidence_questions),
-      })
-    : canonicalizeDefinitionFrameV2({
-        request,
-        requestRef,
-        orientationRef: orientation,
-        selectedProfileId,
-        profileSelectionBasis: details.profile_selection_basis,
-        route,
-        routeReason: details.route_reason,
-        discoveredQuestions: proposed,
-        carriedQuestions: carried,
-      });
-  if (
-    previous?.content_schema?.schema_id === "penny.definition-frame.v2" &&
-    value.schema_version === 2
-  ) {
-    const oldFrame = readDefinitionFrameV2(input.store, input.context, previous);
+  const value = canonicalizeDefinitionFrame({
+    request,
+    requestRef,
+    orientationRef: orientation,
+    selectedProfileId,
+    profileSelectionBasis: details.profile_selection_basis,
+    route,
+    routeReason: details.route_reason,
+    discoveredQuestions: proposed,
+    carriedQuestions: carried,
+  });
+  if (previous?.content_schema?.schema_id === "penny.definition-frame.v2") {
+    const oldFrame = readDefinitionFrame(input.store, input.context, previous);
     const currentIds = new Set(value.questions.map((q) => q.question_id));
     if (
       oldFrame.questions.some(
@@ -2098,23 +2048,28 @@ function persistDefinitionFrame(input: {
     kind: "definition-frame",
     operationLabel: "definition-frame",
     producer: "host:definition-framer",
-    contentSchema: legacy
-      ? { schema_id: "penny.definition-frame.v1", schema_version: 1 }
-      : { schema_id: "penny.definition-frame.v2", schema_version: 2 },
+    contentSchema: { schema_id: "penny.definition-frame.v2", schema_version: 2 },
     upstreamRefs: uniqueRefs([
       requestRef,
       admittedDefinitionSourceManifestArtifact(input.context),
       orientation,
-      ...(value.schema_version === 2 ? value.questions.map((q) => q.origin_ref) : []),
+      ...value.questions.map((q) => q.origin_ref),
     ]),
     content: canonicalJson(value),
+    exactUpstreamOnReuse: true,
   });
   return { ...persisted, value };
 }
 
+function definitionQuestionUse(question: DefinitionQuestion): DefinitionAllowedUseV1 {
+  return question.source_item_index === null
+    ? { kind: "discovered_question", question_id: question.question_id }
+    : { kind: "request_uncertainty", source_item_index: question.source_item_index };
+}
+
 function definitionAllowedUses(
-  frame: DefinitionFrameV2,
-  request: DefineRequestV1
+  frame: DefinitionFrame,
+  request: DefinitionRequest
 ): DefinitionAllowedUseV1[] {
   const categories = new Set([
     ...request.standard_hints.map((hint) => hint.category),
@@ -2123,11 +2078,7 @@ function definitionAllowedUses(
   return [
     ...frame.questions
       .filter((question) => question.owner === "evidence")
-      .map((question) =>
-        question.source_item_index === null
-          ? { kind: "discovered_question" as const, question_id: question.question_id }
-          : { kind: "request_uncertainty" as const, source_item_index: question.source_item_index }
-      ),
+      .map(definitionQuestionUse),
     ...[...categories].sort().map((category) => ({ kind: "standard_category" as const, category })),
   ];
 }
@@ -2135,9 +2086,9 @@ function definitionAllowedUses(
 function selectedDefinitionSupportSlots(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
-  readonly frame: DefinitionFrameV2;
-  readonly request: DefineRequestV1;
-  readonly native: ArtifactRef | undefined;
+  readonly frame: DefinitionFrame;
+  readonly request: DefinitionRequest;
+  readonly native?: { readonly ref: ArtifactRef; readonly uses: DefinitionAllowedUseV1[] };
 }): DefinitionSupportSlotV1[] {
   const { context, store, frame, request } = input;
   const slots: DefinitionSupportSlotV1[] = [];
@@ -2157,21 +2108,17 @@ function selectedDefinitionSupportSlots(input: {
     const allowed_uses: DefinitionAllowedUseV1[] = response.answers.flatMap((answer) => {
       const question = frame.questions.find((q) => q.question_id === answer.question_id);
       if (answer.disposition !== "answered" || question?.owner !== "caller") return [];
-      return [
-        question.source_item_index === null
-          ? { kind: "discovered_question" as const, question_id: question.question_id }
-          : { kind: "request_uncertainty" as const, source_item_index: question.source_item_index },
-      ];
+      return [definitionQuestionUse(question)];
     });
     if (allowed_uses.length > 0)
       slots.push({ ref, role: "caller_response", allowed_uses, challenge_ref: challengeRef });
   }
   const evidenceUses = definitionAllowedUses(frame, request);
-  if (input.native !== undefined && evidenceUses.length > 0) {
+  if (input.native !== undefined) {
     slots.push({
-      ref: input.native,
+      ref: input.native.ref,
       role: "native_evidence",
-      allowed_uses: evidenceUses,
+      allowed_uses: input.native.uses,
       challenge_ref: null,
     });
   }
@@ -2195,124 +2142,240 @@ function selectedDefinitionSupportSlots(input: {
   return slots;
 }
 
-function persistSpecificationEvidenceAdmission(input: {
+function requireDefinitionEvidenceStore(store?: ArtifactHostStore): ArtifactHostStore {
+  if (store === undefined) throw new Error("Define evidence custody owner unavailable");
+  return store;
+}
+
+function nativeDefinitionEvidence(admission: EvidenceAdmissionV2): ArtifactRef | undefined {
+  const native = admission.support_slots.filter((slot) => slot.role === "native_evidence");
+  if (native.length > 1) throw new Error("Define admission has multiple native Echo reports");
+  return native[0]?.ref;
+}
+
+type DefinitionEvidenceHost = {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
-}): {
-  readonly artifact: ArtifactRef;
-  readonly value: EvidenceAdmissionV1 | EvidenceAdmissionV2;
-  readonly added: boolean;
-} {
-  const orientation = latestOrientationArtifact(input.context);
-  if (orientation === undefined)
-    throw new Error("specification evidence gate requires Piper orientation");
-  const execution = exactAcceptedExecutionGroup({
-    context: input.context,
-    checkpointer: input.checkpointer,
-    artifact: orientation,
-  });
-  const frameRef = latestDefinitionFrameArtifact(input.context);
-  if (frameRef === undefined)
-    throw new Error("specification evidence gate requires an exact Definition frame");
-  const request = canonicalDefineRequest(input.store, input.context);
-  const gap =
-    readDefinitionFrame(
-      input.store,
-      frameRef,
-      request,
-      admittedDefineRequestArtifact(input.context),
-      orientation
-    ).route === "evidence";
-  const common = {
-    run_id: input.context.identity.run_id,
+};
+
+function definitionEvidenceBasis({ context, store, checkpointer }: DefinitionEvidenceHost) {
+  requireTargetBoundDefineContract(context);
+  const orientation = latestOrientationArtifact(context);
+  const frameRef = latestDefinitionFrameArtifact(context);
+  if (orientation === undefined || frameRef === undefined)
+    throw new Error("Define evidence requires the exact current orientation and frame");
+  const frameOrientation = store
+    .metadata(frameRef)
+    .upstream_refs.find((ref) => ref.phase === "framing_definition" && ref.kind === "agent-output");
+  if (canonicalJson(frameOrientation) !== canonicalJson(orientation))
+    throw new Error("Define evidence frame is not bound to the current orientation");
+  const frame = readDefinitionFrame(store, context, frameRef);
+  const execution = exactAcceptedExecutionGroup({ context, checkpointer, artifact: orientation });
+  if (execution.routed.details.route !== frame.route)
+    throw new Error("Define evidence frame and accepted orientation route disagree");
+  const first = detailStrings(execution.routed.details.evidence_questions)[0];
+  let target: DefinitionQuestion | undefined;
+  if (frame.route === "evidence") {
+    const matches = frame.questions.filter((q) => q.question === first);
+    target = matches.length === 1 ? matches[0] : undefined;
+    if (target?.owner !== "evidence" || !target.material)
+      throw new Error(
+        "Define evidence route needs one unambiguous material external acquisition target"
+      );
+  }
+  // Version the private assignment identity, not the EvidenceAdmissionV2 wire or public product.
+  // Artifact selection uses (run, phase, branch, kind), not operation_id. Give
+  // each frame its own selection so its first revision cannot collide with history.
+  const operationLabel = `evidence-admission-target-v1:${target?.question_id ?? "none"}:${sha256(frameRef.artifact_id)}`;
+  const operationId = `define-${operationLabel}:${sha256(context.identity.run_id).slice(0, 32)}`;
+  const request = canonicalDefinitionRequest(store, context);
+  const manifest = admittedDefinitionSourceManifestArtifact(context);
+  const body = {
+    schema_id: "penny.evidence-admission.v2" as const,
+    schema_version: 2 as const,
+    run_id: context.identity.run_id,
     domain: "specification" as const,
     origin_state: "framing_definition" as const,
     source_artifact_ref: orientation,
+    frame_ref: frameRef,
     routing_result_sha256: sha256(canonicalJson(execution.routed)),
     source_execution_receipt_ids: [...execution.receiptIds],
-    classification: gap
-      ? ("specification_blocking_evidence_gap" as const)
-      : ("basis_sufficient" as const),
-    evidence_required: gap,
+    classification:
+      target === undefined
+        ? ("basis_sufficient" as const)
+        : ("specification_blocking_evidence_gap" as const),
+    evidence_required: target !== undefined,
     minted_by: "host:evidence-gate" as const,
   };
-  const frameV2 =
-    frameRef.content_schema?.schema_id === "penny.definition-frame.v2"
-      ? readDefinitionFrameV2(input.store, input.context, frameRef)
-      : undefined;
-  const value =
-    frameV2 === undefined
-      ? (() => {
-          const body: Omit<EvidenceAdmissionV1, "admission_id"> = {
-            schema_id: "penny.evidence-admission.v1",
-            schema_version: 1,
-            ...common,
-          };
-          return validateEvidenceAdmission({ ...body, admission_id: evidenceAdmissionId(body) });
-        })()
-      : (() => {
-          const body: Omit<EvidenceAdmissionV2, "admission_id"> = {
-            schema_id: "penny.evidence-admission.v2",
-            schema_version: 2,
-            ...common,
-            frame_ref: frameRef,
-            support_slots: selectedDefinitionSupportSlots({
-              context: input.context,
-              store: input.store,
-              frame: frameV2,
-              request,
-              native: gap ? latestEvidenceArtifact(input.context) : undefined,
+  const standardCategory = execution.routed.details.evidence_standard_category;
+  if (
+    standardCategory !== undefined &&
+    (target === undefined ||
+      typeof standardCategory !== "string" ||
+      !definitionAllowedUses(frame, request).some(
+        (use) => use.kind === "standard_category" && use.category === standardCategory
+      ))
+  ) {
+    throw new Error(
+      "Define standards lookup must name a current question and an admitted standard category"
+    );
+  }
+  function admission(native?: ArtifactRef): EvidenceAdmissionV2 {
+    if (native !== undefined && target === undefined)
+      throw new Error("Define basis-sufficient route cannot admit native evidence");
+    const selected = {
+      ...body,
+      support_slots: selectedDefinitionSupportSlots({
+        context,
+        store,
+        frame,
+        request,
+        ...(native === undefined || target === undefined
+          ? {}
+          : {
+              native: {
+                ref: native,
+                uses: [
+                  definitionQuestionUse(target),
+                  ...(typeof standardCategory !== "string"
+                    ? []
+                    : [{ kind: "standard_category" as const, category: standardCategory }]),
+                ],
+              },
             }),
-          };
-          return validateEvidenceAdmissionV2({
-            ...body,
-            admission_id: evidenceAdmissionV2Id(body),
-          });
-        })();
-  const supportRefs =
-    value.schema_version === 2
-      ? value.support_slots.flatMap((slot) => [
-          slot.ref,
-          ...(slot.challenge_ref === null ? [] : [slot.challenge_ref]),
-        ])
-      : [];
+      }),
+    };
+    return validateEvidenceAdmissionV2({
+      ...selected,
+      admission_id: evidenceAdmissionV2Id(selected),
+    });
+  }
+  function upstream(value: EvidenceAdmissionV2): ArtifactRef[] {
+    return uniqueRefs([
+      manifest,
+      orientation,
+      frameRef,
+      ...value.support_slots.flatMap((slot) => [slot.ref, slot.challenge_ref ?? undefined]),
+    ]);
+  }
+  return { target, standardCategory, operationLabel, operationId, admission, upstream };
+}
+
+type DefinitionEvidenceBasis = ReturnType<typeof definitionEvidenceBasis>;
+
+function assertDefinitionAdmission(
+  { context, store }: DefinitionEvidenceHost,
+  basis: DefinitionEvidenceBasis,
+  ref: ArtifactRef,
+  value: EvidenceAdmissionV2,
+  parent: ArtifactRef | null
+): void {
+  const metadata = store.metadata(ref);
+  if (
+    ref.run_id !== context.identity.run_id ||
+    ref.phase !== "definition_readiness_gate" ||
+    ref.branch_id !== value.frame_ref.artifact_id ||
+    ref.kind !== "evidence-admission" ||
+    ref.producer !== "host:evidence-gate" ||
+    ref.operation_id !== basis.operationId ||
+    ref.version !== (parent === null ? 1 : 2) ||
+    ref.content_schema?.schema_id !== value.schema_id ||
+    ref.content_schema.schema_version !== value.schema_version ||
+    canonicalJson(store.refById(ref.artifact_id)) !== canonicalJson(ref) ||
+    canonicalJson(metadata.parent_ref) !== canonicalJson(parent) ||
+    canonicalJson(metadata.upstream_refs) !== canonicalJson(basis.upstream(value)) ||
+    canonicalJson(value) !== store.readById(ref.artifact_id).toString("utf8")
+  )
+    throw new Error("Define evidence admission does not match the exact current assignment");
+}
+
+function assertAcquiredDefinitionEvidence(
+  { context, store, checkpointer }: DefinitionEvidenceHost,
+  report: ArtifactRef,
+  assignment: ArtifactRef
+): void {
+  const selected = context.selectedArtifacts;
+  const assignmentIndex = selected.findIndex(
+    (ref) => canonicalJson(ref) === canonicalJson(assignment)
+  );
+  const reportIndex = selected.findIndex((ref) => canonicalJson(ref) === canonicalJson(report));
+  if (
+    assignmentIndex < 0 ||
+    reportIndex <= assignmentIndex ||
+    report.run_id !== context.identity.run_id ||
+    report.phase !== "gathering_definition_evidence" ||
+    report.producer !== "agent:echo" ||
+    report.kind !== "agent-output" ||
+    report.branch_id !== null ||
+    canonicalJson(store.refById(report.artifact_id)) !== canonicalJson(report) ||
+    !store
+      .metadata(report)
+      .upstream_refs.some((ref) => canonicalJson(ref) === canonicalJson(assignment))
+  )
+    throw new Error("Define native evidence is not from the current Echo assignment");
+  exactAcceptedExecutionGroup({ context, checkpointer, artifact: report });
+  store.readById(report.artifact_id);
+}
+
+function readCurrentDefinitionEvidence(input: DefinitionEvidenceHost, stage: "dispatch" | "final") {
+  const ref = latestEvidenceAdmissionArtifact(input.context);
+  if (ref === undefined) throw new Error("Define current evidence admission is missing");
+  const basis = definitionEvidenceBasis(input);
+  if (stage === "dispatch" || basis.target === undefined) {
+    if (stage === "dispatch" && basis.target === undefined)
+      throw new Error("Echo dispatched without an admitted acquisition target");
+    const admission = basis.admission();
+    assertDefinitionAdmission(input, basis, ref, admission, null);
+    return { ref, basis, admission, assignment: stage === "dispatch" ? ref : undefined };
+  }
+  const assignment = input.store.metadata(ref).parent_ref;
+  const native = nativeDefinitionEvidence(
+    readCanonicalJson(input.store, ref, validateEvidenceAdmissionV2)
+  );
+  if (assignment === null || native === undefined)
+    throw new Error("Define final admission is missing the current Echo assignment or report");
+  assertDefinitionAdmission(input, basis, assignment, basis.admission(), null);
+  assertAcquiredDefinitionEvidence(input, native, assignment);
+  const admission = basis.admission(native);
+  assertDefinitionAdmission(input, basis, ref, admission, assignment);
+  return { ref, basis, admission, assignment };
+}
+
+function acquisitionTaskLine({
+  ref,
+  basis,
+  admission,
+}: ReturnType<typeof readCurrentDefinitionEvidence>): string {
+  if (basis.target === undefined) throw new Error("Echo acquisition target is missing");
+  return `HOST_DEFINITION_ACQUISITION:${canonicalJson({
+    question_id: basis.target.question_id,
+    ...(basis.standardCategory === undefined ? {} : { standard_category: basis.standardCategory }),
+    frame_artifact_id: admission.frame_ref.artifact_id,
+    admission_artifact_id: ref.artifact_id,
+  })}`;
+}
+
+function persistSpecificationEvidenceAdmission(
+  input: DefinitionEvidenceHost,
+  basis: DefinitionEvidenceBasis,
+  native?: ArtifactRef
+) {
+  const value = basis.admission(native);
   const persisted = persistVersionedHostArtifact({
     context: input.context,
     store: input.store,
     phase: "definition_readiness_gate",
-    branchId: null,
+    branchId: value.frame_ref.artifact_id,
     kind: "evidence-admission",
-    operationLabel: "evidence-admission",
+    operationLabel: basis.operationLabel,
     producer: "host:evidence-gate",
     contentSchema: { schema_id: value.schema_id, schema_version: value.schema_version },
-    upstreamRefs: uniqueRefs([
-      admittedDefinitionSourceManifestArtifact(input.context),
-      orientation,
-      frameRef,
-      ...supportRefs,
-    ]),
+    upstreamRefs: basis.upstream(value),
     content: canonicalJson(value),
+    exactUpstreamOnReuse: true,
   });
   return { ...persisted, value };
-}
-
-export function readSpecificationSealFeedback(
-  store: ArtifactHostStore,
-  artifact: ArtifactRef
-): SpecificationSealFeedbackV1 {
-  const bytes = store.readById(artifact.artifact_id).toString("utf8");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(bytes);
-  } catch {
-    throw new Error("SpecificationSealFeedbackV1 artifact is not JSON");
-  }
-  const feedback = validateSpecificationSealFeedback(parsed);
-  if (canonicalJson(feedback) !== bytes) {
-    throw new Error("SpecificationSealFeedbackV1 artifact is not canonical JSON");
-  }
-  return feedback;
 }
 
 function defineSealIssues(error: SpecificationDraftValidationError): SealIssueV1[] {
@@ -2459,8 +2522,8 @@ function acceptedReviewEvidence(input: {
   return undefined;
 }
 
-function currentReviewSubject(context: RunContext): ReviewSubjectV1 {
-  const request = admittedDefineRequestArtifact(context);
+function baseReviewSubject(context: RunContext, store?: ArtifactHostStore): ReviewSubjectV1 {
+  const request = admittedDefinitionRequestArtifact(context);
   const orientation = latestOrientationArtifact(context);
   const admission = latestEvidenceAdmissionArtifact(context);
   const draft = latestSpecificationDraftArtifact(context);
@@ -2473,15 +2536,23 @@ function currentReviewSubject(context: RunContext): ReviewSubjectV1 {
   ) {
     throw new Error("latest specification review subject is incomplete");
   }
-  const evidenceRefs = uniqueRefs([latestEvidenceArtifact(context)]);
+  const evidenceRefs = uniqueRefs([
+    nativeDefinitionEvidence(
+      readCanonicalJson(
+        requireDefinitionEvidenceStore(store),
+        admission,
+        validateEvidenceAdmissionV2
+      )
+    ),
+  ]);
   const importedInputRefs = [...exactDefineInputRefs(context)];
   const assuranceRef = context.selectedArtifacts.find(
     (ref) => ref.kind === "composition-assurance"
   );
   return {
     product_ref: product,
-    product_schema_id: "penny.specification.v1",
-    product_schema_version: 1,
+    product_schema_id: PRODUCT_IDENTITY.specification.schema_id,
+    product_schema_version: PRODUCT_IDENTITY.specification.schema_version,
     product_sha256: product.content_digest,
     request_ref: request,
     ...(assuranceRef === undefined ? {} : { specification_assurance_ref: assuranceRef }),
@@ -2503,16 +2574,19 @@ function currentReviewSubject(context: RunContext): ReviewSubjectV1 {
   };
 }
 
-function currentReviewSubjectV2(context: RunContext, store: ArtifactHostStore): ReviewSubjectV2 {
-  const base = currentReviewSubject(context);
+function currentTraceBoundReviewSubject(
+  context: RunContext,
+  store: ArtifactHostStore
+): ReviewSubjectV2 {
+  const base = baseReviewSubject(context, store);
   const frame = latestDefinitionFrameArtifact(context);
   const trace = latestDefinitionTraceArtifact(context);
   if (
     frame?.content_schema?.schema_id !== "penny.definition-frame.v2" ||
     trace === undefined ||
     base.admission_ref.content_schema?.schema_id !== "penny.evidence-admission.v2" ||
-    (base.draft_ref.content_schema?.schema_id !== "penny.specification-draft.v2" &&
-      base.draft_ref.content_schema?.schema_id !== "penny.specification-draft.v3")
+    base.draft_ref.content_schema?.schema_id !== DEFINE_SEAL_POLICY.draft_schema ||
+    base.draft_ref.content_schema.schema_version !== DEFINE_SEAL_POLICY.draft_schema_version
   ) {
     throw new Error("trace-bound Define review subject is incomplete");
   }
@@ -2528,29 +2602,10 @@ function currentReviewSubjectV2(context: RunContext, store: ArtifactHostStore): 
   return { ...body, admitted_upstream_sha256: reviewSubjectV2UpstreamSha256(body) };
 }
 
-function traceCapable(context: RunContext): boolean {
-  return (
-    latestDefinitionFrameArtifact(context)?.content_schema?.schema_id ===
-    "penny.definition-frame.v2"
-  );
-}
-
-function readReviewReceipt(store: ArtifactHostStore, artifact: ArtifactRef): ReviewReceiptV1 {
-  const bytes = store.readById(artifact.artifact_id).toString("utf8");
-  let value: unknown;
-  try {
-    value = JSON.parse(bytes);
-  } catch {
-    throw new Error(`review receipt '${artifact.artifact_id}' is not JSON`);
-  }
-  const receipt = validateReviewReceipt(value);
-  if (canonicalJson(receipt) !== bytes) {
-    throw new Error(`review receipt '${artifact.artifact_id}' is not canonical`);
-  }
-  return receipt;
-}
-
-function readReviewReceiptV2(store: ArtifactHostStore, artifact: ArtifactRef): ReviewReceiptV2 {
+function readTraceBoundReviewReceipt(
+  store: ArtifactHostStore,
+  artifact: ArtifactRef
+): ReviewReceiptV2 {
   if (
     artifact.content_schema?.schema_id !== "penny.review-receipt.v2" ||
     canonicalJson(store.refById(artifact.artifact_id)) !== canonicalJson(artifact)
@@ -2559,7 +2614,7 @@ function readReviewReceiptV2(store: ArtifactHostStore, artifact: ArtifactRef): R
   return readCanonicalJson(store, artifact, validateReviewReceiptV2);
 }
 
-function matchingReviewReceiptV2(input: {
+function matchingTraceBoundReviewReceipt(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly kind: ReviewKind;
@@ -2567,22 +2622,22 @@ function matchingReviewReceiptV2(input: {
 }): { readonly artifact: ArtifactRef; readonly receipt: ReviewReceiptV2 } | undefined {
   const artifact = latestReviewReceiptArtifact(input.context, input.kind);
   if (artifact === undefined) return undefined;
-  const receipt = readReviewReceiptV2(input.store, artifact);
+  const receipt = readTraceBoundReviewReceipt(input.store, artifact);
   return receipt.review_kind === input.kind &&
     canonicalJson(receipt.subject) === canonicalJson(input.subject)
     ? { artifact, receipt }
     : undefined;
 }
 
-function ensureReviewReceiptV2(input: {
+function ensureTraceBoundReviewReceipt(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
   readonly kind: ReviewKind;
 }): { readonly artifact: ArtifactRef; readonly receipt: ReviewReceiptV2; readonly added: boolean } {
   assertSelectedDefinitionTrace(input.context, input.store);
-  const subject = currentReviewSubjectV2(input.context, input.store);
-  const existing = matchingReviewReceiptV2({ ...input, subject });
+  const subject = currentTraceBoundReviewSubject(input.context, input.store);
+  const existing = matchingTraceBoundReviewReceipt({ ...input, subject });
   if (existing !== undefined) return { ...existing, added: false };
   const state = input.kind === "validity" ? "verifying_specification" : "critiquing_specification";
   const evidence = acceptedReviewEvidence({
@@ -2598,7 +2653,8 @@ function ensureReviewReceiptV2(input: {
     input.kind === "quality" ? latestReviewReceiptArtifact(input.context, "validity") : undefined;
   if (input.kind === "quality" && prior === undefined)
     throw new Error("quality requires current validity receipt");
-  const priorReceipt = prior === undefined ? undefined : readReviewReceiptV2(input.store, prior);
+  const priorReceipt =
+    prior === undefined ? undefined : readTraceBoundReviewReceipt(input.store, prior);
   const body: Omit<ReviewReceiptV2, "receipt_id"> = {
     schema_id: "penny.review-receipt.v2",
     schema_version: 2,
@@ -2636,100 +2692,9 @@ function ensureReviewReceiptV2(input: {
     ],
     content: canonicalJson(receipt),
   });
-  const reread = readReviewReceiptV2(input.store, persisted.artifact);
+  const reread = readTraceBoundReviewReceipt(input.store, persisted.artifact);
   if (canonicalJson(reread) !== canonicalJson(receipt))
-    throw new Error("V2 review receipt re-read differs");
-  return { ...persisted, receipt: reread };
-}
-
-function matchingReviewReceipt(input: {
-  readonly context: RunContext;
-  readonly store: ArtifactHostStore;
-  readonly kind: ReviewKind;
-  readonly subject: ReviewSubjectV1;
-}): { readonly artifact: ArtifactRef; readonly receipt: ReviewReceiptV1 } | undefined {
-  const artifact = latestReviewReceiptArtifact(input.context, input.kind);
-  if (artifact === undefined) return undefined;
-  const receipt = readReviewReceipt(input.store, artifact);
-  return receipt.review_kind === input.kind &&
-    receipt.subject.product_ref.artifact_id === input.subject.product_ref.artifact_id &&
-    receipt.subject.product_sha256 === input.subject.product_sha256 &&
-    receipt.subject.admitted_upstream_sha256 === input.subject.admitted_upstream_sha256
-    ? { artifact, receipt }
-    : undefined;
-}
-
-function ensureReviewReceipt(input: {
-  readonly context: RunContext;
-  readonly store: ArtifactHostStore;
-  readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
-  readonly kind: ReviewKind;
-}): {
-  readonly artifact: ArtifactRef;
-  readonly receipt: ReviewReceiptV1;
-  readonly added: boolean;
-} {
-  const subject = currentReviewSubject(input.context);
-  const existing = matchingReviewReceipt({ ...input, subject });
-  if (existing !== undefined) return { ...existing, added: false };
-  const state = input.kind === "validity" ? "verifying_specification" : "critiquing_specification";
-  const evidence = acceptedReviewEvidence({
-    context: input.context,
-    store: input.store,
-    checkpointer: input.checkpointer,
-    state,
-    verdict: input.kind === "validity" ? "PASS" : "APPROVE",
-    product: subject.product_ref,
-  });
-  if (evidence === undefined) throw new Error(`latest-product ${input.kind} review is absent`);
-  const prior =
-    input.kind === "quality" ? latestReviewReceiptArtifact(input.context, "validity") : undefined;
-  if (input.kind === "quality" && prior === undefined) {
-    throw new Error("quality review requires the exact latest validity receipt");
-  }
-  const requiredUpstreamRefs = [
-    ...reviewSubjectUpstreamRefs(subject),
-    ...(prior === undefined ? [] : [prior]),
-  ];
-  const reportUpstreamRefs = input.store.metadata(evidence.reportRef).upstream_refs;
-  const priorReceipt = prior === undefined ? undefined : readReviewReceipt(input.store, prior);
-  const body: Omit<ReviewReceiptV1, "receipt_id"> = {
-    schema_id: "penny.review-receipt.v1",
-    schema_version: 1,
-    review_kind: input.kind,
-    reviewer: input.kind === "validity" ? "vera" : "carren",
-    verdict: input.kind === "validity" ? "PASS" : "APPROVE",
-    subject,
-    review_report_ref: evidence.reportRef,
-    prior_review_receipt_ref: prior ?? null,
-    execution_receipt_id: evidence.result.worker_receipt.receipt_id,
-    execution_result_sha256: sha256(canonicalJson(evidence.result)),
-    created_at: evidence.result.worker_receipt.ended_at,
-    minted_by: "host:review-receipt-authority",
-  };
-  const receipt = validateReviewReceiptBinding({
-    receipt: { ...body, receipt_id: reviewReceiptId(body) },
-    review_report_upstream_refs: reportUpstreamRefs,
-    ...(prior === undefined || priorReceipt === undefined
-      ? {}
-      : { prior_review: { artifact_ref: prior, receipt: priorReceipt } }),
-  });
-  const persisted = persistVersionedHostArtifact({
-    context: input.context,
-    store: input.store,
-    phase: state,
-    branchId: input.kind,
-    kind: "review-receipt",
-    operationLabel: `review-receipt-${input.kind}`,
-    producer: "host:review-receipt-authority",
-    contentSchema: { schema_id: "penny.review-receipt.v1", schema_version: 1 },
-    upstreamRefs: [...requiredUpstreamRefs, evidence.reportRef],
-    content: canonicalJson(receipt),
-  });
-  const reread = readReviewReceipt(input.store, persisted.artifact);
-  if (canonicalJson(reread) !== canonicalJson(receipt)) {
-    throw new Error(`review receipt '${receipt.receipt_id}' failed exact re-read`);
-  }
+    throw new Error("Trace-bound review receipt re-read differs");
   return { ...persisted, receipt: reread };
 }
 
@@ -2751,35 +2716,10 @@ function exactExecutionReceiptIds(input: {
   return ids;
 }
 
-function assertEvidenceAdmissionExecutionBinding(input: {
-  readonly context: RunContext;
-  readonly reader: Pick<ArtifactReader, "readById">;
-  readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
-  readonly admissionRef: ArtifactRef;
-  readonly orientationRef: ArtifactRef;
-}): EvidenceAdmissionV1 {
-  const admission = readCanonicalJson(input.reader, input.admissionRef, validateEvidenceAdmission);
-  const execution = exactAcceptedExecutionGroup({
-    context: input.context,
-    checkpointer: input.checkpointer,
-    artifact: input.orientationRef,
-  });
-  if (
-    canonicalJson(admission.source_artifact_ref) !== canonicalJson(input.orientationRef) ||
-    admission.routing_result_sha256 !== sha256(canonicalJson(execution.routed)) ||
-    canonicalJson(admission.source_execution_receipt_ids) !== canonicalJson(execution.receiptIds)
-  ) {
-    throw new Error(
-      "specification evidence admission does not bind the exact accepted orientation result"
-    );
-  }
-  return admission;
-}
-
 /** Rebuild the selected trace from exact product, draft, frame, admission and support bytes. */
 function replayCurrentDefinitionTrace(context: RunContext, store: ArtifactHostStore): void {
   assertSelectedDefinitionTrace(context, store);
-  const subject = currentReviewSubjectV2(context, store);
+  const subject = currentTraceBoundReviewSubject(context, store);
   const manifest = admittedDefinitionSourceManifestArtifact(context);
   const product = latestSpecificationArtifact(context);
   const binding = context.registrationContractBinding;
@@ -2795,48 +2735,22 @@ function replayCurrentDefinitionTrace(context: RunContext, store: ArtifactHostSt
     product,
     ...(prior === undefined ? [] : [{ priorSpecification: prior.value }])
   );
-  const trace = readCanonicalJson(store, subject.trace_ref, validateDefinitionTraceV1);
-  const request = canonicalDefineRequest(store, context);
-  const frameV2 = readDefinitionFrameV2(store, context, subject.frame_ref);
+  const trace = readCanonicalJson(store, subject.trace_ref, validateDefinitionTrace);
+  const request = canonicalDefinitionRequest(store, context);
+  const frame = readDefinitionFrame(store, context, subject.frame_ref);
   const admission = readCanonicalJson(store, subject.admission_ref, validateEvidenceAdmissionV2);
   const draftBytes = store.readById(subject.draft_ref.artifact_id);
-  const keyedDraft = subject.draft_ref.content_schema?.schema_id === "penny.specification-draft.v3";
-  const draft = keyedDraft
-    ? parseSpecificationDraftV3(
-        draftBytes,
-        {
-          request,
-          frame: frameV2,
-          admission,
-          ...(prior === undefined ? {} : { priorSpecification: prior.value }),
-        },
-        "replay"
-      )
-    : parseSpecificationDraftV2(draftBytes, {
-        request,
-        frame: frameV2,
-        admission,
-        ...(prior === undefined ? {} : { priorSpecification: prior.value }),
-      });
-  const frame = readDefinitionFrame(
-    store,
-    subject.frame_ref,
-    request,
-    subject.request_ref,
-    subject.analysis_ref
-  );
+  const { draft } = parseSpecificationDraftCandidate(draftBytes, "replay");
   assertSpecificationLineage({
     specification: value,
     request,
     frame,
-    draft: draft.legacyCore,
+    admission,
+    draft,
     draftBytes,
     requestArtifactId: subject.request_ref.artifact_id,
     draftArtifactId: subject.draft_ref.artifact_id,
     exactInputArtifactIds: subject.imported_input_refs.map((ref) => ref.artifact_id),
-    v2Frame: frameV2,
-    v2Admission: admission,
-    draftTransportVersion: keyedDraft ? (3 as const) : (2 as const),
     ...(prior === undefined
       ? {}
       : { priorSpecification: prior.value, priorSpecificationArtifactId: prior.ref.artifact_id }),
@@ -2868,14 +2782,16 @@ function replayCurrentDefinitionTrace(context: RunContext, store: ArtifactHostSt
     canonicalJson(productMetadata.domain_revision_parent_ref ?? null) !==
       canonicalJson(prior?.ref ?? null)
   )
-    throw new Error("Define product metadata does not bind the current V2 operands");
+    throw new Error("Define product metadata does not bind the current sealing inputs");
   const upstream = store.metadata(subject.trace_ref).upstream_refs;
+  const assignment = store.metadata(subject.admission_ref).parent_ref;
   const required = [
     subject.request_ref,
     manifest,
     subject.analysis_ref,
     subject.frame_ref,
     subject.admission_ref,
+    ...(assignment === null ? [] : [assignment]),
     subject.draft_ref,
     product,
     ...(prior === undefined ? [] : [prior.ref]),
@@ -2906,58 +2822,43 @@ function replayCurrentDefinitionTrace(context: RunContext, store: ArtifactHostSt
   });
 }
 
-function assertEvidenceAdmissionV2ExecutionBinding(input: {
-  readonly context: RunContext;
-  readonly reader: ArtifactReader;
-  readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
-  readonly subject: ReviewSubjectV2;
-}): EvidenceAdmissionV2 {
-  const admission = readCanonicalJson(
-    input.reader,
-    input.subject.admission_ref,
-    validateEvidenceAdmissionV2
-  );
-  const execution = exactAcceptedExecutionGroup({
-    context: input.context,
-    checkpointer: input.checkpointer,
-    artifact: input.subject.analysis_ref,
-  });
+function assertDefinitionEvidenceExecutionBinding(
+  input: DefinitionEvidenceHost & { readonly subject: ReviewSubjectV2 }
+): EvidenceAdmissionV2 {
+  const { ref, admission } = readCurrentDefinitionEvidence(input, "final");
   if (
+    canonicalJson(ref) !== canonicalJson(input.subject.admission_ref) ||
     canonicalJson(admission.frame_ref) !== canonicalJson(input.subject.frame_ref) ||
     canonicalJson(admission.source_artifact_ref) !== canonicalJson(input.subject.analysis_ref) ||
-    admission.routing_result_sha256 !== sha256(canonicalJson(execution.routed)) ||
-    canonicalJson(admission.source_execution_receipt_ids) !== canonicalJson(execution.receiptIds)
+    canonicalJson(uniqueRefs([nativeDefinitionEvidence(admission)])) !==
+      canonicalJson(input.subject.evidence_refs)
   )
-    throw new Error("V2 admission lacks exact frame and execution binding");
+    throw new Error("Definition evidence admission lacks exact frame and execution binding");
   return admission;
 }
 
-function ensureProductIntegrityV2(input: {
+function ensureProductIntegrity(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: SpecificationProductIntegrityV2;
+  readonly value: SpecificationProductIntegrity;
   readonly added: boolean;
 } {
   replayCurrentDefinitionTrace(input.context, input.store);
-  const subject = currentReviewSubjectV2(input.context, input.store);
-  const admission = assertEvidenceAdmissionV2ExecutionBinding({
-    ...input,
-    reader: input.store,
-    subject,
-  });
+  const subject = currentTraceBoundReviewSubject(input.context, input.store);
+  const admission = assertDefinitionEvidenceExecutionBinding({ ...input, subject });
   if (admission.evidence_required !== (subject.evidence_refs.length === 1))
     throw new Error("Define evidence admission and selected Echo artifact differ");
-  const validity = matchingReviewReceiptV2({ ...input, kind: "validity", subject });
-  const quality = matchingReviewReceiptV2({ ...input, kind: "quality", subject });
+  const validity = matchingTraceBoundReviewReceipt({ ...input, kind: "validity", subject });
+  const quality = matchingTraceBoundReviewReceipt({ ...input, kind: "quality", subject });
   if (
     validity === undefined ||
     quality === undefined ||
     canonicalJson(quality.receipt.prior_review_receipt_ref) !== canonicalJson(validity.artifact)
   )
-    throw new Error("Define V2 current review chain missing");
+    throw new Error("Define current review chain is missing");
   const executionReceiptIds = exactExecutionReceiptIds({
     context: input.context,
     checkpointer: input.checkpointer,
@@ -2969,7 +2870,7 @@ function ensureProductIntegrityV2(input: {
       quality.receipt.review_report_ref,
     ],
   });
-  const body: Omit<SpecificationProductIntegrityV2, "integrity_id"> = {
+  const body: Omit<SpecificationProductIntegrity, "integrity_id"> = {
     schema_id: "penny.specification-product-integrity.v2",
     schema_version: 2,
     status: "PASS",
@@ -3007,9 +2908,9 @@ function ensureProductIntegrityV2(input: {
     execution_started: false,
     execution_authorized: false,
   };
-  const value = validateSpecificationProductIntegrityV2({
+  const value = validateSpecificationProductIntegrity({
     ...body,
-    integrity_id: specificationProductIntegrityV2Id(body),
+    integrity_id: specificationProductIntegrityId(body),
   });
   const persisted = persistVersionedHostArtifact({
     context: input.context,
@@ -3033,32 +2934,32 @@ function ensureProductIntegrityV2(input: {
   });
   if (
     canonicalJson(
-      readCanonicalJson(input.store, persisted.artifact, validateSpecificationProductIntegrityV2)
+      readCanonicalJson(input.store, persisted.artifact, validateSpecificationProductIntegrity)
     ) !== canonicalJson(value)
   )
-    throw new Error("V2 integrity re-read differs");
+    throw new Error("Specification product integrity re-read differs");
   return { ...persisted, value };
 }
 
-function ensureProductEnvelopeV2(input: {
+function ensureProductEnvelope(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly integrity: ArtifactRef;
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: SpecificationProductEnvelopeV2;
+  readonly value: SpecificationProductEnvelope;
   readonly added: boolean;
 } {
-  const subject = currentReviewSubjectV2(input.context, input.store);
-  const validity = matchingReviewReceiptV2({ ...input, kind: "validity", subject });
-  const quality = matchingReviewReceiptV2({ ...input, kind: "quality", subject });
+  const subject = currentTraceBoundReviewSubject(input.context, input.store);
+  const validity = matchingTraceBoundReviewReceipt({ ...input, kind: "validity", subject });
+  const quality = matchingTraceBoundReviewReceipt({ ...input, kind: "quality", subject });
   if (
     validity === undefined ||
     quality === undefined ||
     input.integrity.content_schema?.schema_id !== "penny.specification-product-integrity.v2"
   )
-    throw new Error("V2 envelope requires current integrity and reviews");
-  const body: Omit<SpecificationProductEnvelopeV2, "envelope_id"> = {
+    throw new Error("Specification product envelope requires current integrity and reviews");
+  const body: Omit<SpecificationProductEnvelope, "envelope_id"> = {
     schema_id: "penny.specification-product-envelope.v2",
     schema_version: 2,
     run_id: input.context.identity.run_id,
@@ -3081,9 +2982,9 @@ function ensureProductEnvelopeV2(input: {
     quality_receipt_ref: quality.artifact,
     integrity_ref: input.integrity,
   };
-  const value = validateSpecificationProductEnvelopeV2({
+  const value = validateSpecificationProductEnvelope({
     ...body,
-    envelope_id: specificationProductEnvelopeV2Id(body),
+    envelope_id: specificationProductEnvelopeId(body),
   });
   const persisted = persistVersionedHostArtifact({
     context: input.context,
@@ -3106,200 +3007,10 @@ function ensureProductEnvelopeV2(input: {
   });
   if (
     canonicalJson(
-      readCanonicalJson(input.store, persisted.artifact, validateSpecificationProductEnvelopeV2)
+      readCanonicalJson(input.store, persisted.artifact, validateSpecificationProductEnvelope)
     ) !== canonicalJson(value)
   )
-    throw new Error("V2 envelope re-read differs");
-  return { ...persisted, value };
-}
-
-function ensureProductIntegrity(input: {
-  readonly context: RunContext;
-  readonly store: ArtifactHostStore;
-  readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
-}): {
-  readonly artifact: ArtifactRef;
-  readonly value: SpecificationProductIntegrityV1;
-  readonly added: boolean;
-} {
-  const subject = currentReviewSubject(input.context);
-  assertEvidenceAdmissionExecutionBinding({
-    context: input.context,
-    reader: input.store,
-    checkpointer: input.checkpointer,
-    admissionRef: subject.admission_ref,
-    orientationRef: subject.analysis_ref,
-  });
-  const validity = matchingReviewReceipt({
-    context: input.context,
-    store: input.store,
-    kind: "validity",
-    subject,
-  });
-  const quality = matchingReviewReceipt({
-    context: input.context,
-    store: input.store,
-    kind: "quality",
-    subject,
-  });
-  if (validity === undefined || quality === undefined) {
-    throw new Error(
-      "specification product integrity requires current validity and quality receipts"
-    );
-  }
-  const reviewArtifacts = [validity.receipt.review_report_ref, quality.receipt.review_report_ref];
-  const executionReceiptIds = exactExecutionReceiptIds({
-    context: input.context,
-    checkpointer: input.checkpointer,
-    artifacts: [
-      subject.analysis_ref,
-      ...subject.evidence_refs,
-      subject.draft_ref,
-      ...reviewArtifacts,
-    ],
-  });
-  if (executionReceiptIds.length < 4 + subject.evidence_refs.length) {
-    throw new Error("specification product integrity lacks exact signed worker execution evidence");
-  }
-  const frameRef = latestDefinitionFrameArtifact(input.context);
-  if (frameRef === undefined)
-    throw new Error("specification product integrity requires an exact Definition frame");
-  const prior = priorSpecification(input.store, input.context);
-  validateCanonicalSpecificationBytes(
-    input.store.readById(subject.product_ref.artifact_id),
-    subject.product_ref,
-    ...(prior === undefined ? [] : [{ priorSpecification: prior.value }])
-  );
-  const body: Omit<SpecificationProductIntegrityV1, "integrity_id"> = {
-    schema_id: "penny.specification-product-integrity.v1",
-    schema_version: 1,
-    status: "PASS",
-    request_ref: subject.request_ref,
-    frame_ref: frameRef,
-    orientation_ref: subject.analysis_ref,
-    admission_ref: subject.admission_ref,
-    evidence_refs: subject.evidence_refs,
-    imported_input_refs: subject.imported_input_refs,
-    draft_ref: subject.draft_ref,
-    specification_ref: subject.product_ref,
-    vera_report_ref: validity.receipt.review_report_ref,
-    carren_report_ref: quality.receipt.review_report_ref,
-    validity_receipt_ref: validity.artifact,
-    quality_receipt_ref: quality.artifact,
-    execution_receipt_ids: executionReceiptIds,
-    checks: [
-      "canonical_specification",
-      "exact_lineage",
-      "profile_semantics",
-      "complete_source_coverage",
-      "revision_supersession",
-      "signed_worker_evidence",
-      "latest_validity_receipt",
-      "latest_quality_receipt",
-      "no_planning_taskification_or_execution",
-    ],
-    planning_started: false,
-    taskification_started: false,
-    execution_started: false,
-    execution_authorized: false,
-  };
-  const value = validateSpecificationProductIntegrity({
-    ...body,
-    integrity_id: specificationProductIntegrityId(body),
-  });
-  const persisted = persistVersionedHostArtifact({
-    context: input.context,
-    store: input.store,
-    phase: "critiquing_specification",
-    branchId: "integrity",
-    kind: "specification-product-integrity",
-    operationLabel: "product-integrity",
-    producer: "host:product-validator",
-    contentSchema: { schema_id: "penny.specification-product-integrity.v1", schema_version: 1 },
-    upstreamRefs: [
-      frameRef,
-      admittedDefinitionSourceManifestArtifact(input.context),
-      ...reviewSubjectUpstreamRefs(subject),
-      validity.receipt.review_report_ref,
-      quality.receipt.review_report_ref,
-      validity.artifact,
-      quality.artifact,
-    ],
-    content: canonicalJson(value),
-  });
-  return { ...persisted, value };
-}
-
-function ensureProductEnvelope(input: {
-  readonly context: RunContext;
-  readonly store: ArtifactHostStore;
-  readonly integrity: ArtifactRef;
-}): {
-  readonly artifact: ArtifactRef;
-  readonly value: SpecificationProductEnvelopeV1;
-  readonly added: boolean;
-} {
-  const subject = currentReviewSubject(input.context);
-  const validity = matchingReviewReceipt({
-    context: input.context,
-    store: input.store,
-    kind: "validity",
-    subject,
-  });
-  const quality = matchingReviewReceipt({
-    context: input.context,
-    store: input.store,
-    kind: "quality",
-    subject,
-  });
-  if (validity === undefined || quality === undefined) {
-    throw new Error("specification product envelope requires current review receipts");
-  }
-  const frameRef = latestDefinitionFrameArtifact(input.context);
-  if (frameRef === undefined)
-    throw new Error("specification product envelope requires an exact Definition frame");
-  const body: Omit<SpecificationProductEnvelopeV1, "envelope_id"> = {
-    schema_id: "penny.specification-product-envelope.v1",
-    schema_version: 1,
-    run_id: input.context.identity.run_id,
-    status: "complete",
-    specification_ref: subject.product_ref,
-    request_ref: subject.request_ref,
-    frame_ref: frameRef,
-    orientation_ref: subject.analysis_ref,
-    admission_ref: subject.admission_ref,
-    evidence_refs: subject.evidence_refs,
-    imported_input_refs: subject.imported_input_refs,
-    draft_ref: subject.draft_ref,
-    vera_report_ref: validity.receipt.review_report_ref,
-    carren_report_ref: quality.receipt.review_report_ref,
-    validity_receipt_ref: validity.artifact,
-    quality_receipt_ref: quality.artifact,
-    integrity_ref: input.integrity,
-  };
-  const value = validateSpecificationProductEnvelope({
-    ...body,
-    envelope_id: specificationProductEnvelopeId(body),
-  });
-  const persisted = persistVersionedHostArtifact({
-    context: input.context,
-    store: input.store,
-    phase: "critiquing_specification",
-    branchId: null,
-    kind: "specification-product-envelope",
-    operationLabel: "product-envelope",
-    producer: "host:product-validator",
-    contentSchema: { schema_id: "penny.specification-product-envelope.v1", schema_version: 1 },
-    upstreamRefs: [
-      frameRef,
-      admittedDefinitionSourceManifestArtifact(input.context),
-      ...reviewSubjectUpstreamRefs(subject),
-      validity.artifact,
-      quality.artifact,
-      input.integrity,
-    ],
-    content: canonicalJson(value),
-  });
+    throw new Error("Specification product envelope re-read differs");
   return { ...persisted, value };
 }
 
@@ -3327,12 +3038,30 @@ function gapOwner(kind: RepairGapKind): RepairOwner {
   return "rhea";
 }
 
+// The original judgment stays intact: an optional-only revision is neither approval
+// nor a repairable defect. The phase transition records a durable negative with that report.
+function nonblockingRevision(details: Record<string, JsonValue>): boolean {
+  return (
+    details.verdict === "NEEDS_REVISION" &&
+    Array.isArray(details.findings) &&
+    details.findings.length > 0 &&
+    details.findings.every(
+      (finding) =>
+        finding !== null &&
+        typeof finding === "object" &&
+        !Array.isArray(finding) &&
+        finding.severity === "minor"
+    )
+  );
+}
+
 function reviewEvaluation(
   state: ReviewState,
   details: Record<string, JsonValue>
 ): EvaluationResult | null {
   const verdict = details.verdict;
   if (state === "verifying_specification" && verdict === "UNVERIFIABLE") return null;
+  if (state === "critiquing_specification" && nonblockingRevision(details)) return null;
   const rawKind = details.gap_kind;
   const rawOwner = details.repair_owner;
   const findings =
@@ -3454,6 +3183,19 @@ export class DefinePlaybook
     if (state === "authoring_specification" && this.artifactStore !== undefined) {
       readCurrentSealDiagnostic(context, this.artifactStore);
     }
+    let acquisitionLine: string | undefined;
+    try {
+      requireTargetBoundDefineContract(context);
+      if (state === "gathering_definition_evidence") {
+        acquisitionLine = acquisitionTaskLine(
+          readCurrentDefinitionEvidence(this.evidenceHost(context), "dispatch")
+        );
+      } else if (state === "authoring_specification") {
+        readCurrentDefinitionEvidence(this.evidenceHost(context), "final");
+      }
+    } catch {
+      return this.reviewIncomplete(context, "definition_evidence_assignment_invalid");
+    }
     const refs = refsForState(context, state, this.artifactStore);
     const next = validateDirective({
       schema_version: 2,
@@ -3463,7 +3205,7 @@ export class DefinePlaybook
       agent: DEFINE_AGENT_BY_STATE[state],
       attempt: context.stepCount,
       trust_profile: context.trustProfile,
-      task: [taskForState(context, state, narrowRepair), mechanicalEvidence]
+      task: [taskForState(state, narrowRepair, acquisitionLine), mechanicalEvidence]
         .filter(Boolean)
         .join("\n\n"),
       input_artifacts: {
@@ -3523,7 +3265,7 @@ export class DefinePlaybook
     const draftRef = latestSpecificationDraftArtifact(context);
     if (draftRef?.content_schema?.schema_id !== "penny.specification-draft.v3") return null;
     replayCurrentDefinitionTrace(context, store);
-    const { draft } = parseSpecificationDraftV3Candidate(
+    const { draft } = parseSpecificationDraftCandidate(
       store.readById(draftRef.artifact_id),
       "replay"
     );
@@ -3593,14 +3335,14 @@ export class DefinePlaybook
     if (product === undefined) throw new Error("Define review product missing");
     const checks = ["exact_selected_ref_and_byte_custody", "canonical_specification"];
     validateCanonicalSpecificationBytes(store.readById(product.artifact_id), product);
-    if (traceCapable(context)) {
+    {
       replayCurrentDefinitionTrace(context, store);
       if (this.checkpointer === undefined) throw new Error("Define execution evidence unavailable");
-      assertEvidenceAdmissionV2ExecutionBinding({
+      assertDefinitionEvidenceExecutionBinding({
         context,
-        reader: store,
+        store,
         checkpointer: this.checkpointer,
-        subject: currentReviewSubjectV2(context, store),
+        subject: currentTraceBoundReviewSubject(context, store),
       });
       checks.push(
         "specification_lineage",
@@ -3661,13 +3403,9 @@ export class DefinePlaybook
       case "gathering_definition_evidence":
         if (this.artifactStore === undefined || this.checkpointer === undefined)
           throw new Error("Define evidence host unavailable");
-        persistSpecificationEvidenceAdmission({
-          context,
-          store: this.artifactStore,
-          checkpointer: this.checkpointer,
-        });
-        context.transition("authoring_specification");
-        return this.dispatch(context);
+        // The engine commits the accepted Echo receipt before the host seals the admission.
+        context.pendingDirective = null;
+        return hostContinuation();
       case "authoring_specification":
         if (details.complete !== true) throw new Error("specification draft summary is incomplete");
         context.transition("sealing_specification");
@@ -3682,6 +3420,8 @@ export class DefinePlaybook
         context.transition("critiquing_specification");
         return hostContinuation();
       case "critiquing_specification":
+        if (nonblockingRevision(details))
+          return this.reviewIncomplete(context, "quality_judgment_inconsistent");
         if (details.verdict !== "APPROVE") {
           throw new Error("Carren revision reached happy routing without engine-owned repair");
         }
@@ -3848,6 +3588,8 @@ export class DefinePlaybook
   rebindPendingDirective(context: RunContext): Directive | null {
     const pending = context.pendingDirective;
     if (pending?.action !== "invoke_agent") return pending;
+    if (!hasTargetBoundDefineContract(context))
+      return this.reviewIncomplete(context, "definition_evidence_assignment_invalid");
     if (pending.execution_purpose === "routing_repair") return pending;
     if (!isDefineWorkerState(pending.state_id)) return pending;
     const state = pending.state_id;
@@ -3877,9 +3619,43 @@ export class DefinePlaybook
       state === "authoring_specification" && this.artifactStore !== undefined
         ? narrowSpecificationRepairAvailable(context, this.artifactStore)
         : false;
+    if (state === "gathering_definition_evidence" || state === "authoring_specification") {
+      try {
+        const host = this.evidenceHost(context);
+        const echo = state === "gathering_definition_evidence";
+        const evidence = readCurrentDefinitionEvidence(host, echo ? "dispatch" : "final");
+        const { ref, admission } = evidence;
+        const expected = uniqueRefs([ref, nativeDefinitionEvidence(admission)]);
+        const actual = pending.input_artifacts.artifacts
+          .map((binding) => binding.ref)
+          .filter(
+            (item) =>
+              item.run_id === context.identity.run_id &&
+              (item.kind === "evidence-admission" || item.phase === "gathering_definition_evidence")
+          );
+        if (
+          canonicalJson(actual) !== canonicalJson(expected) ||
+          expected.some(
+            (wanted) =>
+              !pending.output_artifact.upstream_refs.some(
+                (item) => canonicalJson(item) === canonicalJson(wanted)
+              )
+          ) ||
+          (echo &&
+            canonicalJson(
+              pending.task
+                .split("\n")
+                .filter((line) => line.startsWith("HOST_DEFINITION_ACQUISITION:"))
+            ) !== canonicalJson([acquisitionTaskLine(evidence)]))
+        ) {
+          throw new Error("Define pending evidence binding changed");
+        }
+      } catch {
+        return this.reviewIncomplete(context, "definition_evidence_assignment_invalid");
+      }
+    }
     return validateDirective({
       ...pending,
-      task: taskForState(context, state, narrowRepair),
       output_artifact: outputMetadata(
         context,
         state,
@@ -3912,6 +3688,8 @@ export class DefinePlaybook
     return (
       context.terminalDirective === null &&
       (context.stateId === "definition_readiness_gate" ||
+        (context.stateId === "gathering_definition_evidence" &&
+          context.pendingDirective === null) ||
         context.stateId === "sealing_specification" ||
         context.stateId === "admitting_specification" ||
         (context.stateId === "critiquing_specification" && context.pendingDirective === null))
@@ -3922,6 +3700,12 @@ export class DefinePlaybook
     if (!this.needsHostContinuation(context)) {
       throw new Error(`define state '${context.stateId}' has no deterministic host continuation`);
     }
+    if (!hasTargetBoundDefineContract(context))
+      return {
+        event_type: "define_evidence_contract_refused",
+        payload: { run_id: context.identity.run_id },
+        directive: this.reviewIncomplete(context, "definition_evidence_assignment_invalid"),
+      };
     const store = this.artifactStore;
     const checkpointer = this.checkpointer;
     if (store === undefined || checkpointer === undefined) {
@@ -3930,8 +3714,11 @@ export class DefinePlaybook
     if (context.stateId === "definition_readiness_gate") {
       return this.continueEvidenceGate(context, store, checkpointer);
     }
+    if (context.stateId === "gathering_definition_evidence") {
+      return this.continueAcquiredEvidence({ context, store, checkpointer });
+    }
     if (context.stateId === "sealing_specification") {
-      return this.continueSealing(context, store);
+      return this.continueSealing(context, store, checkpointer);
     }
     if (context.stateId === "admitting_specification") {
       return {
@@ -3941,7 +3728,7 @@ export class DefinePlaybook
         after_checkpoint_fault: "admitting_specification:completion-admission",
       };
     }
-    const subject = currentReviewSubject(context);
+    const subject = baseReviewSubject(context, store);
     const carren = acceptedReviewEvidence({
       context,
       store,
@@ -3951,9 +3738,12 @@ export class DefinePlaybook
       product: subject.product_ref,
     });
     if (carren === undefined) {
-      const validity = traceCapable(context)
-        ? ensureReviewReceiptV2({ context, store, checkpointer, kind: "validity" })
-        : ensureReviewReceipt({ context, store, checkpointer, kind: "validity" });
+      const validity = ensureTraceBoundReviewReceipt({
+        context,
+        store,
+        checkpointer,
+        kind: "validity",
+      });
       if (validity.added) {
         this.hostFault?.("verifying_specification:receipt-persistence");
         return {
@@ -3976,9 +3766,12 @@ export class DefinePlaybook
         directive: next,
       };
     }
-    const quality = traceCapable(context)
-      ? ensureReviewReceiptV2({ context, store, checkpointer, kind: "quality" })
-      : ensureReviewReceipt({ context, store, checkpointer, kind: "quality" });
+    const quality = ensureTraceBoundReviewReceipt({
+      context,
+      store,
+      checkpointer,
+      kind: "quality",
+    });
     if (quality.added) {
       this.hostFault?.("critiquing_specification:receipt-persistence");
       return {
@@ -3990,9 +3783,7 @@ export class DefinePlaybook
         },
       };
     }
-    const integrity = traceCapable(context)
-      ? ensureProductIntegrityV2({ context, store, checkpointer })
-      : ensureProductIntegrity({ context, store, checkpointer });
+    const integrity = ensureProductIntegrity({ context, store, checkpointer });
     if (integrity.added) {
       this.hostFault?.("critiquing_specification:integrity-persistence");
       return {
@@ -4004,9 +3795,7 @@ export class DefinePlaybook
         },
       };
     }
-    const envelope = traceCapable(context)
-      ? ensureProductEnvelopeV2({ context, store, integrity: integrity.artifact })
-      : ensureProductEnvelope({ context, store, integrity: integrity.artifact });
+    const envelope = ensureProductEnvelope({ context, store, integrity: integrity.artifact });
     if (envelope.added) {
       this.hostFault?.("critiquing_specification:envelope-persistence");
       return {
@@ -4050,7 +3839,7 @@ export class DefinePlaybook
         },
       };
     }
-    if (frame.value.schema_version === 2 && frame.value.route !== "clarify") {
+    if (frame.value.route !== "clarify") {
       const statuses = priorClarificationAnswers(context, store);
       if (
         frame.value.questions.some(
@@ -4074,9 +3863,6 @@ export class DefinePlaybook
       }
     }
     if (frame.value.route === "clarify") {
-      if (frame.value.schema_version !== 2) {
-        throw new Error("historical V1 clarification has no per-question challenge binding");
-      }
       const statuses = priorClarificationAnswers(context, store);
       const pendingQuestions = frame.value.questions
         .filter(
@@ -4113,7 +3899,7 @@ export class DefinePlaybook
           gate_visit: gateVisit,
         });
         const challenge = definitionClarificationChallenge({
-          requestRef: admittedDefineRequestArtifact(context),
+          requestRef: admittedDefinitionRequestArtifact(context),
           manifestRef: admittedDefinitionSourceManifestArtifact(context),
           frameRef: frame.artifact,
           frame: frame.value,
@@ -4154,7 +3940,18 @@ export class DefinePlaybook
         };
       }
     }
-    const admission = persistSpecificationEvidenceAdmission({ context, store, checkpointer });
+    const host = { context, store, checkpointer };
+    let basis: DefinitionEvidenceBasis;
+    try {
+      basis = definitionEvidenceBasis(host);
+    } catch {
+      return {
+        event_type: "define_evidence_admission_refused",
+        payload: { run_id: context.identity.run_id },
+        directive: this.reviewIncomplete(context, "definition_evidence_assignment_invalid"),
+      };
+    }
+    const admission = persistSpecificationEvidenceAdmission(host, basis);
     if (admission.added) {
       this.hostFault?.("definition_readiness_gate:admission-persistence");
       return {
@@ -4183,11 +3980,55 @@ export class DefinePlaybook
     };
   }
 
+  private continueAcquiredEvidence(input: DefinitionEvidenceHost): HostContinuationStepV1 {
+    const { context } = input;
+    let basis: DefinitionEvidenceBasis;
+    let report: ArtifactRef;
+    try {
+      const acquisition = readCurrentDefinitionEvidence(input, "dispatch");
+      basis = acquisition.basis;
+      const index = context.selectedArtifacts.findIndex(
+        (item) => item.artifact_id === acquisition.ref.artifact_id
+      );
+      const reports = context.selectedArtifacts
+        .slice(index + 1)
+        .filter(
+          (candidate) =>
+            candidate.run_id === context.identity.run_id &&
+            candidate.phase === "gathering_definition_evidence" &&
+            candidate.kind === "agent-output"
+        );
+      const candidate = reports.length === 1 ? reports[0] : undefined;
+      if (candidate === undefined)
+        throw new Error("Define requires exactly one report for the current Echo assignment");
+      assertAcquiredDefinitionEvidence(input, candidate, acquisition.ref);
+      report = candidate;
+    } catch {
+      return {
+        event_type: "define_evidence_acquisition_refused",
+        payload: { run_id: context.identity.run_id },
+        directive: this.reviewIncomplete(context, "definition_evidence_assignment_invalid"),
+      };
+    }
+    const admission = persistSpecificationEvidenceAdmission(input, basis, report);
+    if (admission.added) this.hostFault?.("gathering_definition_evidence:admission-persistence");
+    context.transition("authoring_specification");
+    return {
+      event_type: "define_evidence_acquisition_admitted",
+      payload: {
+        run_id: context.identity.run_id,
+        admission_artifact_id: admission.artifact.artifact_id,
+        evidence_artifact_id: report.artifact_id,
+      },
+      directive: this.dispatch(context),
+    };
+  }
+
   private awaitUser(
     context: RunContext,
-    challenge: DefinitionClarificationChallengeV1,
+    challenge: DefinitionClarificationChallenge,
     challengeRef: ArtifactRef,
-    questions: readonly DefinitionFrameV2["questions"][number][]
+    questions: readonly DefinitionFrame["questions"][number][]
   ): Directive {
     context.transition("awaiting_clarification");
     context.status = "awaiting_user";
@@ -4205,8 +4046,12 @@ export class DefinePlaybook
     return next;
   }
 
-  private continueSealing(context: RunContext, store: ArtifactHostStore): HostContinuationStepV1 {
-    const requestArtifact = admittedDefineRequestArtifact(context);
+  private continueSealing(
+    context: RunContext,
+    store: ArtifactHostStore,
+    checkpointer: DefinitionEvidenceHost["checkpointer"]
+  ): HostContinuationStepV1 {
+    const requestArtifact = admittedDefinitionRequestArtifact(context);
     const orientationArtifact = latestOrientationArtifact(context);
     const frameArtifact = latestDefinitionFrameArtifact(context);
     let draftArtifact = latestSpecificationDraftArtifact(context);
@@ -4267,57 +4112,31 @@ export class DefinePlaybook
     }
     if (repairedDraft !== undefined) draftArtifact = repairedDraft;
     const inputRefs = exactDefineInputRefs(context);
-    const evidenceRefs = uniqueRefs([latestEvidenceArtifact(context)]);
-    const request = canonicalDefineRequest(store, context);
+    const evidence = readCurrentDefinitionEvidence({ context, store, checkpointer }, "final");
+    const evidenceRefs = uniqueRefs([nativeDefinitionEvidence(evidence.admission)]);
+    const request = canonicalDefinitionRequest(store, context);
     readDefinitionSourceManifest(
       store,
       admittedDefinitionSourceManifestArtifact(context),
       requestArtifact
     );
-    const frame = readDefinitionFrame(
-      store,
-      frameArtifact,
-      request,
-      requestArtifact,
-      orientationArtifact
-    );
     const prior = priorSpecification(store, context);
     const admissionArtifact = latestEvidenceAdmissionArtifact(context);
     if (admissionArtifact === undefined) {
-      throw new Error("sealed SpecificationV1 requires exact evidence admission");
+      throw new Error("sealed Specification requires exact evidence admission");
     }
     // The checkpoint order, not a version counter or an imported prior, defines
     // the current epoch. Validate the previous rejection before attempting a correction.
     const previous = readCurrentSealDiagnostic(context, store);
     const policy = defineSealPolicy(context);
-    const frameV2 =
-      frameArtifact.content_schema?.schema_id === "penny.definition-frame.v2"
-        ? readDefinitionFrameV2(store, context, frameArtifact)
-        : undefined;
-    const admissionV2 =
-      frameV2 === undefined
-        ? undefined
-        : (() => {
-            const bytes = store.readById(admissionArtifact.artifact_id).toString("utf8");
-            const value: unknown = JSON.parse(bytes);
-            const admitted = validateEvidenceAdmissionV2(value);
-            if (
-              canonicalJson(admitted) !== bytes ||
-              canonicalJson(store.refById(admissionArtifact.artifact_id)) !==
-                canonicalJson(admissionArtifact)
-            ) {
-              throw new Error("Define evidence admission lacks exact V2 custody");
-            }
-            return admitted;
-          })();
+    const frame = readDefinitionFrame(store, context, frameArtifact);
+    const admission = evidence.admission;
     const manifestRef = admittedDefinitionSourceManifestArtifact(context);
     const traceInput = (
       product: ReturnType<typeof validateCanonicalSpecificationBytes>,
       productRef: ArtifactRef,
       draftBytes: Uint8Array
     ) => {
-      if (frameV2 === undefined || admissionV2 === undefined)
-        throw new Error("Definition trace requires V2 inputs");
       const binding = context.registrationContractBinding;
       if (binding?.registration_name !== "define" || binding.registration_sha256 === undefined) {
         throw new Error("Definition trace requires current registration binding");
@@ -4355,42 +4174,14 @@ export class DefinePlaybook
       rejection_ordinal: previous?.value.rejection_ordinal ?? 0,
       project: (draftBytes) => {
         try {
-          const keyedDraft =
-            frameV2 !== undefined &&
-            draftArtifact.content_schema?.schema_id === "penny.specification-draft.v3";
-          const draft =
-            frameV2 === undefined
-              ? parseSpecificationDraft(draftBytes, {
-                  request,
-                  frame,
-                  ...(prior === undefined ? {} : { priorSpecification: prior.value }),
-                }).draft
-              : keyedDraft
-                ? parseSpecificationDraftV3(draftBytes, {
-                    request,
-                    frame: frameV2,
-                    ...(admissionV2 === undefined ? {} : { admission: admissionV2 }),
-                    ...(prior === undefined ? {} : { priorSpecification: prior.value }),
-                  }).legacyCore
-                : parseSpecificationDraftV2(draftBytes, {
-                    request,
-                    frame: frameV2,
-                    ...(admissionV2 === undefined ? {} : { admission: admissionV2 }),
-                    ...(prior === undefined ? {} : { priorSpecification: prior.value }),
-                  }).legacyCore;
+          const { draft } = parseSpecificationDraftCandidate(draftBytes);
           const specification = sealSpecification({
             request,
             frame,
+            admission,
             draft,
             draftBytes,
-            ...(frameV2 === undefined || admissionV2 === undefined
-              ? {}
-              : {
-                  v2Frame: frameV2,
-                  v2Admission: admissionV2,
-                  draftTransportVersion: keyedDraft ? (3 as const) : (2 as const),
-                }),
-            requestSha256: defineRequestSha256(request),
+            requestSha256: definitionRequestSha256(request),
             sourceRequestArtifactId: requestArtifact.artifact_id,
             sourceDraftArtifactId: draftArtifact.artifact_id,
             exactInputArtifactIds: inputRefs.map((ref) => ref.artifact_id),
@@ -4401,27 +4192,14 @@ export class DefinePlaybook
                   priorSpecificationArtifactId: prior.ref.artifact_id,
                 }),
           });
-          if (frameV2 !== undefined && admissionV2 !== undefined) {
-            const supportDraft = keyedDraft
-              ? parseSpecificationDraftV3(draftBytes, {
-                  request,
-                  frame: frameV2,
-                  admission: admissionV2,
-                  ...(prior === undefined ? {} : { priorSpecification: prior.value }),
-                }).compatibilityDraft
-              : parseSpecificationDraftV2(draftBytes, {
-                  request,
-                  frame: frameV2,
-                  admission: admissionV2,
-                  ...(prior === undefined ? {} : { priorSpecification: prior.value }),
-                }).draft;
+          {
             try {
               validateDefinitionSupport({
                 reader: store,
                 request,
-                frame: frameV2,
-                admission: admissionV2,
-                draft: supportDraft,
+                frame,
+                admission,
+                draft,
                 product: specification,
               });
             } catch (error) {
@@ -4433,7 +4211,7 @@ export class DefinePlaybook
           return {
             status: "sealed",
             content: canonicalJson(specification),
-            content_schema: { schema_id: "penny.specification.v1", schema_version: 1 },
+            content_schema: PRODUCT_IDENTITY.specification,
             upstream_refs: [
               requestArtifact,
               admittedDefinitionSourceManifestArtifact(context),
@@ -4460,8 +4238,7 @@ export class DefinePlaybook
           ref,
           ...(prior === undefined ? [] : [{ priorSpecification: prior.value }])
         );
-        if (frameV2 !== undefined)
-          traceInput(product, ref, store.readById(draftArtifact.artifact_id));
+        traceInput(product, ref, store.readById(draftArtifact.artifact_id));
       },
     });
     if (attempt.status === "fault") throw new Error(`define seal host fault: ${attempt.code}`);
@@ -4514,7 +4291,7 @@ export class DefinePlaybook
     }
     const added = addSelectedArtifact(context, attempt.product_ref);
     if (added) this.hostFault?.("sealing_specification:artifact-persistence");
-    if (frameV2 !== undefined) {
+    {
       const product = validateCanonicalSpecificationBytes(
         store.readById(attempt.product_ref.artifact_id),
         attempt.product_ref,
@@ -4528,10 +4305,11 @@ export class DefinePlaybook
         orientationArtifact,
         frameArtifact,
         admissionArtifact,
+        evidence.assignment,
         draftArtifact,
         attempt.product_ref,
         prior?.ref,
-        ...(admissionV2?.support_slots ?? []).flatMap((slot) => [
+        ...admission.support_slots.flatMap((slot) => [
           slot.ref,
           ...(slot.challenge_ref === null ? [] : [slot.challenge_ref]),
         ]),
@@ -4621,13 +4399,18 @@ export class DefinePlaybook
     return next;
   }
 
+  private evidenceHost(context: RunContext): DefinitionEvidenceHost {
+    if (this.checkpointer === undefined) throw new Error("Define execution evidence unavailable");
+    return { context, store: this.requireArtifactStore(), checkpointer: this.checkpointer };
+  }
+
   private requireArtifactStore(): ArtifactHostStore {
     if (this.artifactStore === undefined) throw new Error("Define trace custody owner unavailable");
     return this.artifactStore;
   }
 
   private positiveTerminalArtifacts(context: RunContext): ArtifactRef[] {
-    const subject = currentReviewSubject(context);
+    const subject = baseReviewSubject(context, this.requireArtifactStore());
     const validity = latestReviewReceiptArtifact(context, "validity");
     const quality = latestReviewReceiptArtifact(context, "quality");
     const integrity = latestIntegrityArtifact(context);
@@ -4658,12 +4441,8 @@ export class DefinePlaybook
       ...subject.imported_input_refs,
       ...specificationDraftAuthoringRefs(this.requireArtifactStore(), subject.draft_ref),
       subject.product_ref,
-      ...(traceCapable(context)
-        ? [
-            currentReviewSubjectV2(context, this.requireArtifactStore()).trace_ref,
-            ...currentReviewSubjectV2(context, this.requireArtifactStore()).support_refs,
-          ]
-        : []),
+      currentTraceBoundReviewSubject(context, this.requireArtifactStore()).trace_ref,
+      ...currentTraceBoundReviewSubject(context, this.requireArtifactStore()).support_refs,
       vera,
       carren,
       validity,
@@ -4676,7 +4455,7 @@ export class DefinePlaybook
 
 function expectedReceiptResult(
   input: Parameters<CompletionReceiptPredicateV1>[0],
-  receipt: ReviewReceiptV1 | ReviewReceiptV2
+  receipt: ReviewReceiptV2
 ): PhaseResult | undefined {
   const result = input.checkpointer.receiptResultById(receipt.execution_receipt_id);
   return result !== undefined && sha256(canonicalJson(result)) === receipt.execution_result_sha256
@@ -4711,7 +4490,7 @@ function evaluateTraceBoundDefineCompletion(
     )
       return { passed: false, evidence_refs: [] };
     const context = input.context;
-    const subject = currentReviewSubjectV2(context, reader);
+    const subject = currentTraceBoundReviewSubject(context, reader);
     const assuranceRef = assertSelectedSpecificationAssurance({
       context,
       reader,
@@ -4742,9 +4521,9 @@ function evaluateTraceBoundDefineCompletion(
     )
       return { passed: false, evidence_refs: [] };
     replayCurrentDefinitionTrace(context, reader);
-    const admission = assertEvidenceAdmissionV2ExecutionBinding({
+    const admission = assertDefinitionEvidenceExecutionBinding({
       context,
-      reader,
+      store: reader,
       checkpointer: input.checkpointer,
       subject,
     });
@@ -4754,8 +4533,8 @@ function evaluateTraceBoundDefineCompletion(
       admission.evidence_required !== (subject.evidence_refs.length === 1)
     )
       return { passed: false, evidence_refs: [] };
-    const validity = readReviewReceiptV2(reader, validityRef);
-    const quality = readReviewReceiptV2(reader, qualityRef);
+    const validity = readTraceBoundReviewReceipt(reader, validityRef);
+    const quality = readTraceBoundReviewReceipt(reader, qualityRef);
     for (const [ref, receipt] of [
       [validityRef, validity],
       [qualityRef, quality],
@@ -4794,9 +4573,9 @@ function evaluateTraceBoundDefineCompletion(
     const integrity = readCanonicalJson(
       reader,
       integrityRef,
-      validateSpecificationProductIntegrityV2
+      validateSpecificationProductIntegrity
     );
-    const envelope = readCanonicalJson(reader, envelopeRef, validateSpecificationProductEnvelopeV2);
+    const envelope = readCanonicalJson(reader, envelopeRef, validateSpecificationProductEnvelope);
     const executionReceiptIds = exactExecutionReceiptIds({
       context,
       checkpointer: input.checkpointer,
@@ -4808,7 +4587,7 @@ function evaluateTraceBoundDefineCompletion(
         quality.review_report_ref,
       ],
     });
-    const expectedIntegrity: Omit<SpecificationProductIntegrityV2, "integrity_id"> = {
+    const expectedIntegrity: Omit<SpecificationProductIntegrity, "integrity_id"> = {
       schema_id: "penny.specification-product-integrity.v2",
       schema_version: 2,
       status: "PASS",
@@ -4846,7 +4625,7 @@ function evaluateTraceBoundDefineCompletion(
       execution_started: false,
       execution_authorized: false,
     };
-    const expectedEnvelope: Omit<SpecificationProductEnvelopeV2, "envelope_id"> = {
+    const expectedEnvelope: Omit<SpecificationProductEnvelope, "envelope_id"> = {
       schema_id: "penny.specification-product-envelope.v2",
       schema_version: 2,
       run_id: context.identity.run_id,
@@ -4873,12 +4652,12 @@ function evaluateTraceBoundDefineCompletion(
       canonicalJson(integrity) !==
         canonicalJson({
           ...expectedIntegrity,
-          integrity_id: specificationProductIntegrityV2Id(expectedIntegrity),
+          integrity_id: specificationProductIntegrityId(expectedIntegrity),
         }) ||
       canonicalJson(envelope) !==
         canonicalJson({
           ...expectedEnvelope,
-          envelope_id: specificationProductEnvelopeV2Id(expectedEnvelope),
+          envelope_id: specificationProductEnvelopeId(expectedEnvelope),
         })
     )
       return { passed: false, evidence_refs: [] };
@@ -4936,215 +4715,10 @@ function evaluateTraceBoundDefineCompletion(
 export function evaluateDefineLatestReviewedSpecificationDod(
   input: Parameters<CompletionReceiptPredicateV1>[0]
 ): ReturnType<CompletionReceiptPredicateV1> {
-  try {
-    if (traceCapable(input.context)) return evaluateTraceBoundDefineCompletion(input);
-    const reader = input.artifactReader;
-    if (reader === undefined || input.originState !== "admitting_specification") {
-      return { passed: false, evidence_refs: [] };
-    }
-    const product = input.context.selectedArtifacts.find(
-      (artifact) => artifact.artifact_id === input.latestProduct.product_id
-    );
-    const orientation = latestOrientationArtifact(input.context);
-    const frameRef = latestDefinitionFrameArtifact(input.context);
-    const admission = latestEvidenceAdmissionArtifact(input.context);
-    const draft = latestSpecificationDraftArtifact(input.context);
-    const requestRef = admittedDefineRequestArtifact(input.context);
-    const manifestRef = admittedDefinitionSourceManifestArtifact(input.context);
-    if (
-      product === undefined ||
-      orientation === undefined ||
-      frameRef === undefined ||
-      admission === undefined ||
-      draft === undefined ||
-      product.kind !== "specification" ||
-      product.content_digest !== input.latestProduct.sha256
-    ) {
-      return { passed: false, evidence_refs: [] };
-    }
-    const storedRefs = [
-      requestRef,
-      manifestRef,
-      orientation,
-      frameRef,
-      admission,
-      ...uniqueRefs([latestEvidenceArtifact(input.context)]),
-      ...exactDefineInputRefs(input.context),
-      draft,
-      product,
-    ];
-    if (
-      storedRefs.some((ref) => {
-        const stored = reader.refById(ref.artifact_id);
-        return stored === undefined || canonicalJson(stored) !== canonicalJson(ref);
-      })
-    ) {
-      return { passed: false, evidence_refs: [] };
-    }
-    const requestBytes = reader.readById(requestRef.artifact_id).toString("utf8");
-    const request = validateDefineRequest(JSON.parse(requestBytes));
-    if (canonicalJson(request) !== requestBytes) return { passed: false, evidence_refs: [] };
-    readDefinitionSourceManifest(reader, manifestRef, requestRef);
-    const imported = exactDefineInputRefs(input.context);
-    const frame = readDefinitionFrame(reader, frameRef, request, requestRef, orientation);
-    const prior = priorSpecification(reader, input.context);
-    const draftBytes = reader.readById(draft.artifact_id);
-    const parsedDraft = parseSpecificationDraft(draftBytes, {
-      request,
-      frame,
-      ...(prior === undefined ? {} : { priorSpecification: prior.value }),
-    });
-    const specification = validateCanonicalSpecificationBytes(
-      reader.readById(product.artifact_id),
-      product,
-      ...(prior === undefined ? [] : [{ priorSpecification: prior.value }])
-    );
-    assertSpecificationLineage({
-      specification,
-      request,
-      frame,
-      requestArtifactId: requestRef.artifact_id,
-      draftArtifactId: draft.artifact_id,
-      draft: parsedDraft.draft,
-      draftBytes,
-      exactInputArtifactIds: imported.map((ref) => ref.artifact_id),
-      ...(prior === undefined
-        ? {}
-        : {
-            priorSpecification: prior.value,
-            priorSpecificationArtifactId: prior.ref.artifact_id,
-          }),
-    });
-    const validityRef = latestReviewReceiptArtifact(input.context, "validity");
-    const qualityRef = latestReviewReceiptArtifact(input.context, "quality");
-    const integrityRef = latestIntegrityArtifact(input.context);
-    const envelopeRef = latestEnvelopeArtifact(input.context);
-    if (
-      validityRef === undefined ||
-      qualityRef === undefined ||
-      integrityRef === undefined ||
-      envelopeRef === undefined
-    ) {
-      return { passed: false, evidence_refs: [] };
-    }
-    const validity = readCanonicalJson(reader, validityRef, validateReviewReceipt);
-    const quality = readCanonicalJson(reader, qualityRef, validateReviewReceipt);
-    const integrity = readCanonicalJson(
-      reader,
-      integrityRef,
-      validateSpecificationProductIntegrity
-    );
-    const envelope = readCanonicalJson(reader, envelopeRef, validateSpecificationProductEnvelope);
-    const subject = currentReviewSubject(input.context);
-    const admissionValue = assertEvidenceAdmissionExecutionBinding({
-      context: input.context,
-      reader,
-      checkpointer: input.checkpointer,
-      admissionRef: subject.admission_ref,
-      orientationRef: subject.analysis_ref,
-    });
-    if (admissionValue.evidence_required && subject.evidence_refs.length !== 1) {
-      return { passed: false, evidence_refs: [] };
-    }
-    const expectedExecutionReceiptIds = exactExecutionReceiptIds({
-      context: input.context,
-      checkpointer: input.checkpointer,
-      artifacts: [
-        subject.analysis_ref,
-        ...subject.evidence_refs,
-        subject.draft_ref,
-        validity.review_report_ref,
-        quality.review_report_ref,
-      ],
-    });
-    if (
-      canonicalJson(validity.subject) !== canonicalJson(subject) ||
-      canonicalJson(quality.subject) !== canonicalJson(subject) ||
-      canonicalJson(quality.prior_review_receipt_ref) !== canonicalJson(validityRef) ||
-      canonicalJson(integrity.request_ref) !== canonicalJson(subject.request_ref) ||
-      canonicalJson(integrity.frame_ref) !== canonicalJson(frameRef) ||
-      canonicalJson(integrity.orientation_ref) !== canonicalJson(subject.analysis_ref) ||
-      canonicalJson(integrity.admission_ref) !== canonicalJson(subject.admission_ref) ||
-      canonicalJson(integrity.evidence_refs) !== canonicalJson(subject.evidence_refs) ||
-      canonicalJson(integrity.imported_input_refs) !== canonicalJson(subject.imported_input_refs) ||
-      canonicalJson(integrity.draft_ref) !== canonicalJson(subject.draft_ref) ||
-      canonicalJson(integrity.specification_ref) !== canonicalJson(subject.product_ref) ||
-      canonicalJson(integrity.vera_report_ref) !== canonicalJson(validity.review_report_ref) ||
-      canonicalJson(integrity.carren_report_ref) !== canonicalJson(quality.review_report_ref) ||
-      canonicalJson(integrity.validity_receipt_ref) !== canonicalJson(validityRef) ||
-      canonicalJson(integrity.quality_receipt_ref) !== canonicalJson(qualityRef) ||
-      canonicalJson(integrity.execution_receipt_ids) !==
-        canonicalJson(expectedExecutionReceiptIds) ||
-      envelope.run_id !== input.context.identity.run_id ||
-      canonicalJson(envelope.request_ref) !== canonicalJson(subject.request_ref) ||
-      canonicalJson(envelope.frame_ref) !== canonicalJson(frameRef) ||
-      canonicalJson(envelope.orientation_ref) !== canonicalJson(subject.analysis_ref) ||
-      canonicalJson(envelope.admission_ref) !== canonicalJson(subject.admission_ref) ||
-      canonicalJson(envelope.evidence_refs) !== canonicalJson(subject.evidence_refs) ||
-      canonicalJson(envelope.imported_input_refs) !== canonicalJson(subject.imported_input_refs) ||
-      canonicalJson(envelope.draft_ref) !== canonicalJson(subject.draft_ref) ||
-      canonicalJson(envelope.specification_ref) !== canonicalJson(subject.product_ref) ||
-      canonicalJson(envelope.vera_report_ref) !== canonicalJson(validity.review_report_ref) ||
-      canonicalJson(envelope.carren_report_ref) !== canonicalJson(quality.review_report_ref) ||
-      canonicalJson(envelope.validity_receipt_ref) !== canonicalJson(validityRef) ||
-      canonicalJson(envelope.quality_receipt_ref) !== canonicalJson(qualityRef) ||
-      canonicalJson(envelope.integrity_ref) !== canonicalJson(integrityRef) ||
-      expectedReceiptResult(input, validity) === undefined ||
-      expectedReceiptResult(input, quality) === undefined ||
-      specification.planning_started !== false ||
-      specification.taskification_started !== false ||
-      specification.execution_started !== false ||
-      integrity.planning_started !== false ||
-      integrity.taskification_started !== false ||
-      input.terminal.result.execution_started !== false ||
-      input.terminal.result.execution_authorized !== false ||
-      canonicalJson(input.terminal.result.output_artifact_ref) !== canonicalJson(product) ||
-      input.terminal.unresolved.length !== 0
-    ) {
-      return { passed: false, evidence_refs: [] };
-    }
-    const expectedRefs = [
-      requestRef,
-      manifestRef,
-      orientation,
-      frameRef,
-      admission,
-      ...subject.evidence_refs,
-      ...subject.imported_input_refs,
-      draft,
-      product,
-      validity.review_report_ref,
-      quality.review_report_ref,
-      validityRef,
-      qualityRef,
-      integrityRef,
-      envelopeRef,
-    ];
-    const byArtifactId = (left: ArtifactRef, right: ArtifactRef): number =>
-      left.artifact_id.localeCompare(right.artifact_id);
-    if (
-      expectedRefs.some((ref) => {
-        const stored = reader.refById(ref.artifact_id);
-        return stored === undefined || canonicalJson(stored) !== canonicalJson(ref);
-      }) ||
-      canonicalJson([...input.terminal.artifacts].sort(byArtifactId)) !==
-        canonicalJson([...expectedRefs].sort(byArtifactId))
-    ) {
-      return { passed: false, evidence_refs: [] };
-    }
-    const evidence_refs = integrity.execution_receipt_ids.map((receiptId) => {
-      const result = input.checkpointer.receiptResultById(receiptId);
-      if (result === undefined) throw new Error(`execution receipt '${receiptId}' is absent`);
-      return {
-        kind: "execution_receipt",
-        reference_id: receiptId,
-        sha256: sha256(canonicalJson(result)),
-      };
-    });
-    return { passed: true, evidence_refs };
-  } catch {
-    return { passed: false, evidence_refs: [] };
-  }
+  // Stored terminal replay is separate from certifying a product for a new consumer.
+  return hasTargetBoundDefineContract(input.context)
+    ? evaluateTraceBoundDefineCompletion(input)
+    : { passed: false, evidence_refs: [] };
 }
 
 export const DEFINE_COMPLETION_RECEIPT_PREDICATES: ReadonlyMap<
@@ -5216,7 +4790,7 @@ function defineRegistration(input: {
     ingress: "skill",
     start_admission: DEFINE_START_ADMISSION,
     caller_documentation: {
-      constraints_schema: DefineInvocationV2Schema,
+      constraints_schema: DefineInvocationSchema,
       example: {
         goal: "Define an expiring document-share-link capability.",
         constraints: {

@@ -1,6 +1,6 @@
 # Mission
 
-Produce a causal decomposition, not a diagnosis. Map every supplied symptom, observation, environment fact, hard constraint, non-goal, and known uncertainty in the exact `DiagnosisRequestV1` into causal factors, links, assumptions, evidence gaps, and applicability boundaries.
+Produce a causal decomposition, not a diagnosis. Map every supplied symptom, observation, environment fact, hard constraint, non-goal, and known uncertainty in the exact `DiagnosisRequest` into causal factors, links, assumptions, evidence gaps, and applicability boundaries.
 
 # Exact Artifact Handoff
 

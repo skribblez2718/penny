@@ -11,16 +11,16 @@ import {
 } from "./common.js";
 import {
   definitionRequestSourceItems,
+  definitionStandardEvidenceIds,
   validateDefinitionRequest,
   validateDefinitionSourceManifest,
-  validateDefinitionFrameV2,
+  validateDefinitionFrame,
   validateCanonicalSpecificationBytes,
   validateSpecification,
-  parseSpecificationDraftV2,
-  parseSpecificationDraftV3,
+  parseSpecificationDraft,
   stableDefinitionId,
-  type SpecificationDraftV2,
-  type SpecificationV1,
+  type SpecificationDraft,
+  type Specification,
 } from "./define.js";
 import { validateEvidenceAdmissionV2 } from "./evidence-admission.js";
 import { validateDefinitionSupport } from "./define-support.js";
@@ -63,7 +63,7 @@ const SupportSchema = Type.Array(
   ),
   { maxItems: 16 }
 );
-export const DefinitionTraceV1Schema = Type.Object(
+export const DefinitionTraceSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.definition-trace.v1"),
     schema_version: Type.Literal(1),
@@ -164,31 +164,31 @@ export const DefinitionTraceV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type DefinitionTraceV1 = Readonly<Static<typeof DefinitionTraceV1Schema>>;
+export type DefinitionTrace = Readonly<Static<typeof DefinitionTraceSchema>>;
 export const MAX_DEFINITION_TRACE_BYTES = 4 * 1024 * 1024;
 
-export function validateDefinitionTraceV1(value: unknown): DefinitionTraceV1 {
-  const trace = validateSkillSchema(DefinitionTraceV1Schema, value, "DefinitionTraceV1");
+export function validateDefinitionTrace(value: unknown): DefinitionTrace {
+  const trace = validateSkillSchema(DefinitionTraceSchema, value, "DefinitionTrace");
   const { projection_sha256: ignored, ...body } = trace;
   void ignored;
   if (
     trace.projection_sha256 !== sha256(canonicalJson(body)) ||
     Buffer.byteLength(canonicalJson(trace)) > MAX_DEFINITION_TRACE_BYTES ||
     trace.product_ref.kind !== "specification" ||
-    (trace.draft_ref.content_schema?.schema_id !== "penny.specification-draft.v2" &&
-      trace.draft_ref.content_schema?.schema_id !== "penny.specification-draft.v3") ||
+    trace.draft_ref.content_schema?.schema_id !== "penny.specification-draft.v3" ||
+    trace.draft_ref.content_schema.schema_version !== 3 ||
     trace.frame_ref.content_schema?.schema_id !== "penny.definition-frame.v2" ||
     trace.admission_ref.content_schema?.schema_id !== "penny.evidence-admission.v2"
   ) {
-    throw new Error("DefinitionTraceV1 identity, roles, or 4 MiB size bound invalid");
+    throw new Error("DefinitionTrace identity, roles, or 4 MiB size bound invalid");
   }
   assertUnique(
     trace.support_refs.map((ref) => ref.artifact_id),
-    "DefinitionTraceV1 support refs"
+    "DefinitionTrace support refs"
   );
   assertUnique(
     trace.coverage.map((row) => String(row.ordinal)),
-    "DefinitionTraceV1 coverage ordinals"
+    "DefinitionTrace coverage ordinals"
   );
   return trace;
 }
@@ -196,10 +196,10 @@ export function validateDefinitionTraceV1(value: unknown): DefinitionTraceV1 {
 function exact<T>(reader: ArtifactHostStore, ref: ArtifactRef, validate: (value: unknown) => T): T {
   const stored = reader.refById(ref.artifact_id);
   if (stored === undefined || canonicalJson(stored) !== canonicalJson(ref))
-    throw new Error("DefinitionTraceV1 ref drifted");
+    throw new Error("DefinitionTrace ref drifted");
   const bytes = reader.readById(ref.artifact_id).toString("utf8");
   const value = validate(JSON.parse(bytes));
-  if (canonicalJson(value) !== bytes) throw new Error("DefinitionTraceV1 operand is noncanonical");
+  if (canonicalJson(value) !== bytes) throw new Error("DefinitionTrace operand is noncanonical");
   return value;
 }
 
@@ -207,7 +207,7 @@ function exact<T>(reader: ArtifactHostStore, ref: ArtifactRef, validate: (value:
 export function projectDefinitionTrace(
   input: {
     readonly reader: ArtifactHostStore;
-    readonly registration_binding: DefinitionTraceV1["registration_binding"];
+    readonly registration_binding: DefinitionTrace["registration_binding"];
     readonly request_ref: ArtifactRef;
     readonly manifest_ref: ArtifactRef;
     readonly frame_ref: ArtifactRef;
@@ -216,11 +216,11 @@ export function projectDefinitionTrace(
     readonly draft_ref: ArtifactRef;
     readonly draft_bytes: Uint8Array;
     readonly product_ref: ArtifactRef;
-    readonly product: SpecificationV1;
+    readonly product: Specification;
     readonly prior_product_ref: ArtifactRef | null;
   },
-  mode: Parameters<typeof parseSpecificationDraftV3>[2] = "authoring"
-): DefinitionTraceV1 {
+  mode: Parameters<typeof parseSpecificationDraft>[2] = "authoring"
+): DefinitionTrace {
   const { reader, product } = input;
   const prior =
     input.prior_product_ref === null
@@ -236,7 +236,7 @@ export function projectDefinitionTrace(
     input.prior_product_ref?.artifact_id !==
       (product.source_lineage.prior_specification_artifact_id ?? undefined)
   ) {
-    throw new Error("DefinitionTraceV1 prospective product ref or revision parent differs");
+    throw new Error("DefinitionTrace prospective product ref or revision parent differs");
   }
   const request = exact(reader, input.request_ref, validateDefinitionRequest);
   const manifest = exact(reader, input.manifest_ref, (value) =>
@@ -246,53 +246,51 @@ export function projectDefinitionTrace(
     manifest.request_sha256 !== sha256(canonicalJson(request)) ||
     canonicalJson(manifest.request_ref) !== canonicalJson(input.request_ref)
   )
-    throw new Error("DefinitionTraceV1 manifest differs from request");
+    throw new Error("DefinitionTrace manifest differs from request");
   const frame = exact(reader, input.frame_ref, (value) =>
-    validateDefinitionFrameV2(value, request, input.request_ref, input.orientation_ref)
+    validateDefinitionFrame(value, request, input.request_ref, input.orientation_ref)
   );
   const admission = exact(reader, input.admission_ref, validateEvidenceAdmissionV2);
   if (
     canonicalJson(admission.frame_ref) !== canonicalJson(input.frame_ref) ||
     canonicalJson(admission.source_artifact_ref) !== canonicalJson(input.orientation_ref)
   )
-    throw new Error("DefinitionTraceV1 admission differs from frame");
+    throw new Error("DefinitionTrace admission differs from frame");
   const selectedDraft = reader.refById(input.draft_ref.artifact_id);
   if (
     selectedDraft === undefined ||
     canonicalJson(selectedDraft) !== canonicalJson(input.draft_ref) ||
     !reader.readById(input.draft_ref.artifact_id).equals(Buffer.from(input.draft_bytes))
   ) {
-    throw new Error("DefinitionTraceV1 draft bytes differ from exact artifact");
+    throw new Error("DefinitionTrace draft bytes differ from exact artifact");
   }
-  const draft =
-    input.draft_ref.content_schema?.schema_id === "penny.specification-draft.v3"
-      ? parseSpecificationDraftV3(
-          input.draft_bytes,
-          {
-            request,
-            frame,
-            admission,
-            ...(prior === undefined ? {} : { priorSpecification: prior }),
-          },
-          mode
-        ).compatibilityDraft
-      : parseSpecificationDraftV2(input.draft_bytes, {
-          request,
-          frame,
-          admission,
-          ...(prior === undefined ? {} : { priorSpecification: prior }),
-        }).draft;
+  if (
+    input.draft_ref.content_schema?.schema_id !== "penny.specification-draft.v3" ||
+    input.draft_ref.content_schema.schema_version !== 3
+  ) {
+    throw new Error("Definition trace requires a current keyed specification draft");
+  }
+  const draft = parseSpecificationDraft(
+    input.draft_bytes,
+    {
+      request,
+      frame,
+      admission,
+      ...(prior === undefined ? {} : { priorSpecification: prior }),
+    },
+    mode
+  ).draft;
   validateDefinitionSupport({ reader, request, frame, admission, draft, product });
   const sources = definitionRequestSourceItems(request);
   if (
     canonicalJson(sources) !== canonicalJson(manifest.sources) ||
     canonicalJson(product.source_items) !== canonicalJson(sources)
   )
-    throw new Error("DefinitionTraceV1 source inventory drifted");
-  const support = (selectors: SpecificationDraftV2["support_claims"][number]["support"]) =>
+    throw new Error("DefinitionTrace source inventory drifted");
+  const support = (selectors: SpecificationDraft["support_claims"][number]["support"]) =>
     selectors.map((selector) => {
       const slot = admission.support_slots[selector.support_slot];
-      if (slot === undefined) throw new Error("DefinitionTraceV1 support slot is absent");
+      if (slot === undefined) throw new Error("DefinitionTrace support slot is absent");
       return { ...selector, ref: slot.ref };
     });
   const question_resolutions = frame.questions.flatMap((question) => {
@@ -304,7 +302,7 @@ export function projectDefinitionTrace(
       (c) => canonicalJson(c.target) === canonicalJson(target)
     );
     if (claim === undefined || !("status" in claim))
-      throw new Error("DefinitionTraceV1 question claim is missing");
+      throw new Error("DefinitionTrace question claim is missing");
     return [
       {
         question_id: question.question_id,
@@ -316,55 +314,41 @@ export function projectDefinitionTrace(
       },
     ];
   });
-  const standardDraftIndexByItemId = new Map(
-    draft.specification.standards_status.map((item, index) => {
-      const claim = draft.support_claims.find(
-        (candidate) =>
-          candidate.target.kind === "standard" && candidate.target.standard_index === index
-      );
-      const evidenceArtifactIds = [
-        ...new Set(
-          (claim?.support ?? []).map((selector) => {
-            const slot = admission.support_slots[selector.support_slot];
-            if (slot === undefined) {
-              throw new Error("DefinitionTraceV1 standard support slot is absent");
-            }
-            return slot.ref.artifact_id;
-          })
-        ),
-      ]
-        .slice(0, 4)
-        .sort((left, right) => left.localeCompare(right));
-      return [
-        stableDefinitionId("spec-standard", {
-          category: item.category,
-          standard: item.standard,
-          status: item.status,
-          rationale: item.rationale,
-          evidence_artifact_ids: evidenceArtifactIds,
-        }),
-        index,
-      ] as const;
-    })
+  const claimsByStandardKey = new Map(
+    draft.support_claims.flatMap((claim) =>
+      claim.target.kind === "standard" ? [[claim.target.standard_key, claim] as const] : []
+    )
+  );
+  const standardDraftByItemId = new Map(
+    draft.specification.standards_status.map(
+      (item) =>
+        [
+          stableDefinitionId("spec-standard", {
+            category: item.category,
+            standard: item.standard,
+            status: item.status,
+            rationale: item.rationale,
+            evidence_artifact_ids: definitionStandardEvidenceIds(
+              claimsByStandardKey.get(item.draft_key)?.support ?? [],
+              admission
+            ),
+          }),
+          item,
+        ] as const
+    )
   );
   const standard_support = product.standards_status.map((standard) => {
-    const index = standardDraftIndexByItemId.get(standard.item_id);
-    if (index === undefined)
-      throw new Error("DefinitionTraceV1 sealed standard differs from draft");
-    const item = draft.specification.standards_status[index];
+    const item = standardDraftByItemId.get(standard.item_id);
+    if (item === undefined) throw new Error("DefinitionTrace sealed standard differs from draft");
     if (
-      item === undefined ||
       item.category !== standard.category ||
       item.standard !== standard.standard ||
       item.status !== standard.status ||
       item.rationale !== standard.rationale
     ) {
-      throw new Error("DefinitionTraceV1 sealed standard semantics differ from draft");
+      throw new Error("DefinitionTrace sealed standard semantics differ from draft");
     }
-    const claim = draft.support_claims.find(
-      (candidate) =>
-        candidate.target.kind === "standard" && candidate.target.standard_index === index
-    );
+    const claim = claimsByStandardKey.get(item.draft_key);
     return {
       standard_item_id: standard.item_id,
       standard: standard.standard,
@@ -408,7 +392,7 @@ export function projectDefinitionTrace(
       matching === undefined ||
       (source.kind === "out_of_scope" && !product.scope.excluded.includes(value))
     ) {
-      throw new Error("DefinitionTraceV1 protected caller text is missing or reworded");
+      throw new Error("DefinitionTrace protected caller text is missing or reworded");
     }
     protected_mappings.push({
       source_item_id: source.source_item_id,
@@ -433,7 +417,7 @@ export function projectDefinitionTrace(
       const row = product.source_coverage.find(
         (entry) => entry.source_item_id === source.source_item_id
       );
-      if (row === undefined) throw new Error("DefinitionTraceV1 coverage source differs");
+      if (row === undefined) throw new Error("DefinitionTrace coverage source differs");
       return {
         source_item_id: source.source_item_id,
         ordinal,
@@ -459,7 +443,7 @@ export function projectDefinitionTrace(
         .map((row) => row.source_item_id),
     },
   };
-  return validateDefinitionTraceV1({ ...body, projection_sha256: sha256(canonicalJson(body)) });
+  return validateDefinitionTrace({ ...body, projection_sha256: sha256(canonicalJson(body)) });
 }
 
 /** Replay only with the exact selected product; never trust a model-provided trace digest. */
@@ -480,9 +464,9 @@ export function assertDefinitionTraceProjection(
     ...(prior === undefined ? [] : [{ priorSpecification: prior }])
   );
   if (canonicalJson(product) !== canonicalJson(input.product))
-    throw new Error("DefinitionTraceV1 product differs");
-  const stored = exact(input.reader, input.trace_ref, validateDefinitionTraceV1);
+    throw new Error("DefinitionTrace product differs");
+  const stored = exact(input.reader, input.trace_ref, validateDefinitionTrace);
   const projected = projectDefinitionTrace(input, "replay");
   if (canonicalJson(stored) !== canonicalJson(projected))
-    throw new Error("DefinitionTraceV1 projection differs from exact inputs");
+    throw new Error("DefinitionTrace projection differs from exact inputs");
 }

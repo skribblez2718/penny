@@ -18,7 +18,7 @@ if [[ ! -f "$OBS_DIR/package.json" ]]; then
     exit 1
 fi
 
-bun run --cwd "$OBS_DIR" build:local
-bun run --cwd "$OBS_DIR" verify:runtime-builds
+bun --no-env-file run --cwd "$OBS_DIR" build:local
+bun --no-env-file run --cwd "$OBS_DIR" verify:runtime-builds
 
 echo "TypeScript observability build is ready."

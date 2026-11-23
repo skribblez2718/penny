@@ -13,7 +13,7 @@ PROJECT_ROOT = Path(__file__).parents[3]
 MASTER_SETUP = PROJECT_ROOT / "scripts" / "setup" / "setup.sh"
 BROWSER_SETUP = PROJECT_ROOT / "scripts" / "setup" / "init-external-tools.sh"
 MEMORY_SETUP = PROJECT_ROOT / "scripts" / "setup" / "init-memory.sh"
-ORCHESTRATION_SETUP = PROJECT_ROOT / "scripts" / "setup" / "init-orchestration.sh"
+DOCTOR = PROJECT_ROOT / "scripts" / "setup" / "doctor.mjs"
 CONFIG_CHECK = PROJECT_ROOT / "scripts" / "setup" / "check-config.mjs"
 PREFLIGHT = PROJECT_ROOT / "scripts" / "setup" / "preflight.mjs"
 MAKEFILE = PROJECT_ROOT / "Makefile"
@@ -293,6 +293,29 @@ def test_preflight_checks_supported_versions_without_installing(tmp_path: Path) 
     assert components == ["node", "sqlite", "bun", "pi", "python", "uv"]
 
 
+def test_javascript_install_preflight_does_not_require_global_pi(tmp_path: Path) -> None:
+    assert NODE is not None
+    script = _copy_setup_script(tmp_path, PREFLIGHT)
+    shutil.copy2(PROJECT_ROOT / "package.json", tmp_path / "package.json")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _write_executable(bin_dir / "bun", "#!/bin/sh\nprintf '1.3.13\\n'\n")
+    completed = subprocess.run(
+        [NODE, str(script), "install-js"],
+        env={"PATH": str(bin_dir)},
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert [check["component"] for check in _last_json(completed.stdout)["checks"]] == [
+        "node",
+        "sqlite",
+        "bun",
+    ]
+
+
 def test_preflight_rejects_pi_sdk_version_skew(tmp_path: Path) -> None:
     if NODE is None:
         raise AssertionError("Node is required by Penny setup tests")
@@ -355,123 +378,83 @@ def test_browser_setup_uses_only_repository_local_playwright(tmp_path: Path) -> 
     assert "install-deps" in source
 
 
-def test_make_setup_contract_is_explicit_frozen_and_parallel_safe() -> None:
-    source = MAKEFILE.read_text(encoding="utf-8")
-    setup_region = source.split("# ── Development", maxsplit=1)[0]
-
-    assert '"$SCRIPT_DIR"/init-*.sh' not in MASTER_SETUP.read_text(encoding="utf-8")
-    assert "bun install --frozen-lockfile" in setup_region
-    assert "uv sync --frozen" in setup_region
-    assert "--extra dev" not in setup_region
-    assert "setup-browser: install-js" in setup_region
-    assert (
-        "setup-ready: preflight-js config-check $(SETUP_MEMORY_TARGET) build-observability"
-        in setup_region
-    )
-    assert "SETUP_MEMORY_TARGET := install-py" in setup_region
-    assert "build-observability: build-orchestration" in setup_region
-    assert "PENNY_SETUP_ALLOW_FRESH_INIT=$(if $(filter fresh,$(STATE_MODE)),1,0)" in setup_region
-
-    dry_run = subprocess.run(
-        [
-            "make",
-            "-n",
-            "-j4",
-            "setup",
-            "MEMORY_MODE=disabled",
-            "STATE_MODE=existing",
-        ],
+def _dry_make(*targets: str) -> str:
+    completed = subprocess.run(
+        ["make", "-n", "-j4", *targets],
         cwd=PROJECT_ROOT,
         text=True,
         capture_output=True,
         check=False,
+        timeout=30,
     )
-    assert dry_run.returncode == 0, dry_run.stderr
-    assert dry_run.stdout.count("bun install --frozen-lockfile --offline") == 1
-    assert dry_run.stdout.count("init-orchestration.sh build") == 1
-    assert dry_run.stdout.count("init-observability.sh") == 1
-    assert dry_run.stdout.count("scripts/setup/doctor.mjs") == 1
-    assert "uv sync" not in dry_run.stdout
-    assert "PENNY_SETUP_ALLOW_FRESH_INIT=0" in dry_run.stdout
-
-    hub_dry_run = subprocess.run(
-        [
-            "make",
-            "-n",
-            "-j4",
-            "setup",
-            "MEMORY_MODE=hub",
-            "STATE_MODE=fresh",
-            "MEMORY_HUB_CONFIG=/private/hub.json",
-        ],
-        cwd=PROJECT_ROOT,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    assert hub_dry_run.returncode == 0, hub_dry_run.stderr
-    assert hub_dry_run.stdout.count("uv sync --frozen --offline") == 1
-    assert hub_dry_run.stdout.count("bun install --frozen-lockfile --offline") == 1
-    assert "PENNY_SETUP_ALLOW_FRESH_INIT=1" in hub_dry_run.stdout
+    assert completed.returncode == 0, completed.stderr
+    return completed.stdout
 
 
-@pytest.mark.parametrize(
-    ("install_exit", "build_exit", "readiness_exit"),
-    [(0, 0, 0), (7, 0, 0), (0, 8, 0), (0, 0, 1)],
-)
+def test_fresh_setup_splits_downloads_from_readiness() -> None:
+    install = _dry_make("setup-install")
+    assert "preflight.mjs install-js" in install
+    assert "bun install --frozen-lockfile" in install
+    assert "uv sync --locked --no-python-downloads --python 3.12" in install
+    assert "doctor.mjs" not in install
+
+    setup = _dry_make("setup", "STATE_MODE=fresh")
+    assert "bun install" not in setup and "uv sync" not in setup
+    for plan in (install, setup):
+        assert not any(name in plan for name in ("penny-home.mjs", "neo4j-local.py", "docker"))
+    template = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
+    assert not any(line.startswith("PENNY_KB_") for line in template.splitlines())
+    assert setup.index("run build:orchestration") < setup.index("init-observability.sh")
+    assert setup.index("init-observability.sh") < setup.index("scripts/setup/doctor.mjs")
+    assert "PENNY_SETUP_DOCTOR_COMPONENT=all PENNY_SETUP_ALLOW_FRESH_INIT=1" in setup
+    assert "PENNY_SETUP_ALLOW_FRESH_INIT=0" in _dry_make("setup", "MEMORY_MODE=disabled")
+
+
+@pytest.mark.parametrize(("build_exit", "readiness_exit"), [(0, 0), (8, 0), (0, 1)])
 def test_verify_runtime_checks_retained_state_only_after_successful_build(
-    tmp_path: Path, install_exit: int, build_exit: int, readiness_exit: int
+    tmp_path: Path, build_exit: int, readiness_exit: int
 ) -> None:
-    # Exercise the real Make dependency graph and setup shell with bounded command
-    # fakes. The state CLI's real schema/refusal behavior has its own integration tests.
+    if NODE is None:
+        raise AssertionError("Node is required by Penny setup tests")
     project = tmp_path / "project with spaces and 'quotes'"
-    _copy_setup_script(project, ORCHESTRATION_SETUP)
+    for script in (DOCTOR, PREFLIGHT, CONFIG_CHECK):
+        _copy_setup_script(project, script)
     shutil.copy2(MAKEFILE, project / "Makefile")
+    shutil.copy2(PROJECT_ROOT / "package.json", project / "package.json")
+    version = json.loads((project / "package.json").read_text())["devDependencies"][
+        "@earendil-works/pi-coding-agent"
+    ]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    calls_file = tmp_path / "calls.jsonl"
-    state_cli = project / "apps" / "orchestration" / "dist" / "state-cli.js"
-    recorder = (
-        "#!/usr/bin/env python3\n"
-        "import json, sys\n"
-        "from pathlib import Path\n"
-        "args = sys.argv[1:]\n"
-        f"calls = Path({str(calls_file)!r})\n"
-        f"state_cli = Path({str(state_cli)!r})\n"
+    (bin_dir / "node").symlink_to(NODE)
+    _write_executable(bin_dir / "pi", f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(version)}\n")
+    state_cli = project / "apps/orchestration/dist/state-cli.js"
+    calls_file = project / "calls.jsonl"
+    fixture = """import { appendFileSync } from 'node:fs';
+appendFileSync('calls.jsonl', 'readiness\\n');
+if (process.argv[2] !== 'readiness' || process.env.PENNY_STATE_ROOT !== process.cwd() + '/state') {
+  throw new Error('Wrong command or state binding');
+}
+"""
+    fixture += (
+        "console.error(JSON.stringify({message:'STATE_SCHEMA_INCOMPATIBLE'})); process.exit(1);"
+        if readiness_exit
+        else "console.log(JSON.stringify({schema_version:1,action:'readiness',project_id:'fixture'}));"
     )
     _write_executable(
         bin_dir / "bun",
-        recorder
-        + "if args == ['install', '--frozen-lockfile', '--offline']:\n"
-        + f"    action, status = 'install', {install_exit}\n"
-        + f"elif args == ['run', '--cwd', {str(state_cli.parents[1])!r}, 'build']:\n"
-        + f"    action, status = 'build', {build_exit}\n"
-        + "    if status == 0:\n"
-        + "        state_cli.parent.mkdir(parents=True)\n"
-        + "        state_cli.write_text('// synthetic build output\\n')\n"
-        + "else:\n"
-        + "    raise AssertionError(args)\n"
-        + "with calls.open('a') as output:\n"
-        + "    output.write(json.dumps(action) + '\\n')\n"
-        + "sys.exit(status)\n",
+        "#!/usr/bin/env python3\n"
+        "import sys\nfrom pathlib import Path\n"
+        "if sys.argv[1:] == ['--version']:\n    print('1.3.13')\n    sys.exit(0)\n"
+        "assert sys.argv[1:] == ['--no-env-file', 'run', 'build:orchestration']\n"
+        f"with open({str(calls_file)!r}, 'a') as log: log.write('build\\n')\n"
+        f"if {build_exit} == 0:\n"
+        f"    cli = Path({str(state_cli)!r})\n    cli.parent.mkdir(parents=True)\n"
+        f"    cli.write_text({fixture!r})\n"
+        f"sys.exit({build_exit})\n",
     )
-    _write_executable(
-        bin_dir / "node",
-        recorder
-        + "if args == ['scripts/setup/preflight.mjs', 'javascript']:\n"
-        + "    action, status = 'preflight', 0\n"
-        + "else:\n"
-        + "    assert state_cli.is_file(), 'readiness ran before build output existed'\n"
-        + f"    assert args == [str(state_cli), 'readiness', {f'--project-root={project}'!r}]\n"
-        + f"    action, status = 'readiness', {readiness_exit}\n"
-        + "    if status != 0:\n"
-        + "        print('STATE_SCHEMA_INCOMPATIBLE', file=sys.stderr)\n"
-        + "with calls.open('a') as output:\n"
-        + "    output.write(json.dumps(action) + '\\n')\n"
-        + "sys.exit(status)\n",
-    )
-    environment = os.environ.copy()
-    environment["PATH"] = f"{bin_dir}:/usr/bin:/bin"
+    (project / ".env").write_text("PENNY_STATE_ROOT=${PWD}/state\n", encoding="utf-8")
+    environment = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
     completed = subprocess.run(
         ["make", "-j4", "verify-runtime"],
         cwd=project,
@@ -482,48 +465,22 @@ def test_verify_runtime_checks_retained_state_only_after_successful_build(
         timeout=30,
     )
 
-    expected_calls = ["preflight", "install"]
-    if install_exit == 0:
-        expected_calls.append("build")
-        if build_exit == 0:
-            expected_calls.append("readiness")
-    assert [json.loads(line) for line in calls_file.read_text().splitlines()] == expected_calls
-    assert (completed.returncode == 0) == (install_exit == build_exit == readiness_exit == 0)
-    if readiness_exit != 0:
-        assert "STATE_SCHEMA_INCOMPATIBLE" in completed.stderr
-    assert "build is ready" not in completed.stdout
-    assert "Penny is ready" not in completed.stdout
+    assert calls_file.read_text().splitlines() == (
+        ["build"] if build_exit else ["build", "readiness"]
+    )
+    assert (completed.returncode == 0) == (build_exit == readiness_exit == 0)
+    assert not (project / "state").exists()
+    if readiness_exit:
+        assert "STATE_SCHEMA_INCOMPATIBLE" in completed.stdout
 
 
 def test_verify_runtime_and_setup_share_one_parallel_build() -> None:
-    completed = subprocess.run(
-        ["make", "-n", "-j4", "setup", "verify-runtime", "MEMORY_MODE=disabled"],
-        cwd=PROJECT_ROOT,
-        text=True,
-        capture_output=True,
-        check=False,
-        timeout=30,
+    plan = _dry_make("setup", "verify-runtime", "MEMORY_MODE=disabled")
+    assert plan.count("run build:orchestration") == 1
+    assert plan.count("PENNY_SETUP_DOCTOR_COMPONENT=runtime") == 1
+    assert plan.index("run build:orchestration") < plan.index(
+        "PENNY_SETUP_DOCTOR_COMPONENT=runtime"
     )
-    assert completed.returncode == 0, completed.stderr
-    assert completed.stdout.count("init-orchestration.sh build") == 1
-    assert completed.stdout.count("init-orchestration.sh readiness") == 1
-    assert completed.stdout.index("init-orchestration.sh build") < completed.stdout.index(
-        "init-orchestration.sh readiness"
-    )
-
-
-def test_orchestration_readiness_refuses_missing_build_without_initializing(tmp_path: Path) -> None:
-    script = _copy_setup_script(tmp_path, ORCHESTRATION_SETUP)
-    completed = subprocess.run(
-        ["bash", str(script), "readiness"],
-        text=True,
-        capture_output=True,
-        check=False,
-        timeout=30,
-    )
-    assert completed.returncode == 1
-    assert "state CLI is not built" in completed.stderr
-    assert not (tmp_path / "apps").exists()
 
 
 def test_websocket_runtime_peer_has_no_unused_direct_type_package() -> None:

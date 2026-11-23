@@ -11,11 +11,11 @@ import {
   sha256,
   specificationStrategySourceItems,
   validatePlanSpecificationSourceIndex,
-  validateStrategyV2,
+  validateStrategy,
   type AgentInvocation,
   type ArtifactRef,
   type ModelClient,
-  type StrategyCoreV2,
+  type StrategyCore,
 } from "../dist/index.js";
 import { densePlanSpecificationFixture } from "./fixtures/plan-source-index-fixtures.js";
 
@@ -150,7 +150,7 @@ describe("Plan exact specification source-index artifact transport", () => {
             }),
           };
         if (invocation.stateId === "strategizing") {
-          const core: StrategyCoreV2 = {
+          const core: StrategyCore = {
             schema_version: 2,
             disposition: "ready",
             applicability_reason: "Synthetic planning readiness is supported.",
@@ -262,7 +262,7 @@ describe("Plan exact specification source-index artifact transport", () => {
     expect(reads).toEqual(Array.from({ length: 4 }, () => ref.artifact_id));
     const product = context.selectedArtifacts.find((entry) => entry.kind === "strategy");
     if (product === undefined) throw new Error("dense strategy is absent");
-    const strategy = validateStrategyV2(
+    const strategy = validateStrategy(
       JSON.parse(service.artifacts.readById(product.artifact_id).toString("utf8")),
       {
         specification: source.specification,

@@ -17,7 +17,6 @@
     ".pi/extensions/powerpoint",
     ".pi/extensions/questionnaire",
     ".pi/extensions/search",
-    ".pi/extensions/sca",
     ".pi/extensions/skill",
     ".pi/extensions/statusline",
     ".pi/extensions/subagent",
@@ -47,7 +46,7 @@
     "py:format": "source .venv/bin/activate && black . --config pyproject.toml",
     "py:format:check": "source .venv/bin/activate && black . --check --config pyproject.toml",
     "py:typecheck": "source .venv/bin/activate && mypy . --config-file pyproject.toml",
-    "py:install": "uv sync --frozen --offline --all-extras",
+    "py:install": "UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --no-python-downloads --python 3.12 --all-extras",
     "build:observability": "(cd apps/observability && bun run build)",
     "build:orchestration": "(cd apps/orchestration && bun run build)",
     "build:sca-service": "(cd apps/sca-service && bun run build)",
@@ -65,8 +64,7 @@
     "test:sca-p05-model-smoke:aggregate": "(cd apps/orchestration && bun run test:sca-p05-model-smoke:aggregate)",
     "test:sca-p06-model-smoke": "(cd apps/orchestration && bun run test:sca-p06-model-smoke)",
     "test:sca-p06-model-smoke:aggregate": "(cd apps/orchestration && bun run test:sca-p06-model-smoke:aggregate)",
-    "test:sca:e2e": "bun run build:orchestration && bun run build:sca-service && (cd .pi/extensions/skill && bun run test:e2e -- tests/e2e/sca-real-engine.e2e.test.ts)",
-    "test:sca:critical": "set -e; bun run typecheck:orchestration; bun run typecheck:sca-service; bun run build:orchestration; bun run build:sca-service; (cd apps/sca-service && bun run test); (cd apps/orchestration && bunx vitest run tests/sca-*.test.ts tests/orchestration-service-host-operation-cache.test.ts); PENNY_SKILLS_DIR=\"$PWD/.pi/skills\" bunx vitest run .pi/extensions/skill/tests/e2e/generic-ingress.e2e.test.ts .pi/extensions/skill/tests/e2e/sca-real-engine.e2e.test.ts .pi/extensions/skill/tests/integration/universal-registration.integration.test.ts .pi/extensions/skill/tests/unit/skill-ingress.test.ts; bun run typescript:inventory; bun run typescript:architecture",
+    "test:sca:critical": "set -e; bun run typecheck:orchestration; bun run typecheck:sca-service; bun run build:orchestration; bun run build:sca-service; (cd apps/sca-service && bun run test); (cd apps/orchestration && bunx vitest run tests/sca-*.test.ts tests/orchestration-service-host-operation-cache.test.ts); PENNY_SKILLS_DIR=\"$PWD/.pi/skills\" bunx vitest run .pi/extensions/skill/tests/e2e/generic-ingress.e2e.test.ts .pi/extensions/skill/tests/integration/universal-registration.integration.test.ts .pi/extensions/skill/tests/unit/skill-ingress.test.ts; bun run typescript:inventory; bun run typescript:architecture",
     "test:imagegen-live": "(cd apps/orchestration && bun run test:imagegen-live)",
     "test:imagegen-live:aggregate": "(cd apps/orchestration && bun run test:imagegen-live:aggregate)",
     "test:imagegen-model-smoke": "(cd apps/orchestration && bun run test:imagegen-model-smoke)",
@@ -90,9 +88,7 @@
     "typecheck:extensions": "set -e; for dir in .pi/extensions/*/; do (cd \"$dir\" && bun run typecheck); done",
     "typecheck:lib": "tsc -p .pi/lib/tsconfig.json",
     "typecheck:all": "bun run typecheck:extensions && bun run typecheck:orchestration && bun run typecheck:sca-service && (cd apps/knowledge-base && bun run typecheck) && (cd apps/observability && bun run typecheck) && (cd apps/platform-memory && bun run typecheck) && bun run typecheck:lib",
-    "typecheck": "bun run typescript:inventory && bun run typescript:architecture && bun run typecheck:all",
-    "test:sca-ordinary-deepseek": "(cd apps/orchestration && bun run test:sca-ordinary-deepseek)",
-    "test:sca-ordinary-deepseek:aggregate": "(cd apps/orchestration && bun run test:sca-ordinary-deepseek:aggregate)"
+    "typecheck": "bun run typescript:inventory && bun run typescript:architecture && bun run typecheck:all"
   },
   "devDependencies": {
     "@earendil-works/pi-agent-core": "1.4.0",

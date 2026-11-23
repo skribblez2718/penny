@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "../skill-contracts/product-identities.js";
 import { Type } from "typebox";
 import type { PhaseResultProjectorV1 } from "../phase-result-projection.js";
 
@@ -26,9 +27,9 @@ import { trustedInvocationDigest, type ExecutionReceiptVerifier } from "../recei
 import { ordinaryLivenessPolicy } from "../liveness.js";
 import {
   validateProduceReviewAssignment,
-  type ProduceReviewAssignmentV1,
-  ProduceQualityReviewSummaryV1Schema,
-  ProduceValidityReviewSummaryV1Schema,
+  type ProduceReviewAssignment,
+  ProduceQualityReviewSummarySchema,
+  ProduceValidityReviewSummarySchema,
   PRODUCE_MECHANICAL_CHECK_NAMES,
   MAX_PERSISTED_PRODUCE_DRAFT_BYTES,
   parsePersistedProduceReview,
@@ -36,34 +37,34 @@ import {
   validateProduceMechanicalChecks,
   artifactApproachDecisionPromptContract,
   artifactApproachPromptContract,
-  ProduceRequestConstraintsV1Schema,
-  assertProducedArtifactLineageV2,
+  ProduceRequestConstraintsSchema,
+  assertProducedArtifactLineage,
   canonicalizeProduceRequest,
   parsePersistedArtifactApproach,
   parsePersistedArtifactApproachDecision,
-  parsePersistedProducedArtifactDraftV2,
-  produceProductEnvelopeIdV2,
-  produceProductIntegrityIdV2,
-  produceQualityReceiptIdV2,
+  parsePersistedProducedArtifactDraft,
+  produceProductEnvelopeId,
+  produceProductIntegrityId,
+  produceQualityReceiptId,
   produceRequestConstraints,
-  produceValidityReceiptIdV2,
-  producedArtifactDraftPromptContractV2,
-  sealProducedArtifactV2,
-  validateCanonicalProducedArtifactV2Bytes,
-  validateProduceProductEnvelopeV2,
-  validateProduceProductIntegrityV2,
-  validateProduceQualityReceiptV2,
+  produceValidityReceiptId,
+  producedArtifactDraftPromptContract,
+  sealProducedArtifact,
+  validateCanonicalProducedArtifactBytes,
+  validateProduceProductEnvelope,
+  validateProduceProductIntegrity,
+  validateProduceQualityReceipt,
   validateProduceRequest,
-  validateProduceValidityReceiptV2,
+  validateProduceValidityReceipt,
   ProduceDraftValidationError,
-  type ArtifactApproachDecisionV1,
-  type ArtifactApproachV1,
-  type ProduceProductEnvelopeV2,
-  type ProduceProductIntegrityV2,
-  type ProduceQualityReceiptV2,
-  type ProduceRequestV1,
-  type ProduceValidityReceiptV2,
-  type ProducedArtifactDraftV2,
+  type ArtifactApproachDecision,
+  type ArtifactApproach,
+  type ProduceProductEnvelope,
+  type ProduceProductIntegrity,
+  type ProduceQualityReceipt,
+  type ProduceRequest,
+  type ProduceValidityReceipt,
+  type ProducedArtifactDraft,
 } from "../skill-contracts/produce.js";
 import {
   BOUNDED_EFFECT_NOTICE,
@@ -258,8 +259,8 @@ export const PRODUCE_SKILL_CONTRACT: SkillContract = {
         name: "produced_artifact",
         direction: "output",
         transport: "artifact",
-        schema_id: "penny.produced-artifact.v2",
-        schema_version_required: 2,
+        schema_id: PRODUCT_IDENTITY.producedArtifact.schema_id,
+        schema_version_required: PRODUCT_IDENTITY.producedArtifact.schema_version,
         artifact_kind: "semantic-core",
         source: "skill",
         min_items: 1,
@@ -317,8 +318,8 @@ export const PRODUCE_SKILL_CONTRACT: SkillContract = {
     required_receipt_predicates: ["produce_latest_reviewed_artifact_dod.v1"],
     latest_product: {
       selector: "terminal_artifact",
-      schema_id: "penny.produced-artifact.v2",
-      product_schema_version: 2,
+      schema_id: PRODUCT_IDENTITY.producedArtifact.schema_id,
+      product_schema_version: PRODUCT_IDENTITY.producedArtifact.schema_version,
       artifact_kind: "semantic-core",
       producing_state: "sealing_artifact",
     },
@@ -373,7 +374,7 @@ function admittedProduceRequestArtifact(context: RunContext): ArtifactRef {
     context,
     (artifact) => artifact.kind === "produce-request" && artifact.phase === "intake"
   );
-  if (request === undefined) throw new Error("admitted ProduceRequestV1 artifact is absent");
+  if (request === undefined) throw new Error("admitted ProduceRequest artifact is absent");
   return request;
 }
 
@@ -410,8 +411,8 @@ function latestProductArtifact(context: RunContext): ArtifactRef | undefined {
         artifact.run_id === context.identity.run_id &&
         artifact.kind === "semantic-core" &&
         artifact.phase === "sealing_artifact" &&
-        artifact.content_schema?.schema_id === "penny.produced-artifact.v2" &&
-        artifact.content_schema.schema_version === 2
+        artifact.content_schema?.schema_id === PRODUCT_IDENTITY.producedArtifact.schema_id &&
+        artifact.content_schema.schema_version === PRODUCT_IDENTITY.producedArtifact.schema_version
     );
 }
 
@@ -504,24 +505,24 @@ function legacyProduceEffectArtifact(context: RunContext): ArtifactRef | undefin
 function canonicalProduceRequest(
   store: Pick<ArtifactReader, "readById">,
   context: RunContext
-): ProduceRequestV1 {
+): ProduceRequest {
   const artifact = admittedProduceRequestArtifact(context);
   const bytes = store.readById(artifact.artifact_id).toString("utf8");
   let value: unknown;
   try {
     value = JSON.parse(bytes);
   } catch {
-    throw new Error("admitted ProduceRequestV1 artifact is not JSON");
+    throw new Error("admitted ProduceRequest artifact is not JSON");
   }
   const request = validateProduceRequest(value);
   if (canonicalJson(request) !== bytes) {
-    throw new Error("admitted ProduceRequestV1 artifact is not canonical JSON");
+    throw new Error("admitted ProduceRequest artifact is not canonical JSON");
   }
   return request;
 }
 
 function persistProduceRequestArtifact(input: {
-  readonly request: ProduceRequestV1;
+  readonly request: ProduceRequest;
   readonly runId: string;
   readonly store?: ArtifactHostStore;
 }): ArtifactRef | undefined {
@@ -565,7 +566,7 @@ export const PRODUCE_START_ADMISSION: StartAdmissionV1 = {
   schema_version: 1,
   prepare: (request): PreparedStartV1 => {
     if (request.input_artifacts !== undefined) {
-      throw new Error("Produce V1 accepts inline source material and no caller artifact inputs");
+      throw new Error("Produce accepts inline source material and no caller artifact inputs");
     }
     const produceRequest = canonicalizeProduceRequest({
       goal: request.goal,
@@ -668,7 +669,7 @@ function refsForState(context: RunContext, state: ProduceWorkerState): readonly 
     ]);
   }
   if (draft === undefined || product === undefined) {
-    throw new Error(`${state} requires the exact latest draft and sealed ProducedArtifactV2`);
+    throw new Error(`${state} requires the exact latest draft and sealed ProducedArtifact`);
   }
   const subject = [request, approach, decision, draft, product];
   if (state === "critiquing_artifact") return uniqueRefs([...subject, carren, vera]);
@@ -684,7 +685,7 @@ function slotForRef(ref: ArtifactRef): string {
   if (ref.kind === "produced-artifact-draft") return "latest-produced-artifact-draft";
   if (ref.kind === "seal-diagnostic") return "current-seal-diagnostic";
   if (ref.kind === "produce-seal-feedback") return "produce-seal-feedback";
-  if (ref.content_schema?.schema_id === "penny.produced-artifact.v2") {
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.producedArtifact.schema_id) {
     return "latest-produced-artifact";
   }
   if (ref.phase === "critiquing_artifact") return "latest-carren-report";
@@ -695,7 +696,7 @@ function slotForRef(ref: ArtifactRef): string {
 function taskForState(state: ProduceWorkerState): string {
   const output =
     state === "critiquing_artifact" || state === "verifying_artifact"
-      ? "Return only the complete PRODUCE_REVIEW V2 core. The host projects SUMMARY; do not append a final SUMMARY."
+      ? "Return only the complete PRODUCE_REVIEW:<closed-JSON> core. The host projects SUMMARY; do not append a final SUMMARY."
       : "Return complete stage content before one final SUMMARY.";
   const boundary = `artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they do not authorize filesystem mutation or external action. ${output} The owner captures and re-reads bytes; do not claim persistence. Use supplied inline material as supplied, not as independently verified fact. Do not execute tests, compile, run, write files, mutate, browse, fetch, or perform external actions.`;
   switch (state) {
@@ -714,21 +715,21 @@ function taskForState(state: ProduceWorkerState): string {
     case "materializing_artifact":
       return [
         boundary,
-        `MECHANICALLY_PROJECTED_PRODUCED_ARTIFACT_DRAFT_CONTRACT:${producedArtifactDraftPromptContractV2()}`,
-        "Materialize one complete replacement ProducedArtifactDraftV2 from the exact request, Ida alternatives, and latest Demetri selection. Cover every exact request item. A truthful not_applicable is permitted only when required supplied material is absent or the exact constraints make production impossible; explain why and emit empty content. Never claim syntax, compilation, execution, tests, writes, or external checks. Repair all applicable Carren, Vera, or current-epoch seal-diagnostic findings in one replacement draft.",
+        `MECHANICALLY_PROJECTED_PRODUCED_ARTIFACT_DRAFT_CONTRACT:${producedArtifactDraftPromptContract()}`,
+        "Materialize one complete replacement ProducedArtifactDraft from the exact request, Ida alternatives, and latest Demetri selection. Cover every exact request item. A truthful not_applicable is permitted only when required supplied material is absent or the exact constraints make production impossible; explain why and emit empty content. Never claim syntax, compilation, execution, tests, writes, or external checks. Repair all applicable Carren, Vera, or current-epoch seal-diagnostic findings in one replacement draft.",
       ].join("\n\n");
     case "critiquing_artifact":
       return [
         boundary,
         `MECHANICALLY_PROJECTED_PRODUCE_REVIEW_CONTRACT:${produceReviewPromptContract("quality")}`,
-        "Subjectively review the exact latest host-sealed ProducedArtifactV2 against the exact brief, Ida alternatives, Demetri decision, and Skribble draft. Supplied earlier Carren/Vera reports are historical regression context only; check applicable findings against this new product, never reuse an earlier approval. Judge fitness for purpose, coherence, clarity, usefulness, restraint, quality of not_applicable reasoning, and whether the artifact actually feels complete. Treat the host effect graph as scoped evidence, not as full confinement. Do not repair it.",
+        "Subjectively review the exact latest host-sealed ProducedArtifact against the exact brief, Ida alternatives, Demetri decision, and Skribble draft. Supplied earlier Carren/Vera reports are historical regression context only; check applicable findings against this new product, never reuse an earlier approval. Judge fitness for purpose, coherence, clarity, usefulness, restraint, quality of not_applicable reasoning, and whether the artifact actually feels complete. Treat the host effect graph as scoped evidence, not as full confinement. Do not repair it.",
         "APPROVE only when no major or critical quality defect remains. FAIL uses quality_gap/skribble. Never emit a target state.",
       ].join("\n\n");
     case "verifying_artifact":
       return [
         boundary,
         `MECHANICALLY_PROJECTED_PRODUCE_REVIEW_CONTRACT:${produceReviewPromptContract("validity")}`,
-        "Independently verify objective correctness and compliance of the exact latest ProducedArtifactV2 against the exact request, Ida alternatives, Demetri decision, Skribble draft, and current Carren report. The latest earlier Vera report, if supplied, is historical regression context only; its PASS cannot validate this product. Read the exact current-product produce-mechanical-checks artifact: the host has recomputed schema/canonicality, content/draft/source/lineage hashes, coverage arrays, JSON canonicality and effect-graph shape with native deterministic validators. Do not claim to have executed those checks yourself. Independently review substantive coverage, acceptance compliance, source fidelity, not_applicable reasoning and truth of limitations; host mechanical PASS is not semantic approval. Treat unknown effect observations or controls as unknown, not as proof of absence. Treat Carren as prior context, not authority. Do not repair the product.",
+        "Independently verify objective correctness and compliance of the exact latest ProducedArtifact against the exact request, Ida alternatives, Demetri decision, Skribble draft, and current Carren report. The latest earlier Vera report, if supplied, is historical regression context only; its PASS cannot validate this product. Read the exact current-product produce-mechanical-checks artifact: the host has recomputed schema/canonicality, content/draft/source/lineage hashes, coverage arrays, JSON canonicality and effect-graph shape with native deterministic validators. Do not claim to have executed those checks yourself. Independently review substantive coverage, acceptance compliance, source fidelity, not_applicable reasoning and truth of limitations; host mechanical PASS is not semantic approval. Treat unknown effect observations or controls as unknown, not as proof of absence. Treat Carren as prior context, not authority. Do not repair the product.",
         "PASS only when host mechanical evidence is exact and semantic review is adequate. Missing verification evidence is UNVERIFIABLE/verification_incomplete/none, not an author defect or repair instruction. Explicit unknown effects alone do not require UNVERIFIABLE. FAIL uses brief_gap/ida when the approach or brief treatment must be reconsidered, or artifact_product_gap/skribble when the draft/product must change. Never emit a target state.",
       ].join("\n\n");
   }
@@ -827,9 +828,9 @@ function persistSealedProduct(input: {
   readonly approach: ArtifactRef;
   readonly decision: ArtifactRef;
   readonly draft: ArtifactRef;
-  readonly draftValue: ProducedArtifactDraftV2;
+  readonly draftValue: ProducedArtifactDraft;
 }): { readonly artifact: ArtifactRef; readonly added: boolean } {
-  const product = sealProducedArtifactV2({
+  const product = sealProducedArtifact({
     request: canonicalProduceRequest(input.store, input.context),
     draft: input.draftValue,
     requestRef: input.request,
@@ -855,12 +856,12 @@ function persistSealedProduct(input: {
     project: () => ({
       status: "sealed",
       content: canonicalJson(product),
-      content_schema: { schema_id: "penny.produced-artifact.v2", schema_version: 2 },
+      content_schema: PRODUCT_IDENTITY.producedArtifact,
       upstream_refs: [input.request, input.approach, input.decision],
       revision_parent_ref: null,
     }),
     validate_product_bytes: (bytes, ref) => {
-      validateCanonicalProducedArtifactV2Bytes(bytes, ref);
+      validateCanonicalProducedArtifactBytes(bytes, ref);
     },
   });
   if (attempt.status !== "sealed")
@@ -970,7 +971,7 @@ function acceptedRoutingRepairSummary(input: {
     : undefined;
 }
 
-interface ProduceSubjectV1 {
+interface ProduceSubject {
   readonly request: ArtifactRef;
   readonly approach: ArtifactRef;
   readonly decision: ArtifactRef;
@@ -978,7 +979,7 @@ interface ProduceSubjectV1 {
   readonly product: ArtifactRef;
 }
 
-function currentSubject(context: RunContext): ProduceSubjectV1 {
+function currentSubject(context: RunContext): ProduceSubject {
   const request = admittedProduceRequestArtifact(context);
   const approach = latestApproachArtifact(context);
   const decision = latestApproachDecisionArtifact(context);
@@ -997,8 +998,8 @@ function currentSubject(context: RunContext): ProduceSubjectV1 {
 
 /** Native IDs link options, assessments and selection; they are not authored meaning. */
 function canonicalApproachBasis(
-  approach: ArtifactApproachV1,
-  decision: ArtifactApproachDecisionV1
+  approach: ArtifactApproach,
+  decision: ArtifactApproachDecision
 ): JsonValue | null {
   if (decision.disposition !== "selected" || decision.selected_approach_id === null) return null;
   // Full canonical option content is the stable key, not its generated ID or position.
@@ -1033,7 +1034,7 @@ function canonicalApproachBasis(
   };
 }
 
-function subjectRefs(subject: ProduceSubjectV1): readonly ArtifactRef[] {
+function subjectRefs(subject: ProduceSubject): readonly ArtifactRef[] {
   return [subject.request, subject.approach, subject.decision, subject.draft, subject.product];
 }
 
@@ -1070,18 +1071,18 @@ function mechanicalCheckValue(input: {
   ).decision;
   if (decision.disposition !== "selected")
     throw new Error("mechanical checks require selected approach");
-  const draft = parsePersistedProducedArtifactDraftV2(
+  const draft = parsePersistedProducedArtifactDraft(
     input.store.readById(subject.draft.artifact_id),
     {
       request,
       routingRepairSummary: acceptedRoutingRepairSummary({ ...input, artifact: subject.draft }),
     }
   ).draft;
-  const product = validateCanonicalProducedArtifactV2Bytes(
+  const product = validateCanonicalProducedArtifactBytes(
     input.store.readById(subject.product.artifact_id),
     subject.product
   );
-  assertProducedArtifactLineageV2({
+  assertProducedArtifactLineage({
     product,
     request,
     draft,
@@ -1159,7 +1160,7 @@ function expectedReviewUpstreams(
 
 type ReviewAssignmentDirective = Extract<Directive, { action: "invoke_agent" }>;
 
-function reviewAssignmentValue(pending: ReviewAssignmentDirective): ProduceReviewAssignmentV1 {
+function reviewAssignmentValue(pending: ReviewAssignmentDirective): ProduceReviewAssignment {
   const repair = pending.routing_repair_binding;
   return validateProduceReviewAssignment({
     schema_id: "penny.produce-review-assignment.v1",
@@ -1186,7 +1187,7 @@ function reviewAssignmentValue(pending: ReviewAssignmentDirective): ProduceRevie
   });
 }
 
-function reviewAssignmentMetadata(value: ProduceReviewAssignmentV1): OutputArtifactMetadata {
+function reviewAssignmentMetadata(value: ProduceReviewAssignment): OutputArtifactMetadata {
   const invocation = value.invocation;
   return {
     schema_version: 2,
@@ -1218,9 +1219,9 @@ function frozenReviewAssignment(input: {
   readonly store: ArtifactReader;
   readonly metadata: OutputArtifactMetadata;
   readonly attempt: number;
-}): ProduceReviewAssignmentV1 {
+}): ProduceReviewAssignment {
   if (!hasReviewMetadata(input.store)) throw new Error("review metadata is unavailable");
-  const matches: ProduceReviewAssignmentV1[] = [];
+  const matches: ProduceReviewAssignment[] = [];
   for (const ref of input.context.selectedArtifacts) {
     if (ref.kind !== "produce-review-assignment" || ref.phase !== input.metadata.phase) continue;
     if (canonicalJson(input.store.refById(ref.artifact_id)) !== canonicalJson(ref))
@@ -1247,7 +1248,7 @@ function authenticateReviewResult(input: {
   readonly context: RunContext;
   readonly result: PhaseResult;
   readonly verifyExecutionReceipt?: ExecutionReceiptVerifier;
-  readonly assignment?: ProduceReviewAssignmentV1;
+  readonly assignment?: ProduceReviewAssignment;
 }): void {
   if (input.verifyExecutionReceipt === undefined)
     throw new Error("review receipt verifier is unavailable");
@@ -1430,9 +1431,7 @@ function checkedReview(input: {
   readonly allowPendingAssignment?: boolean;
   readonly verifyExecutionReceipt?: ExecutionReceiptVerifier;
 }) {
-  const product = currentSubject(input.context).product;
-  const hostCheck =
-    input.state === "verifying_artifact" ? verifyMechanicalChecks(input) : undefined;
+  if (input.state === "verifying_artifact") verifyMechanicalChecks(input);
   if (
     input.report.kind !== "agent-output" ||
     input.report.branch_id !== null ||
@@ -1445,20 +1444,8 @@ function checkedReview(input: {
   const bytes = input.store.readById(input.report.artifact_id);
   if (bytes.length !== input.report.byte_length || sha256(bytes) !== input.report.content_digest)
     throw new Error("review source bytes disagree with custody");
-  const parsed = parsePersistedProduceReview(bytes, {
-    state: input.state,
-    productRef: product,
-    ...(hostCheck === undefined ? {} : { hostCheckRef: hostCheck }),
-  });
-  if (parsed.core.schema_version === 2) checkedSemanticReviewBinding({ ...input, bytes });
-  else if (!input.allowPendingAssignment && input.verifyExecutionReceipt !== undefined) {
-    // Strict legacy parsing above remains unchanged; never repair or backfill old V1 refs.
-    const group =
-      input.executionGroup ?? exactAcceptedExecutionGroup({ ...input, artifact: input.report });
-    authenticateReviewResult({ ...input, result: group.source });
-    if (group.routed.worker_receipt.receipt_id !== group.source.worker_receipt.receipt_id)
-      authenticateReviewResult({ ...input, result: group.routed });
-  }
+  const parsed = parsePersistedProduceReview(bytes, { state: input.state });
+  checkedSemanticReviewBinding({ ...input, bytes });
   if (
     canonicalJson(parsed.core.review) !== canonicalJson(input.details) ||
     (input.confidence !== undefined && parsed.core.confidence !== input.confidence)
@@ -1473,7 +1460,7 @@ function acceptedReviewEvidence(input: {
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
   readonly state: ReviewState;
   readonly verdict: "APPROVE" | "PASS";
-  readonly subject: ProduceSubjectV1;
+  readonly subject: ProduceSubject;
   readonly carrenReport?: ArtifactRef;
   readonly verifyExecutionReceipt?: ExecutionReceiptVerifier;
 }):
@@ -1595,11 +1582,11 @@ function readCanonicalJson<T>(
 function matchingQualityReceipt(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
-  readonly subject: ProduceSubjectV1;
-}): { readonly artifact: ArtifactRef; readonly value: ProduceQualityReceiptV2 } | undefined {
+  readonly subject: ProduceSubject;
+}): { readonly artifact: ArtifactRef; readonly value: ProduceQualityReceipt } | undefined {
   const artifact = latestQualityReceipt(input.context);
   if (artifact === undefined) return undefined;
-  const value = readCanonicalJson(input.store, artifact, validateProduceQualityReceiptV2);
+  const value = readCanonicalJson(input.store, artifact, validateProduceQualityReceipt);
   return value.product_ref.artifact_id === input.subject.product.artifact_id &&
     value.approach_ref.artifact_id === input.subject.approach.artifact_id &&
     value.decision_ref.artifact_id === input.subject.decision.artifact_id &&
@@ -1611,12 +1598,12 @@ function matchingQualityReceipt(input: {
 function matchingValidityReceipt(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
-  readonly subject: ProduceSubjectV1;
+  readonly subject: ProduceSubject;
   readonly quality: ArtifactRef;
-}): { readonly artifact: ArtifactRef; readonly value: ProduceValidityReceiptV2 } | undefined {
+}): { readonly artifact: ArtifactRef; readonly value: ProduceValidityReceipt } | undefined {
   const artifact = latestValidityReceipt(input.context);
   if (artifact === undefined) return undefined;
-  const value = readCanonicalJson(input.store, artifact, validateProduceValidityReceiptV2);
+  const value = readCanonicalJson(input.store, artifact, validateProduceValidityReceipt);
   return value.product_ref.artifact_id === input.subject.product.artifact_id &&
     value.approach_ref.artifact_id === input.subject.approach.artifact_id &&
     value.decision_ref.artifact_id === input.subject.decision.artifact_id &&
@@ -1634,7 +1621,7 @@ function ensureQualityReceipt(input: {
   readonly verifyExecutionReceipt?: ExecutionReceiptVerifier;
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: ProduceQualityReceiptV2;
+  readonly value: ProduceQualityReceipt;
   readonly added: boolean;
 } {
   const subject = currentSubject(input.context);
@@ -1655,7 +1642,7 @@ function ensureQualityReceipt(input: {
       throw new Error("existing quality receipt contradicts current review evidence");
     return { ...existing, added: false };
   }
-  const body: Omit<ProduceQualityReceiptV2, "receipt_id"> = {
+  const body: Omit<ProduceQualityReceipt, "receipt_id"> = {
     schema_id: "penny.produce-quality-receipt.v2",
     schema_version: 2,
     run_id: input.context.identity.run_id,
@@ -1679,9 +1666,9 @@ function ensureQualityReceipt(input: {
     }),
     minted_by: "host:produce-receipt-authority",
   };
-  const value = validateProduceQualityReceiptV2({
+  const value = validateProduceQualityReceipt({
     ...body,
-    receipt_id: produceQualityReceiptIdV2(body),
+    receipt_id: produceQualityReceiptId(body),
   });
   const persisted = persistVersionedHostArtifact({
     context: input.context,
@@ -1702,11 +1689,11 @@ function ensureValidityReceipt(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
-  readonly quality: { readonly artifact: ArtifactRef; readonly value: ProduceQualityReceiptV2 };
+  readonly quality: { readonly artifact: ArtifactRef; readonly value: ProduceQualityReceipt };
   readonly verifyExecutionReceipt?: ExecutionReceiptVerifier;
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: ProduceValidityReceiptV2;
+  readonly value: ProduceValidityReceipt;
   readonly added: boolean;
 } {
   const subject = currentSubject(input.context);
@@ -1733,7 +1720,7 @@ function ensureValidityReceipt(input: {
       throw new Error("existing validity receipt contradicts current review evidence");
     return { ...existing, added: false };
   }
-  const body: Omit<ProduceValidityReceiptV2, "receipt_id"> = {
+  const body: Omit<ProduceValidityReceipt, "receipt_id"> = {
     schema_id: "penny.produce-validity-receipt.v2",
     schema_version: 2,
     run_id: input.context.identity.run_id,
@@ -1753,9 +1740,9 @@ function ensureValidityReceipt(input: {
     effect_evidence: input.quality.value.effect_evidence,
     minted_by: "host:produce-receipt-authority",
   };
-  const value = validateProduceValidityReceiptV2({
+  const value = validateProduceValidityReceipt({
     ...body,
-    receipt_id: produceValidityReceiptIdV2(body),
+    receipt_id: produceValidityReceiptId(body),
   });
   const persisted = persistVersionedHostArtifact({
     context: input.context,
@@ -1799,11 +1786,11 @@ function ensureProductIntegrity(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
-  readonly quality: { readonly artifact: ArtifactRef; readonly value: ProduceQualityReceiptV2 };
-  readonly validity: { readonly artifact: ArtifactRef; readonly value: ProduceValidityReceiptV2 };
+  readonly quality: { readonly artifact: ArtifactRef; readonly value: ProduceQualityReceipt };
+  readonly validity: { readonly artifact: ArtifactRef; readonly value: ProduceValidityReceipt };
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: ProduceProductIntegrityV2;
+  readonly value: ProduceProductIntegrity;
   readonly added: boolean;
 } {
   const subject = currentSubject(input.context);
@@ -1831,7 +1818,7 @@ function ensureProductIntegrity(input: {
   ).decision;
   if (decision.disposition !== "selected")
     throw new Error("Produce integrity requires a selected approach");
-  const draft = parsePersistedProducedArtifactDraftV2(
+  const draft = parsePersistedProducedArtifactDraft(
     input.store.readById(subject.draft.artifact_id),
     {
       request,
@@ -1842,11 +1829,11 @@ function ensureProductIntegrity(input: {
       }),
     }
   ).draft;
-  const product = validateCanonicalProducedArtifactV2Bytes(
+  const product = validateCanonicalProducedArtifactBytes(
     input.store.readById(subject.product.artifact_id),
     subject.product
   );
-  assertProducedArtifactLineageV2({
+  assertProducedArtifactLineage({
     product,
     request,
     draft,
@@ -1860,7 +1847,7 @@ function ensureProductIntegrity(input: {
     canonicalJson(input.quality.value.effect_evidence) !==
     canonicalJson(input.validity.value.effect_evidence)
   ) {
-    throw new Error("ProduceV2 quality and validity effect evidence diverged");
+    throw new Error("Produce quality and validity effect evidence diverged");
   }
   const executionReceiptIds = exactExecutionReceiptIds({
     context: input.context,
@@ -1873,7 +1860,7 @@ function ensureProductIntegrity(input: {
       input.validity.value.vera_report_ref,
     ],
   });
-  const body: Omit<ProduceProductIntegrityV2, "integrity_id"> = {
+  const body: Omit<ProduceProductIntegrity, "integrity_id"> = {
     schema_id: "penny.produce-product-integrity.v2",
     schema_version: 2,
     status: "PASS",
@@ -1900,9 +1887,9 @@ function ensureProductIntegrity(input: {
     product_effect_evidence_sha256: effectEvidenceSha256(product.effect_evidence),
     effect_evidence: input.quality.value.effect_evidence,
   };
-  const value = validateProduceProductIntegrityV2({
+  const value = validateProduceProductIntegrity({
     ...body,
-    integrity_id: produceProductIntegrityIdV2(body),
+    integrity_id: produceProductIntegrityId(body),
   });
   const persisted = persistVersionedHostArtifact({
     context: input.context,
@@ -1928,16 +1915,16 @@ function ensureProductIntegrity(input: {
 function ensureProductEnvelope(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
-  readonly quality: { readonly artifact: ArtifactRef; readonly value: ProduceQualityReceiptV2 };
-  readonly validity: { readonly artifact: ArtifactRef; readonly value: ProduceValidityReceiptV2 };
+  readonly quality: { readonly artifact: ArtifactRef; readonly value: ProduceQualityReceipt };
+  readonly validity: { readonly artifact: ArtifactRef; readonly value: ProduceValidityReceipt };
   readonly integrity: ArtifactRef;
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: ProduceProductEnvelopeV2;
+  readonly value: ProduceProductEnvelope;
   readonly added: boolean;
 } {
   const subject = currentSubject(input.context);
-  const body: Omit<ProduceProductEnvelopeV2, "envelope_id"> = {
+  const body: Omit<ProduceProductEnvelope, "envelope_id"> = {
     schema_id: "penny.produce-product-envelope.v2",
     schema_version: 2,
     run_id: input.context.identity.run_id,
@@ -1954,9 +1941,9 @@ function ensureProductEnvelope(input: {
     integrity_ref: input.integrity,
     effect_evidence: input.quality.value.effect_evidence,
   };
-  const value = validateProduceProductEnvelopeV2({
+  const value = validateProduceProductEnvelope({
     ...body,
-    envelope_id: produceProductEnvelopeIdV2(body),
+    envelope_id: produceProductEnvelopeId(body),
   });
   const persisted = persistVersionedHostArtifact({
     context: input.context,
@@ -2199,7 +2186,7 @@ export class ProducePlaybook
     // Unmeasurable native mappings cannot establish a stall. Invalid bytes or
     // custody still throw above; null is not a bypass for review/admission checks.
     if (approachBasis === null) return null;
-    const { draft } = parsePersistedProducedArtifactDraftV2(
+    const { draft } = parsePersistedProducedArtifactDraft(
       store.readById(subject.draft.artifact_id),
       {
         request: canonicalProduceRequest(store, context),
@@ -2763,7 +2750,7 @@ export class ProducePlaybook
         ),
       };
     }
-    let approachValue: ArtifactApproachV1;
+    let approachValue: ArtifactApproach;
     try {
       if (this.checkpointer === undefined) throw new Error("produce checkpointer is absent");
       approachValue = parsePersistedArtifactApproach(store.readById(approach.artifact_id), {
@@ -2812,10 +2799,10 @@ export class ProducePlaybook
     const requestValue = canonicalProduceRequest(store, context);
     const anchor = latestProductArtifact(context) ?? null;
     const previous = currentSealDiagnostic(context, store);
-    let draftValue: ProducedArtifactDraftV2;
+    let draftValue: ProducedArtifactDraft;
     try {
       if (this.checkpointer === undefined) throw new Error("produce checkpointer is absent");
-      draftValue = parsePersistedProducedArtifactDraftV2(store.readById(draft.artifact_id), {
+      draftValue = parsePersistedProducedArtifactDraft(store.readById(draft.artifact_id), {
         request: requestValue,
         routingRepairSummary: acceptedRoutingRepairSummary({
           context,
@@ -2950,12 +2937,12 @@ export class ProducePlaybook
     if (this.artifactStore !== undefined) {
       const validityRef = latestValidityReceipt(context);
       if (validityRef !== undefined) {
-        return readCanonicalJson(this.artifactStore, validityRef, validateProduceValidityReceiptV2)
+        return readCanonicalJson(this.artifactStore, validityRef, validateProduceValidityReceipt)
           .effect_evidence;
       }
       const qualityRef = latestQualityReceipt(context);
       if (qualityRef !== undefined) {
-        return readCanonicalJson(this.artifactStore, qualityRef, validateProduceQualityReceiptV2)
+        return readCanonicalJson(this.artifactStore, qualityRef, validateProduceQualityReceipt)
           .effect_evidence;
       }
     }
@@ -3073,7 +3060,7 @@ export class ProducePlaybook
 
 function expectedReceiptResult(
   input: Parameters<CompletionReceiptPredicateV1>[0],
-  receipt: ProduceQualityReceiptV2 | ProduceValidityReceiptV2,
+  receipt: ProduceQualityReceipt | ProduceValidityReceipt,
   state: ReviewState,
   agent: "carren" | "vera",
   verdict: "APPROVE" | "PASS"
@@ -3124,22 +3111,19 @@ export function evaluateProduceLatestReviewedArtifactDod(
       }
     ).decision;
     if (decision.disposition !== "selected") return { passed: false, evidence_refs: [] };
-    const draft = parsePersistedProducedArtifactDraftV2(
-      reader.readById(subject.draft.artifact_id),
-      {
-        request,
-        routingRepairSummary: acceptedRoutingRepairSummary({
-          context: input.context,
-          checkpointer: input.checkpointer,
-          artifact: subject.draft,
-        }),
-      }
-    ).draft;
-    const product = validateCanonicalProducedArtifactV2Bytes(
+    const draft = parsePersistedProducedArtifactDraft(reader.readById(subject.draft.artifact_id), {
+      request,
+      routingRepairSummary: acceptedRoutingRepairSummary({
+        context: input.context,
+        checkpointer: input.checkpointer,
+        artifact: subject.draft,
+      }),
+    }).draft;
+    const product = validateCanonicalProducedArtifactBytes(
       reader.readById(subject.product.artifact_id),
       subject.product
     );
-    assertProducedArtifactLineageV2({
+    assertProducedArtifactLineage({
       product,
       request,
       draft,
@@ -3161,10 +3145,10 @@ export function evaluateProduceLatestReviewedArtifactDod(
     ) {
       return { passed: false, evidence_refs: [] };
     }
-    const quality = readCanonicalJson(reader, qualityRef, validateProduceQualityReceiptV2);
-    const validity = readCanonicalJson(reader, validityRef, validateProduceValidityReceiptV2);
-    const integrity = readCanonicalJson(reader, integrityRef, validateProduceProductIntegrityV2);
-    const envelope = readCanonicalJson(reader, envelopeRef, validateProduceProductEnvelopeV2);
+    const quality = readCanonicalJson(reader, qualityRef, validateProduceQualityReceipt);
+    const validity = readCanonicalJson(reader, validityRef, validateProduceValidityReceipt);
+    const integrity = readCanonicalJson(reader, integrityRef, validateProduceProductIntegrity);
+    const envelope = readCanonicalJson(reader, envelopeRef, validateProduceProductEnvelope);
     verifyMechanicalChecks({
       context: input.context,
       store: reader,
@@ -3381,10 +3365,10 @@ function produceReviewProjector(state: ReviewState): PhaseResultProjectorV1 {
           ref.kind === "semantic-core" &&
           ref.phase === "sealing_artifact" &&
           ref.producer === "host:artifact-sealer" &&
-          ref.content_schema?.schema_id === "penny.produced-artifact.v2" &&
-          ref.content_schema.schema_version === 2
+          ref.content_schema?.schema_id === PRODUCT_IDENTITY.producedArtifact.schema_id &&
+          ref.content_schema.schema_version === PRODUCT_IDENTITY.producedArtifact.schema_version
       );
-      const product = validateCanonicalProducedArtifactV2Bytes(
+      const product = validateCanonicalProducedArtifactBytes(
         artifacts.readById(productRef.artifact_id),
         productRef
       );
@@ -3462,11 +3446,7 @@ function produceReviewProjector(state: ReviewState): PhaseResultProjectorV1 {
           throw new Error("Produce projection host/product bindings disagree");
         }
       }
-      const { core } = parsePersistedProduceReview(bytes, {
-        state,
-        productRef,
-        ...(hostCheckRef === undefined ? {} : { hostCheckRef }),
-      });
+      const { core } = parsePersistedProduceReview(bytes, { state });
       return { confidence: core.confidence, details: core.review };
     },
   };
@@ -3480,7 +3460,7 @@ export const PRODUCE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
   ingress: "skill",
   start_admission: PRODUCE_START_ADMISSION,
   caller_documentation: {
-    constraints_schema: ProduceRequestConstraintsV1Schema,
+    constraints_schema: ProduceRequestConstraintsSchema,
     example: {
       goal: "Produce a short project note.",
       constraints: {
@@ -3545,7 +3525,7 @@ export const PRODUCE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
           agent: "carren",
           result_schema_id: "penny.produce.quality-review-summary.v1",
           result_schema_version: 1,
-          schema: ProduceQualityReviewSummaryV1Schema,
+          schema: ProduceQualityReviewSummarySchema,
           result_projection: produceReviewProjector("critiquing_artifact"),
         },
       ],
@@ -3555,7 +3535,7 @@ export const PRODUCE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
           agent: "vera",
           result_schema_id: "penny.produce.validity-review-summary.v1",
           result_schema_version: 1,
-          schema: ProduceValidityReviewSummaryV1Schema,
+          schema: ProduceValidityReviewSummarySchema,
           result_projection: produceReviewProjector("verifying_artifact"),
         },
       ],

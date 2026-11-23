@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { PhaseResultProjectionV1Schema } from "./phase-result-projection.js";
+import {
+  normalizeTrustedRoutingCompletion,
+  parsePersistedPhaseObject,
+  parsePersistedRoutingSummary,
+  PhaseResultProjectionV1Schema,
+} from "./phase-result-projection.js";
 
 import { ArtifactStore } from "./artifact-store.js";
 import {
@@ -13,12 +18,9 @@ import {
 } from "./browser-policy-carrier.js";
 import { canonicalJson, sha256 } from "./checkpointer.js";
 import {
-  ConfidenceSchema,
-  JsonValueSchema,
   PhaseResultSchema,
   type Directive,
   type InputArtifacts,
-  type JsonValue,
   type OutputArtifactMetadata,
   type PhaseResult,
   type RoutingRepairBindingV1,
@@ -57,7 +59,7 @@ import {
   PreDispatchPolicyDeniedError,
   resolveProviderOpeningGuard,
 } from "./provider-opening-guard.js";
-import type { ResearchContextOwnerV2 } from "./research-context.js";
+import type { ResearchContextOwner } from "./research-context.js";
 import { SCA_P04_PROVIDER_OPENING_ADAPTER } from "./sca/p04-dispatch-guard.js";
 import { SCA_P05_PROVIDER_OPENING_ADAPTER } from "./sca/p05-dispatch-guard.js";
 import { SCA_P06_PROVIDER_OPENING_ADAPTER } from "./sca/p06-dispatch-guard.js";
@@ -74,6 +76,11 @@ import {
   validateModelExecutionReceiptV1,
   type ResolvedModelIdentityV1,
 } from "./required-model.js";
+
+export {
+  normalizeTrustedRoutingCompletion,
+  parsePersistedRoutingSummary,
+} from "./phase-result-projection.js";
 
 const CANCELLATION_GRACE_MS = 5_000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
@@ -105,45 +112,6 @@ function executionCauses(errors: readonly unknown[]): unknown[] {
       }
   }
   return causes;
-}
-
-type RoutingSummary = {
-  readonly confidence: "CERTAIN" | "PROBABLE" | "POSSIBLE" | "UNCERTAIN";
-  readonly details: Record<string, JsonValue>;
-};
-
-function normalizeRoutingObject(
-  parsed: Record<string, JsonValue>,
-  outerConfidence?: "CERTAIN" | "PROBABLE" | "POSSIBLE" | "UNCERTAIN"
-): RoutingSummary | undefined {
-  const innerConfidence = parsed.confidence;
-  let confidence: RoutingSummary["confidence"];
-  try {
-    confidence = validateContract(
-      ConfidenceSchema,
-      innerConfidence ?? outerConfidence ?? "UNCERTAIN",
-      "routing SUMMARY confidence"
-    );
-  } catch {
-    return undefined;
-  }
-  if (
-    innerConfidence !== undefined &&
-    outerConfidence !== undefined &&
-    innerConfidence !== outerConfidence
-  ) {
-    return undefined;
-  }
-  const { confidence: _transportConfidence, ...details } = parsed;
-  return { confidence, details };
-}
-
-export function normalizeTrustedRoutingCompletion(input: {
-  readonly confidence?: "CERTAIN" | "PROBABLE" | "POSSIBLE" | "UNCERTAIN";
-  readonly details?: Record<string, JsonValue>;
-}): RoutingSummary | undefined {
-  if (input.details === undefined) return undefined;
-  return normalizeRoutingObject(input.details, input.confidence);
 }
 
 function phaseForAssignment(
@@ -193,50 +161,6 @@ export function buildRoutingRepairGuidance(
     "No prose, code fence, semantic body, generation report, second SUMMARY, extra field, or trailing line is allowed.",
     `REGISTERED_PHASE_DETAILS_SCHEMA:${canonicalJson(phase.schema)}`,
   ].join("\n\n");
-}
-
-export function parsePersistedRoutingSummary(text: string): RoutingSummary | undefined {
-  const withoutTrailingNewline = text.endsWith("\n") ? text.slice(0, -1) : text;
-  if (withoutTrailingNewline.endsWith("\n")) return undefined;
-  const lines = withoutTrailingNewline.split("\n");
-  if (lines.filter((line) => line.startsWith("SUMMARY:")).length !== 1) return undefined;
-  const finalLine = lines.at(-1);
-  // Horizontal separator whitespace is framing, not semantic content. Keep the
-  // unique final-line requirement; do not trim or salvage malformed JSON/prose.
-  const match = finalLine?.match(/^SUMMARY:[ \t]*(\{[^\n]*\})$/u);
-  if (match?.[1] === undefined) return undefined;
-  let value: unknown;
-  try {
-    value = JSON.parse(match[1]);
-  } catch {
-    return undefined;
-  }
-  try {
-    const parsed = validateContract(JsonValueSchema, value, "persisted SUMMARY");
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-    return normalizeRoutingObject(parsed);
-  } catch {
-    return undefined;
-  }
-}
-
-function parsePersistedPhaseObject(text: string): Record<string, JsonValue> | undefined {
-  const candidate = text.endsWith("\n") ? text.slice(0, -1) : text;
-  if (candidate.length === 0 || candidate.endsWith("\n")) return undefined;
-  let value: unknown;
-  try {
-    value = JSON.parse(candidate);
-  } catch {
-    return undefined;
-  }
-  try {
-    const parsed = validateContract(JsonValueSchema, value, "persisted phase JSON");
-    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed
-      : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 interface Assignment {
@@ -352,7 +276,7 @@ export interface WorkerExecutorOptions {
    */
   readonly registration?: PlaybookRegistration;
   /** Re-resolves selected safe context envelopes before model/session work. */
-  readonly researchContext?: ResearchContextOwnerV2;
+  readonly researchContext?: ResearchContextOwner;
 }
 
 type WorkerExecutableDirective = Extract<

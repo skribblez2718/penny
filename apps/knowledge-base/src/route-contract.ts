@@ -85,7 +85,7 @@ export const RouteRequestSchema = Type.Union([
       mode: Type.Optional(
         Type.Union([Type.Literal("lexical"), Type.Literal("semantic")], {
           description:
-            "Default: lexical. Semantic requests a host-approved model rerank of bounded candidates; no automatic fallback.",
+            "Omit for the host default: semantic in a trusted interactive primary configured for local Qwen, otherwise normally lexical. Installed semantic search requires the protected PENNY_KB_LOCAL_SEARCH=1 opt-in; without it the request fails visibly, with no dialog or lexical fallback. Lexical uses neither retrieval model. SDK host authorization is separate.",
         })
       ),
       limit,

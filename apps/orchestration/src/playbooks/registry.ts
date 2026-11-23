@@ -70,11 +70,11 @@ import type {
   ArtifactRevisionLookup,
   ArtifactStore,
 } from "../artifact-store.js";
-import type { ResearchContextOwnerV2 } from "../research-context.js";
+import type { ResearchContextOwner } from "../research-context.js";
 import type { ImagegenStartAdmissionProvidersV1 } from "../imagegen/types.js";
 import {
   canonicalizeResearchRequest,
-  ResearchCallerConstraintsV1Schema,
+  ResearchCallerConstraintsSchema,
   researchRuntimeConstraints,
   validateResearchRequest,
 } from "../skill-contracts/research.js";
@@ -136,7 +136,6 @@ import { VIDEOGEN_PLAYBOOK_REGISTRATION } from "./videogen-unconfigured.js";
 import { IMAGEGEN_PLAYBOOK_REGISTRATION } from "./imagegen.js";
 import { PLAN_PLAYBOOK_REGISTRATION, PlanPlaybook } from "./plan.js";
 import { PRODUCE_PLAYBOOK_REGISTRATION, ProducePlaybook } from "./produce.js";
-import { SCA_PLAYBOOK_REGISTRATION } from "./sca.js";
 import type { ScaP02ComponentValidationAuthorityV1 } from "../sca/p02-contracts.js";
 
 export interface OrdinaryHostFaultPointV1 {
@@ -154,7 +153,7 @@ export interface PlaybookConstructionOptions {
   readonly artifactRevisions?: ArtifactRevisionLookup;
   readonly artifactReader?: ArtifactReader;
   readonly artifactStore?: ArtifactHostStore;
-  readonly researchContext?: ResearchContextOwnerV2;
+  readonly researchContext?: ResearchContextOwner;
   readonly checkpointer?: Checkpointer;
   readonly verifyExecutionReceipt?: import("../receipts.js").ExecutionReceiptVerifier;
   readonly researchHostFault?: (point: string) => void;
@@ -268,8 +267,10 @@ export interface StartAdmissionReadOnlyHostV1 {
     readonly consumer: import("../composition-assurance.js").CompositionAssuranceV1["consumer"];
     /** Exact active Define registration accepted as a reviewed producer, or null when unavailable. */
     readonly supported_define_registration_sha256: string | null;
+    /** Verify-only capability installed by the engine's private new-revision gate. */
+    readonly historicalDefineReview?: import("../receipts.js").ExecutionReceiptVerifier;
   };
-  readonly researchContext?: ResearchContextOwnerV2;
+  readonly researchContext?: ResearchContextOwner;
   /** Private host-owned profile, export, and storage registries; absent is deny-by-default. */
   readonly imagegen?: ImagegenStartAdmissionProvidersV1;
 }
@@ -884,11 +885,7 @@ const RESEARCH_START_ADMISSION: StartAdmissionV1 = {
       schema_version: 1,
       request,
       goal: request.goal,
-      constraints: researchRuntimeConstraints(canonicalRequest, {
-        ...(typeof request.constraints.validate_model === "string"
-          ? { legacyVerificationModelOverride: request.constraints.validate_model }
-          : {}),
-      }),
+      constraints: researchRuntimeConstraints(canonicalRequest),
       ...(request.input_artifacts === undefined
         ? {}
         : { input_artifacts: request.input_artifacts }),
@@ -987,7 +984,7 @@ const RESEARCH_REGISTRATION: PlaybookRegistration = {
   repair_progress_policy: "exact_fingerprint_v1",
   host_states: ["sealing_core", "rendering"],
   caller_documentation: {
-    constraints_schema: ResearchCallerConstraintsV1Schema,
+    constraints_schema: ResearchCallerConstraintsSchema,
     example: {
       goal: "Research the supplied question.",
       constraints: {
@@ -996,7 +993,7 @@ const RESEARCH_REGISTRATION: PlaybookRegistration = {
       },
     },
     semantic_caveat:
-      "Caller artifacts must be exact admitted ports; ordinary constraints cannot set host liveness.",
+      "Caller artifacts must match an exact admitted port. Untyped agent-output is not accepted; ordinary constraints cannot set host liveness.",
   },
   liveness: {
     resolver_id: "researchLivenessPolicy",
@@ -1082,18 +1079,17 @@ const GENERIC_CHILD_NATIVE_REQUEST_VALIDATORS: ReadonlyMap<
       validator_id: "penny.definition-request.v1.invocation-v2.validator",
       validate: validateDefinitionRequest,
       start: (value, policy) => {
+        if (policy === undefined)
+          throw new Error("Define/Plan child requires explicit specification assurance");
         const request = validateDefinitionRequest(value);
         const native = definitionRequestConstraints(request);
         return {
           goal: request.goal,
-          constraints:
-            policy === undefined
-              ? native
-              : {
-                  schema_version: 2,
-                  request: native,
-                  specification_assurance: policy.specification_assurance,
-                },
+          constraints: {
+            schema_version: 2,
+            request: native,
+            specification_assurance: policy.specification_assurance,
+          },
         };
       },
     },
@@ -1104,18 +1100,17 @@ const GENERIC_CHILD_NATIVE_REQUEST_VALIDATORS: ReadonlyMap<
       validator_id: "penny.plan-request.v1.invocation-v2.validator",
       validate: validatePlanRequest,
       start: (value, policy) => {
+        if (policy === undefined)
+          throw new Error("Define/Plan child requires explicit specification assurance");
         const request = validatePlanRequest(value);
         const native = planRequestConstraints(request);
         return {
           goal: request.goal,
-          constraints:
-            policy === undefined
-              ? native
-              : {
-                  schema_version: 2,
-                  request: native,
-                  specification_assurance: policy.specification_assurance,
-                },
+          constraints: {
+            schema_version: 2,
+            request: native,
+            specification_assurance: policy.specification_assurance,
+          },
         };
       },
     },
@@ -1466,7 +1461,6 @@ export const PLAYBOOK_REGISTRY: PlaybookRegistry = new Map([
   ["plan", activeOrdinaryRegistration("plan")],
   ["produce", activeOrdinaryRegistration("produce")],
   [DEFAULT_PLAYBOOK_NAME, activeOrdinaryRegistration(DEFAULT_PLAYBOOK_NAME)],
-  [SCA_PLAYBOOK_REGISTRATION.name, SCA_PLAYBOOK_REGISTRATION],
   [VIDEOGEN_PLAYBOOK_REGISTRATION.name, VIDEOGEN_PLAYBOOK_REGISTRATION],
 ]);
 
@@ -2179,7 +2173,6 @@ export const AUTHORIZED_PLAYBOOK_NAMES: readonly string[] = [
   "plan",
   "produce",
   DEFAULT_PLAYBOOK_NAME,
-  "sca",
   "videogen",
 ];
 

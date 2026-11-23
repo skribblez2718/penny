@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Supervised MemPalace hub interface. Setup never discovers, initializes,
-# migrates, deletes, or opens a palace. Every operation requires a caller-owned
-# absolute hub config and delegates to the portable supervisor command.
+# Supervised MemPalace hub interface. Prepare a new external binding explicitly;
+# all other operations use the caller-owned absolute hub config.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,14 +12,15 @@ usage() {
 Memory hub setup is explicit and non-destructive.
 
 Usage:
+  scripts/setup/init-memory.sh prepare-fresh --root /absolute/unused-root --palace-id ID --port PORT
   scripts/setup/init-memory.sh command    --config /absolute/hub.json
   scripts/setup/init-memory.sh foreground --config /absolute/hub.json
   scripts/setup/init-memory.sh health     --config /absolute/hub.json
   scripts/setup/init-memory.sh status     --config /absolute/hub.json
   scripts/setup/init-memory.sh stop       --config /absolute/hub.json
 
-Create caller-specific configs from scripts/setup/mempalace-hub.config.json.in.
-No command in this script creates or deletes memory data.
+prepare-fresh initializes a new empty collection and private token; it does not start the hub.
+For retained data, use the original binding; never use prepare-fresh to recover it.
 EOF
 }
 
@@ -30,6 +30,16 @@ if [[ $# -eq 0 ]]; then
     usage >&2
     printf 'ACTION_REQUIRED: supply an explicit operation and absolute caller-owned hub config\n' >&2
     exit 1
+fi
+
+if [[ "$1" == prepare-fresh ]]; then
+    shift
+    if [[ ! -x "$PYTHON" ]]; then
+        printf 'ERROR: run make install-py before preparing a fresh memory hub\n' >&2
+        exit 1
+    fi
+    cd "$PROJECT_ROOT"
+    exec "$PYTHON" -m scripts.system.memory.prepare_fresh "$@"
 fi
 
 if [[ $# -ne 3 || "$2" != "--config" ]]; then

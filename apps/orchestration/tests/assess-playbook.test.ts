@@ -19,18 +19,18 @@ import {
   initializePennyState,
   sha256,
   unknownEffectEvidenceGraph,
-  validateAssessmentV2,
+  validateAssessment,
   validateAssessmentEvidenceBundle,
-  validateAssessmentProductEnvelopeV2,
-  validateAssessmentProductIntegrityV2,
-  validateAssessmentValidityReceiptV2,
+  validateAssessmentProductEnvelope,
+  validateAssessmentProductIntegrity,
+  validateAssessmentValidityReceipt,
   validateEffectEvidenceGraph,
   validateContract,
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
-  type AssessmentDraftV2,
-  type AssessmentRequestV1,
+  type AssessmentDraft,
+  type AssessmentRequest,
   type Directive,
   type EffectEvidenceRequestV1,
   type JsonValue,
@@ -55,7 +55,7 @@ function environment(): NodeJS.ProcessEnv {
   return env;
 }
 
-function request(): AssessmentRequestV1 {
+function request(): AssessmentRequest {
   return {
     schema_version: 1,
     assessment_purpose: "Assess the supplied release note.",
@@ -113,7 +113,7 @@ function coverage() {
   };
 }
 
-function meetsDraft(summary = "The note satisfies both criteria."): AssessmentDraftV2 {
+function meetsDraft(summary = "The note satisfies both criteria."): AssessmentDraft {
   return {
     schema_version: 2,
     disposition: "meets",
@@ -150,7 +150,7 @@ function meetsDraft(summary = "The note satisfies both criteria."): AssessmentDr
   };
 }
 
-function inconclusiveDraft(): AssessmentDraftV2 {
+function inconclusiveDraft(): AssessmentDraft {
   return {
     ...meetsDraft("The supplied material is insufficient for a required conclusion."),
     disposition: "inconclusive",
@@ -182,7 +182,7 @@ function inconclusiveDraft(): AssessmentDraftV2 {
   };
 }
 
-function persistedDraft(draft: AssessmentDraftV2): string {
+function persistedDraft(draft: AssessmentDraft): string {
   return `ASSESSMENT_DRAFT:${canonicalJson(draft)}\nSUMMARY:{"confidence":"${draft.confidence}","complete":true}`;
 }
 
@@ -198,7 +198,7 @@ function veraPass(): string {
     repair_owner: "none",
     findings: [],
     evidence: [
-      "The exact current AssessmentV2 satisfies coverage, index, disposition, and lineage checks.",
+      "The exact current Assessment satisfies coverage, index, disposition, and lineage checks.",
     ],
     strategy_delta: "Admit only this exact current assessment product.",
   })}`;
@@ -416,7 +416,7 @@ describe("orchestrated assess workflow", () => {
     if (product === null || typeof product !== "object" || Array.isArray(product)) {
       throw new Error("assessment product ref is absent");
     }
-    expect(validateAssessmentV2(readJson(service, String(product.artifact_id)))).toMatchObject({
+    expect(validateAssessment(readJson(service, String(product.artifact_id)))).toMatchObject({
       disposition: "meets",
       effect_evidence: { assurance: "unknown" },
     });
@@ -433,7 +433,7 @@ describe("orchestrated assess workflow", () => {
       throw new Error("exact assessment product graph is incomplete");
     }
     expect(
-      validateAssessmentValidityReceiptV2(readJson(service, validity.artifact_id))
+      validateAssessmentValidityReceipt(readJson(service, validity.artifact_id))
     ).toMatchObject({
       verdict: "PASS",
       reviewer: "vera",
@@ -441,14 +441,14 @@ describe("orchestrated assess workflow", () => {
       effect_evidence: { assurance: "unknown" },
     });
     expect(
-      validateAssessmentProductIntegrityV2(readJson(service, integrity.artifact_id))
+      validateAssessmentProductIntegrity(readJson(service, integrity.artifact_id))
     ).toMatchObject({
       status: "PASS",
       assessment_ref: { artifact_id: product.artifact_id },
       effect_evidence: { assurance: "unknown" },
     });
     expect(
-      validateAssessmentProductEnvelopeV2(readJson(service, envelope.artifact_id))
+      validateAssessmentProductEnvelope(readJson(service, envelope.artifact_id))
     ).toMatchObject({
       status: "complete",
       assessment_ref: { artifact_id: product.artifact_id },
@@ -1218,7 +1218,7 @@ describe("orchestrated assess workflow", () => {
       version: 2,
     });
     expect(nextVera.task).toContain("historical regression context only");
-    expect(validateAssessmentV2(readJson(service, String(product.artifact_id)))).toMatchObject({
+    expect(validateAssessment(readJson(service, String(product.artifact_id)))).toMatchObject({
       disposition: "inconclusive",
       effect_evidence: { assurance: "unknown" },
     });
@@ -1367,7 +1367,7 @@ describe("orchestrated assess workflow", () => {
       (artifact) => artifact.kind === "assessment-validity-receipt"
     );
     if (validity === undefined) throw new Error("recovered validity receipt is absent");
-    const recoveredEffects = validateAssessmentValidityReceiptV2(
+    const recoveredEffects = validateAssessmentValidityReceipt(
       readJson(recovered, validity.artifact_id)
     ).effect_evidence;
     expect(terminal.result.effect_evidence).toEqual(recoveredEffects);

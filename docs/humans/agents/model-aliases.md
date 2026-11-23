@@ -144,8 +144,7 @@ On the next upgrade, replace only the concrete model key after verifying the tar
 agent frontmatter need not change. If Pi's `defaultModel` pins the old concrete ID, update it separately for new primary sessions. Ordinary skill workers create and refresh a model runtime when resolving the next invocation; changing `models.json` alone does not require `/reload` to retry a skill. In an existing interactive session, open `/model` to refresh the model list and select a different active model. A fuzzy match is not sufficient for a skill worker: the provider and either ID or display alias must match exactly.
 
 **Caveat:** upgrading the concrete model behind an unchanged alias is intentionally
-invisible to agent frontmatter. `check_tool_profiles.py` verifies the declared SSOT tool/model
-shape, but it does not treat alias-target changes as orchestration state. Re-run relevant model
+invisible to agent frontmatter. `check_tool_profiles.py` checks the catalog tool lists, not model aliases. Re-run relevant model
 smokes and ablations when alias targets change; do not maintain a duplicate fleet hash in the
 workflow engine.
 

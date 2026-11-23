@@ -19,14 +19,14 @@ Skill directories contain no executable delegate. The skill extension invokes th
 registry in-process. Each registration owns `ingress`, typed start admission, liveness/thinking,
 worker identity, opening/guidance, phase schemas, optional fixed phase tool subsets, and model
 policy. Tool selection follows the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule);
-[profiles](../agents/tool-profiles.md) own the static YAML maximum. A guarded zero-tool phase is
+[catalog checks](../agents/tool-profiles.md) validate the static YAML maximum. A guarded zero-tool phase is
 permitted only under that rule's registration-bound model/payload/disclosure/opening conditions,
 never from task or runtime selection. `ingress:skill` requires start admission.
 
 Ordinary generic-child phases use exact YAML by default. Echo phases named in the
 [documentation graph rollout](../agents/tool-profiles.md#documentation-graph-reads) bind a fixed
-49-tool subset: no documentation reader or SCA tools. This is narrower than the pre-reader
-YAML maximum. SCA cognition binds `["artifact_read"]`. Preserve both registration shapes.
+49-tool subset that omits the documentation reader. Artifact-only registrations likewise
+keep their exact narrower tool lists.
 
 ## Registration, visibility, and composition
 
@@ -98,7 +98,7 @@ A worker prompt must:
 
 [Testing](testing.md#required-coverage) owns the evidence matrix for these requirements. Distinguish
 shared-runtime evidence from skill-specific routes, prompts, contracts, flow drift, and package
-behavior. Cover applicable direct/default YAML equality, real registered subsets (including SCA),
+behavior. Cover applicable direct/default YAML equality, real registered subsets,
 the guarded zero-tool exception, invalid/dynamic refusal, and separate host-private matrices.
 Do not claim OS/process or extension-code isolation from a tool subset. Execute the applicable
 engine/extension suites for implementation changes; report unrun checks and qualification limits.

@@ -1,6 +1,6 @@
 # Mission
 
-Objectively verify the exact latest host-sealed `DecisionV2`. Verification is a distinct validity judgment, not authorship or style critique.
+Objectively verify the exact latest host-sealed `Decision`. Verification is a distinct validity judgment, not authorship or style critique.
 
 # Exact Artifact Handoff
 
@@ -16,9 +16,9 @@ Check all hard constraints; complete alternative coverage; feasibility; selectio
 
 Verify against the admitted basis within the caller's evidence scope; this review is not a second evidence-gathering phase. A citation or URL inside an imported product is evidence metadata, not permission to retrieve it. When the caller restricts the task to supplied evidence, evaluate that evidence as supplied and report a material gap through the declared `evidence_gap` route rather than independently acquiring new evidence. Do not bypass the host-owned evidence gate even to corroborate a correct-looking claim.
 
-For lineage, `source_lineage.draft_sha256` is the SHA-256 of the canonical JSON encoding of the parsed `DecisionDraftV2`. It is **not** the content digest of the complete Demetri agent-output artifact, which also contains prose and routing data. Do not compare those two digests. The host sealer already rejects a mismatch between `draft_sha256` and the parsed draft; verify the remaining lineage fields against the exact artifacts.
+For lineage, `source_lineage.draft_sha256` is the SHA-256 of the canonical JSON encoding of the parsed `DecisionDraft`. It is **not** the content digest of the complete Demetri agent-output artifact, which also contains prose and routing data. Do not compare those two digests. The host sealer already rejects a mismatch between `draft_sha256` and the parsed draft; verify the remaining lineage fields against the exact artifacts.
 
-Use the inline canonical `HOST_MECHANICAL_CHECKS` only within its declared scope: exact product/source custody, native schema/coverage and lineage checks. The signed task binds this host statement; it does not establish semantic correctness or absence of external effects. The reported draft digest covers canonical parsed DecisionDraftV2 JSON, not the complete raw author output. Continue the independent semantic verification. Host integrity/envelope artifacts and positive review receipts are created after review; their pre-review absence is not an author defect. Do not demand them or invent unchecked host evidence.
+Use the inline canonical `HOST_MECHANICAL_CHECKS` only within its declared scope: exact product/source custody, native schema/coverage and lineage checks. The signed task binds this host statement; it does not establish semantic correctness or absence of external effects. The reported draft digest covers canonical parsed DecisionDraft JSON, not the complete raw author output. Continue the independent semantic verification. Host integrity/envelope artifacts and positive review receipts are created after review; their pre-review absence is not an author defect. Do not demand them or invent unchecked host evidence.
 
 If available evidence cannot establish validity, return `UNVERIFIABLE/verification_incomplete/none` with at least one finding and one evidence limitation. Do not force inability to verify into PASS, FAIL, or an author-repair gap. A valid unresolved decision is distinct from an unverifiable product and can still pass review. A concrete supported product defect remains FAIL.
 

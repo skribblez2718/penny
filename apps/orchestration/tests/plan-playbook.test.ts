@@ -12,6 +12,7 @@ import {
   OrchestrationService,
   PlanPlaybook,
   canonicalJson,
+  canonicalizePlanRequest,
   validateContract,
   sha256,
   trustedInvocationDigest,
@@ -20,7 +21,7 @@ import {
   validatePlanRequest,
   validateReviewReceipt,
   specificationStrategySourceItems,
-  validateStrategyV2,
+  validateStrategy,
   validateStrategyProductEnvelope,
   validateStrategyProductIntegrity,
   type AgentCompletion,
@@ -29,16 +30,16 @@ import {
   type InputArtifacts,
   type JsonValue,
   type ModelClient,
-  type PlanRequestConstraintsV1,
+  type PlanRequestConstraints,
   type PlaybookRegistration,
-  type StrategyCoreV2,
+  type StrategyCore,
   validateCompositionAssurance,
 } from "../dist/index.js";
 import {
   genericSpecificationFixture,
-  persistedSpecificationDraftV3,
+  persistedSpecificationDraft,
 } from "./fixtures/define-fixtures.js";
-import { defineRequestConstraints } from "../dist/skill-contracts/define.js";
+import { definitionRequestConstraints } from "../dist/skill-contracts/define.js";
 import { planCurrentSealDiagnosticRef } from "../dist/playbooks/plan.js";
 import { persistEvidenceContext } from "./helpers/evidence-context.js";
 
@@ -59,7 +60,7 @@ function environment(): NodeJS.ProcessEnv {
   return env;
 }
 
-function constraints(): PlanRequestConstraintsV1 {
+function constraints(): PlanRequestConstraints {
   return {
     schema_version: 1,
     desired_outcomes: ["A safe transition is ready.", "Rollback remains possible."],
@@ -73,7 +74,7 @@ function constraints(): PlanRequestConstraintsV1 {
   };
 }
 
-function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): StrategyCoreV2 {
+function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): StrategyCore {
   const emptyCoverage = {
     current_state_fact_indexes: [],
     input_artifact_slots: [],
@@ -97,7 +98,7 @@ function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): St
       unsupported_strategy_elements: [],
     };
   }
-  const ready: StrategyCoreV2 = {
+  const ready: StrategyCore = {
     schema_version: 2,
     disposition,
     applicability_reason: "The supplied request requires a bounded strategy.",
@@ -142,7 +143,7 @@ function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): St
   };
 }
 
-function coreWithSpecification(): StrategyCoreV2 {
+function coreWithSpecification(): StrategyCore {
   const specification = genericSpecificationFixture().specification;
   const requiredIndexes = specificationStrategySourceItems(specification).flatMap((entry, index) =>
     entry.required ? [index] : []
@@ -161,7 +162,7 @@ function coreWithSpecification(): StrategyCoreV2 {
   };
 }
 
-function persistedStrategy(value: StrategyCoreV2): string {
+function persistedStrategy(value: StrategyCore): string {
   return `The strategy covers outcomes, dependencies, assumptions, risks, information gaps, constraints, non-goals, contingencies, trade-offs, and disposition.\nSTRATEGY_CORE:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true}`;
 }
 
@@ -181,7 +182,11 @@ function start(runId: string, playbook = PLAN_PLAYBOOK_NAME, inputArtifacts?: In
     action: "start" as const,
     identity: identity(runId, playbook),
     goal: "Form a safe transition strategy without execution.",
-    constraints: constraints(),
+    constraints: {
+      schema_version: 2,
+      request: constraints(),
+      specification_assurance: "semantic_only",
+    },
     ...(inputArtifacts === undefined ? {} : { input_artifacts: inputArtifacts }),
     project_root: PROJECT_ROOT,
     trust_profile: "hardened-untrusted" as const,
@@ -268,16 +273,32 @@ function veraPass(): string {
     gap_kind: "none",
     repair_owner: "none",
     findings: [],
-    evidence: ["Exact latest StrategyV2 satisfies request and lineage checks."],
+    evidence: ["Exact latest Strategy satisfies request and lineage checks."],
     strategy_delta: "Advance the exact product to quality critique.",
   });
 }
 
-function veraGap(kind: "evidence_gap" | "analysis_gap" | "product_gap"): string {
+function reviewBlocker() {
+  return {
+    check: "outcomes",
+    defect: "omission",
+    finding_index: 0,
+    source_slot: "plan-request",
+    excerpt: "Rollback remains possible.",
+    material_impact:
+      "Without a rollback prerequisite the readiness assessment can mislead the caller.",
+  };
+}
+
+function veraGap(
+  kind: "evidence_gap" | "analysis_gap" | "product_gap",
+  blocker = reviewBlocker()
+): string {
   return summary({
     verdict: "FAIL",
     gap_kind: kind,
     repair_owner: kind === "evidence_gap" ? "echo" : "piper",
+    blocker,
     findings: [`Vera found a ${kind}.`],
     evidence: ["Exact latest product check failed."],
     strategy_delta: `Repair the ${kind} and preserve exact lineage.`,
@@ -295,12 +316,19 @@ function carrenApprove(minor = false): string {
   });
 }
 
-function carrenGap(kind: "evidence_gap" | "analysis_gap" | "product_gap"): string {
+function carrenGap(
+  kind: "evidence_gap" | "analysis_gap" | "product_gap",
+  blocker = reviewBlocker(),
+  findings: readonly { severity: "minor" | "major" | "critical"; message: string }[] = [
+    { severity: "major", message: `Carren found a ${kind}.` },
+  ]
+): string {
   return summary({
     verdict: "NEEDS_REVISION",
     gap_kind: kind,
     repair_owner: kind === "evidence_gap" ? "echo" : "piper",
-    findings: [{ severity: "major", message: `Carren found a ${kind}.` }],
+    blocker,
+    findings: [...findings],
     evidence: ["The exact latest product has a material quality defect."],
     strategy_delta: `Repair the ${kind} before another complete review cycle.`,
   });
@@ -360,7 +388,7 @@ describe("provider-free orchestrated plan workflow", () => {
         findings: [],
         specification_delta: "Preserve caller boundaries.",
       })}`,
-      Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
       `Valid.\nSUMMARY:${canonicalJson({
         confidence: "CERTAIN",
         verdict: "PASS",
@@ -394,7 +422,7 @@ describe("provider-free orchestrated plan workflow", () => {
         goal: fixture.request.goal,
         constraints: {
           schema_version: 2,
-          request: defineRequestConstraints(fixture.request),
+          request: definitionRequestConstraints(fixture.request),
           specification_assurance: "semantic_only",
         },
         project_root: PROJECT_ROOT,
@@ -745,7 +773,7 @@ describe("provider-free orchestrated plan workflow", () => {
   });
 
   it.each(["ready", "blocked", "not_applicable"] as const)(
-    "completes a reviewed canonical %s StrategyV2 and exact product envelope",
+    "completes a reviewed canonical %s Strategy and exact product envelope",
     async (disposition) => {
       const client = new ScriptedPlanClient(happyOutputs(disposition));
       using service = new OrchestrationService({
@@ -766,7 +794,7 @@ describe("provider-free orchestrated plan workflow", () => {
         content_schema: { schema_id: "penny.strategy.v2", schema_version: 2 },
       });
       expect(
-        validateStrategyV2(readJson(service, String(ref.artifact_id)), {
+        validateStrategy(readJson(service, String(ref.artifact_id)), {
           strictSourceValidation: true,
         })
       ).toMatchObject({
@@ -880,7 +908,7 @@ describe("provider-free orchestrated plan workflow", () => {
     }
   );
 
-  it("consumes one exact SpecificationV1 and emits a fully traceable StrategyV2", async () => {
+  it("consumes one exact Specification and emits a fully traceable Strategy", async () => {
     sequence += 1;
     const runId = `run-plan-specification-${sequence}`;
     const definition = genericSpecificationFixture();
@@ -924,8 +952,8 @@ describe("provider-free orchestrated plan workflow", () => {
     const productRef = terminal.artifacts.find(
       (artifact) => artifact.artifact_id === String(outputRef(terminal).artifact_id)
     );
-    if (productRef === undefined) throw new Error("terminal StrategyV2 ref is absent");
-    const strategy = validateStrategyV2(readJson(service, productRef.artifact_id), {
+    if (productRef === undefined) throw new Error("terminal Strategy ref is absent");
+    const strategy = validateStrategy(readJson(service, productRef.artifact_id), {
       specification: definition.specification,
       specificationArtifactId: specificationRef.artifact_id,
       strictSourceValidation: true,
@@ -946,7 +974,7 @@ describe("provider-free orchestrated plan workflow", () => {
       "critiquing_strategy",
     ]);
     expect(client.invocations[1]?.inputArtifacts).toContainEqual(specificationRef);
-    expect(client.invocations[1]?.task).toContain("complete replacement StrategyDraftV2");
+    expect(client.invocations[1]?.task).toContain("complete replacement StrategyDraft");
     const sourceIndexRef = terminal.artifacts.find(
       (ref) => ref.kind === "plan-specification-source-index"
     );
@@ -1021,7 +1049,7 @@ describe("provider-free orchestrated plan workflow", () => {
     const requestRef = run.selectedArtifacts.find(
       (artifact) => artifact.kind === "plan-request" && artifact.phase === "intake"
     );
-    if (requestRef === undefined) throw new Error("admitted PlanRequestV1 ref is absent");
+    if (requestRef === undefined) throw new Error("admitted PlanRequest ref is absent");
     const nativeRequest = validatePlanRequest(readJson(service, requestRef.artifact_id));
     expect(nativeRequest.schema_version).toBe(1);
     expect(nativeRequest.goal).toBe("Form a safe transition strategy without execution.");
@@ -1032,14 +1060,23 @@ describe("provider-free orchestrated plan workflow", () => {
     expect(nativeRequest.non_goals).toEqual(constraints().non_goals);
     expect(nativeRequest.known_uncertainties).toEqual(constraints().known_uncertainties);
     expect(nativeRequest.prior_decisions).toEqual(constraints().prior_decisions);
+    expect(service.artifacts.read(requestRef).toString("utf8")).toBe(
+      canonicalJson(
+        canonicalizePlanRequest({
+          goal: "Form a safe transition strategy without execution.",
+          constraints: constraints(),
+          exactInputArtifactIds: [evidenceContext.ref.artifact_id],
+        })
+      )
+    );
     expect(service.artifacts.metadata(requestRef).upstream_refs).toEqual([evidenceContext.ref]);
 
     const terminalRef = outputRef(terminal);
     const productRef = terminal.artifacts.find(
       (artifact) => artifact.artifact_id === String(terminalRef.artifact_id)
     );
-    if (productRef === undefined) throw new Error("terminal StrategyV2 ref is absent");
-    const strategy = validateStrategyV2(readJson(service, productRef.artifact_id), {
+    if (productRef === undefined) throw new Error("terminal Strategy ref is absent");
+    const strategy = validateStrategy(readJson(service, productRef.artifact_id), {
       strictSourceValidation: true,
     });
     expect(strategy.request).toEqual(nativeRequest);
@@ -1120,7 +1157,7 @@ describe("provider-free orchestrated plan workflow", () => {
       evidence_required: true,
     });
     expect(
-      validateStrategyV2(readJson(service, String(outputRef(terminal).artifact_id)), {
+      validateStrategy(readJson(service, String(outputRef(terminal).artifact_id)), {
         strictSourceValidation: true,
       }).disposition
     ).toBe("blocked");
@@ -1155,7 +1192,7 @@ describe("provider-free orchestrated plan workflow", () => {
     ]);
     expect(outputRef(terminal)).toMatchObject({ version: 1 });
     expect(
-      validateStrategyV2(readJson(service, String(outputRef(terminal).artifact_id)), {
+      validateStrategy(readJson(service, String(outputRef(terminal).artifact_id)), {
         strictSourceValidation: true,
       }).disposition
     ).toBe("blocked");
@@ -1166,7 +1203,10 @@ describe("provider-free orchestrated plan workflow", () => {
       orientationPass("Initial orientation."),
       persistedStrategy(core()),
       veraPass(),
-      carrenGap("analysis_gap"),
+      carrenGap("analysis_gap", { ...reviewBlocker(), finding_index: 1 }, [
+        { severity: "minor", message: "One heading could be shorter." },
+        { severity: "major", message: "The orientation omits the rollback prerequisite." },
+      ]),
       orientationPass("Replacement orientation repairs the quality gap."),
       persistedStrategy(core()),
       veraPass(),
@@ -1243,6 +1283,163 @@ describe("provider-free orchestrated plan workflow", () => {
       client.invocations.some((invocation) => invocation.executionPurpose === "routing_repair")
     ).toBe(false);
   });
+
+  it.each([
+    [
+      "minor-only critique",
+      carrenGap("product_gap", reviewBlocker(), [
+        { severity: "minor", message: "A heading could be more concise." },
+      ]),
+      true,
+      "review_blocker_unsubstantiated",
+    ],
+    [
+      "citation of a minor note despite an uncited major finding",
+      carrenGap("product_gap", reviewBlocker(), [
+        { severity: "minor", message: "A heading could be more concise." },
+        { severity: "major", message: "A different issue is asserted without support." },
+      ]),
+      true,
+      "review_blocker_unsubstantiated",
+    ],
+    [
+      "absent source slot",
+      veraGap("product_gap", { ...reviewBlocker(), source_slot: "prior-specification" }),
+      false,
+      "review_blocker_unsubstantiated",
+    ],
+    [
+      "fabricated excerpt",
+      veraGap("product_gap", { ...reviewBlocker(), excerpt: "Not present in the request." }),
+      false,
+      "review_blocker_unsubstantiated",
+    ],
+    [
+      "missing support",
+      summary({
+        verdict: "FAIL",
+        gap_kind: "product_gap",
+        repair_owner: "piper",
+        findings: ["Omission."],
+        evidence: ["An unseen document."],
+        strategy_delta: "Replace the strategy.",
+      }),
+      false,
+      "source_summary_unpreservable",
+    ],
+    [
+      "prior review as source",
+      carrenGap("product_gap", {
+        ...reviewBlocker(),
+        source_slot: "latest-vera-report",
+        excerpt: "Report body.",
+      }),
+      true,
+      "review_blocker_unsubstantiated",
+    ],
+  ] as const)(
+    "does not send an unsupported %s back for repair",
+    async (_label, review, critique, reason) => {
+      const client = new ScriptedPlanClient([
+        orientationPass(),
+        persistedStrategy(core()),
+        ...(critique ? [veraPass()] : []),
+        review,
+      ]);
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env: environment(),
+        modelClient: client,
+        playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
+      });
+      const runId = `run-plan-unsupported-review-${++sequence}`;
+      const terminal = await service.execute(start(runId));
+      expect(terminal).toMatchObject({
+        action: "incomplete",
+        met: false,
+        result: {
+          ...(reason === "source_summary_unpreservable"
+            ? { reason_code: reason }
+            : { incomplete_reason: reason }),
+        },
+      });
+      const context = service.checkpointer.loadRunById(runId);
+      if (context === undefined) throw new Error("unsupported review lost checkpoint");
+      expect(context.iteration).toBe(0);
+      expect(client.invocations.map((entry) => entry.stateId)).toEqual([
+        "orienting_strategy",
+        "strategizing",
+        "verifying_strategy",
+        ...(critique ? ["critiquing_strategy"] : []),
+      ]);
+      expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
+      if (terminal.action !== "incomplete") throw new Error("negative terminal absent");
+      const report = terminal.artifacts.find(
+        (ref) =>
+          ref.kind === "agent-output" &&
+          ref.phase === (critique ? "critiquing_strategy" : "verifying_strategy") &&
+          ref.content_digest === sha256(review)
+      );
+      if (report === undefined) throw new Error("exact negative review absent");
+      const partial = terminal.artifacts.find((ref) => ref.kind === "strategy");
+      if (partial === undefined) throw new Error("sealed partial absent");
+      expect(terminal.result.feedback_report_refs).toContainEqual(report);
+      expect(terminal.result.best_partial_artifact_refs).toContainEqual(partial);
+      expect(service.artifacts.readById(report.artifact_id).toString("utf8")).toBe(review);
+      expect(
+        await service.execute({ schema_version: 2, action: "recover", identity: identity(runId) })
+      ).toEqual(terminal);
+    }
+  );
+
+  it.each([
+    {
+      ...reviewBlocker(),
+      excerpt: "A safe transition is ready.",
+      material_impact: "The strategy omits a signal for deciding when the transition is safe.",
+    },
+    {
+      ...reviewBlocker(),
+      defect: "conflict",
+      material_impact: "The strategy requires retiring the only viable rollback path.",
+    },
+  ])(
+    "admits a distinct supported blocker ($defect: $excerpt) on the same candidate",
+    async (second) => {
+      const draft = persistedStrategy(core());
+      const client = new ScriptedPlanClient([
+        orientationPass(),
+        draft,
+        veraGap("product_gap"),
+        draft,
+        veraGap("product_gap", second),
+        draft,
+        veraPass(),
+        carrenApprove(true),
+      ]);
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env: environment(),
+        modelClient: client,
+        playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
+      });
+      const runId = `run-plan-new-blocker-${++sequence}`;
+      const terminal = await service.execute(start(runId));
+      expect(terminal).toMatchObject({ action: "complete", met: true });
+      expect(service.checkpointer.completionAdmission(runId)).toBeDefined();
+      expect(service.checkpointer.loadRunById(runId)?.iteration).toBe(2);
+      expect(client.invocations.map((entry) => entry.stateId)).toEqual([
+        "orienting_strategy",
+        "strategizing",
+        "verifying_strategy",
+        "strategizing",
+        "verifying_strategy",
+        "strategizing",
+        "verifying_strategy",
+        "critiquing_strategy",
+      ]);
+    }
+  );
 
   it("offers a new correction only after a same-run sealed product, not from old feedback", async () => {
     const client = new ScriptedPlanClient([
@@ -2095,7 +2292,7 @@ describe("provider-free orchestrated plan workflow", () => {
   );
 
   it.each(["verifying_strategy", "critiquing_strategy"])(
-    "stalls the exact parsed candidate and repeated failed checks at %s across restart",
+    "stalls the same supported blocker through reviewer rewording at %s across restart",
     async (reviewer) => {
       const env = environment();
       const runId = `run-plan-stall-${++sequence}`;
@@ -2129,11 +2326,21 @@ describe("provider-free orchestrated plan workflow", () => {
       // New bytes, new raw digest and product identities do not make a new semantic candidate.
       const same = persistedStrategy(core()).replace("CORE:{", "CORE:{ ");
       const repeated = gap
+        .replace("Vera found a product_gap.", "The rollback prerequisite is missing.")
+        .replace("Carren found a product_gap.", "The rollback prerequisite is missing.")
+        .replace("Exact latest product check failed.", "Review found the same rollback omission.")
+        .replace(
+          "Without a rollback prerequisite the readiness assessment can mislead the caller.",
+          "The caller could misread readiness without a rollback prerequisite."
+        )
+        .replace('"confidence":"PROBABLE"', '"confidence":"CERTAIN"')
         .replace("preserve exact lineage.", "use a different strategy.")
         .replace("before another complete review cycle.", "using a different strategy.");
       const client = new ScriptedPlanClient([
         same,
-        ...(reviewer === "critiquing_strategy" ? [veraPass()] : []),
+        ...(reviewer === "critiquing_strategy"
+          ? [veraPass().replace("Report body.", "Validity review report.")]
+          : []),
         repeated,
       ]);
       using service = new OrchestrationService({
@@ -2515,6 +2722,7 @@ describe("provider-free orchestrated plan workflow", () => {
       verdict: "FAIL",
       gap_kind: "analysis_gap",
       repair_owner: "piper",
+      blocker: reviewBlocker(),
       findings: ["Unchanged finding."],
       evidence: ["Same check."],
       strategy_delta: "Try again.",

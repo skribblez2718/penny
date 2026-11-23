@@ -13,16 +13,16 @@ import {
   WorkerExecutor,
   ArtifactRefSchema,
   JsonValueSchema,
-  StrategyCoreV2Schema,
+  StrategyCoreSchema,
   canonicalJson,
   sha256,
   validateContract,
-  validateAssessmentV2,
+  validateAssessment,
   validateDecision,
   validateSpecification,
   validateDiagnosis,
-  validateStrategyV2,
-  validateProducedArtifactV2,
+  validateStrategy,
+  validateProducedArtifact,
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
@@ -31,10 +31,10 @@ import {
   type ModelClient,
   type StartRequest,
   type JsonValue,
-  type ProducedArtifactDraftV2,
-  type ArtifactApproachV1,
-  type ArtifactApproachDecisionV1,
-  type ProduceRequestV1,
+  type ProducedArtifactDraft,
+  type ArtifactApproach,
+  type ArtifactApproachDecision,
+  type ProduceRequest,
 } from "../../dist/index.js";
 import { validateGroundedSynthesis } from "../../dist/skill-contracts/research.js";
 import {
@@ -96,11 +96,7 @@ function producerFixture(skill: ContentProducer, variant: ProducerVariant): Ordi
   const outputs = [...base.outputs];
   const draft = requireArrayItem(outputs, 1, "strategy draft");
   const encoded = requireValue(draft.match(/^STRATEGY_CORE:(.+)$/mu)?.[1], "strategy core");
-  const core = validateContract(
-    StrategyCoreV2Schema,
-    parseJson(encoded),
-    "counterfactual strategy"
-  );
+  const core = validateContract(StrategyCoreSchema, parseJson(encoded), "counterfactual strategy");
   const changed =
     variant === "authority"
       ? core
@@ -122,7 +118,7 @@ function producerFixture(skill: ContentProducer, variant: ProducerVariant): Ordi
 }
 
 /** A native Produce request: no copied producer facts or expected oracle answer in the request. */
-function readerRequest(irrelevant: boolean): ProduceRequestV1 {
+function readerRequest(irrelevant: boolean): ProduceRequest {
   return {
     schema_version: 1,
     purpose_statement: irrelevant
@@ -169,7 +165,7 @@ function readerRequest(irrelevant: boolean): ProduceRequestV1 {
 function readerFixture(script: ReaderScript): OrdinaryContextFixture {
   const request = readerRequest(script.scenario === "irrelevant");
   const { purpose_statement: goal, ...constraints } = request;
-  const approaches: ArtifactApproachV1 = {
+  const approaches: ArtifactApproach = {
     schema_version: 1,
     approaches: [
       {
@@ -187,7 +183,7 @@ function readerFixture(script: ReaderScript): OrdinaryContextFixture {
     ],
     confidence: "PROBABLE",
   };
-  const decision: ArtifactApproachDecisionV1 = {
+  const decision: ArtifactApproachDecision = {
     schema_version: 1,
     disposition: "selected",
     approach_assessments: [
@@ -235,7 +231,7 @@ interface ExtractedMeaning {
 function extractMeaning(skill: ContentProducer, value: unknown): ExtractedMeaning {
   switch (skill) {
     case "assess": {
-      const source = validateAssessmentV2(value);
+      const source = validateAssessment(value);
       const verdict = (index: number) =>
         requireValue(
           source.criterion_outcomes.find((outcome) => outcome.criterion_index === index),
@@ -305,7 +301,7 @@ function extractMeaning(skill: ContentProducer, value: unknown): ExtractedMeanin
       };
     }
     case "plan": {
-      const source = validateStrategyV2(value);
+      const source = validateStrategy(value);
       return {
         facts: {
           disposition: source.disposition,
@@ -324,7 +320,7 @@ function extractMeaning(skill: ContentProducer, value: unknown): ExtractedMeanin
       };
     }
     case "produce": {
-      const source = validateProducedArtifactV2(value);
+      const source = validateProducedArtifact(value);
       return {
         facts: {
           content: source.content,
@@ -432,7 +428,7 @@ function materializeBrief(inputs: readonly ContentInputRead[], script: ReaderScr
     authority: { externally_verified: false, permission: "none", replaces_native_input: false },
   };
   const request = readerRequest(script.scenario === "irrelevant");
-  const draft: ProducedArtifactDraftV2 = {
+  const draft: ProducedArtifactDraft = {
     schema_version: 2,
     disposition: "produced",
     output_name: request.output_name,

@@ -1,3 +1,4 @@
+import { SCA_PLAYBOOK_REGISTRATION } from "../dist/playbooks/sca.js";
 /** Exact semantic mutants, real engine capture/receipts/routes; no provider or external replay. */
 import { afterEach, describe, expect, it } from "vitest";
 import { rmSync, writeFileSync } from "node:fs";
@@ -234,7 +235,7 @@ describe.each(["reviewing_report", "verifying_final_product"] as const)(
         using service = new OrchestrationService({
           projectRoot: PROJECT_ROOT,
           env,
-          playbookName: "sca",
+          playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
           modelClient: client,
           hostOperationAdapters: fixtureAdapters(),
         });
@@ -289,7 +290,7 @@ describe.each(["reviewing_report", "verifying_final_product"] as const)(
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,
-        playbookName: "sca",
+        playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
         modelClient: client,
         hostOperationAdapters: fixtureAdapters(),
       });
@@ -327,7 +328,7 @@ describe.each(["reviewing_report", "verifying_final_product"] as const)(
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,
-        playbookName: "sca",
+        playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
         modelClient: client,
         hostOperationAdapters: fixtureAdapters(),
       });
@@ -379,7 +380,7 @@ describe("ordinary operator-policy same-stage semantic revisions", () => {
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,
-        playbookName: "sca",
+        playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
         modelClient: client,
         hostOperationAdapters: fixtureAdapters(),
       });
@@ -425,7 +426,7 @@ describe("ordinary operator-policy same-stage semantic revisions", () => {
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,
-        playbookName: "sca",
+        playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
         modelClient: client,
         hostOperationAdapters: fixtureAdapters(),
       });
@@ -545,7 +546,7 @@ describe("ordinary operator-policy same-stage semantic revisions", () => {
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,
-        playbookName: "sca",
+        playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
         modelClient: client,
         hostOperationAdapters: adapters,
       });
@@ -577,7 +578,7 @@ describe("ordinary operator-policy same-stage semantic revisions", () => {
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
       env,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       modelClient: client,
       hostOperationAdapters: fixtureAdapters(),
     });
@@ -633,7 +634,7 @@ describe("ordinary operator-policy same-stage semantic revisions", () => {
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
       env,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       modelClient: client,
       hostOperationAdapters: adapters,
     });

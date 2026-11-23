@@ -19,7 +19,8 @@ import { ProjectRetentionOwner } from "./catalog-session-retention.js";
 import { Checkpointer } from "./checkpointer.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "./config.js";
 import { validateContract, type ArtifactRef, type Directive } from "./contracts.js";
-import { OrchestrationEngine } from "./engine.js";
+import { OrchestrationEngine, type DefineRevisionReview } from "./engine.js";
+import { CompositionAssuranceAdmissionError } from "./composition-assurance.js";
 import { createVideogenRegistration } from "./playbooks/videogen.js";
 import { loadVideogenRuntimeFromEnvironment } from "./videogen/runtime-manifest.js";
 import { videogenImagegenAdapters } from "./videogen/runtime-imagegen.js";
@@ -68,10 +69,7 @@ import {
   createScaOrdinaryHostAdapters,
   createScaOrdinaryResultCache,
 } from "./sca/ordinary-host.js";
-import {
-  ResearchContextOwnerV2,
-  type ResearchContextProviderHandlers,
-} from "./research-context.js";
+import { ResearchContextOwner, type ResearchContextProviderHandlers } from "./research-context.js";
 import { ObservabilityClient } from "./observability.js";
 import { OrchestrationRunner, WorkerExecutor, type OrchestrationProgressSink } from "./worker.js";
 import {
@@ -145,7 +143,7 @@ export class OrchestrationService implements Disposable {
   readonly artifacts: ArtifactStore;
   readonly retention: ProjectRetentionOwner;
   readonly engine: OrchestrationEngine;
-  readonly researchContext: ResearchContextOwnerV2 | undefined;
+  readonly researchContext: ResearchContextOwner | undefined;
   readonly workers: WorkerExecutor;
   readonly childWorkflows: ChildWorkflowRuntimeOwner | undefined;
   readonly hostOperations: HostOperationRuntimeOwner | undefined;
@@ -154,6 +152,7 @@ export class OrchestrationService implements Disposable {
   private readonly loadedImagegenRuntime: LoadedImagegenRuntimeV1 | undefined;
   private readonly imagegenActivation: ImagegenActivationController | undefined;
   readonly runner: OrchestrationRunner;
+  private readonly revisionModel: string | null;
   private activeExecutions = 0;
   private closed = false;
   private readonly videogenProviders: VideogenRuntimeProvidersV1 | undefined;
@@ -163,6 +162,7 @@ export class OrchestrationService implements Disposable {
     if (options.hostFault !== undefined && options.researchHostFault !== undefined) {
       throw new Error("ambiguous host fault hooks: choose hostFault or researchHostFault");
     }
+    this.revisionModel = options.modelOverride ?? null;
     const env = options.env ?? process.env;
     this.config = loadRuntimeConfig(options.projectRoot, env);
     const selectedName = options.playbookName ?? options.playbookRegistration?.name ?? "research";
@@ -323,38 +323,30 @@ export class OrchestrationService implements Disposable {
       });
     const activeRegistration = selectedRegistration;
     const configuredContextProviders = options.researchContextProviders;
-    let currentContextProviders: ResearchContextProviderHandlers;
-    if (
-      configuredContextProviders !== undefined &&
-      configuredContextProviders.resolver_contract_version !== 2
-    ) {
-      currentContextProviders = configuredContextProviders;
-    } else {
-      const callerInput =
-        configuredContextProviders?.callerInput ??
-        (async (_source, runId, control) => {
-          if (control.signal.aborted) {
-            throw new Error("caller context recovery was cancelled");
+    const callerInput: NonNullable<ResearchContextProviderHandlers["callerInput"]> =
+      configuredContextProviders?.callerInput ??
+      (async (_source, runId, control) => {
+        if (control.signal.aborted) {
+          throw new Error("caller context recovery was cancelled");
+        }
+        const run = this.checkpointer.loadRunById(runId);
+        if (run === undefined) {
+          throw new Error(`caller context run '${runId}' is unavailable`);
+        }
+        return run.research.report_format;
+      });
+    const currentContextProviders: ResearchContextProviderHandlers =
+      configuredContextProviders === undefined
+        ? {
+            resolver_contract_version: 2,
+            provider_execution: "trusted_in_process",
+            admission_resolutions: [],
+            callerInput,
           }
-          const run = this.checkpointer.loadRunById(runId);
-          if (run === undefined) {
-            throw new Error(`caller context run '${runId}' is unavailable`);
-          }
-          return run.research.report_format;
-        });
-      currentContextProviders =
-        configuredContextProviders === undefined
-          ? {
-              resolver_contract_version: 2,
-              provider_execution: "trusted_in_process",
-              admission_resolutions: [],
-              callerInput,
-            }
-          : { ...configuredContextProviders, callerInput };
-    }
+        : { ...configuredContextProviders, callerInput };
     this.researchContext =
       selectedRegistration.ingress === "skill"
-        ? new ResearchContextOwnerV2(this.artifacts, currentContextProviders)
+        ? new ResearchContextOwner(this.artifacts, currentContextProviders)
         : undefined;
     this.engine = new OrchestrationEngine(this.checkpointer, {
       projectRoot: this.config.projectRoot,
@@ -704,11 +696,54 @@ export class OrchestrationService implements Disposable {
     signal?: AbortSignal,
     onProgress?: OrchestrationProgressSink
   ): Promise<Directive> {
+    return this.executeFrom(request, () => this.engine.handle(request), signal, onProgress);
+  }
+
+  /** Only the trusted single-skill TUI adapter supplies this callback. There is no request flag. */
+  async executeWithDefineRevisionReview(
+    request: unknown,
+    confirm: (review: DefineRevisionReview) => Promise<boolean>,
+    signal?: AbortSignal,
+    onProgress?: OrchestrationProgressSink
+  ): Promise<Directive> {
+    return this.executeFrom(
+      request,
+      async () => {
+        signal?.throwIfAborted();
+        let pending;
+        try {
+          return this.engine.handle(request);
+        } catch (error) {
+          if (
+            !(error instanceof CompositionAssuranceAdmissionError) ||
+            error.refusal.code !== "SPECIFICATION_ASSURANCE_UNSUPPORTED" ||
+            error.refusal.requested_mode !== "reviewed_definition"
+          )
+            throw error;
+          pending = this.engine.prepareDefineRevisionReview(request, this.revisionModel);
+        }
+        if ((await confirm(pending.review)) !== true)
+          throw new Error("SPECIFICATION_REVISION_NOT_APPROVED: no interactive Continue selection");
+        assertCurrentShippingBuild();
+        return pending.start(signal);
+      },
+      signal,
+      onProgress
+    );
+  }
+
+  private async executeFrom(
+    request: unknown,
+    initial: () => Directive | Promise<Directive>,
+    signal?: AbortSignal,
+    onProgress?: OrchestrationProgressSink
+  ): Promise<Directive> {
     assertCurrentShippingBuild();
     this.activeExecutions += 1;
     try {
+      const first = initial();
       const directive = await this.runner.runUntilBoundary(
-        this.engine.handle(request),
+        first instanceof Promise ? await first : first,
         signal,
         onProgress
       );

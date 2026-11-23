@@ -146,7 +146,7 @@ entities.json
 
 # Local draft documentation (not ready for publication)
 /CHANGELOG.md
-/SETUP.md
+/SETUP.local.md
 /DEVELOPMENT.md
 
 # ===========================================
@@ -267,9 +267,8 @@ secrets/
 .secrets/
 
 # Penny's global state root (public-repo boundary — never tracked): the orchestration
-# checkpoint DB + adjacent <db>.receipt-key (override PENNY_ORCH_V2_DB) and KB runtime
-# state. `make setup` (scripts/setup/init-orchestration.sh) precreates the state root,
-# DB schema, and key.
+# checkpoint DB, receipt key, artifacts and KB runtime state. Set PENNY_STATE_ROOT
+# for a nondefault state location; `make setup STATE_MODE=fresh` is explicit init.
 .penny/
 
 # Retired advisory scaffold: local material stays ignored; do not inventory it.

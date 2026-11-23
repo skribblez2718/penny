@@ -73,7 +73,7 @@ function fixture(
   const calls = { prepare: 0, gather: 0 };
   const service = new OrchestrationService({
     projectRoot: PROJECT_ROOT,
-    playbookName: "sca",
+    playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
     env,
     modelClient: client,
     ...(options.modelOverride === undefined ? {} : { modelOverride: options.modelOverride }),

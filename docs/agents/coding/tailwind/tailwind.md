@@ -41,7 +41,7 @@ adopt only trusted, compiled CSS into each component's shadow root. Theme tokens
 expressed as CSS custom properties can cross that boundary when the selected design
 uses them.
 
-Use the [Lit documentation map](../lit/AGENTS.md) to fetch the current styles API before implementing this integration; do not rely on a frozen code sample.
+- [Lit documentation map](../lit/lit.md): READ WHEN the caller selects both Lit and Tailwind CSS — fetch the current Lit styles API before implementing this integration; do not rely on a frozen code sample.
 
 > **Security:** `unsafeCSS()` must only ever receive **trusted, compiled** CSS —
 > never user input. See [../security/configuration.md](../security/configuration.md)

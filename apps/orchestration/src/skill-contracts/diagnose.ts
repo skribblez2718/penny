@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "./product-identities.js";
 import { Type, type Static } from "typebox";
 
 import { canonicalJson, sha256 } from "../checkpointer.js";
@@ -22,18 +23,18 @@ const MAX_HYPOTHESES = 32;
 const MAX_CHECKS = 16;
 export const MAX_PERSISTED_DIAGNOSIS_DRAFT_BYTES = 131_072;
 
-const StatementV1Schema = Type.Object(
+const StatementSchema = Type.Object(
   { statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }) },
   { additionalProperties: false }
 );
-const ObservationV1Schema = Type.Object(
+const ObservationSchema = Type.Object(
   {
     statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
     source_label: Type.Optional(TextSchema({ minBytes: 1, maxBytes: 512 })),
   },
   { additionalProperties: false }
 );
-const PermittedTestBoundaryV1Schema = Type.Object(
+const PermittedTestBoundarySchema = Type.Object(
   { mode: Type.Union([Type.Literal("proposal_only"), Type.Literal("none")]) },
   { additionalProperties: false }
 );
@@ -41,35 +42,35 @@ const PermittedTestBoundaryV1Schema = Type.Object(
 const DiagnosisRequestProperties = {
   schema_version: Type.Literal(1),
   problem_statement: TextSchema({ minBytes: 1, maxBytes: 16_384, multiline: true }),
-  symptoms: Type.Array(StatementV1Schema, { minItems: 1, maxItems: MAX_REQUEST_ITEMS }),
-  supplied_observations: Type.Array(ObservationV1Schema, { maxItems: MAX_REQUEST_ITEMS }),
-  environment_facts: Type.Array(StatementV1Schema, { maxItems: MAX_REQUEST_ITEMS }),
-  hard_constraints: Type.Array(StatementV1Schema, { maxItems: MAX_REQUEST_ITEMS }),
-  non_goals: Type.Array(StatementV1Schema, { maxItems: MAX_REQUEST_ITEMS }),
-  known_uncertainties: Type.Array(StatementV1Schema, { maxItems: MAX_REQUEST_ITEMS }),
-  permitted_test_boundary: PermittedTestBoundaryV1Schema,
+  symptoms: Type.Array(StatementSchema, { minItems: 1, maxItems: MAX_REQUEST_ITEMS }),
+  supplied_observations: Type.Array(ObservationSchema, { maxItems: MAX_REQUEST_ITEMS }),
+  environment_facts: Type.Array(StatementSchema, { maxItems: MAX_REQUEST_ITEMS }),
+  hard_constraints: Type.Array(StatementSchema, { maxItems: MAX_REQUEST_ITEMS }),
+  non_goals: Type.Array(StatementSchema, { maxItems: MAX_REQUEST_ITEMS }),
+  known_uncertainties: Type.Array(StatementSchema, { maxItems: MAX_REQUEST_ITEMS }),
+  permitted_test_boundary: PermittedTestBoundarySchema,
 };
 
-export const DiagnosisRequestV1Schema = Type.Object(DiagnosisRequestProperties, {
+export const DiagnosisRequestSchema = Type.Object(DiagnosisRequestProperties, {
   additionalProperties: false,
 });
-export type DiagnosisRequestV1 = Readonly<Static<typeof DiagnosisRequestV1Schema>>;
+export type DiagnosisRequest = Readonly<Static<typeof DiagnosisRequestSchema>>;
 
-export const DiagnosisRequestConstraintsV1Schema = Type.Object(
+export const DiagnosisRequestConstraintsSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
-    symptoms: DiagnosisRequestV1Schema.properties.symptoms,
-    supplied_observations: DiagnosisRequestV1Schema.properties.supplied_observations,
-    environment_facts: DiagnosisRequestV1Schema.properties.environment_facts,
-    hard_constraints: DiagnosisRequestV1Schema.properties.hard_constraints,
-    non_goals: DiagnosisRequestV1Schema.properties.non_goals,
-    known_uncertainties: DiagnosisRequestV1Schema.properties.known_uncertainties,
-    permitted_test_boundary: DiagnosisRequestV1Schema.properties.permitted_test_boundary,
+    symptoms: DiagnosisRequestSchema.properties.symptoms,
+    supplied_observations: DiagnosisRequestSchema.properties.supplied_observations,
+    environment_facts: DiagnosisRequestSchema.properties.environment_facts,
+    hard_constraints: DiagnosisRequestSchema.properties.hard_constraints,
+    non_goals: DiagnosisRequestSchema.properties.non_goals,
+    known_uncertainties: DiagnosisRequestSchema.properties.known_uncertainties,
+    permitted_test_boundary: DiagnosisRequestSchema.properties.permitted_test_boundary,
   },
   { additionalProperties: false }
 );
-export type DiagnosisRequestConstraintsV1 = Readonly<
-  Static<typeof DiagnosisRequestConstraintsV1Schema>
+export type DiagnosisRequestConstraints = Readonly<
+  Static<typeof DiagnosisRequestConstraintsSchema>
 >;
 
 const RequestIndexSchema = Type.Integer({ minimum: 0, maximum: MAX_REQUEST_ITEMS - 1 });
@@ -83,18 +84,18 @@ const RequiredRequestIndexesSchema = Type.Array(RequestIndexSchema, {
   uniqueItems: true,
 });
 
-const HypothesisStatusV1Schema = Type.Union([
+const HypothesisStatusSchema = Type.Union([
   Type.Literal("supported"),
   Type.Literal("plausible"),
   Type.Literal("ruled_out"),
 ]);
 
-const DiagnosisHypothesisV1Schema = Type.Object(
+const DiagnosisHypothesisSchema = Type.Object(
   {
     hypothesis_id: OpaqueIdSchema,
     rank: Type.Integer({ minimum: 1, maximum: MAX_HYPOTHESES }),
     statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
-    status: HypothesisStatusV1Schema,
+    status: HypothesisStatusSchema,
     symptom_indexes: RequiredRequestIndexesSchema,
     supporting_observation_indexes: RequestIndexesSchema,
     contradicting_observation_indexes: RequestIndexesSchema,
@@ -106,7 +107,7 @@ const DiagnosisHypothesisV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const DiscriminatingCheckV1Schema = Type.Object(
+const DiscriminatingCheckSchema = Type.Object(
   {
     check_id: OpaqueIdSchema,
     proposal: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
@@ -122,7 +123,7 @@ const DiscriminatingCheckV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const RequestCoverageV1Schema = Type.Object(
+const RequestCoverageSchema = Type.Object(
   {
     problem_statement_covered: Type.Literal(true),
     symptom_indexes: RequiredRequestIndexesSchema,
@@ -145,33 +146,33 @@ const DiagnosisCoreProperties = {
   ]),
   applicability_reason: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
   hypothesis_set_complete: Type.Literal(true),
-  hypotheses: Type.Array(DiagnosisHypothesisV1Schema, { maxItems: MAX_HYPOTHESES }),
+  hypotheses: Type.Array(DiagnosisHypothesisSchema, { maxItems: MAX_HYPOTHESES }),
   primary_supported_hypothesis_id: Type.Union([OpaqueIdSchema, Type.Null()]),
   reasoning: TextSchema({ minBytes: 1, maxBytes: 32_768, multiline: true }),
   uncertainty: Type.Array(TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }), {
     maxItems: 32,
     uniqueItems: true,
   }),
-  proposed_discriminating_checks: Type.Array(DiscriminatingCheckV1Schema, {
+  proposed_discriminating_checks: Type.Array(DiscriminatingCheckSchema, {
     maxItems: MAX_CHECKS,
   }),
-  request_coverage: RequestCoverageV1Schema,
+  request_coverage: RequestCoverageSchema,
   confidence: ConfidenceSchema,
   remediation_started: Type.Literal(false),
   tests_executed: Type.Literal(false),
 };
 
-export const DiagnosisCoreV1Schema = Type.Object(DiagnosisCoreProperties, {
+export const DiagnosisCoreSchema = Type.Object(DiagnosisCoreProperties, {
   additionalProperties: false,
 });
-export type DiagnosisCoreV1 = Readonly<Static<typeof DiagnosisCoreV1Schema>>;
+export type DiagnosisCore = Readonly<Static<typeof DiagnosisCoreSchema>>;
 
-export const DiagnosisDraftV1Schema = Type.Object(DiagnosisCoreProperties, {
+export const DiagnosisDraftSchema = Type.Object(DiagnosisCoreProperties, {
   additionalProperties: false,
 });
-export type DiagnosisDraftV1 = Readonly<Static<typeof DiagnosisDraftV1Schema>>;
+export type DiagnosisDraft = Readonly<Static<typeof DiagnosisDraftSchema>>;
 
-export type DiagnosisDraftFailureClassV1 =
+export type DiagnosisDraftFailureClass =
   | "FRAMING_INVALID"
   | "JSON_INVALID"
   | "SCHEMA_INVALID"
@@ -180,7 +181,7 @@ export type DiagnosisDraftFailureClassV1 =
 
 export class DiagnosisDraftValidationError extends Error {
   constructor(
-    readonly failureClass: DiagnosisDraftFailureClassV1,
+    readonly failureClass: DiagnosisDraftFailureClass,
     readonly issues: readonly string[]
   ) {
     super(`${failureClass}: ${issues.join("; ")}`);
@@ -188,34 +189,13 @@ export class DiagnosisDraftValidationError extends Error {
   }
 }
 
-export const DiagnosisSealFeedbackV1Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.diagnosis-seal-feedback.v1"),
-    schema_version: Type.Literal(1),
-    attempt: Type.Literal(1),
-    rejected_draft_artifact_id: ArtifactIdSchema,
-    failure_class: Type.Union([
-      Type.Literal("FRAMING_INVALID"),
-      Type.Literal("JSON_INVALID"),
-      Type.Literal("SCHEMA_INVALID"),
-      Type.Literal("SEMANTIC_INVALID"),
-    ]),
-    issues: Type.Array(TextSchema({ minBytes: 1, maxBytes: 512 }), {
-      minItems: 1,
-      maxItems: 1_024,
-    }),
-  },
-  { additionalProperties: false }
-);
-export type DiagnosisSealFeedbackV1 = Readonly<Static<typeof DiagnosisSealFeedbackV1Schema>>;
-
-const DiagnosisRoutingSummaryV1Schema = Type.Object(
+const DiagnosisRoutingSummarySchema = Type.Object(
   { confidence: ConfidenceSchema, complete: Type.Literal(true) },
   { additionalProperties: false }
 );
-export type DiagnosisRoutingSummaryV1 = Readonly<Static<typeof DiagnosisRoutingSummaryV1Schema>>;
+export type DiagnosisRoutingSummary = Readonly<Static<typeof DiagnosisRoutingSummarySchema>>;
 
-const DiagnosisSourceLineagePreimageV1Schema = Type.Object(
+const DiagnosisSourceLineagePreimageSchema = Type.Object(
   {
     request_artifact_id: ArtifactIdSchema,
     request_artifact_sha256: Sha256Schema,
@@ -229,31 +209,31 @@ const DiagnosisSourceLineagePreimageV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type DiagnosisSourceLineagePreimageV1 = Readonly<
-  Static<typeof DiagnosisSourceLineagePreimageV1Schema>
+export type DiagnosisSourceLineagePreimage = Readonly<
+  Static<typeof DiagnosisSourceLineagePreimageSchema>
 >;
 
-export const DiagnosisSourceLineageV1Schema = Type.Object(
+export const DiagnosisSourceLineageSchema = Type.Object(
   {
-    ...DiagnosisSourceLineagePreimageV1Schema.properties,
+    ...DiagnosisSourceLineagePreimageSchema.properties,
     lineage_sha256: Sha256Schema,
   },
   { additionalProperties: false }
 );
-export type DiagnosisSourceLineageV1 = Readonly<Static<typeof DiagnosisSourceLineageV1Schema>>;
+export type DiagnosisSourceLineage = Readonly<Static<typeof DiagnosisSourceLineageSchema>>;
 
-export const DiagnosisV1Schema = Type.Object(
+export const DiagnosisSchema = Type.Object(
   {
     ...DiagnosisCoreProperties,
-    request: DiagnosisRequestV1Schema,
+    request: DiagnosisRequestSchema,
     request_sha256: Sha256Schema,
-    source_lineage: DiagnosisSourceLineageV1Schema,
+    source_lineage: DiagnosisSourceLineageSchema,
   },
   { additionalProperties: false }
 );
-export type DiagnosisV1 = Readonly<Static<typeof DiagnosisV1Schema>>;
+export type Diagnosis = Readonly<Static<typeof DiagnosisSchema>>;
 
-export const DiagnosisValidityReceiptV1Schema = Type.Object(
+export const DiagnosisValidityReceiptSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.diagnosis-validity-receipt.v1"),
     schema_version: Type.Literal(1),
@@ -276,7 +256,7 @@ export const DiagnosisValidityReceiptV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type DiagnosisValidityReceiptV1 = Readonly<Static<typeof DiagnosisValidityReceiptV1Schema>>;
+export type DiagnosisValidityReceipt = Readonly<Static<typeof DiagnosisValidityReceiptSchema>>;
 
 const DIAGNOSIS_INTEGRITY_CHECKS = [
   "canonical_diagnosis",
@@ -288,7 +268,7 @@ const DIAGNOSIS_INTEGRITY_CHECKS = [
   "remediation_not_started",
 ] as const;
 
-export const DiagnosisProductIntegrityV1Schema = Type.Object(
+export const DiagnosisProductIntegritySchema = Type.Object(
   {
     schema_id: Type.Literal("penny.diagnosis-product-integrity.v1"),
     schema_version: Type.Literal(1),
@@ -323,11 +303,9 @@ export const DiagnosisProductIntegrityV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type DiagnosisProductIntegrityV1 = Readonly<
-  Static<typeof DiagnosisProductIntegrityV1Schema>
->;
+export type DiagnosisProductIntegrity = Readonly<Static<typeof DiagnosisProductIntegritySchema>>;
 
-export const DiagnosisProductEnvelopeV1Schema = Type.Object(
+export const DiagnosisProductEnvelopeSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.diagnosis-product-envelope.v1"),
     schema_version: Type.Literal(1),
@@ -345,7 +323,7 @@ export const DiagnosisProductEnvelopeV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type DiagnosisProductEnvelopeV1 = Readonly<Static<typeof DiagnosisProductEnvelopeV1Schema>>;
+export type DiagnosisProductEnvelope = Readonly<Static<typeof DiagnosisProductEnvelopeSchema>>;
 
 function validateText(value: string, label: string, maxBytes: number, multiline = true): void {
   assertText(value, label, {
@@ -416,8 +394,8 @@ function assertNoIntersection(
   }
 }
 
-function validateRequestContent(request: DiagnosisRequestV1): void {
-  validateText(request.problem_statement, "DiagnosisRequestV1.problem_statement", 16_384);
+function validateRequestContent(request: DiagnosisRequest): void {
+  validateText(request.problem_statement, "DiagnosisRequest.problem_statement", 16_384);
   const groups = [
     request.symptoms,
     request.environment_facts,
@@ -426,18 +404,18 @@ function validateRequestContent(request: DiagnosisRequestV1): void {
     request.known_uncertainties,
   ];
   for (const group of groups) {
-    for (const item of group) validateText(item.statement, "DiagnosisRequestV1 statement", 8_192);
+    for (const item of group) validateText(item.statement, "DiagnosisRequest statement", 8_192);
   }
   for (const observation of request.supplied_observations) {
-    validateText(observation.statement, "DiagnosisRequestV1 observation", 8_192);
+    validateText(observation.statement, "DiagnosisRequest observation", 8_192);
     if (observation.source_label !== undefined) {
-      validateText(observation.source_label, "DiagnosisRequestV1 source label", 512, false);
+      validateText(observation.source_label, "DiagnosisRequest source label", 512, false);
     }
   }
 }
 
-export function validateDiagnosisRequest(value: unknown): DiagnosisRequestV1 {
-  const request = validateSkillSchema(DiagnosisRequestV1Schema, value, "DiagnosisRequestV1");
+export function validateDiagnosisRequest(value: unknown): DiagnosisRequest {
+  const request = validateSkillSchema(DiagnosisRequestSchema, value, "DiagnosisRequest");
   validateRequestContent(request);
   return request;
 }
@@ -445,12 +423,12 @@ export function validateDiagnosisRequest(value: unknown): DiagnosisRequestV1 {
 export function canonicalizeDiagnosisRequest(input: {
   readonly goal: string;
   readonly constraints: unknown;
-}): DiagnosisRequestV1 {
-  validateText(input.goal, "DiagnosisRequestV1 goal", 16_384);
+}): DiagnosisRequest {
+  validateText(input.goal, "DiagnosisRequest goal", 16_384);
   const constraints = validateSkillSchema(
-    DiagnosisRequestConstraintsV1Schema,
+    DiagnosisRequestConstraintsSchema,
     input.constraints,
-    "DiagnosisRequestV1 start constraints"
+    "DiagnosisRequest start constraints"
   );
   return validateDiagnosisRequest({
     schema_version: 1,
@@ -465,7 +443,7 @@ export function canonicalizeDiagnosisRequest(input: {
   });
 }
 
-export function diagnosisRequestConstraints(requestValue: unknown): DiagnosisRequestConstraintsV1 {
+export function diagnosisRequestConstraints(requestValue: unknown): DiagnosisRequestConstraints {
   const request = validateDiagnosisRequest(requestValue);
   return {
     schema_version: 1,
@@ -483,47 +461,47 @@ export function diagnosisRequestSha256(value: unknown): string {
   return sha256(canonicalJson(validateDiagnosisRequest(value)));
 }
 
-function validateCoreShape(value: unknown): DiagnosisDraftV1 {
-  const draft = validateSkillSchema(DiagnosisDraftV1Schema, value, "DiagnosisDraftV1");
+function validateCoreShape(value: unknown): DiagnosisDraft {
+  const draft = validateSkillSchema(DiagnosisDraftSchema, value, "DiagnosisDraft");
   const issues: string[] = [];
   collectIssue(issues, () =>
-    validateText(draft.applicability_reason, "DiagnosisDraftV1 applicability", 8_192)
+    validateText(draft.applicability_reason, "DiagnosisDraft applicability", 8_192)
   );
-  collectIssue(issues, () => validateText(draft.reasoning, "DiagnosisDraftV1 reasoning", 32_768));
+  collectIssue(issues, () => validateText(draft.reasoning, "DiagnosisDraft reasoning", 32_768));
   for (const hypothesis of draft.hypotheses) {
     collectIssue(issues, () =>
-      assertOpaqueId(hypothesis.hypothesis_id, "DiagnosisDraftV1 hypothesis ID")
+      assertOpaqueId(hypothesis.hypothesis_id, "DiagnosisDraft hypothesis ID")
     );
     collectIssue(issues, () =>
-      validateText(hypothesis.statement, "DiagnosisDraftV1 hypothesis", 8_192)
+      validateText(hypothesis.statement, "DiagnosisDraft hypothesis", 8_192)
     );
     collectIssue(issues, () =>
-      validateText(hypothesis.reasoning, "DiagnosisDraftV1 hypothesis reasoning", 16_384)
+      validateText(hypothesis.reasoning, "DiagnosisDraft hypothesis reasoning", 16_384)
     );
   }
   for (const uncertainty of draft.uncertainty) {
-    collectIssue(issues, () => validateText(uncertainty, "DiagnosisDraftV1 uncertainty", 8_192));
+    collectIssue(issues, () => validateText(uncertainty, "DiagnosisDraft uncertainty", 8_192));
   }
   for (const check of draft.proposed_discriminating_checks) {
-    collectIssue(issues, () => assertOpaqueId(check.check_id, "DiagnosisDraftV1 check ID"));
+    collectIssue(issues, () => assertOpaqueId(check.check_id, "DiagnosisDraft check ID"));
     collectIssue(issues, () =>
-      validateText(check.proposal, "DiagnosisDraftV1 check proposal", 8_192)
+      validateText(check.proposal, "DiagnosisDraft check proposal", 8_192)
     );
     collectIssue(issues, () =>
-      validateText(check.expected_observation, "DiagnosisDraftV1 expected observation", 8_192)
+      validateText(check.expected_observation, "DiagnosisDraft expected observation", 8_192)
     );
     collectIssue(issues, () =>
-      validateText(check.boundary_note, "DiagnosisDraftV1 boundary note", 2_048)
+      validateText(check.boundary_note, "DiagnosisDraft boundary note", 2_048)
     );
   }
   const sanitized = sanitizeIssues(issues);
-  if (sanitized.length > 0) throw new SkillSchemaValidationError("DiagnosisDraftV1", sanitized);
+  if (sanitized.length > 0) throw new SkillSchemaValidationError("DiagnosisDraft", sanitized);
   return draft;
 }
 
 function diagnosisSemanticIssues(
-  draft: DiagnosisDraftV1,
-  request: DiagnosisRequestV1
+  draft: DiagnosisDraft,
+  request: DiagnosisRequest
 ): readonly string[] {
   const issues: string[] = [];
   const hypothesisIds = draft.hypotheses.map((hypothesis) => hypothesis.hypothesis_id);
@@ -716,9 +694,9 @@ function diagnosisSemanticIssues(
 export function validateDiagnosisDraft(
   value: unknown,
   input: { readonly request: unknown }
-): DiagnosisDraftV1 {
+): DiagnosisDraft {
   const request = validateDiagnosisRequest(input.request);
-  let draft: DiagnosisDraftV1;
+  let draft: DiagnosisDraft;
   try {
     draft = validateCoreShape(value);
   } catch (error) {
@@ -739,7 +717,7 @@ const DIAGNOSIS_CORE_PREFIX = "DIAGNOSIS_CORE:";
 const DIAGNOSIS_SUMMARY_PREFIX = "SUMMARY:";
 
 function draftFailure(
-  failureClass: DiagnosisDraftFailureClassV1,
+  failureClass: DiagnosisDraftFailureClass,
   issue: string | readonly string[]
 ): DiagnosisDraftValidationError {
   return new DiagnosisDraftValidationError(
@@ -748,7 +726,7 @@ function draftFailure(
   );
 }
 
-function parseExactSummary(value: string): DiagnosisRoutingSummaryV1 | undefined {
+function parseExactSummary(value: string): DiagnosisRoutingSummary | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);
@@ -757,9 +735,9 @@ function parseExactSummary(value: string): DiagnosisRoutingSummaryV1 | undefined
   }
   try {
     const summary = validateSkillSchema(
-      DiagnosisRoutingSummaryV1Schema,
+      DiagnosisRoutingSummarySchema,
       parsed,
-      "DiagnosisDraftV1 routing summary"
+      "DiagnosisDraft routing summary"
     );
     return `{"confidence":"${summary.confidence}","complete":true}` === value ? summary : undefined;
   } catch {
@@ -770,34 +748,30 @@ function parseExactSummary(value: string): DiagnosisRoutingSummaryV1 | undefined
 export function parsePersistedDiagnosisDraft(
   bytes: Uint8Array,
   input: { readonly request: unknown }
-): { readonly draft: DiagnosisDraftV1; readonly summary: DiagnosisRoutingSummaryV1 } {
+): { readonly draft: DiagnosisDraft; readonly summary: DiagnosisRoutingSummary } {
   const body = Buffer.from(bytes);
   if (body.length === 0 || body.length > MAX_PERSISTED_DIAGNOSIS_DRAFT_BYTES) {
     throw draftFailure(
       "FRAMING_INVALID",
-      `DiagnosisDraftV1 output must be 1..${MAX_PERSISTED_DIAGNOSIS_DRAFT_BYTES} bytes`
+      `DiagnosisDraft output must be 1..${MAX_PERSISTED_DIAGNOSIS_DRAFT_BYTES} bytes`
     );
   }
   if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) {
-    throw draftFailure("FRAMING_INVALID", "DiagnosisDraftV1 output forbids BOM");
+    throw draftFailure("FRAMING_INVALID", "DiagnosisDraft output forbids BOM");
   }
-  if (body.includes(0))
-    throw draftFailure("FRAMING_INVALID", "DiagnosisDraftV1 output forbids NUL");
+  if (body.includes(0)) throw draftFailure("FRAMING_INVALID", "DiagnosisDraft output forbids NUL");
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
   } catch {
-    throw draftFailure("FRAMING_INVALID", "DiagnosisDraftV1 output is not strict UTF-8");
+    throw draftFailure("FRAMING_INVALID", "DiagnosisDraft output is not strict UTF-8");
   }
   if (text.includes("\ufeff") || text.includes("\r")) {
-    throw draftFailure("FRAMING_INVALID", "DiagnosisDraftV1 output forbids BOM and CR");
+    throw draftFailure("FRAMING_INVALID", "DiagnosisDraft output forbids BOM and CR");
   }
   const framed = text.endsWith("\n") ? text.slice(0, -1) : text;
   if (framed.endsWith("\n")) {
-    throw draftFailure(
-      "FRAMING_INVALID",
-      "DiagnosisDraftV1 output permits at most one trailing LF"
-    );
+    throw draftFailure("FRAMING_INVALID", "DiagnosisDraft output permits at most one trailing LF");
   }
   const lines = framed.split("\n");
   if (
@@ -809,22 +783,22 @@ export function parsePersistedDiagnosisDraft(
   ) {
     throw draftFailure(
       "FRAMING_INVALID",
-      "DiagnosisDraftV1 requires exactly one unwrapped DIAGNOSIS_CORE line then one compact final SUMMARY line"
+      "DiagnosisDraft requires exactly one unwrapped DIAGNOSIS_CORE line then one compact final SUMMARY line"
     );
   }
   const coreText = lines[0].slice(DIAGNOSIS_CORE_PREFIX.length);
   const summaryText = lines[1].slice(DIAGNOSIS_SUMMARY_PREFIX.length);
   const summary = parseExactSummary(summaryText);
   if (coreText.length === 0 || summary === undefined) {
-    throw draftFailure("FRAMING_INVALID", "DiagnosisDraftV1 core or SUMMARY framing is invalid");
+    throw draftFailure("FRAMING_INVALID", "DiagnosisDraft core or SUMMARY framing is invalid");
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(coreText);
   } catch {
-    throw draftFailure("JSON_INVALID", "DiagnosisDraftV1 DIAGNOSIS_CORE is not JSON");
+    throw draftFailure("JSON_INVALID", "DiagnosisDraft DIAGNOSIS_CORE is not JSON");
   }
-  let draft: DiagnosisDraftV1;
+  let draft: DiagnosisDraft;
   try {
     draft = validateDiagnosisDraft(parsed, input);
   } catch (error) {
@@ -837,7 +811,7 @@ export function parsePersistedDiagnosisDraft(
   if (draft.confidence !== summary.confidence) {
     throw draftFailure(
       "SEMANTIC_INVALID",
-      "DiagnosisDraftV1 confidence must equal SUMMARY confidence"
+      "DiagnosisDraft confidence must equal SUMMARY confidence"
     );
   }
   return { draft, summary };
@@ -845,7 +819,7 @@ export function parsePersistedDiagnosisDraft(
 
 export function diagnosisDraftPromptContract(): string {
   return canonicalJson({
-    schema: DiagnosisCoreV1Schema,
+    schema: DiagnosisCoreSchema,
     transport: {
       encoding: "strict UTF-8",
       maximum_output_bytes: MAX_PERSISTED_DIAGNOSIS_DRAFT_BYTES,
@@ -854,7 +828,7 @@ export function diagnosisDraftPromptContract(): string {
       aliases_or_coercions: false,
     },
     evidence_indexing:
-      "all indexes are zero-based exact indexes into the corresponding canonical DiagnosisRequestV1 arrays",
+      "all indexes are zero-based exact indexes into the corresponding canonical DiagnosisRequest arrays",
     dispositions: {
       supported: "one named primary_supported_hypothesis_id must identify a supported hypothesis",
       inconclusive:
@@ -875,15 +849,15 @@ export function diagnosisSourceLineageSha256(value: unknown): string {
   return sha256(
     canonicalJson(
       validateSkillSchema(
-        DiagnosisSourceLineagePreimageV1Schema,
+        DiagnosisSourceLineagePreimageSchema,
         value,
-        "DiagnosisV1 source lineage preimage"
+        "Diagnosis source lineage preimage"
       )
     )
   );
 }
 
-function projectDiagnosisDraftUnchecked(diagnosis: DiagnosisV1): DiagnosisDraftV1 {
+function projectDiagnosisDraftUnchecked(diagnosis: Diagnosis): DiagnosisDraft {
   return {
     schema_version: diagnosis.schema_version,
     disposition: diagnosis.disposition,
@@ -901,17 +875,17 @@ function projectDiagnosisDraftUnchecked(diagnosis: DiagnosisV1): DiagnosisDraftV
   };
 }
 
-export function projectDiagnosisDraft(value: unknown): DiagnosisDraftV1 {
+export function projectDiagnosisDraft(value: unknown): DiagnosisDraft {
   return projectDiagnosisDraftUnchecked(validateDiagnosis(value));
 }
 
-export function validateDiagnosis(value: unknown): DiagnosisV1 {
-  const diagnosis = validateSkillSchema(DiagnosisV1Schema, value, "DiagnosisV1");
+export function validateDiagnosis(value: unknown): Diagnosis {
+  const diagnosis = validateSkillSchema(DiagnosisSchema, value, "Diagnosis");
   const request = validateDiagnosisRequest(diagnosis.request);
   if (diagnosis.request_sha256 !== diagnosisRequestSha256(request)) {
-    throw new Error("DiagnosisV1 request digest drifted");
+    throw new Error("Diagnosis request digest drifted");
   }
-  const lineagePreimage: DiagnosisSourceLineagePreimageV1 = {
+  const lineagePreimage: DiagnosisSourceLineagePreimage = {
     request_artifact_id: diagnosis.source_lineage.request_artifact_id,
     request_artifact_sha256: diagnosis.source_lineage.request_artifact_sha256,
     causal_decomposition_artifact_id: diagnosis.source_lineage.causal_decomposition_artifact_id,
@@ -923,7 +897,7 @@ export function validateDiagnosis(value: unknown): DiagnosisV1 {
     draft_sha256: diagnosis.source_lineage.draft_sha256,
   };
   if (diagnosis.source_lineage.lineage_sha256 !== diagnosisSourceLineageSha256(lineagePreimage)) {
-    throw new Error("DiagnosisV1 source lineage digest drifted");
+    throw new Error("Diagnosis source lineage digest drifted");
   }
   assertUnique(
     [
@@ -932,11 +906,11 @@ export function validateDiagnosis(value: unknown): DiagnosisV1 {
       lineagePreimage.competing_hypotheses_artifact_id,
       lineagePreimage.draft_artifact_id,
     ],
-    "DiagnosisV1 source lineage artifact IDs"
+    "Diagnosis source lineage artifact IDs"
   );
   const draft = validateDiagnosisDraft(projectDiagnosisDraftUnchecked(diagnosis), { request });
   if (lineagePreimage.draft_sha256 !== sha256(canonicalJson(draft))) {
-    throw new Error("DiagnosisV1 draft lineage drifted");
+    throw new Error("Diagnosis draft lineage drifted");
   }
   return diagnosis;
 }
@@ -948,7 +922,7 @@ export function sealDiagnosisDraft(input: {
   readonly causalDecompositionRef: ArtifactRef;
   readonly competingHypothesesRef: ArtifactRef;
   readonly draftRef: ArtifactRef;
-}): DiagnosisV1 {
+}): Diagnosis {
   const request = validateDiagnosisRequest(input.request);
   const draft = validateDiagnosisDraft(input.draft, { request });
   const refs = [
@@ -976,11 +950,11 @@ export function sealDiagnosisDraft(input: {
     input.draftRef.producer !== "agent:demetri" ||
     new Set(refs.map((ref) => ref.artifact_id)).size !== refs.length
   ) {
-    throw new Error("DiagnosisV1 sealing refs have invalid or ambiguous roles");
+    throw new Error("Diagnosis sealing refs have invalid or ambiguous roles");
   }
   const runIds = new Set(refs.map((ref) => ref.run_id));
-  if (runIds.size !== 1) throw new Error("DiagnosisV1 sealing refs cross run boundaries");
-  const lineage: DiagnosisSourceLineagePreimageV1 = {
+  if (runIds.size !== 1) throw new Error("Diagnosis sealing refs cross run boundaries");
+  const lineage: DiagnosisSourceLineagePreimage = {
     request_artifact_id: input.requestRef.artifact_id,
     request_artifact_sha256: input.requestRef.content_digest,
     causal_decomposition_artifact_id: input.causalDecompositionRef.artifact_id,
@@ -1007,16 +981,16 @@ export function assertDiagnosisLineage(input: {
   readonly competingHypothesesRef: ArtifactRef;
   readonly draftRef: ArtifactRef;
   readonly draft: unknown;
-}): DiagnosisV1 {
+}): Diagnosis {
   const expected = sealDiagnosisDraft(input);
   const diagnosis = validateDiagnosis(input.diagnosis);
   if (canonicalJson(diagnosis) !== canonicalJson(expected)) {
-    throw new Error("DiagnosisV1 request, draft, or exact source lineage diverged");
+    throw new Error("Diagnosis request, draft, or exact source lineage diverged");
   }
   return diagnosis;
 }
 
-export function validateCanonicalDiagnosisBytes(bytes: Uint8Array, ref: ArtifactRef): DiagnosisV1 {
+export function validateCanonicalDiagnosisBytes(bytes: Uint8Array, ref: ArtifactRef): Diagnosis {
   const body = Buffer.from(bytes);
   if (
     ref.kind !== "semantic-core" ||
@@ -1024,51 +998,41 @@ export function validateCanonicalDiagnosisBytes(bytes: Uint8Array, ref: Artifact
     ref.branch_id !== null ||
     ref.producer !== "host:diagnosis-sealer" ||
     ref.media_type !== "application/json" ||
-    ref.content_schema?.schema_id !== "penny.diagnosis.v1" ||
-    ref.content_schema.schema_version !== 1 ||
+    ref.content_schema?.schema_id !== PRODUCT_IDENTITY.diagnosis.schema_id ||
+    ref.content_schema.schema_version !== PRODUCT_IDENTITY.diagnosis.schema_version ||
     ref.byte_length !== body.length ||
     ref.content_digest !== sha256(body) ||
     ref.store_ref !== `artifact://sha256/${ref.content_digest}`
   ) {
-    throw new Error("DiagnosisV1 artifact ref is stale or has the wrong semantic identity");
+    throw new Error("Diagnosis artifact ref is stale or has the wrong semantic identity");
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(body.toString("utf8"));
   } catch {
-    throw new Error("DiagnosisV1 artifact is not JSON");
+    throw new Error("Diagnosis artifact is not JSON");
   }
   const diagnosis = validateDiagnosis(parsed);
-  if (canonicalJson(diagnosis) !== body.toString("utf8")) {
-    throw new Error("DiagnosisV1 artifact bytes are not canonical JSON");
+  if (!body.equals(Buffer.from(canonicalJson(diagnosis), "utf8"))) {
+    throw new Error("Diagnosis artifact bytes are not canonical JSON");
   }
   return diagnosis;
 }
 
-export function validateDiagnosisSealFeedback(value: unknown): DiagnosisSealFeedbackV1 {
-  const feedback = validateSkillSchema(
-    DiagnosisSealFeedbackV1Schema,
-    value,
-    "DiagnosisSealFeedbackV1"
-  );
-  for (const issue of feedback.issues) validateText(issue, "Diagnosis seal issue", 512, false);
-  return feedback;
-}
-
 export function diagnosisValidityReceiptId(
-  body: Omit<DiagnosisValidityReceiptV1, "validity_receipt_id">
+  body: Omit<DiagnosisValidityReceipt, "validity_receipt_id">
 ): `dgvr_${string}` {
   return `dgvr_${sha256(canonicalJson(body))}`;
 }
 
-export function validateDiagnosisValidityReceipt(value: unknown): DiagnosisValidityReceiptV1 {
+export function validateDiagnosisValidityReceipt(value: unknown): DiagnosisValidityReceipt {
   const receipt = validateSkillSchema(
-    DiagnosisValidityReceiptV1Schema,
+    DiagnosisValidityReceiptSchema,
     value,
-    "DiagnosisValidityReceiptV1"
+    "DiagnosisValidityReceipt"
   );
-  assertOpaqueId(receipt.run_id, "DiagnosisValidityReceiptV1.run_id");
-  assertRfc3339Utc(receipt.created_at, "DiagnosisValidityReceiptV1.created_at");
+  assertOpaqueId(receipt.run_id, "DiagnosisValidityReceipt.run_id");
+  assertRfc3339Utc(receipt.created_at, "DiagnosisValidityReceipt.created_at");
   const refs = [
     receipt.request_ref,
     receipt.causal_decomposition_ref,
@@ -1079,7 +1043,7 @@ export function validateDiagnosisValidityReceipt(value: unknown): DiagnosisValid
   ];
   assertUnique(
     refs.map((ref) => ref.artifact_id),
-    "DiagnosisValidityReceiptV1 refs"
+    "DiagnosisValidityReceipt refs"
   );
   if (
     refs.some((ref) => ref.run_id !== receipt.run_id) ||
@@ -1098,34 +1062,35 @@ export function validateDiagnosisValidityReceipt(value: unknown): DiagnosisValid
     receipt.diagnosis_ref.kind !== "semantic-core" ||
     receipt.diagnosis_ref.phase !== "sealing_diagnosis" ||
     receipt.diagnosis_ref.producer !== "host:diagnosis-sealer" ||
-    receipt.diagnosis_ref.content_schema?.schema_id !== "penny.diagnosis.v1" ||
-    receipt.diagnosis_ref.content_schema.schema_version !== 1 ||
+    receipt.diagnosis_ref.content_schema?.schema_id !== PRODUCT_IDENTITY.diagnosis.schema_id ||
+    receipt.diagnosis_ref.content_schema.schema_version !==
+      PRODUCT_IDENTITY.diagnosis.schema_version ||
     receipt.vera_report_ref.kind !== "agent-output" ||
     receipt.vera_report_ref.phase !== "verifying_diagnosis" ||
     receipt.vera_report_ref.producer !== "agent:vera" ||
     refs.some((ref) => ref.branch_id !== null)
   ) {
-    throw new Error("DiagnosisValidityReceiptV1 exact artifact roles disagree");
+    throw new Error("DiagnosisValidityReceipt exact artifact roles disagree");
   }
   const { validity_receipt_id: receiptId, ...body } = receipt;
-  assertDerivedId(receiptId, "dgvr_", sha256(canonicalJson(body)), "DiagnosisValidityReceiptV1");
+  assertDerivedId(receiptId, "dgvr_", sha256(canonicalJson(body)), "DiagnosisValidityReceipt");
   return receipt;
 }
 
 export function diagnosisProductIntegrityId(
-  body: Omit<DiagnosisProductIntegrityV1, "integrity_id">
+  body: Omit<DiagnosisProductIntegrity, "integrity_id">
 ): `dgir_${string}` {
   return `dgir_${sha256(canonicalJson(body))}`;
 }
 
-export function validateDiagnosisProductIntegrity(value: unknown): DiagnosisProductIntegrityV1 {
+export function validateDiagnosisProductIntegrity(value: unknown): DiagnosisProductIntegrity {
   const integrity = validateSkillSchema(
-    DiagnosisProductIntegrityV1Schema,
+    DiagnosisProductIntegritySchema,
     value,
-    "DiagnosisProductIntegrityV1"
+    "DiagnosisProductIntegrity"
   );
   if (canonicalJson(integrity.checks) !== canonicalJson(DIAGNOSIS_INTEGRITY_CHECKS)) {
-    throw new Error("DiagnosisProductIntegrityV1 checks are incomplete or reordered");
+    throw new Error("DiagnosisProductIntegrity checks are incomplete or reordered");
   }
   const refs = [
     integrity.request_ref,
@@ -1138,7 +1103,7 @@ export function validateDiagnosisProductIntegrity(value: unknown): DiagnosisProd
   ];
   assertUnique(
     refs.map((ref) => ref.artifact_id),
-    "DiagnosisProductIntegrityV1 refs"
+    "DiagnosisProductIntegrity refs"
   );
   const runIds = new Set(refs.map((ref) => ref.run_id));
   if (
@@ -1158,8 +1123,9 @@ export function validateDiagnosisProductIntegrity(value: unknown): DiagnosisProd
     integrity.diagnosis_ref.kind !== "semantic-core" ||
     integrity.diagnosis_ref.phase !== "sealing_diagnosis" ||
     integrity.diagnosis_ref.producer !== "host:diagnosis-sealer" ||
-    integrity.diagnosis_ref.content_schema?.schema_id !== "penny.diagnosis.v1" ||
-    integrity.diagnosis_ref.content_schema.schema_version !== 1 ||
+    integrity.diagnosis_ref.content_schema?.schema_id !== PRODUCT_IDENTITY.diagnosis.schema_id ||
+    integrity.diagnosis_ref.content_schema.schema_version !==
+      PRODUCT_IDENTITY.diagnosis.schema_version ||
     integrity.vera_report_ref.kind !== "agent-output" ||
     integrity.vera_report_ref.phase !== "verifying_diagnosis" ||
     integrity.vera_report_ref.producer !== "agent:vera" ||
@@ -1169,26 +1135,26 @@ export function validateDiagnosisProductIntegrity(value: unknown): DiagnosisProd
     integrity.validity_receipt_ref.producer !== "host:diagnosis-validity-receipt-authority" ||
     refs.slice(0, 6).some((ref) => ref.branch_id !== null)
   ) {
-    throw new Error("DiagnosisProductIntegrityV1 exact artifact roles disagree");
+    throw new Error("DiagnosisProductIntegrity exact artifact roles disagree");
   }
   const { integrity_id: integrityId, ...body } = integrity;
-  assertDerivedId(integrityId, "dgir_", sha256(canonicalJson(body)), "DiagnosisProductIntegrityV1");
+  assertDerivedId(integrityId, "dgir_", sha256(canonicalJson(body)), "DiagnosisProductIntegrity");
   return integrity;
 }
 
 export function diagnosisProductEnvelopeId(
-  body: Omit<DiagnosisProductEnvelopeV1, "envelope_id">
+  body: Omit<DiagnosisProductEnvelope, "envelope_id">
 ): `dgenv_${string}` {
   return `dgenv_${sha256(canonicalJson(body))}`;
 }
 
-export function validateDiagnosisProductEnvelope(value: unknown): DiagnosisProductEnvelopeV1 {
+export function validateDiagnosisProductEnvelope(value: unknown): DiagnosisProductEnvelope {
   const envelope = validateSkillSchema(
-    DiagnosisProductEnvelopeV1Schema,
+    DiagnosisProductEnvelopeSchema,
     value,
-    "DiagnosisProductEnvelopeV1"
+    "DiagnosisProductEnvelope"
   );
-  assertOpaqueId(envelope.run_id, "DiagnosisProductEnvelopeV1.run_id");
+  assertOpaqueId(envelope.run_id, "DiagnosisProductEnvelope.run_id");
   const refs = [
     envelope.request_ref,
     envelope.causal_decomposition_ref,
@@ -1201,7 +1167,7 @@ export function validateDiagnosisProductEnvelope(value: unknown): DiagnosisProdu
   ];
   assertUnique(
     refs.map((ref) => ref.artifact_id),
-    "DiagnosisProductEnvelopeV1 refs"
+    "DiagnosisProductEnvelope refs"
   );
   if (
     refs.some((ref) => ref.run_id !== envelope.run_id) ||
@@ -1220,8 +1186,9 @@ export function validateDiagnosisProductEnvelope(value: unknown): DiagnosisProdu
     envelope.diagnosis_ref.kind !== "semantic-core" ||
     envelope.diagnosis_ref.phase !== "sealing_diagnosis" ||
     envelope.diagnosis_ref.producer !== "host:diagnosis-sealer" ||
-    envelope.diagnosis_ref.content_schema?.schema_id !== "penny.diagnosis.v1" ||
-    envelope.diagnosis_ref.content_schema.schema_version !== 1 ||
+    envelope.diagnosis_ref.content_schema?.schema_id !== PRODUCT_IDENTITY.diagnosis.schema_id ||
+    envelope.diagnosis_ref.content_schema.schema_version !==
+      PRODUCT_IDENTITY.diagnosis.schema_version ||
     envelope.vera_report_ref.kind !== "agent-output" ||
     envelope.vera_report_ref.phase !== "verifying_diagnosis" ||
     envelope.vera_report_ref.producer !== "agent:vera" ||
@@ -1235,9 +1202,9 @@ export function validateDiagnosisProductEnvelope(value: unknown): DiagnosisProdu
     envelope.integrity_ref.producer !== "host:diagnosis-product-validator" ||
     refs.slice(0, 6).some((ref) => ref.branch_id !== null)
   ) {
-    throw new Error("DiagnosisProductEnvelopeV1 exact artifact roles disagree");
+    throw new Error("DiagnosisProductEnvelope exact artifact roles disagree");
   }
   const { envelope_id: envelopeId, ...body } = envelope;
-  assertDerivedId(envelopeId, "dgenv_", sha256(canonicalJson(body)), "DiagnosisProductEnvelopeV1");
+  assertDerivedId(envelopeId, "dgenv_", sha256(canonicalJson(body)), "DiagnosisProductEnvelope");
   return envelope;
 }

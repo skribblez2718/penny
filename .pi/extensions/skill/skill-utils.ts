@@ -7,7 +7,7 @@ import {
 } from "./execution-receipts.js";
 import { ARTIFACT_DISPATCH_MODE_ENV } from "./dispatch-control.js";
 import { parseArtifactRef, type ArtifactRef } from "./artifact-client.js";
-import type { SkillResult } from "@penny/orchestration";
+import { skillFeedbackReportRefs, type SkillResult } from "@penny/orchestration";
 
 export type { SkillResult } from "@penny/orchestration";
 
@@ -544,7 +544,7 @@ function appendInputAssurance(
     lines.push(
       theme(
         "muted",
-        `  ${label} input specification assurance: ${assurance.mode}${assurance.specification_artifact_id === null ? " (no SpecificationV1 input)" : ` for ${assurance.specification_artifact_id}`}; record ${assurance.assurance_ref.artifact_id}. This does not certify the output or its earlier ancestors.`
+        `  ${label} input specification assurance: ${assurance.mode}${assurance.specification_artifact_id === null ? " (no Specification input)" : ` for ${assurance.specification_artifact_id}`}; record ${assurance.assurance_ref.artifact_id}. This does not certify the output or its earlier ancestors.`
       )
     );
   }
@@ -646,43 +646,6 @@ function appendAllExactOutputs(
   }
 }
 
-function appendRepairDiagnostics(
-  lines: string[],
-  result: SkillResult,
-  theme: (color: ThemeColor, text: string) => string,
-  label = result.skill_name
-): void {
-  const diagnostic = result.repair_diagnostics;
-  if (diagnostic !== undefined) {
-    lines.push(
-      theme(
-        "warning",
-        `  Repair diagnostics (${label}): ${diagnostic.origin_state}:${diagnostic.feedback_kind}; budget used ${diagnostic.budget.used}/${diagnostic.budget.limit ?? "unlimited"}`
-      )
-    );
-    if (diagnostic.feedback_report_refs.length === 0) {
-      lines.push(theme("muted", "  Feedback report: not available for this receipt."));
-    }
-    for (const ref of diagnostic.feedback_report_refs) {
-      lines.push(`  Feedback report artifact: ${ref.artifact_id}`);
-      lines.push(
-        theme("muted", `  Read feedback with artifact_read({"artifact":"${ref.artifact_id}"}).`)
-      );
-    }
-  }
-  for (const [index, child] of (result.parallel_results ?? []).entries()) {
-    appendRepairDiagnostics(lines, child, theme, `parallel ${index + 1}: ${child.skill_name}`);
-  }
-  for (const [index, child] of (result.chain_results ?? []).entries()) {
-    appendRepairDiagnostics(
-      lines,
-      child,
-      theme,
-      `chain step ${child.chain_step ?? index + 1}: ${child.skill_name}`
-    );
-  }
-}
-
 function appendSealDiagnostics(
   lines: string[],
   result: SkillResult,
@@ -711,11 +674,45 @@ function appendSealDiagnostics(
       lines.push(`  Prior accepted product: ${diagnostic.epoch_anchor_ref.artifact_id}`);
     }
   }
+}
+
+function appendNegativeDiagnostics(
+  lines: string[],
+  result: SkillResult,
+  theme: (color: ThemeColor, text: string) => string,
+  scope?: string
+): void {
+  if (!result.success) {
+    const label = escapeTerminalDisplayText(scope ?? result.skill_name);
+    appendSealDiagnostics(lines, result, theme, label);
+    const repair = result.repair_diagnostics;
+    if (repair !== undefined) {
+      lines.push(
+        theme(
+          "warning",
+          `  Repair diagnostics (${label}): ${repair.origin_state}:${repair.feedback_kind}; budget used ${repair.budget.used}/${repair.budget.limit ?? "unlimited"}`
+        )
+      );
+      if (repair.feedback_report_refs.length === 0) {
+        lines.push(theme("muted", "  Feedback report: not available for this receipt."));
+      }
+    }
+    const reports = skillFeedbackReportRefs(result);
+    for (const ref of reports) {
+      // The seal line already identifies this exact diagnostic under its more specific label.
+      if (ref.artifact_id === result.seal_diagnostics?.latest_diagnostic_ref.artifact_id) continue;
+      const suffix = scope === undefined ? "" : ` (${label})`;
+      lines.push(`  Feedback report artifact: ${ref.artifact_id}${suffix}`);
+    }
+    if (reports.length > 0) {
+      lines.push(theme("muted", "  Read feedback with artifact_read using the exact ID above."));
+    }
+  }
   for (const [index, child] of (result.parallel_results ?? []).entries()) {
-    appendSealDiagnostics(lines, child, theme, `parallel ${index + 1}: ${child.skill_name}`);
+    appendNegativeDiagnostics(lines, child, theme, `parallel ${index + 1}: ${child.skill_name}`);
   }
   for (const [index, child] of (result.chain_results ?? []).entries()) {
-    appendSealDiagnostics(
+    appendNegativeDiagnostics(
       lines,
       child,
       theme,
@@ -724,12 +721,12 @@ function appendSealDiagnostics(
   }
 }
 
-export function formatSealDiagnostics(
+export function formatNegativeDiagnostics(
   result: SkillResult,
   theme: (color: ThemeColor, text: string) => string
 ): string {
   const lines: string[] = [];
-  appendSealDiagnostics(lines, result, theme);
+  appendNegativeDiagnostics(lines, result, theme);
   return lines.join("\n");
 }
 
@@ -1017,8 +1014,7 @@ export function formatResult(
   }
 
   appendInputAssurance(lines, result, theme);
-  appendSealDiagnostics(lines, result, theme);
-  appendRepairDiagnostics(lines, result, theme);
+  appendNegativeDiagnostics(lines, result, theme);
   return lines.join("\n");
 }
 

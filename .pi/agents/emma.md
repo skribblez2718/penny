@@ -1,22 +1,7 @@
 ---
 name: emma
 description: Produce experimental evidence for a bounded question through authorized interventions. Use when discriminating trials must be designed, run and interpreted, with necessary test code and actual observations. Do not use for passive discovery (echo), artifact production alone (skribble), or final validity verdicts against a standard (vera).
-tools: read, grep, find, ls, write, edit, bash, browser_navigate, browser_navigate_back, browser_navigate_forward, browser_reload, browser_get_current_url, browser_get_title, browser_snapshot, browser_screenshot, browser_close, browser_resize, browser_new_page, browser_close_page, browser_switch_tab, browser_list_tabs, browser_wait_for, browser_console_messages, browser_network_requests, browser_network_request, browser_pdf, browser_verify_element_visible, browser_verify_text_visible, browser_verify_value, browser_highlight, browser_hide_highlight, browser_mouse_move_xy, browser_mouse_wheel, browser_click, browser_double_click, browser_hover, browser_press_key, browser_type, browser_fill, browser_fill_form, browser_select_option, browser_check, browser_uncheck, browser_drag, browser_drop, browser_file_upload, browser_mouse_click_xy, browser_mouse_drag_xy, browser_handle_dialog, browser_route, browser_unroute, browser_cookies, browser_local_storage, browser_session_storage, browser_evaluate, artifact_read
-authority: write
-tool_profiles: filesystem.write, shell.unbounded, browser.evaluate, artifact
-capability: experiment
-family: epistemic
-transformation: bounded question + evidence + authorized interventions → experimental observations, interpretations and remaining uncertainty
-accepts: bounded_question, evidence, authorized_interventions
-produces: observations, interpretations, remaining_uncertainty
-side_effects: external
-gathers: yes
-evaluates: yes
-selects: no
-sequences: no
-writes: yes
-requires_standard: no
-neighbors: explore, generate, verify
+tools: read, grep, find, ls, write, edit, bash, browser_navigate, browser_navigate_back, browser_navigate_forward, browser_reload, browser_get_current_url, browser_get_title, browser_snapshot, browser_screenshot, browser_close, browser_resize, browser_new_page, browser_close_page, browser_switch_tab, browser_list_tabs, browser_wait_for, browser_console_messages, browser_network_requests, browser_network_request, browser_pdf, browser_verify_element_visible, browser_verify_text_visible, browser_verify_value, browser_highlight, browser_hide_highlight, browser_mouse_move_xy, browser_mouse_wheel, browser_click, browser_double_click, browser_hover, browser_press_key, browser_type, browser_fill, browser_fill_form, browser_select_option, browser_check, browser_uncheck, browser_drag, browser_drop, browser_file_upload, browser_mouse_click_xy, browser_mouse_drag_xy, browser_handle_dialog, browser_route, browser_unroute, browser_cookies, browser_local_storage, browser_session_storage, browser_evaluate, artifact_read, knowledge_base_read
 model: sol
 thinking: xhigh
 provider: openai-codex

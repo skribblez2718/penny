@@ -415,7 +415,7 @@ describe("CW-01 child-workflow contract closure", () => {
   });
 
   it("requires exact canonical child-request artifact bytes", () => {
-    const value = request();
+    const value = request({ goal: "Check the Unicode replacement character: \uFFFD" });
     const content = canonicalJson(value);
     const bytes = Buffer.from(content, "utf8");
     const requestRef: ArtifactRef = {
@@ -429,6 +429,23 @@ describe("CW-01 child-workflow contract closure", () => {
       store_ref: `artifact://sha256/${sha256(bytes)}`,
     };
     expect(validateCanonicalChildWorkflowRequestBytes(bytes, requestRef)).toEqual(value);
+    const encoded = Buffer.from("\uFFFD");
+    const at = bytes.indexOf(encoded);
+    expect(at).toBeGreaterThanOrEqual(0);
+    const invalid = Buffer.concat([
+      bytes.subarray(0, at),
+      Buffer.from([0xff]),
+      bytes.subarray(at + encoded.length),
+    ]);
+    const digest = sha256(invalid);
+    expect(() =>
+      validateCanonicalChildWorkflowRequestBytes(invalid, {
+        ...requestRef,
+        byte_length: invalid.length,
+        content_digest: digest,
+        store_ref: `artifact://sha256/${digest}`,
+      })
+    ).toThrow(/not canonical JSON/);
     expect(() =>
       validateCanonicalChildWorkflowRequestBytes(Buffer.from(`${content}\n`, "utf8"), requestRef)
     ).toThrow(/wrong identity/);
@@ -605,7 +622,7 @@ describe("CW-01 child-workflow contract closure", () => {
     expect(SEMANTIC_PRODUCT_VALIDATORS.get("penny.evidence-context.v1")).toMatchObject({
       artifact_kind: "evidence-context",
     });
-    expect(SEMANTIC_PRODUCT_VALIDATORS.get("penny.strategy.v1")).toMatchObject({
+    expect(SEMANTIC_PRODUCT_VALIDATORS.get("penny.strategy.v2")).toMatchObject({
       artifact_kind: "strategy",
     });
     for (const name of CURRENT_ORDINARY_PROVIDER_NAMES) {

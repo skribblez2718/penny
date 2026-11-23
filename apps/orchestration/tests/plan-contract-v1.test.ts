@@ -7,18 +7,16 @@ import {
   parseStrategyDraft,
   planRequestItemIds,
   planRequestSha256,
-  projectStrategyDraft,
   sealStrategy,
   sha256,
   stablePlanId,
   validateCanonicalStrategyBytes,
   validatePlanRequest,
   validateStrategy,
-  validateStrategyCore,
   validateStrategyDraft,
-  type PlanRequestConstraintsV1,
-  type StrategyCoreV1,
-  type StrategyDraftV1,
+  type PlanRequestConstraints,
+  type StrategyCore,
+  type StrategyDraft,
 } from "../dist/index.js";
 
 const ARTIFACT_A = `art_${"a".repeat(64)}`;
@@ -29,7 +27,7 @@ const ARTIFACT_E = `art_${"e".repeat(64)}`;
 const REQUEST_ARTIFACT = `art_${"c".repeat(64)}`;
 const DRAFT_ARTIFACT = `art_${"d".repeat(64)}`;
 
-function constraints(): PlanRequestConstraintsV1 {
+function constraints(): PlanRequestConstraints {
   return {
     schema_version: 1,
     desired_outcomes: ["A safe migration is ready.", "Rollback remains possible."],
@@ -69,9 +67,11 @@ function coverage(inputCount = 0) {
   };
 }
 
-function readyCore(inputCount = 0): StrategyCoreV1 {
+function readyCore(inputCount = 0): StrategyCore {
   return {
-    schema_version: 1,
+    schema_version: 2,
+    source_item_coverage: [],
+    unsupported_strategy_elements: [],
     disposition: "ready",
     applicability_reason: "The goal is planning work with sufficient supplied context.",
     outcomes: [
@@ -93,13 +93,13 @@ function readyCore(inputCount = 0): StrategyCoreV1 {
   };
 }
 
-function outcomeAt(core: StrategyCoreV1, index: number): StrategyCoreV1["outcomes"][number] {
+function outcomeAt(core: StrategyCore, index: number): StrategyCore["outcomes"][number] {
   const outcome = core.outcomes[index];
   if (outcome === undefined) throw new Error(`strategy outcome ${index} is absent`);
   return outcome;
 }
 
-function blockedCore(inputCount = 0): StrategyCoreV1 {
+function blockedCore(inputCount = 0): StrategyCore {
   const ready = readyCore(inputCount);
   return {
     ...ready,
@@ -115,9 +115,11 @@ function blockedCore(inputCount = 0): StrategyCoreV1 {
   };
 }
 
-function notApplicableCore(): StrategyCoreV1 {
+function notApplicableCore(): StrategyCore {
   return {
-    schema_version: 1,
+    schema_version: 2,
+    source_item_coverage: [],
+    unsupported_strategy_elements: [],
     disposition: "not_applicable",
     applicability_reason: "The request is already achieved and needs no strategy.",
     outcomes: [],
@@ -136,15 +138,15 @@ function notApplicableCore(): StrategyCoreV1 {
   };
 }
 
-function persisted(core: StrategyCoreV1, report = "A bounded strategy report."): string {
+function persisted(core: StrategyCore, report = "A bounded strategy report."): string {
   return `${report}\nSTRATEGY_CORE:${JSON.stringify(core)}\nSUMMARY:${JSON.stringify({ complete: true, confidence: core.confidence })}`;
 }
 
-function draft(core: StrategyCoreV1, report = "A bounded strategy report."): StrategyDraftV1 {
+function draft(core: StrategyCore, report = "A bounded strategy report."): StrategyDraft {
   return { strategy_report: report, ...core };
 }
 
-describe("PlanRequestV1, StrategyDraftV1, and StrategyV1", () => {
+describe("PlanRequest, StrategyDraft, and Strategy", () => {
   it("derives stable request and item IDs from canonical values and exact sorted inputs", () => {
     const value = request([ARTIFACT_B, ARTIFACT_A]);
     expect(value.input_artifact_ids).toEqual([ARTIFACT_A, ARTIFACT_B]);
@@ -205,7 +207,7 @@ describe("PlanRequestV1, StrategyDraftV1, and StrategyV1", () => {
     ["blocked", blockedCore()] as const,
     ["not_applicable", notApplicableCore()] as const,
   ])("accepts the complete %s semantic disposition", (_name, core) => {
-    expect(validateStrategyCore(core, { request: request() })).toEqual(core);
+    expect(validateStrategyDraft(draft(core), { request: request() })).toEqual(draft(core));
     const parsed = parseStrategyDraft(Buffer.from(persisted(core), "utf8"), {
       request: request(),
     });
@@ -215,7 +217,7 @@ describe("PlanRequestV1, StrategyDraftV1, and StrategyV1", () => {
 
   it("accepts arbitrary JSON key order, legal whitespace, and reordered set arrays", () => {
     const canonicalCore = readyCore(2);
-    const flexible: StrategyCoreV1 = {
+    const flexible: StrategyCore = {
       confidence: canonicalCore.confidence,
       blockers: canonicalCore.blockers,
       request_coverage: {
@@ -230,7 +232,9 @@ describe("PlanRequestV1, StrategyDraftV1, and StrategyV1", () => {
       })),
       applicability_reason: canonicalCore.applicability_reason,
       disposition: canonicalCore.disposition,
-      schema_version: 1,
+      schema_version: 2,
+      source_item_coverage: [],
+      unsupported_strategy_elements: [],
     };
     const report =
       "Exact report bytes are preserved.\n\nAssumptions and contingencies remain explicit.";
@@ -239,13 +243,8 @@ describe("PlanRequestV1, StrategyDraftV1, and StrategyV1", () => {
       request: request([ARTIFACT_B, ARTIFACT_A]),
     });
     expect(parsed.draft.strategy_report).toBe(report);
-    expect(
-      projectStrategyDraft(parsed.draft, { request: request([ARTIFACT_A, ARTIFACT_B]) })
-    ).toEqual(
-      projectStrategyDraft(draft(canonicalCore, report), {
-        request: request([ARTIFACT_A, ARTIFACT_B]),
-      })
-    );
+    expect(parsed.draft.request_coverage.current_state_fact_indexes).toEqual([0, 1]);
+    expect(parsed.draft.request_coverage.input_artifact_slots).toEqual([0, 1]);
   });
 
   it("rejects a stale draft after a material request mutation and admits the matching draft", () => {
@@ -262,7 +261,7 @@ describe("PlanRequestV1, StrategyDraftV1, and StrategyV1", () => {
     expect(() => validateStrategyDraft(stale, { request: mutatedRequest })).toThrow(
       StrategyDraftValidationError
     );
-    const matching: StrategyDraftV1 = {
+    const matching: StrategyDraft = {
       ...stale,
       request_coverage: {
         ...stale.request_coverage,
@@ -273,7 +272,7 @@ describe("PlanRequestV1, StrategyDraftV1, and StrategyV1", () => {
   });
 
   it("collects independent semantic defects and rejects graph, disposition, and coverage mutations", () => {
-    const malformed: StrategyCoreV1 = {
+    const malformed: StrategyCore = {
       ...readyCore(),
       outcomes: [
         { ...outcomeAt(readyCore(), 0), desired_outcome_indexes: [9] },
@@ -291,7 +290,7 @@ describe("PlanRequestV1, StrategyDraftV1, and StrategyV1", () => {
       blockers: ["A blocker is incompatible with ready."],
     };
     try {
-      validateStrategyCore(malformed, { request: request() });
+      validateStrategyDraft(draft(malformed), { request: request() });
       throw new Error("malformed strategy unexpectedly validated");
     } catch (error) {
       expect(error).toBeInstanceOf(StrategyDraftValidationError);
@@ -303,8 +302,9 @@ describe("PlanRequestV1, StrategyDraftV1, and StrategyV1", () => {
       expect(error.issues.join(" ")).toMatch(/coverage/u);
     }
     expect(() =>
-      validateStrategyCore(
+      validateStrategyDraft(
         {
+          strategy_report: "Strategy report.",
           ...blockedCore(),
           request_coverage: {
             ...blockedCore().request_coverage,
@@ -315,8 +315,12 @@ describe("PlanRequestV1, StrategyDraftV1, and StrategyV1", () => {
       )
     ).toThrow(/blocked desired outcome/u);
     expect(() =>
-      validateStrategyCore(
-        { ...notApplicableCore(), outcomes: readyCore().outcomes },
+      validateStrategyDraft(
+        {
+          strategy_report: "Strategy report.",
+          ...notApplicableCore(),
+          outcomes: readyCore().outcomes,
+        },
         { request: request() }
       )
     ).toThrow(/not_applicable/u);

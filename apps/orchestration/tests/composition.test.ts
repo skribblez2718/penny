@@ -11,12 +11,16 @@ import type { ArtifactRef, SkillContract } from "../dist/contracts.js";
 import { DECIDE_SKILL_CONTRACT } from "../dist/playbooks/decide.js";
 import { PLAN_SKILL_CONTRACT } from "../dist/playbooks/plan.js";
 import { RESEARCH_SKILL_CONTRACT } from "../dist/playbooks/research.js";
-import { sealAssessmentDraft, type AssessmentDraftV1 } from "../dist/skill-contracts/assess.js";
+import { sealAssessmentDraft, type AssessmentDraft } from "../dist/skill-contracts/assess.js";
 import {
   decisionRequestSha256,
   decisionSourceLineageSha256,
   sealDecisionDraft,
 } from "../dist/skill-contracts/decide.js";
+import {
+  ASSESS_EFFECT_PHASES,
+  unknownEffectEvidenceGraph,
+} from "../dist/skill-contracts/effects.js";
 import { validateGroundedSynthesis } from "../dist/skill-contracts/research.js";
 import { decisionDraft, decisionRequest } from "./fixtures/decision-fixtures.js";
 import { persistEvidenceContext } from "./helpers/evidence-context.js";
@@ -111,8 +115,8 @@ function assessmentConsumerContract(): SkillContract {
       name: "prior_assessment",
       direction: "input",
       transport: "artifact",
-      schema_id: "penny.assessment.v1",
-      schema_version_required: 1,
+      schema_id: "penny.assessment.v2",
+      schema_version_required: 2,
       artifact_kind: "semantic-core",
       source: "prior_skill",
       min_items: 1,
@@ -134,8 +138,8 @@ function persistAssessment(store: ArtifactStore): ArtifactRef {
     non_goals: [],
     known_uncertainties: [],
   };
-  const draft: AssessmentDraftV1 = {
-    schema_version: 1,
+  const draft: AssessmentDraft = {
+    schema_version: 2,
     disposition: "meets",
     criterion_outcomes: [
       {
@@ -168,10 +172,6 @@ function persistAssessment(store: ArtifactStore): ArtifactRef {
       known_uncertainty_indexes: [],
     },
     confidence: "PROBABLE",
-    external_actions_performed: false,
-    filesystem_writes_performed: false,
-    tests_executed: false,
-    changes_started: false,
   };
   const requestRef = store.persist({
     metadata: {
@@ -217,13 +217,23 @@ function persistAssessment(store: ArtifactStore): ArtifactRef {
       version: 1,
       producer: "agent:carren",
       media_type: "text/plain; charset=utf-8",
-      content_schema: { schema_id: "penny.assessment-draft.v1", schema_version: 1 },
+      content_schema: { schema_id: "penny.assessment-draft.v2", schema_version: 2 },
       parent_ref: null,
       upstream_refs: [requestRef, analysisRef],
     },
     content: canonicalJson(draft),
   });
-  const assessment = sealAssessmentDraft({ request, draft, requestRef, analysisRef, draftRef });
+  const assessment = sealAssessmentDraft({
+    request,
+    draft,
+    requestRef,
+    analysisRef,
+    draftRef,
+    effectEvidence: unknownEffectEvidenceGraph({
+      runId: requestRef.run_id,
+      phases: ASSESS_EFFECT_PHASES,
+    }),
+  });
   return store.persist({
     metadata: {
       schema_version: 2,
@@ -235,7 +245,7 @@ function persistAssessment(store: ArtifactStore): ArtifactRef {
       version: 1,
       producer: "host:assessment-sealer",
       media_type: "application/json",
-      content_schema: { schema_id: "penny.assessment.v1", schema_version: 1 },
+      content_schema: { schema_id: "penny.assessment.v2", schema_version: 2 },
       parent_ref: null,
       upstream_refs: [requestRef, analysisRef, draftRef],
     },
@@ -375,7 +385,7 @@ describe("generic exact-byte semantic composition", () => {
     }
   });
 
-  it("admits one exact canonical GroundedSynthesisV1 through Research and optional Decide ports", () => {
+  it("admits one exact canonical GroundedSynthesis through Research and optional Decide ports", () => {
     using store = new ArtifactStore(path.join(root(), "artifacts"));
     const ref = persistCore(store);
     expect(() =>
@@ -433,7 +443,7 @@ describe("generic exact-byte semantic composition", () => {
     }
   });
 
-  it("admits canonical AssessmentV1 and rejects noncanonical assessment bytes", () => {
+  it("admits the current assessment and rejects noncanonical assessment bytes", () => {
     using store = new ArtifactStore(path.join(root(), "artifacts"));
     const ref = persistAssessment(store);
     expect(() =>
@@ -457,7 +467,7 @@ describe("generic exact-byte semantic composition", () => {
     ).toThrow(/COMPOSITION_SEMANTIC_INVALID/u);
   });
 
-  it("admits canonical DecisionV2 and rejects corrupt or selected-infeasible canonical products", () => {
+  it("admits canonical Decision and rejects corrupt or selected-infeasible canonical products", () => {
     using store = new ArtifactStore(path.join(root(), "artifacts"));
     const ref = persistDecision(store);
     expect(() =>
@@ -525,7 +535,7 @@ describe("generic exact-byte semantic composition", () => {
         inputArtifacts: input(semanticInvalid),
         artifactReader: store,
       })
-    ).toThrow(/selected DecisionDraftV2 must recommend exactly one feasible alternative/u);
+    ).toThrow(/selected DecisionDraft must recommend exactly one feasible alternative/u);
   });
 
   it("refuses missing required ports, ambiguous ports, and absent validators", () => {

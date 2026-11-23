@@ -10,6 +10,8 @@ live in the orchestration checkpointer.
 
 ## One supervised HTTP owner
 
+For a new host, use [Penny setup](../../../SETUP.md#prepare-and-verify-mempalace) to prepare and verify a private hub. Reuse the original binding for retained data.
+
 Normal operation uses one authenticated, supervised **MemPalace 3.7.1 HTTP hub**.
 The primary extension, online admin tools, evals, audits, and retention planners
 all call that hub. They do not open palace bytes, spawn raw peers, or fall back to

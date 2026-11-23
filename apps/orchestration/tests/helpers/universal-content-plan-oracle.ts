@@ -1,6 +1,6 @@
 // TEST ONLY. Literal finite semantic oracle; not a model judge or runtime filter.
 // This module is never imported at runtime by the source-field cognition transform.
-import { validateStrategyV2, type ArtifactRef, type StrategyV2 } from "../../dist/index.js";
+import { validateStrategy, type ArtifactRef, type Strategy } from "../../dist/index.js";
 import type { ContentProducer } from "./universal-content-oracle.js";
 import type { PlanScenario } from "./universal-content-plan-fixtures.js";
 
@@ -150,8 +150,8 @@ function fail(detail: string): never {
 /** Check the current sealed native strategy's three operative readiness outcomes and linked
  * dependencies, not JSON tucked into a report. Two bounded wordings, not arbitrary paraphrases.
  */
-export function assertPlanMeaning(value: unknown, expected: PlanExpectation): StrategyV2 {
-  const product = validateStrategyV2(value);
+export function assertPlanMeaning(value: unknown, expected: PlanExpectation): Strategy {
+  const product = validateStrategy(value);
   const meaning = meaningFor(expected);
   const labels = [
     "Result framing is communication-ready: ",

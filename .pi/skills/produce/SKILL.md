@@ -246,7 +246,7 @@ intake (host canonical request)
   → exploring_artifact_approaches (Ida; unranked alternatives, no selection)
   → selecting_artifact_approach (Demetri; justified selection or unresolved)
   → materializing_artifact (Skribble; one complete draft)
-  → sealing_artifact (host canonical ProducedArtifactV2 with required-only effect graph)
+  → sealing_artifact (host canonical ProducedArtifact with required-only effect graph)
   → critiquing_artifact (Carren quality review)
   → verifying_artifact (Vera objective compliance and lineage)
   → admitting_artifact (host current-product receipts + integrity/envelope)
@@ -257,7 +257,7 @@ Carren `quality_gap` returns to Skribble. Vera `brief_gap` returns through Ida, 
 
 ## Exact Artifact Handoff
 
-The host canonicalizes and persists `ProduceRequestV1`. Every cognitive directive carries owner-selected exact `input_artifacts` refs and an `output_artifact` contract. Ordinary workflow phases omit `allowed_tools`, so runtime activates each assigned catalog agent's exact YAML tool list. `artifact_read` is mandatory for every needed exact workflow predecessor and workers continue through `next_range`; no other tool or channel may substitute for a missing predecessor ref. Other YAML tools may be used only when materially relevant, permitted by caller/task, and within the phase consequence boundary. In particular, Skribble's YAML write-capable surface does not authorize this workflow to write files: the complete product remains response content captured by the owner.
+The host canonicalizes and persists `ProduceRequest`. Every cognitive directive carries owner-selected exact `input_artifacts` refs and an `output_artifact` contract. Ordinary workflow phases omit `allowed_tools`, so runtime activates each assigned catalog agent's exact YAML tool list. `artifact_read` is mandatory for every needed exact workflow predecessor and workers continue through `next_range`; no other tool or channel may substitute for a missing predecessor ref. Other YAML tools may be used only when materially relevant, permitted by caller/task, and within the phase consequence boundary. In particular, Skribble's YAML write-capable surface does not authorize this workflow to write files: the complete product remains response content captured by the owner.
 
 Normal permitted work has no invented model-turn, phase-admission, tool-call, external-call, or total elapsed-work quota; actual operator limits still apply. Calibrated renewable inactivity leases stop stalled workers, host operations use independent renewable inactivity leases, and routing-only repair remains separate, governed by actual operator policy and measured-error/inactivity controls; none grants authority for external research, filesystem mutation, execution, testing, publication, or deployment. The owner captures and re-reads exact bytes before routing, and memory availability cannot affect correctness.
 
@@ -273,7 +273,7 @@ For `json`, the host requires parseable canonical JSON content. Other kinds are 
 
 Recovery reuses the same exact selected refs and safely converges deterministic host sealing/admission. Active V1 effect checkpoints are refused rather than silently resealed as V2 evidence. The policy forbids external research, worker external actions, worker filesystem writes, tests, compilation, execution, deployment, publication, and direct approval; absent observation or prevention evidence remains unknown.
 
-## Review truth and compatibility
+## Review truth and accepted versions
 
 Before Vera, the host exposes `penny.produce-mechanical-checks.v1`, bound to the exact current request/alternatives/decision/draft/product. Existing native validators recompute canonicality, content/draft/source/lineage hashes, coverage-array and disposition invariants, JSON canonicality when applicable, and effect-graph shape. Vera independently reviews semantic compliance and source fidelity; mechanical PASS is not semantic approval, execution by Vera, or evidence of effect absence. Unknown effects remain allowable only with the existing explicit limitation.
 
@@ -283,4 +283,4 @@ Review grammar: strict UTF-8, `PRODUCE_REVIEW:` at the beginning followed by exa
 
 Vera `UNVERIFIABLE/verification_incomplete/none` ends `incomplete/met:false`, without an author-defect claim, product-repair loop, PASS receipt or positive admission. Evidenced FAIL still follows the existing typed repair routes and every revision repeats Carren then Vera.
 
-New review cores are version 2; mechanical checks remain version 1. Historical V1 review cores remain strictly interpretable with their original exact `product_ref` and `host_check_ref` requirements, including rejection of truncated or wrong refs; no fields are dropped, corrected or upgraded. Phase identifiers remain `penny.produce.quality-review-summary.v1` and `penny.produce.validity-review-summary.v1` because judgment details are unchanged (phase schema version remains 1; outer `PhaseResult` remains `schema_version:2`). Product, request, receipt, integrity and envelope formats are unchanged. Old prose review wires are not upgraded or inferred. Changed active registration bindings refuse interrupted old runs; unbound legacy active reviews without the new evidence fail closed. Already committed historical terminals retain exact existing replay under their original admission envelopes. No retained-state rewrite, resealing, discovery or migration occurs, and historical positives are not retroactively requalified.
+Produce accepts only the V2 semantic review core. V1 reference-bearing cores and older prose wires are refused, even if their routing summary or model-copied refs match. The host still requires the frozen assignment, exact operands, and signed execution receipts. Mechanical checks and assignment companions remain V1; the quality and validity phase summary IDs also remain V1 because the judgment details are unchanged. The outer `PhaseResult` remains V2. This cutover does not rewrite retained bytes or requalify a historical terminal. Any terminal replay is governed by the engine’s separate replay contract, not by the review parser.

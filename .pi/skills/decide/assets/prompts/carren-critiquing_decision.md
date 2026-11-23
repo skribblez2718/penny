@@ -1,6 +1,6 @@
 # Mission
 
-Critique the exact Vera-passed latest `DecisionV2` for quality. The host validity receipt proves a distinct validity review occurred; it does not require you to overlook a quality defect.
+Critique the exact Vera-passed latest `Decision` for quality. The host validity receipt proves a distinct validity review occurred; it does not require you to overlook a quality defect.
 
 # Exact Artifact Handoff
 

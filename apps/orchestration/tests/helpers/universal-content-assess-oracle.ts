@@ -2,9 +2,9 @@
 // This closed two-paraphrase corpus is not a general natural-language equivalence judge.
 import {
   canonicalJson,
-  validateAssessmentV2,
+  validateAssessment,
   type ArtifactRef,
-  type AssessmentV2,
+  type Assessment,
 } from "../../dist/index.js";
 import type { ContentProducer, ContentScenario } from "./universal-content-oracle.js";
 
@@ -155,8 +155,8 @@ export interface ContentAssessExpectation {
 export function assertContentAssessment(
   value: unknown,
   expected: ContentAssessExpectation
-): AssessmentV2 {
-  const assessment = validateAssessmentV2(value);
+): Assessment {
+  const assessment = validateAssessment(value);
   const irrelevant = expected.scenario === "irrelevant";
   if (irrelevant && expected.producer !== "plan")
     throw new Error("No irrelevant-source fixture for this pair");

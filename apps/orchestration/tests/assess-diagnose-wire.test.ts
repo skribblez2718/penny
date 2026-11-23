@@ -7,17 +7,17 @@ import { ASSESS_PLAYBOOK_REGISTRATION } from "../dist/playbooks/assess.js";
 import { DIAGNOSE_PLAYBOOK_REGISTRATION } from "../dist/playbooks/diagnose.js";
 import {
   MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES,
-  parsePersistedAssessmentDraftV2,
-  validateAssessmentDraftV2,
-  type AssessmentDraftV2,
-  type AssessmentRequestV1,
+  parsePersistedAssessmentDraft,
+  validateAssessmentDraft,
+  type AssessmentDraft,
+  type AssessmentRequest,
 } from "../dist/skill-contracts/assess.js";
 import {
   MAX_PERSISTED_DIAGNOSIS_DRAFT_BYTES,
   parsePersistedDiagnosisDraft,
   validateDiagnosisDraft,
-  type DiagnosisDraftV1,
-  type DiagnosisRequestV1,
+  type DiagnosisDraft,
+  type DiagnosisRequest,
 } from "../dist/skill-contracts/diagnose.js";
 
 describe.each([
@@ -92,7 +92,7 @@ describe.each([
   });
 });
 
-const ASSESS_REQUEST: AssessmentRequestV1 = {
+const ASSESS_REQUEST: AssessmentRequest = {
   schema_version: 1,
   assessment_purpose: "Assess a supplied greeting.",
   target: "Hello.",
@@ -103,7 +103,7 @@ const ASSESS_REQUEST: AssessmentRequestV1 = {
   known_uncertainties: [],
 };
 
-function assessment(text: string): AssessmentDraftV2 {
+function assessment(text: string): AssessmentDraft {
   return {
     schema_version: 2,
     disposition: "meets",
@@ -135,7 +135,7 @@ function assessment(text: string): AssessmentDraftV2 {
   };
 }
 
-const DIAGNOSE_REQUEST: DiagnosisRequestV1 = {
+const DIAGNOSE_REQUEST: DiagnosisRequest = {
   schema_version: 1,
   problem_statement: "Explain the supplied stale-read observation.",
   symptoms: [{ statement: "Cached reads return the old value." }],
@@ -147,7 +147,7 @@ const DIAGNOSE_REQUEST: DiagnosisRequestV1 = {
   permitted_test_boundary: { mode: "none" },
 };
 
-function diagnosis(text: string): DiagnosisDraftV1 {
+function diagnosis(text: string): DiagnosisDraft {
   return {
     schema_version: 1,
     disposition: "supported",
@@ -195,9 +195,8 @@ const CASES = [
     prefix: "ASSESSMENT_DRAFT:",
     draft: assessment,
     maximumBytes: MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES,
-    validate: (value: unknown) => validateAssessmentDraftV2(value, { request: ASSESS_REQUEST }),
-    parse: (bytes: Uint8Array) =>
-      parsePersistedAssessmentDraftV2(bytes, { request: ASSESS_REQUEST }),
+    validate: (value: unknown) => validateAssessmentDraft(value, { request: ASSESS_REQUEST }),
+    parse: (bytes: Uint8Array) => parsePersistedAssessmentDraft(bytes, { request: ASSESS_REQUEST }),
     invalidCoverage: {
       ...assessment("The supplied evidence supports the greeting criterion."),
       request_coverage: {
@@ -350,7 +349,7 @@ it("keeps the active Assess V2 canonical-core and version contract", () => {
     `ASSESSMENT_DRAFT:${canonicalJson({ ...draft, external_actions_performed: false })}\n${SUMMARY}`,
   ]) {
     expect(() =>
-      parsePersistedAssessmentDraftV2(Buffer.from(invalid), { request: ASSESS_REQUEST })
+      parsePersistedAssessmentDraft(Buffer.from(invalid), { request: ASSESS_REQUEST })
     ).toThrow();
   }
 });

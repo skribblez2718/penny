@@ -25,7 +25,6 @@ import type {
   AgentSessionProtocolErrorCodeV1,
   SessionThinkingLevel,
 } from "./model-client.js";
-import { makeResearchBudgetPolicy } from "./skill-contracts/research.js";
 
 const LEASE_ROUTING_REPAIR_POLICY = {
   max_invocations_per_state_branch: null,
@@ -134,12 +133,6 @@ export function researchLivenessPolicy(mode: string): LivenessPolicy {
 export function researchBootstrapLivenessPolicy(): LivenessPolicy {
   return ordinaryLivenessPolicy({ scope: "research", preset: "bootstrap" });
 }
-
-export const RESEARCH_BUDGET_POLICY = makeResearchBudgetPolicy({
-  quick: researchLivenessPolicy("quick"),
-  standard: researchLivenessPolicy("standard"),
-  deep: researchLivenessPolicy("deep"),
-});
 
 export function isExternalCallTool(toolName: string): boolean {
   return (

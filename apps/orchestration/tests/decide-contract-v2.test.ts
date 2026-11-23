@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   assertDecisionLineage,
   canonicalJson,
   canonicalizeDecisionRequest,
   decisionDraftPromptContract,
-  DecisionCoreV2Schema,
+  DecisionCoreSchema,
   DecisionDraftValidationError,
   MAX_DECISION_RATIONALE_REPORT_BYTES,
   MAX_PERSISTED_DECISION_DRAFT_BYTES,
@@ -20,7 +20,7 @@ import {
   validateDecision,
   validateDecisionDraft,
   validateDecisionRequest,
-  type DecisionDraftV2,
+  type DecisionDraft,
 } from "../dist/index.js";
 import {
   decisionDraft,
@@ -48,12 +48,12 @@ function unknownString(value: unknown, label: string): string {
   return value;
 }
 
-function persisted(draft: DecisionDraftV2, summaryConfidence = draft.confidence): string {
+function persisted(draft: DecisionDraft, summaryConfidence = draft.confidence): string {
   const { rationale_report: rationaleReport, ...core } = draft;
   return `${rationaleReport}\nDECISION_CORE:${JSON.stringify(core)}\nSUMMARY:{"confidence":"${summaryConfidence}","complete":true}`;
 }
 
-function sealed(draft: DecisionDraftV2 = decisionDraft("selected")) {
+function sealed(draft: DecisionDraft = decisionDraft("selected")) {
   const request = decisionRequest();
   return sealDecisionDraft({
     request,
@@ -105,7 +105,7 @@ function expectIssues(action: () => unknown): readonly string[] {
   throw new Error("expected DecisionDraftValidationError");
 }
 
-describe("closed DecisionRequestV1", () => {
+describe("closed DecisionRequest", () => {
   it("canonicalizes the inline start vocabulary and rejects unknown fields", () => {
     const request = decisionRequest();
     const { decision_question: goal, ...constraints } = request;
@@ -147,7 +147,7 @@ describe("closed DecisionRequestV1", () => {
   });
 });
 
-describe("closed DecisionDraftV2 core invariants", () => {
+describe("closed DecisionDraft core invariants", () => {
   it.each(["selected", "ranked", "no_feasible_option", "unresolved", "not_applicable"] as const)(
     "validates the %s outcome",
     (outcome) => {
@@ -163,7 +163,7 @@ describe("closed DecisionDraftV2 core invariants", () => {
   it("requires dimensions only when selected or ranked outcomes have multiple feasible survivors", () => {
     const request = decisionRequest();
     const selected = decisionDraft("selected");
-    const uniqueSurvivor: DecisionDraftV2 = {
+    const uniqueSurvivor: DecisionDraft = {
       ...selected,
       feasibility: selected.feasibility.map((entry) =>
         entry.alternative_id === "alt_a"
@@ -212,7 +212,7 @@ describe("closed DecisionDraftV2 core invariants", () => {
   });
 
   it("reports every stacked critical semantic issue in one validation result", () => {
-    const invalid: DecisionDraftV2 = {
+    const invalid: DecisionDraft = {
       ...decisionDraft("selected"),
       feasibility: [
         { alternative_id: "alt_unknown", status: "infeasible" },
@@ -253,7 +253,7 @@ describe("closed DecisionDraftV2 core invariants", () => {
 
   it("allows supplied N/A bases and sensitivity while enforcing every other N/A prohibition", () => {
     const request = decisionRequest();
-    const suppliedBasisNa: DecisionDraftV2 = {
+    const suppliedBasisNa: DecisionDraft = {
       ...decisionDraft("not_applicable"),
       basis_ids_used: ["objective_cost", PRIOR_ID],
       sensitivity: [
@@ -338,7 +338,7 @@ describe("closed DecisionDraftV2 core invariants", () => {
   it("uses field-specific supplied ID namespaces and accepts exact input artifacts only as bases", () => {
     const request = decisionRequest();
     const selected = decisionDraft("selected");
-    const withPrior: DecisionDraftV2 = {
+    const withPrior: DecisionDraft = {
       ...selected,
       basis_ids_used: [...selected.basis_ids_used, PRIOR_ID],
       sensitivity: selected.sensitivity.map((entry) => ({ ...entry, basis_ids: [PRIOR_ID] })),
@@ -346,7 +346,7 @@ describe("closed DecisionDraftV2 core invariants", () => {
     expect(() =>
       validateDecisionDraft(withPrior, { request, exactInputArtifactIds: [PRIOR_ID] })
     ).not.toThrow();
-    const withRequestBasis: DecisionDraftV2 = {
+    const withRequestBasis: DecisionDraft = {
       ...selected,
       basis_ids_used: [...selected.basis_ids_used, REQUEST_ID],
       sensitivity: selected.sensitivity.map((entry) => ({ ...entry, basis_ids: [REQUEST_ID] })),
@@ -402,7 +402,7 @@ describe("provider-free decision conformance", () => {
       validateDecisionDraft(stale, { request: mutatedRequest, exactInputArtifactIds: [] })
     ).toThrow(DecisionDraftValidationError);
 
-    const matching: DecisionDraftV2 = {
+    const matching: DecisionDraft = {
       ...stale,
       feasibility: [...stale.feasibility, { alternative_id: "alt_d", status: "infeasible" }],
     };
@@ -412,7 +412,7 @@ describe("provider-free decision conformance", () => {
   });
 });
 
-describe("DecisionDraftV2 transport and deterministic DecisionV2 sealing", () => {
+describe("DecisionDraft transport and deterministic Decision sealing", () => {
   const parseInput = {
     request: decisionRequest(),
     exactInputArtifactIds: [] as string[],
@@ -433,7 +433,7 @@ describe("DecisionDraftV2 transport and deterministic DecisionV2 sealing", () =>
     );
     const idNamespaces = unknownRecord(contract.id_namespaces, "Decision ID namespaces");
     const outcomeRules = unknownRecord(contract.outcome_rules, "Decision outcome rules");
-    expect(contract.schema).toEqual(DecisionCoreV2Schema);
+    expect(contract.schema).toEqual(DecisionCoreSchema);
     expect(transport.maximum_output_bytes).toBe(MAX_PERSISTED_DECISION_DRAFT_BYTES);
     expect(rationaleBytes.maximum).toBe(MAX_DECISION_RATIONALE_REPORT_BYTES);
     expect(transport.forbidden).toEqual(
@@ -456,13 +456,13 @@ describe("DecisionDraftV2 transport and deterministic DecisionV2 sealing", () =>
     );
     expect(contract.allowed_basis_artifact_roles).toEqual([
       "exact admitted prior grounded-synthesis semantic-core artifacts",
-      "exact admitted EvidenceContextV1 contextual-input artifacts when their content is actually used",
+      "exact admitted EvidenceContext contextual-input artifacts when their content is actually used",
     ]);
     expect(contract.forbidden_basis_artifact_roles).toEqual([
       "the host-admitted decision-request transport artifact",
       "prior decision drafts",
-      "decision seal feedback",
-      "host-minted EvidenceAdmissionV1, gathered-evidence, review-report, or review-receipt transport artifacts",
+      "decision seal diagnostics",
+      "host-minted EvidenceAdmission, gathered-evidence, review-report, or review-receipt transport artifacts",
       "random, stale, wrong-run, or otherwise unadmitted artifacts",
     ]);
     expect(unknownString(outcomeRules.not_applicable, "not-applicable outcome rule")).toContain(
@@ -549,7 +549,7 @@ describe("DecisionDraftV2 transport and deterministic DecisionV2 sealing", () =>
       ].join("\n"),
     ];
     for (const rationaleReport of rationaleReports) {
-      const markdownDraft: DecisionDraftV2 = {
+      const markdownDraft: DecisionDraft = {
         ...base,
         rationale_report: rationaleReport,
       };
@@ -561,7 +561,7 @@ describe("DecisionDraftV2 transport and deterministic DecisionV2 sealing", () =>
       });
     }
 
-    const markdownDraft: DecisionDraftV2 = {
+    const markdownDraft: DecisionDraft = {
       ...base,
       rationale_report: rationaleReports[0] ?? "",
     };
@@ -704,8 +704,26 @@ describe("DecisionDraftV2 transport and deterministic DecisionV2 sealing", () =>
     expect(parsePersistedDecisionRoutingSummary(`${valid}\n\n`)).toBeUndefined();
   });
 
+  it("does not normalize retired evaluation aliases in a persisted draft", () => {
+    const draft = decisionDraft("selected");
+    const { rationale_report: _report, ...core } = draft;
+    const authored = persisted(draft).replace('"status":"infeasible"', '"status":"unknown"');
+    expect(authored).not.toBe(persisted(draft));
+    const retiredAdapter = vi.fn(() => core);
+
+    expect(() => {
+      // A JavaScript caller can still pass a third argument; it must not affect parsing.
+      Reflect.apply(parsePersistedDecisionDraft, undefined, [
+        Buffer.from(authored),
+        parseInput,
+        retiredAdapter,
+      ]);
+    }).toThrow(/SCHEMA_INVALID/u);
+    expect(retiredAdapter).not.toHaveBeenCalled();
+  });
+
   it("returns every stacked semantic issue in the one repair payload", () => {
-    const invalid: DecisionDraftV2 = {
+    const invalid: DecisionDraft = {
       ...decisionDraft("selected"),
       feasibility: decisionDraft("selected").feasibility.slice(0, 2),
       recommendation: { kind: "selection", alternative_ids: ["alt_c"] },
@@ -723,7 +741,7 @@ describe("DecisionDraftV2 transport and deterministic DecisionV2 sealing", () =>
     );
   });
 
-  it("seals unresolved as a valid terminal DecisionV2 assessment with blocking questions", () => {
+  it("seals unresolved as a valid terminal Decision assessment with blocking questions", () => {
     const decision = sealed(decisionDraft("unresolved"));
     expect(validateDecision(decision)).toMatchObject({
       outcome: "unresolved",
@@ -778,14 +796,14 @@ describe("DecisionDraftV2 transport and deterministic DecisionV2 sealing", () =>
     ).toThrow(/source lineage digest/u);
     expect(() => validateDecision({ ...decision, execution_started: true })).toThrow();
 
-    const requestBasisDraft: DecisionDraftV2 = {
+    const requestBasisDraft: DecisionDraft = {
       ...draft,
       basis_ids_used: [...draft.basis_ids_used, REQUEST_ID],
       sensitivity: draft.sensitivity.map((entry) => ({ ...entry, basis_ids: [REQUEST_ID] })),
     };
     expect(() => sealed(requestBasisDraft)).toThrow(/basis/u);
     for (const inadmissibleId of [REQUEST_ID, WRONG_REQUEST_ID, DRAFT_ID, FEEDBACK_ID]) {
-      const invalidDraft: DecisionDraftV2 = {
+      const invalidDraft: DecisionDraft = {
         ...draft,
         basis_ids_used: [...draft.basis_ids_used, inadmissibleId],
         sensitivity: draft.sensitivity.map((entry) => ({
@@ -797,7 +815,7 @@ describe("DecisionDraftV2 transport and deterministic DecisionV2 sealing", () =>
     }
   });
 
-  it("re-reads only canonical DecisionV2 bytes and rejects selected-infeasible products", () => {
+  it("re-reads only canonical Decision bytes and rejects selected-infeasible products", () => {
     const product = sealed();
     const content = canonicalJson(product);
     expect(
@@ -806,8 +824,14 @@ describe("DecisionDraftV2 transport and deterministic DecisionV2 sealing", () =>
     expect(() =>
       validateCanonicalDecisionBytes(Buffer.from(`${content}\n`, "utf8"), decisionRef(content))
     ).toThrow(/stale/u);
+    expect(() =>
+      validateCanonicalDecisionBytes(Buffer.from(content), {
+        ...decisionRef(content),
+        content_schema: { schema_id: "penny.decision.v1", schema_version: 1 },
+      })
+    ).toThrow(/wrong semantic identity/u);
 
-    const invalidDraft: DecisionDraftV2 = {
+    const invalidDraft: DecisionDraft = {
       ...decisionDraft("selected"),
       feasibility: decisionDraft("selected").feasibility.map((entry) =>
         entry.alternative_id === "alt_a" ? { ...entry, status: "infeasible" } : entry

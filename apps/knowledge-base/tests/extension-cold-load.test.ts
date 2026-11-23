@@ -31,6 +31,12 @@ it("loads the read provider from source without build output and preserves exact
       });
     }
     symlinkSync(path.join(ROOT, "node_modules"), path.join(cwd, "node_modules"), "dir");
+    // Match Bun's isolated workspace install, not just the root dependency set.
+    symlinkSync(
+      path.join(ROOT, "apps/knowledge-base/node_modules"),
+      path.join(cwd, "apps/knowledge-base/node_modules"),
+      "dir"
+    );
     const agentDir = path.join(cwd, "agent");
     mkdirSync(agentDir);
     const settingsManager = SettingsManager.inMemory();

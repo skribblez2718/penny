@@ -57,7 +57,7 @@ neither allowlist form prevents extension code from loading.
 - [ ] External requirements allowed only within the user's request and runtime limits
 - [ ] [Runtime tool-selection checks](discovery-and-tools.md#verification) pass for the path.
 - [ ] Tool-interface exclusion is not described as prevention of all browser mutation;
-      clicks/keys and shell effects retain the limits in [Tool Authority Profiles](tool-profiles.md#what-this-does-not-guarantee).
+      clicks/keys and shell effects retain the limits in [Tool Authority Profiles](tool-profiles.md#what-tool-visibility-does-not-guarantee).
 - [ ] Neither tool selection nor system-role policy is claimed to provide OS/process isolation.
 - [ ] Execution-path isolation status accurately documented
 - [ ] Destructive/external/sensitive actions have a deterministic gate where feasible

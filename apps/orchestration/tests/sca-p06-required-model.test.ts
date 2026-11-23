@@ -896,7 +896,7 @@ describe("SCA P06 required model and complete opening guard", () => {
     expect(phase?.allowed_tools).toEqual(["artifact_read"]);
     expect(phase?.required_model).toEqual(SCA_REQUIRED_MODEL);
     expect(phase?.provider_opening_guard).toBeUndefined();
-    expect(PLAYBOOK_REGISTRY.get("sca")).toBe(SCA_PLAYBOOK_REGISTRATION);
+    expect(PLAYBOOK_REGISTRY.has("sca")).toBe(false);
     expect(PLAYBOOK_REGISTRY.has("sca-p06-candidate")).toBe(false);
   });
 

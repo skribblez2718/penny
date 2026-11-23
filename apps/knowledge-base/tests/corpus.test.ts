@@ -212,6 +212,17 @@ describe.skipIf(process.platform !== "linux")("Linux working-copy corpus", () =>
     expect(paths(await captureCorpus(root))).toEqual(["docs/penny/renamed.md"]);
   });
 
+  it("does not confuse unrelated directory churn with a changed corpus", async () => {
+    await put(root, "docs/agents/keep.md");
+    const before = await captureCorpus(root);
+    onFirstPin("keep.md", async () => {
+      await put(root, ".git/unrelated-scratch", "unrelated");
+      await put(root, "unrelated-output.txt");
+      await put(root, "docs/agents/unindexed.txt");
+    });
+    expect(await captureCorpus(root)).toEqual(before);
+  });
+
   it("blocks an edit after an earlier file was read, even when its size and mtime match", async () => {
     const first = "docs/agents/a.md";
     const file = join(root, first);

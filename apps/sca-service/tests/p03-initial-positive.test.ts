@@ -37,7 +37,7 @@ import {
   validateDirective,
   type ArtifactRef,
 } from "../../orchestration/dist/contracts.js";
-import { createScaP03NativeOperatorHostV1 } from "../../../.pi/extensions/sca/src/native-operator.js";
+import { createScaP03NativeOperatorHostV1 } from "./legacy-p03/native-operator.js";
 import { hostOperationPolicyBinding } from "../../orchestration/dist/host-operations/contracts.js";
 import { HostOperationLeaseAuthority } from "../../orchestration/dist/host-operations/lease-authority.js";
 import { OrchestrationService } from "../../orchestration/dist/service.js";

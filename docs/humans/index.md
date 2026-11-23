@@ -4,6 +4,7 @@ This is the starting point for Penny's human-facing documentation. Use the readi
 
 ## Start here
 
+- **Install Penny:** give your Pi agent the [setup guide](../../SETUP.md).
 - **Understand the system:** read the [architecture overview](architecture/overview.md), then [agents](agents/overview.md) and [skills](skills/overview.md).
 - **Operate or extend Penny:** read the [documentation system](documentation/overview.md), [project standards](architecture/project-standards.md), and the relevant coding or extension guide.
 - **Understand trust and continuity:** read [agent security](agents/system-prompt-security.md), [memory integration](memory/integration.md), and [state management](state-management/state-management.md).

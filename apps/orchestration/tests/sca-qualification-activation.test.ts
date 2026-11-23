@@ -1,3 +1,4 @@
+import { SCA_PLAYBOOK_REGISTRATION } from "../dist/playbooks/sca.js";
 import {
   existsSync,
   mkdtempSync,
@@ -79,12 +80,8 @@ const QUAL_RUN = "qualification-run";
 const START_RUN = "activation-run";
 const PHASE = "SCA-P02";
 const BINDING = sha256("host code and adapters");
-// Actual current active registration; qualification/issuer artifacts below are test-only.
-const REGISTRATION = (() => {
-  const registration = PLAYBOOK_REGISTRY.get("sca");
-  if (registration === undefined) throw new Error("active sca registration is missing");
-  return registration;
-})();
+// Inactive legacy registration for local activation-contract tests only.
+const REGISTRATION = SCA_PLAYBOOK_REGISTRATION;
 const T0 = "2026-09-22T10:00:00Z";
 const T1 = "2026-09-22T10:01:00Z";
 const T2 = "2026-09-22T10:02:00Z";
@@ -754,7 +751,7 @@ describe("SCA qualification-to-activation read-only admission", () => {
       expect(() => phases.resolve({ host, proposed: f.proposed })).toThrow(
         "SCA phase is not durably active"
       );
-      expect(PLAYBOOK_REGISTRY.get("sca")?.name).toBe("sca");
+      expect(PLAYBOOK_REGISTRY.has("sca")).toBe(false);
     } finally {
       phases.close();
       h.close();

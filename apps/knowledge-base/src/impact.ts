@@ -425,6 +425,8 @@ export async function reviewKnowledgeBaseImpact(
       renames,
       budget
     );
+    if (!(await recheckCorpus(root, corpus))) stop("stale", "corpus-changed");
+    checkCancelled(signal);
     const after = await reader.status(pinned.expectedIndexIdentity, signal);
     if (after.health === "unavailable") throw new Neo4jError(after.reason);
     if (
@@ -434,7 +436,6 @@ export async function reviewKnowledgeBaseImpact(
     )
       stop("stale", "head-moved");
     if (after.freshness !== "current") stop("blocked", "current-unverified");
-    if (!(await recheckCorpus(root, corpus))) stop("stale", "corpus-changed");
     checkCancelled(signal);
 
     const report: ImpactResult = {

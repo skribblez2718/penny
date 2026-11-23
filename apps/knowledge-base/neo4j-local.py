@@ -38,7 +38,16 @@ PROJECT = "PENNY_KB_DOCKER_PROJECT"
 AUTH_SOURCE = "PENNY_KB_DOCKER_AUTH"
 ATTEMPT = "PENNY_KB_RESUME_ATTEMPT"
 ATTEMPT_LABEL = "org.penny.kb.resume-attempt"
+ADMITTED_RESTART_POLICY = "unless-stopped"
 ENV_KEYS = (PORT, PASSWORD, PROJECT)
+# Validate optional Pi-only fields in the shared .env; never pass them to Compose.
+PI_FIELDS = {
+    "PENNY_KB_PRIMARY": rb"[01]",
+    "PENNY_KB_LOCAL_SEARCH": rb"[01]?",
+    "PENNY_KB_TERRA_PUBLIC_DOCS": rb"[01]?",
+    "PENNY_KB_RERANK_MODEL_ID": rb"(?:dengcao/Qwen3-Reranker-4B:Q8_0)?",
+    "PENNY_KB_ENRICHMENT_MODEL_ID": rb"(?:[A-Za-z0-9][A-Za-z0-9._-]{0,95})?",
+}
 CONSTRAINTS = {
     "penny_kb_worktree": ("PennyKbWorktree", ["id"]),
     "penny_kb_generation": ("PennyKbGeneration", ["generationId"]),
@@ -179,10 +188,13 @@ def load_service(raw: bytes) -> Service:
         if match is None:
             continue
         key = match[1].decode("ascii")
-        if key not in ENV_KEYS or key in fields:
+        if (key not in ENV_KEYS and key not in PI_FIELDS) or key in fields:
             raise Blocked("Conflicting GraphRAG .env keys; nothing will be adopted.")
-        value = re.fullmatch(match[1] + rb"=([a-z0-9-]+)", line)
-        fields[key] = value[1].decode("ascii") if value else ""
+        pattern = PI_FIELDS.get(key, rb"[a-z0-9-]+")
+        value = re.fullmatch(match[1] + rb"=(" + pattern + rb")", line)
+        if value is None:
+            raise Blocked("Malformed GraphRAG .env setting.")
+        fields[key] = value[1].decode("ascii")
     project, password = fields.get(PROJECT, ""), fields.get(PASSWORD, "")
     if (
         not re.fullmatch(r"penny-graphrag-[a-f0-9]{24}", project)
@@ -244,7 +256,9 @@ def image_id() -> str:
     return identity.split()[0]
 
 
-def check_candidate(service: Service, cid: str, image: str, attempt: str | None = None) -> None:
+def check_candidate(
+    service: Service, cid: str, image: str, attempt: str | None = None, *, admitted: bool = True
+) -> None:
     template = (
         "{{.Id}}|{{.Name}}|{{.Image}}|{{.Config.Image}}|{{.HostConfig.NetworkMode}}"
         "|{{len .HostConfig.PortBindings}}|{{.HostConfig.PublishAllPorts}}|{{.HostConfig.PidMode}}"
@@ -260,8 +274,9 @@ def check_candidate(service: Service, cid: str, image: str, attempt: str | None 
     metadata, _, mounts = checked(
         (*DOCKER, "container", "inspect", "--format", template, cid)
     ).partition("\n")
+    policy = ADMITTED_RESTART_POLICY if admitted else "no"
     prefix = (
-        f"{cid}|/{service.container}|{image}|{IMAGE}|host|0|false||false|no|"
+        f"{cid}|/{service.container}|{image}|{IMAGE}|host|0|false||false|{policy}|"
         f"{service.project}|neo4j|1|False|"
     )
     if not metadata.startswith(prefix) or mounts != f"volume|{service.volume}|/data|true":
@@ -495,6 +510,21 @@ def query(
             if reply.status != 401:
                 raise Blocked("Unauthenticated fixed query did not return HTTP 401.")
             return []
+        if reply.status == 400 and statement == "RETURN 1 AS health":
+            # The Query API may listen before the database is online. Retry only this
+            # read-only health check and its specific transient code, within wait_ready.
+            raw = reply.read(32769)
+            if len(raw) <= 32768 and reply.headers.get_content_type() == "application/json":
+                envelope: object = json.loads(raw)
+                errors = envelope.get("errors") if isinstance(envelope, dict) else None
+                if (
+                    isinstance(errors, list)
+                    and len(errors) == 1
+                    and isinstance(errors[0], dict)
+                    and errors[0].get("code") == "Neo.TransientError.General.DatabaseUnavailable"
+                ):
+                    raise NotReady
+            raise Blocked("Fixed Query API health request returned HTTP 400.")
         return inspect_response(reply, fields)
     finally:
         connection.close()
@@ -551,6 +581,17 @@ def constraints(service: Service, cid: str, *, create: bool) -> None:
         time.sleep(1)
 
 
+def enable_admitted_restart(
+    service: Service, cid: str, image: str, attempt: str, volume: str, run: Run
+) -> None:
+    if running(cid) != run or check_scope(service, cid) != volume:
+        raise Blocked("Candidate changed during admission; restart policy not enabled.")
+    checked((*DOCKER, "container", "update", "--restart", ADMITTED_RESTART_POLICY, cid))
+    check_candidate(service, cid, image, attempt)
+    if running(cid) != run:
+        raise Blocked("Candidate restarted during admission; reverify before connecting.")
+
+
 def resume(service: Service, image: str) -> str:
     volume = check_scope(service)
     check_ports_free()
@@ -560,7 +601,7 @@ def resume(service: Service, image: str) -> str:
         raise Blocked("Compose must use the exact pinned Neo4j Community image.")
     checked(
         (*compose, "create", "--pull", "never", "--no-build", "--no-recreate", "neo4j"),
-        env=service.compose_env(attempt, bootstrap=True),
+        env=service.compose_env(attempt),
         timeout=90,
     )
     cid = validate_id(
@@ -568,15 +609,27 @@ def resume(service: Service, image: str) -> str:
     )
     if check_scope(service, cid) != volume:
         raise Blocked("Dedicated volume state changed during creation; candidate was not started.")
-    check_candidate(service, cid, image, attempt)
+    check_candidate(service, cid, image, attempt, admitted=False)
     if not container_state(cid).startswith("created|0|"):
         raise Blocked("Candidate is not in the expected freshly created state.")
     check_ports_free()
     try:
-        checked((*DOCKER, "container", "start", cid), timeout=60)
+        # Compose materializes environment-backed secrets at start, not create.
+        # Use the sole service in the checked project, with exclusive operator control.
+        # Raw `docker start <id>` skips that secret delivery on a new container.
+        checked(
+            (*compose, "start", "neo4j"),
+            env=service.compose_env(attempt, bootstrap=True),
+            timeout=60,
+        )
+        if check_scope(service, cid) != volume:
+            raise Blocked("Dedicated volume state changed during startup.")
+        check_candidate(service, cid, image, attempt, admitted=False)
+        run = running(cid)
         wait_ready(service, cid)
         constraints(service, cid, create=True)
         verify_sockets(cid)
+        enable_admitted_restart(service, cid, image, attempt, volume, run)
     except (Exception, KeyboardInterrupt) as exc:
         # Stop only the immutable ID just verified above, even if a name is reused.
         # Do not delete the container, volume, or credentials, or touch another resource.
@@ -605,14 +658,20 @@ def verify(service: Service, image: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("resume", "verify"))
+    parser.add_argument("action", choices=("preflight", "resume", "verify"))
     args = parser.parse_args()
     try:
         if any(key.startswith("PENNY_KB_") for key in os.environ):
             raise Blocked("Exported GraphRAG settings conflict with the project .env binding.")
         observer_preflight()
         resuming = args.action == "resume"
-        local_engine(resume=resuming)
+        local_engine(resume=args.action != "verify")
+        if args.action == "preflight":
+            check_ports_free()
+            print(
+                "GraphRAG host preflight passed; image, binding, volume, and service not checked."
+            )
+            return
         with project_env(exclusive=resuming) as file:
             service = load_service(file.read(1024 * 1024 + 1))
             image = image_id()

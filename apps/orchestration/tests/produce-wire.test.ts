@@ -11,8 +11,8 @@ import {
   parsePersistedArtifactApproach,
   parsePersistedProduceReview,
   parsePersistedArtifactApproachDecision,
-  parsePersistedProducedArtifactDraftV2,
-  producedArtifactDraftPromptContractV2,
+  parsePersistedProducedArtifactDraft,
+  producedArtifactDraftPromptContract,
   produceReviewPromptContract,
   validateProduceRequest,
 } from "../dist/skill-contracts/produce.js";
@@ -67,10 +67,8 @@ const reviewHostRef: ArtifactRef = {
   content_schema: { schema_id: "penny.produce-mechanical-checks.v1", schema_version: 1 },
 };
 const reviewValue = {
-  schema_version: 1,
+  schema_version: 2,
   review_kind: "validity",
-  product_ref: reviewProductRef,
-  host_check_ref: reviewHostRef,
   confidence: "CERTAIN",
   review: {
     verdict: "PASS",
@@ -89,23 +87,19 @@ const reviewWire = `PRODUCE_REVIEW:${canonicalJson(reviewValue)}`;
 function parseReview(bytes: Uint8Array, routingRepairSummary?: unknown) {
   return parsePersistedProduceReview(bytes, {
     state: "verifying_artifact",
-    productRef: reviewProductRef,
-    hostCheckRef: reviewHostRef,
     ...(routingRepairSummary === undefined ? {} : { routingRepairSummary }),
   });
 }
 
 describe("Produce host-owned review normalization", () => {
   it("preserves complete review values across whitespace/order and optional redundant SUMMARY", () => {
-    const numericVariant = reviewWire.replace('"schema_version":1', '"schema_version":1.0e0');
+    const numericVariant = reviewWire.replace('"schema_version":2', '"schema_version":2.0e0');
     expect(parseReview(Buffer.from(numericVariant)).core).toEqual(reviewValue);
     const reordered = {
       review: reviewValue.review,
       confidence: reviewValue.confidence,
-      host_check_ref: reviewHostRef,
-      product_ref: reviewProductRef,
       review_kind: "validity",
-      schema_version: 1,
+      schema_version: 2,
     };
     for (const core of [
       canonicalJson(reviewValue),
@@ -136,8 +130,6 @@ describe("Produce host-owned review normalization", () => {
       const before = Buffer.from(bytes);
       const parsed = parsePersistedProduceReview(bytes, {
         state: kind === "quality" ? "critiquing_artifact" : "verifying_artifact",
-        productRef: reviewProductRef,
-        ...(kind === "validity" ? { hostCheckRef: reviewHostRef } : {}),
       });
       expect(parsed).toEqual({ core: value, summary: { confidence: "CERTAIN", ...review } });
       expect(bytes).toEqual(before);
@@ -154,8 +146,6 @@ describe("Produce host-owned review normalization", () => {
             Buffer.from(`PRODUCE_REVIEW:${canonicalJson({ ...value, [key]: extra })}`),
             {
               state: kind === "quality" ? "critiquing_artifact" : "verifying_artifact",
-              productRef: reviewProductRef,
-              ...(kind === "validity" ? { hostCheckRef: reviewHostRef } : {}),
             }
           )
         ).toThrow();
@@ -168,35 +158,35 @@ describe("Produce host-owned review normalization", () => {
     }
   });
 
-  it("preserves strict historical V1 bindings, including the observed truncated host-check ID defect", () => {
-    expect(parseReview(Buffer.from(reviewWire)).core).toEqual(reviewValue);
-    for (const key of ["product_ref", "host_check_ref"] as const) {
-      for (const invalid of [
-        { ...reviewValue[key], artifact_id: `art_${"a".repeat(45)}` },
-        { ...reviewValue[key], artifact_id: `art_${"a".repeat(64)}` },
-        { ...reviewValue[key], content_digest: "a".repeat(45) },
-        null,
+  it("refuses V1 quality and validity cores even with exact refs and matching routing", () => {
+    for (const kind of ["quality", "validity"] as const) {
+      const review =
+        kind === "quality"
+          ? { ...reviewValue.review, verdict: "APPROVE", findings: [] }
+          : reviewValue.review;
+      const retired = {
+        schema_version: 1,
+        review_kind: kind,
+        confidence: reviewValue.confidence,
+        review,
+        product_ref: reviewProductRef,
+        host_check_ref: kind === "quality" ? null : reviewHostRef,
+      };
+      const state = kind === "quality" ? "critiquing_artifact" : "verifying_artifact";
+      const routingRepairSummary = { confidence: retired.confidence, ...review };
+      const { product_ref: _product, host_check_ref: _hostCheck, ...versionOnly } = retired;
+      for (const value of [
+        retired,
+        versionOnly,
+        { ...retired, product_ref: { ...reviewProductRef, run_id: "wrong-run" } },
+        { ...retired, host_check_ref: { ...reviewHostRef, artifact_id: `art_${"a".repeat(45)}` } },
       ]) {
-        const original = Buffer.from(
-          `PRODUCE_REVIEW:${canonicalJson({ ...reviewValue, [key]: invalid })}`
+        const bytes = Buffer.from(
+          `PRODUCE_REVIEW:${canonicalJson(value)}\nSUMMARY:${canonicalJson(routingRepairSummary)}`
         );
-        // The valid repair projection cannot erase or correct an original reference field.
-        if (canonicalJson(invalid) !== canonicalJson(reviewValue[key]))
-          expect(() => parseReview(original, reviewSummary)).toThrow();
+        expect(() => parsePersistedProduceReview(bytes, { state, routingRepairSummary })).toThrow();
       }
     }
-    const quality = {
-      ...reviewValue,
-      review_kind: "quality",
-      host_check_ref: null,
-      review: { ...reviewValue.review, verdict: "APPROVE", findings: [] },
-    };
-    expect(
-      parsePersistedProduceReview(Buffer.from(`PRODUCE_REVIEW:${canonicalJson(quality)}`), {
-        state: "critiquing_artifact",
-        productRef: reviewProductRef,
-      }).core
-    ).toEqual(quality);
   });
 
   it("never salvages a malformed V2 core or contradictory footer through routing-only repair", () => {
@@ -221,10 +211,10 @@ describe("Produce host-owned review normalization", () => {
 
   it("refuses duplicate decoded keys at every level including escaped and redundant keys", () => {
     for (const text of [
-      reviewWire.replace('"schema_version":1', '"schema_version":1,"schema_version":1'),
+      reviewWire.replace('"schema_version":2', '"schema_version":2,"schema_version":2'),
       reviewWire.replace('"verdict":"PASS"', '"verdict":"FAIL","verdict":"PASS"'),
       reviewWire.replace('"verdict":"PASS"', '"verdict":"PASS","ver\\u0064ict":"PASS"'),
-      reviewWire.replace('"byte_length":2', '"byte_length":2,"byte_length":2'),
+      reviewWire.replace('"findings":[', '"findings":[],"findings":['),
       `${reviewWire}\nSUMMARY:${JSON.stringify(reviewSummary).replace('"confidence":"CERTAIN"', '"confidence":"CERTAIN","confidence":"CERTAIN"')}`,
       `${reviewWire}\nSUMMARY:${JSON.stringify(reviewSummary).replace('"verdict":"PASS"', '"verdict":"PASS","ver\\u0064ict":"PASS"')}`,
     ])
@@ -243,18 +233,18 @@ describe("Produce host-owned review normalization", () => {
       Buffer.from(reviewWire.replace("First finding.", "First\\ufefffinding.")),
       Buffer.concat([Buffer.from(reviewWire), Buffer.from([0])]),
       Buffer.concat([Buffer.from(reviewWire), Buffer.from([0xff])]),
-      Buffer.from(reviewWire.replace('"schema_version":1', '"schema_version":1e309')),
-      Buffer.from(reviewWire.replace('"schema_version":1', '"schema_version":NaN')),
+      Buffer.from(reviewWire.replace('"schema_version":2', '"schema_version":2e309')),
+      Buffer.from(reviewWire.replace('"schema_version":2', '"schema_version":NaN')),
       Buffer.from(
-        reviewWire.replace('"schema_version":1', '"schema_version":1.00000000000000000001')
+        reviewWire.replace('"schema_version":2', '"schema_version":2.00000000000000000001')
       ),
-      Buffer.from(reviewWire.replace('"byte_length":2', '"byte_length":9007199254740993')),
-      Buffer.from(reviewWire.replace('"byte_length":2', '"byte_length":1e-999')),
-      Buffer.from(reviewWire.replace('"schema_version":1', '"schema_version":01')),
+      Buffer.from(reviewWire.replace('"schema_version":2', '"schema_version":9007199254740993')),
+      Buffer.from(reviewWire.replace('"schema_version":2', '"schema_version":1e-999')),
+      Buffer.from(reviewWire.replace('"schema_version":2', '"schema_version":02')),
       Buffer.from(
         reviewWire.replace(
-          '"schema_version":1',
-          `"extra":${"[".repeat(32)}0${"]".repeat(32)},"schema_version":1`
+          '"schema_version":2',
+          `"extra":${"[".repeat(32)}0${"]".repeat(32)},"schema_version":2`
         )
       ),
       Buffer.from(`PRODUCE_REVIEW:[${"0,".repeat(4096)}0]`),
@@ -265,7 +255,7 @@ describe("Produce host-owned review normalization", () => {
       ),
       Buffer.from(`${reviewWire}\nSUMMARY:${JSON.stringify(reviewSummary)} trailing`),
       Buffer.from(`${reviewWire} SUMMARY:${JSON.stringify(reviewSummary)}`),
-      Buffer.from(reviewWire.replace('"schema_version":1', '"extra":true,"schema_version":1')),
+      Buffer.from(reviewWire.replace('"schema_version":2', '"extra":true,"schema_version":2')),
       Buffer.from(reviewWire.replace('"strategy_delta":', '"missing_strategy_delta":')),
     ])
       expect(() => parseReview(bytes)).toThrow();
@@ -291,18 +281,6 @@ describe("Produce host-owned review normalization", () => {
     expect(() =>
       parseReview(Buffer.from(reviewWire), { ...reviewSummary, confidence: "PROBABLE" })
     ).toThrow();
-    for (const field of ["product_ref", "host_check_ref"] as const) {
-      expect(() =>
-        parseReview(
-          Buffer.from(
-            `PRODUCE_REVIEW:${JSON.stringify({
-              ...reviewValue,
-              [field]: { ...reviewValue[field], run_id: "wrong-run" },
-            })}`
-          )
-        )
-      ).toThrow();
-    }
   });
 });
 
@@ -320,7 +298,7 @@ describe("Produce closed captured wire contracts", () => {
     expect(approach().approaches).toHaveLength(1);
     expect(decision()).toMatchObject({ disposition: "selected", confidence: "CERTAIN" });
     expect(
-      parsePersistedProducedArtifactDraftV2(Buffer.from(captured("draft")), { request: request() })
+      parsePersistedProducedArtifactDraft(Buffer.from(captured("draft")), { request: request() })
         .draft
     ).toMatchObject({
       schema_version: 2,
@@ -337,7 +315,7 @@ describe("Produce closed captured wire contracts", () => {
         parsePersistedArtifactApproach(withSummary(captured("approach"), summary)).summary
       ).toEqual(summary);
       expect(
-        parsePersistedProducedArtifactDraftV2(withSummary(captured("draft"), summary), {
+        parsePersistedProducedArtifactDraft(withSummary(captured("draft"), summary), {
           request: request(),
         }).summary
       ).toEqual(summary);
@@ -377,7 +355,7 @@ describe("Produce closed captured wire contracts", () => {
         parsePersistedArtifactApproach(withSummary(captured("approach"), summary))
       ).toThrow();
       expect(() =>
-        parsePersistedProducedArtifactDraftV2(withSummary(captured("draft"), summary), {
+        parsePersistedProducedArtifactDraft(withSummary(captured("draft"), summary), {
           request: request(),
         })
       ).toThrow();
@@ -449,7 +427,7 @@ describe("Produce closed captured wire contracts", () => {
         { approach: value }
       ).decision
     ).toEqual(selected);
-    const originalDraft = parsePersistedProducedArtifactDraftV2(Buffer.from(captured("draft")), {
+    const originalDraft = parsePersistedProducedArtifactDraft(Buffer.from(captured("draft")), {
       request: request(),
     }).draft;
     for (const [kind, content] of [
@@ -466,7 +444,7 @@ describe("Produce closed captured wire contracts", () => {
       const brief = { ...request(), artifact_kind: kind };
       const draft = { ...originalDraft, artifact_kind: kind, media_type: mediaType, content };
       expect(
-        parsePersistedProducedArtifactDraftV2(
+        parsePersistedProducedArtifactDraft(
           Buffer.from(
             `PRODUCED_ARTIFACT_DRAFT:${canonicalJson(draft)}\nSUMMARY:{"complete":true,"confidence":"CERTAIN"}`
           ),
@@ -547,13 +525,13 @@ describe("Produce closed captured wire contracts", () => {
     for (const contract of [
       artifactApproachPromptContract(),
       artifactApproachDecisionPromptContract(),
-      producedArtifactDraftPromptContractV2(),
+      producedArtifactDraftPromptContract(),
     ]) {
       expect(contract).toContain('"summary_schema":');
       expect(contract).toContain("property order is immaterial");
       expect(contract).toContain('"additionalProperties":false');
     }
-    const draft = parsePersistedProducedArtifactDraftV2(Buffer.from(captured("draft")), {
+    const draft = parsePersistedProducedArtifactDraft(Buffer.from(captured("draft")), {
       request: request(),
     }).draft;
     for (const invalid of [
@@ -562,7 +540,7 @@ describe("Produce closed captured wire contracts", () => {
       { ...draft, content_sha256: "0".repeat(64) },
     ]) {
       expect(() =>
-        parsePersistedProducedArtifactDraftV2(
+        parsePersistedProducedArtifactDraft(
           Buffer.from(
             `PRODUCED_ARTIFACT_DRAFT:${canonicalJson(invalid)}\nSUMMARY:{"complete":true,"confidence":"CERTAIN"}`
           ),

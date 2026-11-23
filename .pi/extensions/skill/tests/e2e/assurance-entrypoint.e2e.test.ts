@@ -4,21 +4,29 @@ import path from "node:path";
 
 import {
   OrchestrationService,
+  ReceiptAuthority,
+  ArtifactRefSchema,
+  DEFINE_PLAYBOOK_REGISTRATION,
+  runtimeRegistrationSha256,
   canonicalJson,
   canonicalizeDefinitionRequest,
-  defineRequestConstraints,
+  currentArtifactRef,
+  definitionRequestConstraints,
   initializePennyState,
   specificationStrategySourceItems,
   validateCompositionAssurance,
-  validateDefinitionTraceV1,
+  validateContract,
+  validateDefinitionTrace,
   validatePlanRequest,
   validateSpecification,
-  validateStrategyV2,
+  validateStrategy,
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
   type ModelClient,
-  type StrategyCoreV2,
+  type SkillResult,
+  type StartRequest,
+  type StrategyCore,
 } from "@penny/orchestration";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -28,15 +36,15 @@ import {
   genericDefinitionFrame,
   genericSpecificationCore,
   genericSpecificationFixture,
-  persistedSpecificationDraftV3,
+  persistedSpecificationDraft,
 } from "../../../../../apps/orchestration/tests/fixtures/define-fixtures.js";
 import createSkillExtension from "../../index.js";
 
 class ScriptedClient implements ModelClient {
   readonly invocations: AgentInvocation[] = [];
-  private readonly scripts = new Map<string, string[]>();
+  private readonly scripts = new Map<string, string[] | ((first: AgentInvocation) => string[])>();
 
-  set(runId: string, outputs: string[]): void {
+  set(runId: string, outputs: string[] | ((first: AgentInvocation) => string[])): void {
     this.scripts.set(runId, outputs);
   }
   reset(): void {
@@ -47,7 +55,10 @@ class ScriptedClient implements ModelClient {
     this.invocations.push(invocation);
     const runId = invocation.workflowSession?.run_id;
     if (runId === undefined) throw new Error("worker missing run correlation");
-    const text = this.scripts.get(runId)?.shift();
+    const script = this.scripts.get(runId);
+    const outputs = typeof script === "function" ? script(invocation) : script;
+    if (outputs !== undefined) this.scripts.set(runId, outputs);
+    const text = outputs?.shift();
     if (text === undefined) throw new Error(`unexpected worker in ${runId}/${invocation.stateId}`);
     return { text };
   }
@@ -77,17 +88,8 @@ interface SkillTool {
     onUpdate: unknown,
     context: unknown
   ): Promise<{
-    readonly details: {
-      readonly success: boolean;
-      readonly errors: string[];
-      readonly output_artifact_ref?: ArtifactRef;
-      readonly input_assurance?: {
-        readonly mode: string;
-        readonly specification_artifact_id: string | null;
-        readonly assurance_ref: ArtifactRef;
-      };
-      readonly chain_session_id?: string;
-    };
+    readonly content: readonly ({ type: "text"; text: string } | { type: "image" })[];
+    readonly details: SkillResult;
   }>;
 }
 function isSkillTool(value: unknown): value is SkillTool {
@@ -171,9 +173,7 @@ const defineApprove = summary({
 function createOutputs(): string[] {
   return [
     defineOrientation,
-    Buffer.from(persistedSpecificationDraftV3(genericSpecificationFixture().draft)).toString(
-      "utf8"
-    ),
+    Buffer.from(persistedSpecificationDraft(genericSpecificationFixture().draft)).toString("utf8"),
     definePass,
     defineApprove,
   ];
@@ -196,7 +196,7 @@ function planOutputs(specification: ReturnType<typeof validateSpecification>): s
   const required = specificationStrategySourceItems(specification).flatMap((item, index) =>
     item.required ? [index] : []
   );
-  const core: StrategyCoreV2 = {
+  const core: StrategyCore = {
     schema_version: 2,
     disposition: "ready",
     applicability_reason: "The reviewed specification supports a bounded plan.",
@@ -284,8 +284,394 @@ function assertAssurance(owner: OrchestrationService, runId: string, ref: Artifa
   expect(owner.checkpointer.completionAdmission(runId)).toBeDefined();
 }
 
+const historicalFixture = genericSpecificationFixture();
+const reviseConstraints = {
+  schema_version: 2,
+  request: { ...definitionRequestConstraints(historicalFixture.request), mode: "revise" },
+  specification_assurance: "reviewed_definition",
+};
+
+async function historicalProducer(runId = "historical-definition"): Promise<ArtifactRef> {
+  const current = DEFINE_PLAYBOOK_REGISTRATION;
+  if (current.worker.kind !== "catalog-agent") throw new Error("Define registration missing");
+  const phases = new Map(current.worker.phases);
+  const phase = phases.get("verifying_specification");
+  if (phase === undefined) throw new Error("Define review phase missing");
+  phases.set("verifying_specification", { ...phase, allowed_tools: ["artifact_read"] });
+  // Produce actual checkpoint, trace, graph and signed receipts under a different exact
+  // registration. No post-hoc rewrite of a digest to manufacture historical evidence.
+  using service = new OrchestrationService({
+    projectRoot,
+    playbookRegistration: { ...current, worker: { ...current.worker, phases } },
+  });
+  scripted.set(runId, createOutputs());
+  const result = await service.execute({
+    schema_version: 2,
+    action: "start",
+    identity: {
+      schema_version: 2,
+      run_id: runId,
+      session_id: runId,
+      playbook: "define",
+      engine_owner: "typescript",
+    },
+    goal: historicalFixture.request.goal,
+    project_root: projectRoot,
+    trust_profile: "trusted-interactive",
+    constraints: {
+      schema_version: 2,
+      request: definitionRequestConstraints(historicalFixture.request),
+      specification_assurance: "semantic_only",
+    },
+  });
+  expect(result.action, JSON.stringify(result)).toBe("complete");
+  const output = result.action === "complete" ? result.result.output_artifact_ref : undefined;
+  if (output === undefined) throw new Error("historical producer did not complete");
+  expect(
+    service.checkpointer.loadRunById(runId)?.registrationContractBinding?.registration_sha256
+  ).toBe(runtimeRegistrationSha256(service.engine.registration));
+  return validateContract(ArtifactRefSchema, output, "historical test producer output");
+}
+
+function revisePrior(prior: ArtifactRef, sessionId: string) {
+  return {
+    skill_name: "define",
+    session_id: sessionId,
+    goal: historicalFixture.request.goal,
+    input_artifacts: [prior.artifact_id],
+    constraints: reviseConstraints,
+  };
+}
+
+function engineRevisionRequest(prior: ArtifactRef, runId: string): StartRequest {
+  return {
+    schema_version: 2,
+    action: "start",
+    identity: {
+      schema_version: 2,
+      run_id: runId,
+      session_id: runId,
+      playbook: "define",
+      engine_owner: "typescript",
+    },
+    goal: historicalFixture.request.goal,
+    project_root: projectRoot,
+    trust_profile: "trusted-interactive",
+    constraints: reviseConstraints,
+    input_artifacts: { schema_version: 2, artifacts: [{ slot: "input-1", ref: prior }] },
+  };
+}
+
+function tuiContext(keys: string[], inspect: () => void, mode = "tui") {
+  const theme = { fg: (_color: string, text: string) => text };
+  return {
+    ...context(),
+    mode,
+    hasUI: true,
+    ui: {
+      ...context().ui,
+      custom: async (
+        factory: (
+          tui: { requestRender(): void },
+          theme: unknown,
+          keybindings: unknown,
+          done: (value: unknown) => void
+        ) => { handleInput(data: string): void }
+      ) => {
+        inspect();
+        return new Promise((resolve) => {
+          const ui = factory({ requestRender() {} }, theme, undefined, resolve);
+          for (const key of keys) ui.handleInput(key);
+        });
+      },
+    },
+  };
+}
+
+function scriptRevision(prior: ArtifactRef, runId: string) {
+  const request = canonicalizeDefinitionRequest({
+    goal: historicalFixture.request.goal,
+    constraints: reviseConstraints.request,
+    exactInputArtifactIds: [prior.artifact_id],
+  });
+  const core = genericSpecificationCore(genericDefinitionFrame(request));
+  const draft = {
+    ...core,
+    specification_report: "This complete revision preserves the parent boundary.",
+    objectives: core.objectives.map((entry, index) =>
+      index === 0 ? { ...entry, source_item_indexes: [...entry.source_item_indexes, 6] } : entry
+    ),
+    source_coverage: [
+      ...core.source_coverage,
+      {
+        source_item_index: 6,
+        disposition: "incorporated" as const,
+        rationale: "The exact parent anchors this revision.",
+      },
+    ],
+  };
+  scripted.set(runId, [
+    defineOrientation,
+    Buffer.from(persistedSpecificationDraft(draft, request)).toString("utf8"),
+    definePass,
+    defineApprove,
+  ]);
+}
+
+describe("Define new-revision historical registration gate", () => {
+  it("starts only after native Continue, preserving original proof and running fresh reviews", async () => {
+    const { tool, owner } = harness();
+    using _close = owner;
+    const prior = await historicalProducer();
+    const priorBinding = owner.checkpointer.loadRunById(prior.run_id)?.registrationContractBinding;
+    const runId = "approved-new-revision";
+    const params = { ...revisePrior(prior, runId), model: "fixture-model" };
+    scriptRevision(prior, runId);
+    let prompts = 0;
+    const result = await tool.execute(
+      "approved",
+      params,
+      undefined,
+      undefined,
+      tuiContext(["\x1b[B", "\r"], () => {
+        prompts += 1;
+        expect(owner.checkpointer.runExists(runId)).toBe(false);
+        expect(
+          scripted.invocations.filter((work) => work.workflowSession?.run_id === runId)
+        ).toHaveLength(0);
+      })
+    );
+    const output = outputRef(result);
+    expect(prompts).toBe(1);
+    assertAssurance(owner, runId, prior);
+    const binding = owner.checkpointer.loadRunById(runId)?.registrationContractBinding;
+    expect(binding?.contract_sha256).toBe(priorBinding?.contract_sha256);
+    expect(binding?.registration_sha256).not.toBe(priorBinding?.registration_sha256);
+    const assuranceRef = result.details.input_assurance?.assurance_ref;
+    if (assuranceRef === undefined) throw new Error("reviewed assurance is absent");
+    expect(JSON.parse(owner.artifacts.read(assuranceRef).toString("utf8"))).toMatchObject({
+      producer: { registration_sha256: priorBinding?.registration_sha256 },
+      consumer: { registration_sha256: binding?.registration_sha256 },
+    });
+    expect(
+      scripted.invocations
+        .filter((work) => work.workflowSession?.run_id === runId)
+        .map((work) => [work.stateId, work.modelOverride])
+    ).toEqual([
+      ["framing_definition", "fixture-model"],
+      ["authoring_specification", "fixture-model"],
+      ["verifying_specification", "fixture-model"],
+      ["critiquing_specification", "fixture-model"],
+    ]);
+    const calls = scripted.invocations.length;
+    const replay = await tool.execute(
+      "terminal-replay",
+      params,
+      undefined,
+      undefined,
+      tuiContext([], () => {
+        throw new Error("terminal must not ask");
+      })
+    );
+    expect(outputRef(replay)).toEqual(output);
+    expect(scripted.invocations).toHaveLength(calls);
+    expect(owner.checkpointer.loadRunById(prior.run_id)?.registrationContractBinding).toEqual(
+      priorBinding
+    );
+  });
+
+  it("does not start on Stop, escape, typed Continue, inquiry, print/RPC, or a different mode", async () => {
+    const { tool, owner } = harness();
+    using _close = owner;
+    const prior = await historicalProducer();
+    const calls = scripted.invocations.length;
+    for (const [name, keys, inquiry] of [
+      ["stop", ["\r"], false],
+      ["cancel", ["\x1b"], false],
+      ["typed", ["\x1b[B", "\x1b[B", "\r", "Continue", "\r"], true],
+      ["details", ["\x1b[B", "\x1b[B", "\r", "Request details", "\r"], true],
+    ] as const) {
+      const result = await tool.execute(
+        name,
+        revisePrior(prior, name),
+        undefined,
+        undefined,
+        tuiContext([...keys], () => undefined)
+      );
+      expect(result.details.success).toBe(false);
+      expect(result.details.errors.join(" ")).toContain(
+        inquiry ? "User inquiry (not approval" : "SPECIFICATION_REVISION_NOT_APPROVED"
+      );
+      expect(owner.checkpointer.runExists(name)).toBe(false);
+    }
+    const noQuestion = () => {
+      throw new Error("ineligible request must not present a questionnaire");
+    };
+    for (const mode of ["print", "rpc"]) {
+      const result = await tool.execute(
+        mode,
+        revisePrior(prior, mode),
+        undefined,
+        undefined,
+        tuiContext([], noQuestion, mode)
+      );
+      expect(result.details.errors).toContain("SPECIFICATION_ASSURANCE_UNSUPPORTED");
+      expect(owner.checkpointer.runExists(mode)).toBe(false);
+    }
+    const plan = await tool.execute(
+      "plan",
+      { ...revisePrior(prior, "historical-plan"), skill_name: "plan", constraints: strictPlan },
+      undefined,
+      undefined,
+      tuiContext([], noQuestion)
+    );
+    expect(plan.details.errors).toContain("SPECIFICATION_ASSURANCE_UNSUPPORTED");
+    expect(owner.checkpointer.runExists("historical-plan")).toBe(false);
+    const parallel = await tool.execute(
+      "parallel",
+      { skills: [revisePrior(prior, "historical-parallel")] },
+      undefined,
+      undefined,
+      tuiContext([], noQuestion)
+    );
+    expect(parallel.details.errors).toContain("SPECIFICATION_ASSURANCE_UNSUPPORTED");
+    expect(owner.checkpointer.runExists("historical-parallel")).toBe(false);
+    const chain = await tool.execute(
+      "chain",
+      { chain: [revisePrior(prior, "historical-chain")] },
+      undefined,
+      undefined,
+      tuiContext([], noQuestion)
+    );
+    expect(chain.details.chain_results?.[0]?.errors).toContain(
+      "SPECIFICATION_ASSURANCE_UNSUPPORTED"
+    );
+    const chainId = chain.details.chain_session_id;
+    if (chainId === undefined) throw new Error("failed chain omitted checkpoint identity");
+    const resumed = await tool.execute(
+      "resume",
+      { resume_chain: chainId },
+      undefined,
+      undefined,
+      tuiContext([], noQuestion)
+    );
+    expect(resumed.details.success).toBe(false);
+    expect(owner.checkpointer.runExists("historical-chain")).toBe(false);
+    const controller = new AbortController();
+    await expect(
+      tool.execute(
+        "abort",
+        revisePrior(prior, "historical-abort"),
+        controller.signal,
+        undefined,
+        tuiContext(["\x1b[B", "\r"], () => controller.abort())
+      )
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(owner.checkpointer.runExists("historical-abort")).toBe(false);
+    expect(scripted.invocations).toHaveLength(calls);
+  });
+
+  it("refuses unverifiable signed proof before asking and rechecks it after interactive Continue", async () => {
+    const { tool, owner } = harness();
+    using _close = owner;
+    const prior = await historicalProducer();
+    const calls = scripted.invocations.length;
+    const verify = ReceiptAuthority.prototype.verify;
+    let invalidate = true;
+    const guard = vi.spyOn(ReceiptAuthority.prototype, "verify").mockImplementation(function (
+      this: ReceiptAuthority,
+      receipt: unknown
+    ) {
+      if (
+        invalidate &&
+        isRecord(receipt) &&
+        receipt.run_id === prior.run_id &&
+        typeof receipt.signature === "string"
+      ) {
+        const ending = receipt.signature.endsWith("0") ? "1" : "0";
+        return verify.call(this, {
+          ...receipt,
+          signature: receipt.signature.slice(0, -1) + ending,
+        });
+      }
+      return verify.call(this, receipt);
+    });
+    try {
+      const invalid = await tool.execute(
+        "invalid",
+        revisePrior(prior, "invalid-signature"),
+        undefined,
+        undefined,
+        tuiContext([], () => {
+          throw new Error("invalid signature must not present a questionnaire");
+        })
+      );
+      expect(invalid.details.errors).toContain("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+      expect(owner.checkpointer.runExists("invalid-signature")).toBe(false);
+      invalidate = false;
+      const stale = await tool.execute(
+        "stale",
+        revisePrior(prior, "proof-changed"),
+        undefined,
+        undefined,
+        tuiContext(["\x1b[B", "\r"], () => {
+          invalidate = true;
+        })
+      );
+      expect(stale.details.errors).toContain("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+      expect(owner.checkpointer.runExists("proof-changed")).toBe(false);
+      expect(scripted.invocations).toHaveLength(calls);
+    } finally {
+      guard.mockRestore();
+    }
+  });
+
+  it("binds every start operand and model to a one-use continuation and refuses drift or request-supplied approval", async () => {
+    const { owner } = harness();
+    using _close = owner;
+    const prior = await historicalProducer();
+    using service = new OrchestrationService({ projectRoot, playbookName: "define" });
+    const request = engineRevisionRequest(prior, "binding-test");
+    const prepare = (input: StartRequest, model: string | null = null) =>
+      service.engine.prepareDefineRevisionReview(input, model);
+    const pending = prepare(request);
+    const binding = pending.review.bindingSha256;
+    expect(prepare(request, "other-model").review.bindingSha256).not.toBe(binding);
+    expect(prepare({ ...request, goal: "Changed goal" }).review.bindingSha256).not.toBe(binding);
+    const inputs = request.input_artifacts;
+    if (inputs === undefined) throw new Error("fixture requires input selection");
+    expect(
+      prepare({
+        ...request,
+        input_artifacts: {
+          ...inputs,
+          artifacts: inputs.artifacts.map((entry) => ({ ...entry, slot: "changed-slot" })),
+        },
+      }).review.bindingSha256
+    ).not.toBe(binding);
+    expect(() => service.handle({ ...request, approval: "Continue" })).toThrow();
+    expect(() =>
+      service.handle({ ...request, constraints: { ...request.constraints, approval: "Continue" } })
+    ).toThrow();
+    expect(() => service.handle(request)).toThrow("SPECIFICATION_ASSURANCE_UNSUPPORTED");
+    request.goal = "Changed after showing the native question";
+    expect(() => pending.start()).toThrow("SPECIFICATION_REVISION_APPROVAL_STALE");
+    request.goal = historicalFixture.request.goal;
+    expect(() => pending.start()).toThrow("SPECIFICATION_REVISION_APPROVAL_STALE");
+    expect(owner.checkpointer.runExists(request.identity.run_id)).toBe(false);
+    const fresh = prepare(request);
+    expect(fresh.start().action).toBe("invoke_agent");
+    expect(() => fresh.start()).toThrow("SPECIFICATION_REVISION_APPROVAL_STALE");
+    expect(
+      owner.checkpointer
+        .events(request.identity.run_id)
+        .filter((event) => event.eventType === "run_started")
+    ).toHaveLength(1);
+  });
+});
+
 describe("Define/Plan real skill entrypoint assurance", () => {
-  it("refuses strict Plan on an uncommitted exact SpecificationV1 without creating a consumer run", async () => {
+  it("refuses strict Plan on an uncommitted exact Specification without creating a consumer run", async () => {
     const { owner, tool } = harness();
     using _disposable = owner;
     const specification: ArtifactRef = owner.artifacts.persist({
@@ -330,7 +716,7 @@ describe("Define/Plan real skill entrypoint assurance", () => {
     const fixture = genericSpecificationFixture();
     const defineConstraints = {
       schema_version: 2,
-      request: defineRequestConstraints(fixture.request),
+      request: definitionRequestConstraints(fixture.request),
       specification_assurance: "reviewed_definition",
     };
     scripted.set("single-define", createOutputs());
@@ -354,7 +740,7 @@ describe("Define/Plan real skill entrypoint assurance", () => {
       ?.selectedArtifacts.find((item) => item.kind === "definition-trace");
     if (traceRef === undefined) throw new Error("completed Define omitted trace");
     expect(
-      validateDefinitionTraceV1(
+      validateDefinitionTrace(
         JSON.parse(owner.artifacts.readById(traceRef.artifact_id).toString("utf8"))
       ).product_ref
     ).toEqual(defined);
@@ -387,9 +773,8 @@ describe("Define/Plan real skill entrypoint assurance", () => {
     const strategy = outputRef(planResult);
     expect(strategy.content_schema).toEqual({ schema_id: "penny.strategy.v2", schema_version: 2 });
     expect(
-      validateStrategyV2(
-        JSON.parse(owner.artifacts.readById(strategy.artifact_id).toString("utf8"))
-      ).source_lineage.input_artifact_ids
+      validateStrategy(JSON.parse(owner.artifacts.readById(strategy.artifact_id).toString("utf8")))
+        .source_lineage.input_artifact_ids
     ).toContain(defined.artifact_id);
     expect(planResult.details.input_assurance).toMatchObject({
       mode: "reviewed_definition",
@@ -413,7 +798,14 @@ describe("Define/Plan real skill entrypoint assurance", () => {
     );
     expect(outputRef(replay)).toEqual(strategy);
     for (const changed of [
-      { input_artifacts: [defined.artifact_id], constraints: planRequest },
+      {
+        input_artifacts: [defined.artifact_id],
+        constraints: {
+          schema_version: 2,
+          request: planRequest,
+          specification_assurance: "semantic_only",
+        },
+      },
       { input_artifacts: [], constraints: strictPlan },
     ]) {
       const refused = await tool.execute(
@@ -514,7 +906,7 @@ describe("Define/Plan real skill entrypoint assurance", () => {
       input_artifact_ids: [exactRef.artifact_id],
     });
     expect(
-      validateStrategyV2(
+      validateStrategy(
         JSON.parse(owner.artifacts.readById(chainStrategyRef.artifact_id).toString("utf8"))
       ).source_lineage.input_artifact_ids
     ).toEqual([exactRef.artifact_id]);
@@ -539,7 +931,7 @@ describe("Define/Plan real skill entrypoint assurance", () => {
           goal: fixture.request.goal,
           constraints: {
             schema_version: 2,
-            request: defineRequestConstraints(fixture.request),
+            request: definitionRequestConstraints(fixture.request),
             specification_assurance: "semantic_only",
           },
         },
@@ -548,7 +940,7 @@ describe("Define/Plan real skill entrypoint assurance", () => {
         context()
       )
     );
-    const constraints = { ...defineRequestConstraints(fixture.request), mode: "revise" };
+    const constraints = { ...definitionRequestConstraints(fixture.request), mode: "revise" };
     const request = canonicalizeDefinitionRequest({
       goal: fixture.request.goal,
       constraints,
@@ -572,7 +964,7 @@ describe("Define/Plan real skill entrypoint assurance", () => {
     };
     scripted.set("strict-revision", [
       defineOrientation,
-      Buffer.from(persistedSpecificationDraftV3(draft, request)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(draft, request)).toString("utf8"),
       definePass,
       defineApprove,
     ]);
@@ -604,7 +996,7 @@ describe("Define/Plan real skill entrypoint assurance", () => {
       ?.selectedArtifacts.find((item) => item.kind === "definition-trace");
     if (revisionTraceRef === undefined) throw new Error("completed revision omitted trace");
     expect(
-      validateDefinitionTraceV1(
+      validateDefinitionTrace(
         JSON.parse(owner.artifacts.readById(revisionTraceRef.artifact_id).toString("utf8"))
       ).product_ref
     ).toEqual(revised);
@@ -623,5 +1015,377 @@ describe("Define/Plan real skill entrypoint assurance", () => {
       "verifying_specification",
       "critiquing_specification",
     ]);
+  });
+
+  it("keeps an omitted Define question pending but completes a blocked specification after a mapped null", async () => {
+    const { owner, tool } = harness();
+    using _disposable = owner;
+    const { request, draft } = genericSpecificationFixture();
+    const runId = "define-clarification-omitted-then-declined";
+    const invocation = {
+      skill_name: "define",
+      session_id: runId,
+      goal: request.goal,
+      constraints: {
+        schema_version: 2,
+        request: definitionRequestConstraints(request),
+        specification_assurance: "semantic_only",
+      },
+    };
+    const audience = "Which audience accepts the transition specification?";
+    const window = "Which transition window applies?";
+    const answer = "Transition planners accept the specification.";
+    const clarify = summary({
+      orientation_complete: true,
+      gap_kind: "none",
+      repair_owner: "none",
+      selected_profile_id: "generic",
+      profile_selection_basis: "Caller requested generic.",
+      route: "clarify",
+      route_reason: "Caller input needed.",
+      clarification_questions: [audience, window],
+      evidence_questions: [],
+      findings: [],
+      specification_delta: "Preserve all caller boundaries.",
+    });
+    scripted.set(runId, [clarify, clarify]);
+
+    type ToolResponse = Awaited<ReturnType<SkillTool["execute"]>>;
+    const execute = (callId: string, params: Record<string, unknown>) =>
+      tool.execute(callId, params, undefined, undefined, context());
+    const readJson = (ref: ArtifactRef): unknown =>
+      JSON.parse(owner.artifacts.readById(ref.artifact_id).toString("utf8"));
+    const readPause = (response: ToolResponse) => {
+      const run = owner.checkpointer.loadRunById(runId);
+      const gate = run?.pendingDirective;
+      const continuation = response.details.continuation;
+      const resume = continuation?.resume_invocation;
+      const questions = response.details.escalation?.questions.map(({ id, prompt }) => ({
+        id,
+        prompt,
+      }));
+      if (
+        run === undefined ||
+        gate?.action !== "await_user" ||
+        resume === undefined ||
+        questions === undefined
+      ) {
+        throw new Error("Define did not return a durable, resumable clarification");
+      }
+      const challengeRef = run.selectedArtifacts.find(
+        (ref) =>
+          ref.kind === "definition-clarification-challenge" &&
+          ref.content_digest === gate.payload_digest
+      );
+      if (challengeRef === undefined) throw new Error("paused gate omitted its challenge artifact");
+      expect(run.status).toBe("awaiting_user");
+      expect(response.details).toMatchObject({
+        success: false,
+        state: "awaiting_clarification",
+        session_id: runId,
+        errors: [],
+      });
+      expect(continuation).toMatchObject({
+        identity: gate.identity,
+        gate_id: gate.gate_id,
+        challenge: gate.challenge,
+      });
+      expect(resume).toEqual(invocation);
+      expect(questions).toEqual(gate.questions);
+      const text = publicText(response);
+      expect(text).toContain("define awaiting user input");
+      expect(text).toContain('"user_response"');
+      for (const { id, prompt } of gate.questions) expect(text).toContain(`[${id}] ${prompt}`);
+      return { run, gate, resume, challengeRef, questions };
+    };
+
+    const first = readPause(await execute("define-clarification-start", invocation));
+    const [audienceQuestion, windowQuestion] = first.questions;
+    if (audienceQuestion === undefined || windowQuestion === undefined)
+      throw new Error("expected two questions");
+    expect(first.questions.map(({ prompt }) => prompt)).toEqual([audience, window]);
+
+    const partialReply = await execute("define-clarification-omit", {
+      ...first.resume,
+      constraints: {
+        ...first.resume.constraints,
+        user_response: { [audienceQuestion.id]: answer },
+      },
+    });
+    const second = readPause(partialReply);
+    expect(second.gate.gate_id).not.toBe(first.gate.gate_id);
+    expect(second.questions).toEqual([windowQuestion]);
+    expect(publicText(partialReply)).not.toContain(`[${audienceQuestion.id}]`);
+    expect(owner.checkpointer.completionAdmission(runId)).toBeUndefined();
+    expect(scripted.invocations.map(({ stateId }) => stateId)).toEqual([
+      "framing_definition",
+      "framing_definition",
+    ]);
+    const partialRef = second.run.selectedArtifacts.find(
+      (ref) => ref.kind === "definition-clarification-response"
+    );
+    if (partialRef === undefined) throw new Error("partial reply was not retained");
+    expect(readJson(partialRef)).toMatchObject({
+      schema_id: "penny.definition-clarification-response.v1",
+      challenge_ref: first.challengeRef,
+      answers: [
+        { question_id: audienceQuestion.id, disposition: "answered", answer_text: answer },
+        { question_id: windowQuestion.id, disposition: "not_answered", answer_text: null },
+      ],
+    });
+
+    const blockedDraft = {
+      ...draft,
+      disposition: "blocked" as const,
+      planning_readiness_reason: "The caller explicitly declined to choose a transition window.",
+      open_questions: [
+        { question: window, owner: "caller" as const, blocking: true, source_item_indexes: [0] },
+      ],
+    };
+    scripted.set(runId, [
+      clarify,
+      Buffer.from(
+        persistedSpecificationDraft(blockedDraft, request, [
+          {
+            target: { kind: "discovered_question", question_id: audienceQuestion.id },
+            status: "resolved",
+            claim: answer,
+            rationale: "The first clarification response supplies the acceptance audience.",
+            support: [
+              {
+                support_slot: 0,
+                locator: { kind: "json_pointer", pointer: "/answers/0/answer_text" },
+              },
+            ],
+          },
+          {
+            target: { kind: "discovered_question", question_id: windowQuestion.id },
+            status: "declined",
+            claim: "The transition window remains open.",
+            rationale: "The second clarification response records the caller's decline.",
+            support: [],
+          },
+        ])
+      ).toString("utf8"),
+      definePass,
+      defineApprove,
+    ]);
+    const completed = await execute("define-clarification-decline", {
+      ...second.resume,
+      constraints: { ...second.resume.constraints, user_response: { [windowQuestion.id]: null } },
+    });
+    const product = outputRef(completed);
+    expect(completed.details).toMatchObject({ session_id: runId, state: "complete", errors: [] });
+    expect(completed.details.continuation).toBeUndefined();
+    expect(publicText(completed)).toContain("define completed");
+    expect(publicText(completed)).toContain(`Exact output artifact: ${product.artifact_id}`);
+    expect(readSpec(owner, product)).toMatchObject({
+      disposition: "blocked",
+      planning_handoff: { planning_ready: false },
+      open_questions: [{ question: window, owner: "caller", blocking: true }],
+    });
+    const finalRun = owner.checkpointer.loadRunById(runId);
+    expect(finalRun?.terminalDirective).toMatchObject({
+      action: "complete",
+      met: true,
+      result: { output_artifact_ref: product },
+    });
+    expect(owner.checkpointer.completionAdmission(runId)).toBeDefined();
+    const replies = finalRun?.selectedArtifacts.filter(
+      (ref) => ref.kind === "definition-clarification-response"
+    );
+    const declineRef = replies?.find((ref) => ref.artifact_id !== partialRef.artifact_id);
+    if (declineRef === undefined) throw new Error("decline was not retained");
+    expect(replies).toEqual([partialRef, declineRef]);
+    expect(readJson(declineRef)).toMatchObject({
+      schema_id: "penny.definition-clarification-response.v1",
+      challenge_ref: second.challengeRef,
+      answers: [{ question_id: windowQuestion.id, disposition: "declined", answer_text: null }],
+    });
+  });
+});
+
+const verificationLimitation =
+  "The independent observation needed for verification is unavailable.";
+function unableToVerify(deltaKey: "specification_delta" | "strategy_delta"): string {
+  return summary({
+    verdict: "UNVERIFIABLE",
+    gap_kind: "verification_incomplete",
+    repair_owner: "none",
+    findings: [verificationLimitation],
+    evidence: ["Host checks alone do not establish the claim."],
+    [deltaKey]: "Retain exact evidence without author repair.",
+  });
+}
+
+function assertNegativeReport(
+  owner: OrchestrationService,
+  result: SkillResult,
+  runId: string,
+  field: "feedback_artifact_refs" | "feedback_report_refs",
+  reportBody: string,
+  text: string
+): void {
+  const terminal = owner.checkpointer.loadRunById(runId)?.terminalDirective;
+  if (terminal?.action !== "incomplete") throw new Error("expected durable incomplete terminal");
+  const refs = terminal.result[field];
+  if (!Array.isArray(refs) || refs.length !== 1) throw new Error("expected one retained report");
+  const report = currentArtifactRef(refs[0]);
+  const partial = currentArtifactRef(terminal.result.output_artifact_ref);
+  expect(owner.artifacts.readById(report.artifact_id).toString("utf8")).toBe(reportBody);
+  expect(owner.artifacts.readById(partial.artifact_id).length).toBeGreaterThan(0);
+  expect(owner.checkpointer.completionAdmission(runId)).toBeUndefined();
+  expect(result).toMatchObject({
+    success: false,
+    state: "incomplete",
+    output_artifact_ref: partial,
+    best_partial_artifact_refs: [partial],
+    feedback_report_refs: [report],
+  });
+  expect(text).toContain(`Feedback report artifact: ${report.artifact_id}`);
+  expect(text.split(report.artifact_id)).toHaveLength(2);
+  expect(text).toMatch(/Exact output artifact .*best partial/u);
+  expect(text).toContain(partial.artifact_id);
+  expect(text).not.toContain(verificationLimitation);
+}
+
+function publicText(response: Awaited<ReturnType<SkillTool["execute"]>>): string {
+  return response.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n");
+}
+
+describe("negative feedback through registered skill.execute", () => {
+  it.each(["single", "parallel"] as const)(
+    "delivers exact Define feedback separately from the partial in %s mode",
+    async (mode) => {
+      const { owner, tool } = harness();
+      using _disposable = owner;
+      const fixture = genericSpecificationFixture();
+      const failed = {
+        skill_name: "define",
+        session_id: `define-feedback-${mode}`,
+        goal: fixture.request.goal,
+        constraints: {
+          schema_version: 2,
+          request: definitionRequestConstraints(fixture.request),
+          specification_assurance: "semantic_only",
+        },
+      };
+      const reportBody = unableToVerify("specification_delta");
+      scripted.set(failed.session_id, [...createOutputs().slice(0, 2), reportBody]);
+      const sibling = { ...failed, session_id: "define-successful-sibling" };
+      if (mode === "parallel") scripted.set(sibling.session_id, createOutputs());
+      const response = await tool.execute(
+        `negative-${mode}`,
+        mode === "single" ? failed : { skills: [sibling, failed] },
+        undefined,
+        undefined,
+        context()
+      );
+      expect(response.details).toMatchObject({ success: false, mode });
+      const text = publicText(response);
+      if (mode === "single") {
+        assertNegativeReport(
+          owner,
+          response.details,
+          failed.session_id,
+          "feedback_artifact_refs",
+          reportBody,
+          text
+        );
+      } else {
+        const [accepted, incomplete] = response.details.parallel_results ?? [];
+        if (accepted === undefined || incomplete === undefined)
+          throw new Error("parallel children missing");
+        expect(accepted.success).toBe(true);
+        const ref = currentArtifactRef(accepted.output_artifact_ref);
+        expect(text).toContain(`Exact output artifact (parallel 1: define): ${ref.artifact_id}`);
+        expect(owner.checkpointer.completionAdmission(sibling.session_id)).toBeDefined();
+        expect(text).toContain("(parallel 2: define)");
+        assertNegativeReport(
+          owner,
+          incomplete,
+          failed.session_id,
+          "feedback_artifact_refs",
+          reportBody,
+          text
+        );
+      }
+    }
+  );
+
+  it("delivers failed Plan step feedback without changing the successful Define handoff", async () => {
+    const { owner, tool } = harness();
+    using _disposable = owner;
+    const fixture = genericSpecificationFixture();
+    const reportBody = unableToVerify("strategy_delta");
+    scripted.set("chain-feedback-parent", createOutputs());
+    scripted.set("chain-feedback-plan", (first) => {
+      const predecessor = first.inputArtifacts.find((ref) => ref.kind === "specification");
+      if (predecessor === undefined) throw new Error("Plan worker omitted exact predecessor");
+      return [...planOutputs(readSpec(owner, predecessor)).slice(0, 2), reportBody];
+    });
+    const response = await tool.execute(
+      "chain-feedback",
+      {
+        chain: [
+          {
+            skill_name: "define",
+            session_id: "chain-feedback-parent",
+            goal: fixture.request.goal,
+            constraints: {
+              schema_version: 2,
+              request: definitionRequestConstraints(fixture.request),
+              specification_assurance: "semantic_only",
+            },
+          },
+          {
+            skill_name: "plan",
+            session_id: "chain-feedback-plan",
+            goal: "Plan from {previous}",
+            constraints: strictPlan,
+          },
+          { skill_name: "plan", session_id: "chain-feedback-unstarted", goal: "Must not run" },
+        ],
+      },
+      undefined,
+      undefined,
+      context()
+    );
+    expect(response.details).toMatchObject({
+      success: false,
+      state: "failed",
+      chain_error_step: 1,
+      resumable: true,
+    });
+    const [accepted, incomplete] = response.details.chain_results ?? [];
+    if (accepted === undefined || incomplete === undefined)
+      throw new Error("chain children missing");
+    expect(response.details.chain_results).toHaveLength(2);
+    expect(accepted.success).toBe(true);
+    const prior = currentArtifactRef(accepted.output_artifact_ref);
+    const plan = owner.checkpointer.loadRunById("chain-feedback-plan");
+    const request = plan?.selectedArtifacts.find((item) => item.kind === "plan-request");
+    if (request === undefined) throw new Error("failed Plan omitted admitted request");
+    expect(
+      validatePlanRequest(
+        JSON.parse(owner.artifacts.readById(request.artifact_id).toString("utf8"))
+      )
+    ).toMatchObject({
+      goal: `Plan from ${prior.artifact_id}`,
+      input_artifact_ids: [prior.artifact_id],
+    });
+    expect(owner.checkpointer.runExists("chain-feedback-unstarted")).toBe(false);
+    expect(response.details.output_artifact_ref).toEqual(incomplete.output_artifact_ref);
+    const text = publicText(response);
+    expect(text).toContain(`Exact output artifact (chain step 1: define): ${prior.artifact_id}`);
+    expect(text).toContain("(chain step 2: plan)");
+    assertNegativeReport(
+      owner,
+      incomplete,
+      "chain-feedback-plan",
+      "feedback_report_refs",
+      reportBody,
+      text
+    );
   });
 });

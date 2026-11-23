@@ -150,27 +150,21 @@ function assertProduceReviewCustody(owner: OrchestrationService, runId: string) 
   for (const [invocation, text] of completed) {
     const state = invocation.stateId;
     if (state !== "critiquing_artifact" && state !== "verifying_artifact") continue;
-    const productRef = requireDefined(
+    requireDefined(
       invocation.inputArtifacts.find(
         (ref) =>
           ref.run_id === runId && ref.content_schema?.schema_id === "penny.produced-artifact.v2"
       ),
       "Missing native reviewed product"
     );
-    const hostCheckRef =
-      state === "verifying_artifact"
-        ? requireDefined(
-            invocation.inputArtifacts.find(
-              (ref) => ref.run_id === runId && ref.kind === "produce-mechanical-checks"
-            ),
-            "Missing native host checks"
-          )
-        : undefined;
-    const { core } = parsePersistedProduceReview(Buffer.from(text), {
-      state,
-      productRef,
-      ...(hostCheckRef === undefined ? {} : { hostCheckRef }),
-    });
+    if (state === "verifying_artifact")
+      requireDefined(
+        invocation.inputArtifacts.find(
+          (ref) => ref.run_id === runId && ref.kind === "produce-mechanical-checks"
+        ),
+        "Missing native host checks"
+      );
+    const { core } = parsePersistedProduceReview(Buffer.from(text), { state });
     const event = requireDefined(
       owner.checkpointer
         .events(runId)

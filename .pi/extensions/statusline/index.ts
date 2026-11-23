@@ -2,7 +2,7 @@
  * Pi Status Line Extension
  * Adapted from CAII statusline-command.sh for Pi coding agent
  *
- * Displays: Model, directory, skills, extensions, prompts, context bar
+ * Displays: Model, directory, skills, extensions, prompts, context hearts
  */
 
 import type {
@@ -11,36 +11,24 @@ import type {
   SessionStartEvent,
   Theme,
 } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
-
-// ============================================================================
-// ANSI-AWARE TEXT WRAPPING
-// ============================================================================
-
-// Matches SGR color escape sequences (ESC[…m) so they can be stripped when
-// measuring visible width. The \x1b control char is intentional here.
-// eslint-disable-next-line no-control-regex
-const ANSI_RE = /\x1b\[[0-9;]*m/g;
-
-function visibleWidth(str: string): number {
-  return str.replace(ANSI_RE, "").length;
-}
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { readdir, stat, readFile } from "fs/promises";
 import { join } from "path";
 import { homedir } from "os";
+import { renderContextStatus } from "./context-hearts.js";
+import { formatWorkingDirectory } from "./working-directory.js";
 
 // ============================================================================
 // ICONS
 // ============================================================================
 
 const ICONS = {
-  brain: "🧠",
-  folder: "📁",
-  target: "🎯",
-  plug: "🔌",
-  chart: "📊",
-  robot: "🤖",
-  prompt: "📝",
+  model: "🦉",
+  agents: "🧚",
+  folder: "🗺️",
+  skills: "🏹",
+  extensions: "🪃",
+  prompts: "🎶",
 };
 
 // ============================================================================
@@ -176,57 +164,6 @@ async function getPrompts(): Promise<string[]> {
 }
 
 // ============================================================================
-// CONTEXT BAR RENDERING
-// ============================================================================
-
-function getContextBarColor(pct: number): string {
-  let r: number, g: number, b: number;
-
-  if (pct <= 33) {
-    const t = pct / 33;
-    r = Math.round(152 + (229 - 152) * t);
-    g = Math.round(195 + (192 - 195) * t);
-    b = Math.round(121 + (123 - 121) * t);
-  } else if (pct <= 66) {
-    const t = (pct - 33) / 33;
-    r = Math.round(229 + (209 - 229) * t);
-    g = Math.round(192 + (154 - 192) * t);
-    b = Math.round(123 + (102 - 123) * t);
-  } else {
-    const t = (pct - 66) / 34;
-    r = Math.round(209 + (224 - 209) * t);
-    g = Math.round(154 + (108 - 154) * t);
-    b = Math.round(102 + (117 - 102) * t);
-  }
-
-  return `\x1b[38;2;${r};${g};${b}m`;
-}
-
-const EMPTY_BUCKET = "\x1b[38;2;75;82;95m";
-
-function renderContextBar(pct: number, width: number = 16): string {
-  const filled = Math.round((pct / 100) * width);
-  const buckets: string[] = [];
-
-  for (let i = 0; i < width; i++) {
-    if (i < filled) {
-      const color = getContextBarColor((i / width) * 100);
-      buckets.push(`${color}█\x1b[0m`);
-    } else {
-      buckets.push(`${EMPTY_BUCKET}░\x1b[0m`);
-    }
-  }
-
-  return buckets.join(" ");
-}
-
-function getPctColor(pct: number): string {
-  if (pct <= 33) return "\x1b[38;2;152;195;121m";
-  if (pct <= 66) return "\x1b[38;2;229;192;123m";
-  return "\x1b[38;2;224;108;117m";
-}
-
-// ============================================================================
 // THEME COLORS (Atom One Dark)
 // ============================================================================
 
@@ -252,12 +189,12 @@ const COLORS = {
 function formatLine1(
   agentName: string,
   modelName: string,
-  dirName: string,
+  directoryText: string,
   skillsCount: number,
   extensionsCount: number,
   promptsCount: number
 ): string {
-  return `${COLORS.purple}${agentName}${COLORS.reset} here, running on ${COLORS.orange}${ICONS.robot} ${modelName}${COLORS.reset} in ${COLORS.cyan}${ICONS.folder} ${dirName}${COLORS.reset}, wielding: ${COLORS.white}${ICONS.target} ${skillsCount}${COLORS.reset} ${COLORS.darkBlue}Skills${COLORS.reset}, ${COLORS.white}${ICONS.plug} ${extensionsCount}${COLORS.reset} ${COLORS.darkBlue}Extensions${COLORS.reset}, and ${COLORS.white}${ICONS.prompt} ${promptsCount}${COLORS.reset} ${COLORS.darkBlue}Prompts${COLORS.reset}`;
+  return `${COLORS.purple}${agentName}${COLORS.reset} here, running on ${COLORS.orange}${ICONS.model} ${modelName}${COLORS.reset} in ${COLORS.cyan}${ICONS.folder}${COLORS.reset} ${directoryText}, wielding: ${COLORS.white}${ICONS.skills} ${skillsCount}${COLORS.reset} ${COLORS.darkBlue}Skills${COLORS.reset}, ${COLORS.white}${ICONS.extensions} ${extensionsCount}${COLORS.reset} ${COLORS.darkBlue}Extensions${COLORS.reset}, and ${COLORS.white}${ICONS.prompts} ${promptsCount}${COLORS.reset} ${COLORS.darkBlue}Prompts${COLORS.reset}`;
 }
 
 function formatItemList(items: string[], icon: string, label: string, width: number): string[] {
@@ -337,10 +274,6 @@ export default function (pi: ExtensionAPI) {
   // change can request a re-render.
   let tuiRef: TuiHandle | null = null;
 
-  // Get current working directory name
-  const cwd = process.cwd();
-  const dirName = cwd.split("/").pop() || cwd;
-
   pi.on("session_start", async (_event: SessionStartEvent, ctx: ExtensionContext) => {
     if (!ctx.hasUI) return;
 
@@ -361,10 +294,11 @@ export default function (pi: ExtensionAPI) {
     }
   });
 
-  // Custom footer with context bar and item lists
+  // Custom footer with context hearts and item lists
   pi.on("session_start", async (_event: SessionStartEvent, ctx: ExtensionContext) => {
     if (!ctx.hasUI) return;
 
+    const directory = formatWorkingDirectory(ctx.cwd, homedir());
     ctx.ui.setFooter((tui: TuiHandle, theme: Theme, footerData: FooterData): FooterRenderer => {
       // Subscribe to branch changes to trigger re-render when new messages arrive
       const unsub = footerData.onBranchChange(() => tui.requestRender());
@@ -376,61 +310,43 @@ export default function (pi: ExtensionAPI) {
         invalidate() {},
 
         render(width: number) {
-          const lines: string[] = [];
-
-          // Line 1: Main status line (DA name, model, directory, skills/extensions/prompts count)
           const modelId = ctx.model?.id || "unknown";
-          lines.push(
-            formatLine1(
-              agentName,
-              modelId,
-              dirName,
-              cachedSkills.length,
-              cachedExtensions.length,
-              cachedPrompts.length
-            )
+          const summary = formatLine1(
+            agentName,
+            modelId,
+            theme.fg("accent", directory),
+            cachedSkills.length,
+            cachedExtensions.length,
+            cachedPrompts.length
           );
+          // Wrap the summary so a long directory path isn't truncated.
+          const lines = wrapTextWithAnsi(summary, width);
 
-          // Line 2: Skills list (wraps intelligently)
-          lines.push(...formatItemList(cachedSkills, ICONS.target, "Skills", width));
+          // Skills list
+          lines.push(...formatItemList(cachedSkills, ICONS.skills, "Skills", width));
 
-          // Line 3: Agents list (wraps intelligently)
-          lines.push(...formatItemList(cachedAgents, ICONS.robot, "Agents", width));
+          // Agents list
+          lines.push(...formatItemList(cachedAgents, ICONS.agents, "Agents", width));
 
-          // Line 4: Extensions list (wraps intelligently)
-          lines.push(...formatItemList(cachedExtensions, ICONS.plug, "Extensions", width));
+          // Extensions list
+          lines.push(...formatItemList(cachedExtensions, ICONS.extensions, "Extensions", width));
 
-          // Line 5: Prompts list (wraps intelligently)
-          lines.push(...formatItemList(cachedPrompts, ICONS.prompt, "Prompts", width));
+          // Prompts list
+          lines.push(...formatItemList(cachedPrompts, ICONS.prompts, "Prompts", width));
 
           // Separator - scale to terminal width
           const separatorDots = Math.max(1, Math.floor((width - 2) / 2));
           lines.push(`${COLORS.gray}${"· ".repeat(separatorDots).trimEnd()}${COLORS.reset}`);
 
-          // Use ctx.getContextUsage() for accurate context tracking
-          const contextUsage = ctx.getContextUsage();
-          const contextMax = ctx.model?.contextWindow || 200000;
-          const contextUsed = contextUsage?.tokens || 0;
-
-          // Calculate context percentage
-          const contextPct = Math.min(100, Math.round((contextUsed / contextMax) * 100));
-          const contextUsedK = Math.round(contextUsed / 1000);
-          const contextMaxK = Math.round(contextMax / 1000);
-
-          // Context bar line
-          // Scale bar width based on available terminal width
-          const barWidth = Math.min(12, Math.max(4, width - 40));
-          const barStr = renderContextBar(contextPct, barWidth);
-          const pctColor = getPctColor(contextPct);
-          const contextLeft = `${COLORS.blue}${ICONS.chart} Context${COLORS.reset}${COLORS.gray}:${COLORS.reset} ${barStr} ${pctColor}${contextPct}%${COLORS.reset} ${COLORS.gray}(${contextUsedK}K/${contextMaxK}K)${COLORS.reset}`;
-          // Right-justified effort readout on the same line: 🧠 Effort: <level>
-          const effortStr = `${COLORS.orange}${ICONS.brain} Effort:${COLORS.reset} ${COLORS.white}${currentEffort}${COLORS.reset}`;
-          const gap = width - visibleWidth(contextLeft) - visibleWidth(effortStr);
-          // Drop the effort readout on very narrow terminals rather than wrap.
-          lines.push(gap > 0 ? contextLeft + " ".repeat(gap) + effortStr : contextLeft);
-
-          // Truncate all lines to terminal width to prevent crash
-          return lines.map((l) => truncateToWidth(theme.fg("text", l), width));
+          const usage = ctx.getContextUsage();
+          return [
+            ...lines.map((line) => truncateToWidth(theme.fg("text", line), width)),
+            renderContextStatus(width, theme, {
+              tokens: usage?.tokens,
+              contextWindow: usage?.contextWindow ?? ctx.model?.contextWindow,
+              effort: currentEffort,
+            }),
+          ];
         },
       };
     });

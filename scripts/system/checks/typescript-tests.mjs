@@ -18,10 +18,6 @@ const LIVE_MODEL_CONFIG_GATES = new Map([
   ["apps/orchestration/vitest.sca-p04-model-smoke.config.ts", "test:sca-p04-model-smoke:aggregate"],
   ["apps/orchestration/vitest.sca-p05-model-smoke.config.ts", "test:sca-p05-model-smoke:aggregate"],
   ["apps/orchestration/vitest.sca-p06-model-smoke.config.ts", "test:sca-p06-model-smoke:aggregate"],
-  [
-    "apps/orchestration/vitest.sca-ordinary-deepseek.config.ts",
-    "test:sca-ordinary-deepseek:aggregate",
-  ],
   ["apps/orchestration/vitest.imagegen-live.config.ts", "test:imagegen-live:aggregate"],
   [
     "apps/orchestration/vitest.imagegen-model-smoke.config.ts",

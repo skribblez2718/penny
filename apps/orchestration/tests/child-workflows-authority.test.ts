@@ -162,6 +162,14 @@ function childRequest(
     provider_request_schema_id: provider.native_request.port.schema_id,
     provider_request_schema_version: provider.native_request.port.schema_version_required,
     provider_request: providerRequest,
+    ...(childName === "plan" || childName === "define"
+      ? {
+          invocation_policy: {
+            schema_version: 2 as const,
+            specification_assurance: "semantic_only" as const,
+          },
+        }
+      : {}),
     policy_binding: {
       schema_version: 1,
       project_id: "project-child-authority",
@@ -414,14 +422,17 @@ describe("active generic-child runtime authority projection", () => {
       expect(registration(name).generic_child?.provider.native_request.validator_id).toContain(
         "invocation-v2"
       );
-      const legacy = genericChildStartParts(
+      const { invocation_policy: removedPolicy, ...bareRequest } = request;
+      expect(removedPolicy).toBeDefined();
+      expect(() =>
+        genericChildStartParts("assess", bareRequest, ACTIVE_PLAYBOOK_REGISTRY, PROJECT_ROOT)
+      ).toThrow(/requires explicit/);
+      const current = genericChildStartParts(
         "assess",
         request,
         ACTIVE_PLAYBOOK_REGISTRY,
         PROJECT_ROOT
       );
-      expect(legacy.constraints).toMatchObject({ schema_version: 1 });
-      expect(legacy.constraints).not.toHaveProperty("specification_assurance");
       for (const assurance of ["reviewed_definition", "semantic_only"] as const) {
         const next = genericChildStartParts(
           "assess",
@@ -434,7 +445,7 @@ describe("active generic-child runtime authority projection", () => {
         );
         expect(next.constraints).toEqual({
           schema_version: 2,
-          request: legacy.constraints,
+          request: current.constraints.request,
           specification_assurance: assurance,
         });
       }
@@ -511,7 +522,7 @@ describe("active generic-child runtime authority projection", () => {
     });
     expect(() =>
       validateGenericChildProviderRequest("assess", request, ACTIVE_PLAYBOOK_REGISTRY, PROJECT_ROOT)
-    ).toThrow(/DecisionRequestV1 failed validation/u);
+    ).toThrow(/DecisionRequest failed validation/u);
   });
 
   it("binds actual caller YAML maxima into the runtime digest and refuses later drift", () => {

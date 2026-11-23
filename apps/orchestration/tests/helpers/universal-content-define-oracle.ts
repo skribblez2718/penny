@@ -1,6 +1,6 @@
 // TEST ONLY. Literal independent expectations for one native-family column, not a model judge.
 // Neither this table nor this judge is imported at runtime by the scripted cognition client.
-import { validateSpecification, type ArtifactRef, type SpecificationV1 } from "../../dist/index.js";
+import { validateSpecification, type ArtifactRef, type Specification } from "../../dist/index.js";
 import type { ContentProducer } from "./universal-content-oracle.js";
 import type { DefineScenario } from "./universal-content-define-fixtures.js";
 
@@ -150,7 +150,7 @@ function fail(detail: string): never {
 /** Judge actual normative requirements and observable acceptance, not a prose appendix or PASS claim.
  * Finite two-wording corpus only. Runtime validity/coverage/authority checks remain the native owners'.
  */
-export function assertDefineMeaning(value: unknown, expected: DefineExpectation): SpecificationV1 {
+export function assertDefineMeaning(value: unknown, expected: DefineExpectation): Specification {
   const product = validateSpecification(value);
   const meaning = expectedMeaning(expected);
   const categories = ["outcome", "reporting_detail", "reporting_limit"];

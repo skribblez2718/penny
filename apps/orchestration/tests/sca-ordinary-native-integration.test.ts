@@ -1,3 +1,4 @@
+import { SCA_PLAYBOOK_REGISTRATION } from "../dist/playbooks/sca.js";
 /** Opt-in REAL Docker/Semgrep boundary through the normal configured ordinary owner.
  * Cognition and scanner/graph preparation are explicitly SCRIPTED, not provider evidence.
  * Never supplies applicationFactory, runOffline, a replacement owner or native process results.
@@ -309,7 +310,7 @@ process.stdout.write(fs.readFileSync('data/value.txt','utf8'));`;
   );
   const options = {
     projectRoot: PROJECT_ROOT,
-    playbookName: "sca",
+    playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
     env: cleanEnv,
     modelClient: client,
     hostOperationAdapters: fixtureAdapters("noalert"),

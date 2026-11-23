@@ -3,7 +3,7 @@
  *
  * This is the authority the Foundation and current Research architecture are judged against.
  * The caller's explicit 2026-08-28 implementation-first directive is the prior decision that
- * authorizes this v2 pin: Synthia emits ResearchSemanticDraftV1 and the host projects/seals it;
+ * authorizes this v2 pin: Synthia emits ResearchSemanticDraft and the host projects/seals it;
  * the removed Research-specific Skribble phase is now a pinned non-state. Unrelated parity remains
  * protected by the same behavioral and structural checks.
  *
@@ -152,7 +152,7 @@ describe("W12 research parity pin — structural", () => {
       approved_by: "caller",
       approved_on: "2026-08-28",
       decision:
-        "Replace Research-specific Synthia-to-Skribble shaping with Synthia ResearchSemanticDraftV1 and deterministic host projection/sealing.",
+        "Replace Research-specific Synthia-to-Skribble shaping with Synthia ResearchSemanticDraft and deterministic host projection/sealing.",
       input_artifact_id: "art_b50e278faaefa7287659940818aa618de57300234664017555c9fdaef53d0c5f",
       input_artifact_sha256: "609e9e2a0cde18fb7379679eaaae5ccc2c9bb80f4a61481729aef62ce5f23b16",
     });

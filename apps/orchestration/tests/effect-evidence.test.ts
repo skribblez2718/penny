@@ -14,9 +14,6 @@ import {
   canonicalJson,
   collectEffectEvidence,
   effectEvidenceSha256,
-  legacyUnverifiedEffectEvidence,
-  readAssessmentProduct,
-  readProducedArtifactProduct,
   sha256,
   unknownEffectEvidenceGraph,
   validateAssessmentEvidenceBundle,
@@ -309,42 +306,16 @@ describe("versioned effect-evidence graph", () => {
   });
 });
 
-describe("effect contract version compatibility", () => {
-  it("registers both historical V1 and active V2 semantic products for composition", () => {
-    expect([...SEMANTIC_PRODUCT_VALIDATORS.keys()]).toEqual(
-      expect.arrayContaining([
-        "penny.assessment.v1",
-        "penny.assessment.v2",
-        "penny.produced-artifact.v1",
-        "penny.produced-artifact.v2",
-      ])
-    );
-  });
-
-  it("interprets historical false assertions only as legacy unverified unknown", () => {
-    const legacy = legacyUnverifiedEffectEvidence({
-      runId: RUN_ID,
-      phases: ASSESS_EFFECT_PHASES,
-    });
-    expect(legacy.interpretation).toBe("legacy_unverified_assertion");
-    expect(legacy.effect_evidence.assurance).toBe("unknown");
-    expect(legacy.effect_evidence.limitations).toEqual([UNKNOWN_EFFECT_LIMITATION]);
-  });
-
-  it("refuses unknown/future product versions before attempting compatibility reconstruction", () => {
-    expect(() =>
-      readAssessmentProduct(
-        { schema_id: "penny.assessment.v3", schema_version: 3 },
-        { runId: RUN_ID, phases: ASSESS_EFFECT_PHASES }
-      )
-    ).toThrow(/VERSION_UNSUPPORTED/u);
-    expect(() =>
-      readProducedArtifactProduct(
-        { schema_id: "penny.produced-artifact.v3", schema_version: 3 },
-        { runId: RUN_ID, phases: PRODUCE_EFFECT_PHASES }
-      )
-    ).toThrow(/VERSION_UNSUPPORTED/u);
-  });
+describe("current-only effect evidence contracts", () => {
+  it.each(["assessment", "produced-artifact", "strategy"])(
+    "registers only the current %s product for composition",
+    (product) => {
+      expect(SEMANTIC_PRODUCT_VALIDATORS.has(`penny.${product}.v1`)).toBe(false);
+      expect(SEMANTIC_PRODUCT_VALIDATORS.get(`penny.${product}.v2`)).toMatchObject({
+        schema_version: 2,
+      });
+    }
+  );
 
   it("refuses active V1 Assess and Produce checkpoints without resealing them as V2", () => {
     const assessRef = legacyRef({
@@ -378,27 +349,48 @@ describe("effect contract version compatibility", () => {
     });
   });
 
-  it("refuses every old/new mixed evidence bundle pairing explicitly", () => {
-    expect(() =>
-      validateAssessmentEvidenceBundle({
-        runId: RUN_ID,
-        phases: ASSESS_EFFECT_PHASES,
-        assessment: { schema_version: 1 },
-        validityReceipt: { schema_version: 2 },
-        integrity: { schema_version: 2 },
-        envelope: { schema_version: 2 },
-      })
-    ).toThrow(/VERSION_PAIRING_UNSUPPORTED/u);
-    expect(() =>
-      validateProduceEvidenceBundle({
-        runId: RUN_ID,
-        phases: PRODUCE_EFFECT_PHASES,
-        product: { schema_version: 2 },
-        qualityReceipt: { schema_version: 1 },
-        validityReceipt: { schema_version: 2 },
-        integrity: { schema_version: 2 },
-        envelope: { schema_version: 2 },
-      })
-    ).toThrow(/VERSION_PAIRING_UNSUPPORTED/u);
-  });
+  it.each(["assessment", "produced-artifact"])(
+    "refuses all-retired, mixed, future and malformed evidence bundles for %s",
+    (product) => {
+      const current = { schema_version: 2 };
+      const validate =
+        product === "assessment"
+          ? (artifacts: Record<string, unknown>) =>
+              validateAssessmentEvidenceBundle({
+                runId: RUN_ID,
+                phases: ASSESS_EFFECT_PHASES,
+                assessment: current,
+                validityReceipt: current,
+                integrity: current,
+                envelope: current,
+                ...artifacts,
+              })
+          : (artifacts: Record<string, unknown>) =>
+              validateProduceEvidenceBundle({
+                runId: RUN_ID,
+                phases: PRODUCE_EFFECT_PHASES,
+                product: current,
+                qualityReceipt: current,
+                validityReceipt: current,
+                integrity: current,
+                envelope: current,
+                ...artifacts,
+              });
+      const keys = [
+        ...(product === "assessment" ? ["assessment"] : ["product", "qualityReceipt"]),
+        "validityReceipt",
+        "integrity",
+        "envelope",
+      ];
+      const retired = { schema_version: 1 };
+      expect(() => validate(Object.fromEntries(keys.map((key) => [key, retired])))).toThrow(
+        /VERSION_PAIRING_UNSUPPORTED/u
+      );
+      for (const key of keys) {
+        for (const invalid of [retired, { schema_version: 3 }, { schema_version: "2" }, null]) {
+          expect(() => validate({ [key]: invalid })).toThrow(/VERSION_PAIRING_UNSUPPORTED/u);
+        }
+      }
+    }
+  );
 });

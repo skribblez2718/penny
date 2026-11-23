@@ -46,6 +46,9 @@ export function inodeIdentity(info: BigIntStats): string {
 }
 
 function stamp(info: BigIntStats): string {
+  // Directory timestamps, link count and size also track unrelated siblings.
+  // We verify membership independently via Git and repeat the pinned traversal.
+  if (info.isDirectory()) return `${inodeIdentity(info)}:${info.mode}:${info.uid}:${info.gid}`;
   // Ignore atime, which our own reads can change. ctime detects even restored mtimes.
   return `${inodeIdentity(info)}:${info.mode}:${info.nlink}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
 }

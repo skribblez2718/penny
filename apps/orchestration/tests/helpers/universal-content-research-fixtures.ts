@@ -5,12 +5,12 @@ import {
   WorkerExecutor,
   canonicalJson,
   sha256,
-  validateAssessmentV2,
+  validateAssessment,
   validateDecision,
   validateDiagnosis,
-  validateProducedArtifactV2,
+  validateProducedArtifact,
   validateSpecification,
-  validateStrategyV2,
+  validateStrategy,
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
@@ -20,7 +20,7 @@ import {
   canonicalizeResearchRequest,
   validateGroundedSynthesis,
   validateResearchSemanticDraft,
-  type ResearchSemanticDraftV1,
+  type ResearchSemanticDraft,
 } from "../../dist/skill-contracts/research.js";
 import { parseJson, requireArrayItem, requireValue } from "./narrowing.js";
 import { researchSemanticDraftFixture } from "./research-semantic-draft.js";
@@ -84,7 +84,7 @@ interface SourceOrientation {
 function sourceOrientation(producer: ContentProducer, value: unknown): SourceOrientation {
   switch (producer) {
     case "assess": {
-      const source = validateAssessmentV2(value);
+      const source = validateAssessment(value);
       const verdict = (index: number) =>
         requireValue(
           source.criterion_outcomes.find((row) => row.criterion_index === index),
@@ -150,7 +150,7 @@ function sourceOrientation(producer: ContentProducer, value: unknown): SourceOri
       };
     }
     case "plan": {
-      const source = validateStrategyV2(value);
+      const source = validateStrategy(value);
       return {
         questions: [
           `${source.disposition} outcomes: ${source.outcomes
@@ -163,7 +163,7 @@ function sourceOrientation(producer: ContentProducer, value: unknown): SourceOri
       };
     }
     case "produce": {
-      const source = validateProducedArtifactV2(value);
+      const source = validateProducedArtifact(value);
       return {
         questions: [
           `${source.artifact_kind} / ${source.media_type}`,
@@ -226,7 +226,7 @@ function mutateOrientation(value: SourceOrientation, script: ResearchScript): So
 function methodDraft(
   invocation: AgentInvocation,
   host: ContentFixtureOwner
-): ResearchSemanticDraftV1 {
+): ResearchSemanticDraft {
   const seed = researchSemanticDraftFixture(invocation, host.artifacts, { citedSlots: [0] });
   return validateResearchSemanticDraft({
     ...seed,
@@ -271,7 +271,7 @@ function contextualDraft(
   host: ContentFixtureOwner,
   script: ResearchScript,
   bytes: Buffer
-): ResearchSemanticDraftV1 {
+): ResearchSemanticDraft {
   const read = sourceOrientation(script.producer, parseJson(bytes.toString("utf8")));
   const orientation = mutateOrientation(
     script.scenario === "irrelevant"
@@ -294,7 +294,7 @@ function contextualDraft(
     direct ? `Unverified orientation: ${limit}` : `Contextual limitation, not a finding: ${limit}`,
     boundary,
   ];
-  const claims: ResearchSemanticDraftV1["claims"] = [
+  const claims: ResearchSemanticDraft["claims"] = [
     requireArrayItem(seed.claims, 0, "method claim"),
     ...orientation.questions.map((question) => ({
       statement: direct

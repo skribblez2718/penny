@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "fixture_id": "research-parity-pin-v2",
-  "purpose": "Pins Research's approved typed-semantic-draft topology and observable product behavior. The caller's explicit 2026-08-28 implementation-first directive approved revising the prior plan/pin from Research-specific Skribble report_writing to Synthia ResearchSemanticDraftV1 plus deterministic host projection/sealing; all unrelated parity remains protected.",
+  "purpose": "Pins Research's approved typed-semantic-draft topology and observable product behavior. The caller's explicit 2026-08-28 implementation-first directive approved revising the prior plan/pin from Research-specific Skribble report_writing to Synthia ResearchSemanticDraft plus deterministic host projection/sealing; all unrelated parity remains protected.",
   "states": [
     "planning",
     "critiquing_plan",
@@ -54,7 +54,7 @@
   "approved_revision": {
     "approved_by": "caller",
     "approved_on": "2026-08-28",
-    "decision": "Replace Research-specific Synthia-to-Skribble shaping with Synthia ResearchSemanticDraftV1 and deterministic host projection/sealing.",
+    "decision": "Replace Research-specific Synthia-to-Skribble shaping with Synthia ResearchSemanticDraft and deterministic host projection/sealing.",
     "input_artifact_id": "art_b50e278faaefa7287659940818aa618de57300234664017555c9fdaef53d0c5f",
     "input_artifact_sha256": "609e9e2a0cde18fb7379679eaaae5ccc2c9bb80f4a61481729aef62ce5f23b16"
   }

@@ -7,20 +7,20 @@ import {
   WorkerExecutor,
   canonicalJson,
   sha256,
-  validateAssessmentV2,
+  validateAssessment,
   validateContract,
   validateDecision,
   validateDecisionDraft,
   validateDecisionRequest,
   validateDiagnosis,
-  validateProducedArtifactV2,
+  validateProducedArtifact,
   validateSpecification,
-  validateStrategyV2,
+  validateStrategy,
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
-  type DecisionDraftV2,
-  type DecisionRequestV1,
+  type DecisionDraft,
+  type DecisionRequest,
   type ModelClient,
 } from "../../dist/index.js";
 import { validateGroundedSynthesis } from "../../dist/skill-contracts/research.js";
@@ -50,7 +50,7 @@ export interface DecideScript {
 }
 
 /** Independently complete caller request: alternatives describe reporting, never producer answers. */
-export function contextDecisionRequest(irrelevant = false): DecisionRequestV1 {
+export function contextDecisionRequest(irrelevant = false): DecisionRequest {
   return validateDecisionRequest({
     schema_version: 1,
     decision_question: irrelevant
@@ -130,7 +130,7 @@ function readMeaning(producer: ContentProducer, value: unknown, wording: DecideW
   const direct = wording === "direct";
   switch (producer) {
     case "assess": {
-      const source = validateAssessmentV2(value);
+      const source = validateAssessment(value);
       const verdict = (index: number) =>
         requireValue(
           source.criterion_outcomes.find((row) => row.criterion_index === index),
@@ -221,7 +221,7 @@ function readMeaning(producer: ContentProducer, value: unknown, wording: DecideW
       };
     }
     case "plan": {
-      const source = validateStrategyV2(value);
+      const source = validateStrategy(value);
       const outcomes = source.outcomes
         .map((row) => row.statement)
         .sort()
@@ -243,7 +243,7 @@ function readMeaning(producer: ContentProducer, value: unknown, wording: DecideW
       };
     }
     case "produce": {
-      const source = validateProducedArtifactV2(value);
+      const source = validateProducedArtifact(value);
       const greeting = requireValue(source.content.match(/Hello, world\./u)?.[0], "greeting bytes");
       const supplied = source.content.includes("*Supplied by the caller.*");
       return {
@@ -387,10 +387,10 @@ function limits(mutation: DecideMutation | undefined): string {
 }
 
 function decisionDraft(
-  request: DecisionRequestV1,
+  request: DecisionRequest,
   script: DecideScript,
   sourceValue: unknown
-): DecisionDraftV2 {
+): DecisionDraft {
   const meaning = mutateMeaning(
     script.scenario === "irrelevant"
       ? irrelevantMeaning(script.wording)
@@ -447,7 +447,7 @@ class DecideFixtureClient implements ModelClient {
   readonly reads: DecideRead[] = [];
   constructor(
     private readonly host: ContentFixtureOwner,
-    private readonly request: DecisionRequestV1,
+    private readonly request: DecisionRequest,
     private readonly script: DecideScript
   ) {}
   async runAgent(invocation: AgentInvocation): Promise<AgentCompletion> {

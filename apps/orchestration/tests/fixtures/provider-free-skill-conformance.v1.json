@@ -36,14 +36,14 @@
           "category": "known_good",
           "tier": 1,
           "test_file": "tests/assess-contract-v1.test.ts",
-          "full_name": "AssessmentDraftV1 categorical semantics and framing accepts all five honest categorical dispositions without a score"
+          "full_name": "AssessmentDraft categorical semantics and framing accepts all five honest categorical dispositions without a score"
         },
         {
           "check_id": "assess-known-bad",
           "category": "known_bad",
           "tier": 1,
           "test_file": "tests/assess-contract-v1.test.ts",
-          "full_name": "AssessmentDraftV1 categorical semantics and framing rejects disposition theater, invented indexes, numeric scoring, and consequence claims"
+          "full_name": "AssessmentDraft categorical semantics and framing rejects disposition theater, invented indexes, numeric scoring, and consequence claims"
         },
         {
           "check_id": "assess-boundary",
@@ -71,7 +71,7 @@
           "category": "product_integrity",
           "tier": 1,
           "test_file": "tests/assess-contract-v1.test.ts",
-          "full_name": "canonical AssessmentV1 sealing binds exact request, Annie, and Carren lineage and validates canonical bytes"
+          "full_name": "canonical Assessment sealing binds exact request, Annie, and Carren lineage and validates canonical bytes"
         },
         {
           "check_id": "assess-real-entrypoint",
@@ -97,28 +97,28 @@
           "category": "known_good",
           "tier": 1,
           "test_file": "tests/decide-contract-v2.test.ts",
-          "full_name": "closed DecisionDraftV2 core invariants validates the selected outcome"
+          "full_name": "closed DecisionDraft core invariants validates the selected outcome"
         },
         {
           "check_id": "decide-known-bad",
           "category": "known_bad",
           "tier": 1,
           "test_file": "tests/decide-contract-v2.test.ts",
-          "full_name": "closed DecisionDraftV2 core invariants reports every stacked critical semantic issue in one validation result"
+          "full_name": "closed DecisionDraft core invariants reports every stacked critical semantic issue in one validation result"
         },
         {
           "check_id": "decide-boundary",
           "category": "boundary",
           "tier": 1,
           "test_file": "tests/decide-contract-v2.test.ts",
-          "full_name": "DecisionDraftV2 transport and deterministic DecisionV2 sealing seals unresolved as a valid terminal DecisionV2 assessment with blocking questions"
+          "full_name": "DecisionDraft transport and deterministic Decision sealing seals unresolved as a valid terminal Decision assessment with blocking questions"
         },
         {
           "check_id": "decide-semantic-equivalence",
           "category": "semantic_equivalence",
           "tier": 1,
           "test_file": "tests/decide-contract-v2.test.ts",
-          "full_name": "DecisionDraftV2 transport and deterministic DecisionV2 sealing accepts only bounded prose plus one core footer and one SUMMARY"
+          "full_name": "DecisionDraft transport and deterministic Decision sealing accepts only bounded prose plus one core footer and one SUMMARY"
         },
         {
           "check_id": "decide-input-mutation",
@@ -132,14 +132,14 @@
           "category": "product_integrity",
           "tier": 1,
           "test_file": "tests/decide-contract-v2.test.ts",
-          "full_name": "DecisionDraftV2 transport and deterministic DecisionV2 sealing seals exact rationale, canonical request, source lineage, input IDs, and execution=false"
+          "full_name": "DecisionDraft transport and deterministic Decision sealing seals exact rationale, canonical request, source lineage, input IDs, and execution=false"
         },
         {
           "check_id": "decide-real-entrypoint",
           "category": "real_entrypoint",
           "tier": 2,
           "test_file": "tests/decide-playbook.test.ts",
-          "full_name": "orchestrated decide workflow completes a reviewed canonical selected DecisionV2 and exact product envelope"
+          "full_name": "orchestrated decide workflow completes a reviewed canonical selected Decision and exact product envelope"
         },
         {
           "check_id": "decide-fail-closed",
@@ -158,49 +158,49 @@
           "category": "known_good",
           "tier": 1,
           "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1 seals one planning-ready cross-domain specification with exact source coverage"
+          "full_name": "DefinitionRequest, DefinitionFrame, and Specification seals one planning-ready cross-domain specification with exact source coverage"
         },
         {
           "check_id": "define-known-bad",
           "category": "known_bad",
           "tier": 1,
           "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1 rejects missing profile categories, incomplete source coverage, and fabricated schema fields"
+          "full_name": "DefinitionRequest, DefinitionFrame, and Specification rejects missing profile categories, incomplete source coverage, and fabricated schema fields"
         },
         {
           "check_id": "define-boundary",
           "category": "boundary",
           "tier": 1,
           "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1 makes ambiguous caller intent a durable clarification route instead of evidence acquisition"
+          "full_name": "DefinitionRequest, DefinitionFrame, and Specification makes ambiguous caller intent a durable clarification route instead of evidence acquisition"
         },
         {
           "check_id": "define-semantic-equivalence",
           "category": "semantic_equivalence",
           "tier": 1,
           "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1 accepts meaning-preserving JSON key-order variation in the typed specification footer"
+          "full_name": "DefinitionRequest, DefinitionFrame, and Specification accepts meaning-preserving JSON key-order variation in the typed specification footer"
         },
         {
           "check_id": "define-input-mutation",
           "category": "input_mutation",
           "tier": 1,
           "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1 rejects a stale frame after a material definition-request mutation"
+          "full_name": "DefinitionRequest, DefinitionFrame, and Specification rejects a stale frame after a material definition-request mutation"
         },
         {
           "check_id": "define-product-integrity",
           "category": "product_integrity",
           "tier": 1,
           "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1 requires canonical exact bytes and rejects stable-ID or no-execution tampering"
+          "full_name": "DefinitionRequest, DefinitionFrame, and Specification requires canonical exact bytes and rejects stable-ID or no-execution tampering"
         },
         {
           "check_id": "define-real-entrypoint",
           "category": "real_entrypoint",
           "tier": 2,
           "test_file": "tests/define-playbook.test.ts",
-          "full_name": "provider-free orchestrated Define workflow completes one reviewed canonical SpecificationV1 without planning or execution"
+          "full_name": "provider-free orchestrated Define workflow completes one reviewed canonical Specification without planning or execution"
         },
         {
           "check_id": "define-fail-closed",
@@ -219,14 +219,14 @@
           "category": "known_good",
           "tier": 1,
           "test_file": "tests/diagnose-contract-v1.test.ts",
-          "full_name": "DiagnosisDraftV1 semantics and framing accepts supported and both proposal boundaries for honest inconclusive products"
+          "full_name": "DiagnosisDraft semantics and framing accepts supported and both proposal boundaries for honest inconclusive products"
         },
         {
           "check_id": "diagnose-known-bad",
           "category": "known_bad",
           "tier": 1,
           "test_file": "tests/diagnose-contract-v1.test.ts",
-          "full_name": "DiagnosisDraftV1 semantics and framing rejects invented indexes, weak inconclusive sets, forbidden checks, and action claims"
+          "full_name": "DiagnosisDraft semantics and framing rejects invented indexes, weak inconclusive sets, forbidden checks, and action claims"
         },
         {
           "check_id": "diagnose-boundary",
@@ -254,7 +254,7 @@
           "category": "product_integrity",
           "tier": 1,
           "test_file": "tests/diagnose-contract-v1.test.ts",
-          "full_name": "canonical DiagnosisV1 sealing binds exact request, Annie, Ida, and Demetri lineage and validates canonical bytes"
+          "full_name": "canonical Diagnosis sealing binds exact request, Annie, Ida, and Demetri lineage and validates canonical bytes"
         },
         {
           "check_id": "diagnose-real-entrypoint",
@@ -341,49 +341,49 @@
           "category": "known_good",
           "tier": 1,
           "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequestV1, StrategyDraftV1, and StrategyV1 accepts the complete ready semantic disposition"
+          "full_name": "PlanRequest, StrategyDraft, and Strategy accepts the complete ready semantic disposition"
         },
         {
           "check_id": "plan-known-bad",
           "category": "known_bad",
           "tier": 1,
           "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequestV1, StrategyDraftV1, and StrategyV1 collects independent semantic defects and rejects graph, disposition, and coverage mutations"
+          "full_name": "PlanRequest, StrategyDraft, and Strategy collects independent semantic defects and rejects graph, disposition, and coverage mutations"
         },
         {
           "check_id": "plan-boundary",
           "category": "boundary",
           "tier": 1,
           "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequestV1, StrategyDraftV1, and StrategyV1 accepts the complete not_applicable semantic disposition"
+          "full_name": "PlanRequest, StrategyDraft, and Strategy accepts the complete not_applicable semantic disposition"
         },
         {
           "check_id": "plan-semantic-equivalence",
           "category": "semantic_equivalence",
           "tier": 1,
           "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequestV1, StrategyDraftV1, and StrategyV1 accepts arbitrary JSON key order, legal whitespace, and reordered set arrays"
+          "full_name": "PlanRequest, StrategyDraft, and Strategy accepts arbitrary JSON key order, legal whitespace, and reordered set arrays"
         },
         {
           "check_id": "plan-input-mutation",
           "category": "input_mutation",
           "tier": 1,
           "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequestV1, StrategyDraftV1, and StrategyV1 rejects a stale draft after a material request mutation and admits the matching draft"
+          "full_name": "PlanRequest, StrategyDraft, and Strategy rejects a stale draft after a material request mutation and admits the matching draft"
         },
         {
           "check_id": "plan-product-integrity",
           "category": "product_integrity",
           "tier": 1,
           "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequestV1, StrategyDraftV1, and StrategyV1 seals stable semantic IDs while preserving exact lineage and rejects every product tamper"
+          "full_name": "PlanRequest, StrategyDraft, and Strategy seals stable semantic IDs while preserving exact lineage and rejects every product tamper"
         },
         {
           "check_id": "plan-real-entrypoint",
           "category": "real_entrypoint",
           "tier": 2,
           "test_file": "tests/plan-playbook.test.ts",
-          "full_name": "provider-free orchestrated plan workflow completes a reviewed canonical ready StrategyV2 and exact product envelope"
+          "full_name": "provider-free orchestrated plan workflow completes a reviewed canonical ready Strategy and exact product envelope"
         },
         {
           "check_id": "plan-fail-closed",
@@ -402,21 +402,21 @@
           "category": "known_good",
           "tier": 1,
           "test_file": "tests/produce-contract-v1.test.ts",
-          "full_name": "ArtifactApproachV1, ArtifactApproachDecisionV1, and ProducedArtifactDraftV1 accepts complete text and Markdown content without claiming syntax or execution checks"
+          "full_name": "ArtifactApproach, ArtifactApproachDecision, and ProducedArtifactDraft accepts complete text and Markdown content without claiming syntax or execution checks"
         },
         {
           "check_id": "produce-known-bad",
           "category": "known_bad",
           "tier": 1,
           "test_file": "tests/produce-contract-v1.test.ts",
-          "full_name": "ArtifactApproachV1, ArtifactApproachDecisionV1, and ProducedArtifactDraftV1 requires produced JSON content to be parseable canonical JSON without delegating digest calculation"
+          "full_name": "ArtifactApproach, ArtifactApproachDecision, and ProducedArtifactDraft requires produced JSON content to be parseable canonical JSON without delegating digest calculation"
         },
         {
           "check_id": "produce-boundary",
           "category": "boundary",
           "tier": 1,
           "test_file": "tests/produce-contract-v1.test.ts",
-          "full_name": "ArtifactApproachV1, ArtifactApproachDecisionV1, and ProducedArtifactDraftV1 accepts truthful empty not_applicable and rejects partial coverage or content"
+          "full_name": "ArtifactApproach, ArtifactApproachDecision, and ProducedArtifactDraft accepts truthful empty not_applicable and rejects partial coverage or content"
         },
         {
           "check_id": "produce-semantic-equivalence",
@@ -437,7 +437,7 @@
           "category": "product_integrity",
           "tier": 1,
           "test_file": "tests/produce-contract-v1.test.ts",
-          "full_name": "canonical ProducedArtifactV1 sealing binds exact request, Ida, Demetri, Skribble, and inline-source lineage"
+          "full_name": "canonical ProducedArtifact sealing binds exact request, Ida, Demetri, Skribble, and inline-source lineage"
         },
         {
           "check_id": "produce-real-entrypoint",

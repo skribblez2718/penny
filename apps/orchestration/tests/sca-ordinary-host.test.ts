@@ -1,3 +1,4 @@
+import { SCA_PLAYBOOK_REGISTRATION } from "../dist/playbooks/sca.js";
 /** Exercises the default installed sibling factory, real processes, owner, cache and artifact store. */
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -160,7 +161,12 @@ function fixture(
     },
   };
   const client = new HostNoAlertClient();
-  const options = { projectRoot: PROJECT_ROOT, playbookName: "sca", env, modelClient: client };
+  const options = {
+    projectRoot: PROJECT_ROOT,
+    playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
+    env,
+    modelClient: client,
+  };
   const runId = `default-private-retention-${mode}`;
   return {
     options,

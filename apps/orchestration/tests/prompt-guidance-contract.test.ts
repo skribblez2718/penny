@@ -53,22 +53,19 @@ import {
   PRODUCE_SKILL_CONTRACT,
 } from "../dist/playbooks/produce.js";
 import type { PlaybookRegistration } from "../dist/playbooks/registry.js";
-import { SCA_PLAYBOOK_REGISTRATION, SCA_SKILL_CONTRACT } from "../dist/playbooks/sca.js";
-import { canonicalJson } from "../dist/canonical-json.js";
-import { ScaReviewSchema } from "../dist/sca/ordinary-contracts.js";
 import {
-  parsePersistedAssessmentDraftV2,
-  type AssessmentRequestV1,
+  parsePersistedAssessmentDraft,
+  type AssessmentRequest,
 } from "../dist/skill-contracts/assess.js";
-import { DecisionCoreV2Schema } from "../dist/skill-contracts/decide.js";
-import { DiagnosisCoreV1Schema } from "../dist/skill-contracts/diagnose.js";
+import { DecisionCoreSchema } from "../dist/skill-contracts/decide.js";
+import { DiagnosisCoreSchema } from "../dist/skill-contracts/diagnose.js";
 import {
-  ArtifactApproachDecisionV1Schema,
-  ArtifactApproachV1Schema,
+  ArtifactApproachDecisionSchema,
+  ArtifactApproachSchema,
   parsePersistedArtifactApproach,
   parsePersistedArtifactApproachDecision,
-  parsePersistedProducedArtifactDraftV2,
-  type ProduceRequestV1,
+  parsePersistedProducedArtifactDraft,
+  type ProduceRequest,
 } from "../dist/skill-contracts/produce.js";
 import { RESEARCH_SKILL_CONTRACT, researchSummarySchema } from "../dist/playbooks/research.js";
 import { parsePersistedRoutingSummary } from "../dist/worker.js";
@@ -205,7 +202,6 @@ describe("closed prompt-guidance surfaces", () => {
       ["produce", PRODUCE_SKILL_CONTRACT],
       ["research", RESEARCH_SKILL_CONTRACT],
       ["imagegen", IMAGEGEN_SKILL_CONTRACT],
-      ["sca", SCA_SKILL_CONTRACT],
     ] as const;
     for (const [name, contract] of workflows) {
       const declarations = contract.guidance.documentation;
@@ -244,7 +240,7 @@ describe("closed prompt-guidance surfaces", () => {
       ).not.toThrow();
     }
     const synthia = readFileSync(path.join(promptRoot, "synthia-synthesizing.md"), "utf8");
-    expect(synthia).toContain("one closed `ResearchSemanticDraftV1` JSON value");
+    expect(synthia).toContain("one closed `ResearchSemanticDraft` JSON value");
     expect(synthia).toContain("Use zero-based local array indexes only");
     expect(synthia).toContain("Do not emit request fields, provenance fields, stable global IDs");
     expect(synthia).toContain("Canonical JSON key order is not required at this boundary");
@@ -286,7 +282,7 @@ describe("closed prompt-guidance surfaces", () => {
       .split(/\r?\n/u)
       .find((line) => line.startsWith("ASSESSMENT_DRAFT:"));
     if (draftExample === undefined) throw new Error("Assess Carren prompt lacks draft example");
-    const exampleRequest: AssessmentRequestV1 = {
+    const exampleRequest: AssessmentRequest = {
       schema_version: 1,
       assessment_purpose: "Assess a supplied greeting.",
       target: "Hello.",
@@ -297,7 +293,7 @@ describe("closed prompt-guidance surfaces", () => {
       known_uncertainties: [],
     };
     expect(() =>
-      parsePersistedAssessmentDraftV2(
+      parsePersistedAssessmentDraft(
         Buffer.from(`${draftExample}\nSUMMARY:{"confidence":"PROBABLE","complete":true}`),
         { request: exampleRequest }
       )
@@ -357,11 +353,7 @@ describe("closed prompt-guidance surfaces", () => {
       decisionCoreExample.slice("DECISION_CORE:".length)
     );
     expect(() =>
-      validateContract(
-        DecisionCoreV2Schema,
-        parsedDecisionCore,
-        "Decide Demetri prompt core example"
-      )
+      validateContract(DecisionCoreSchema, parsedDecisionCore, "Decide Demetri prompt core example")
     ).not.toThrow();
   });
 
@@ -405,7 +397,7 @@ describe("closed prompt-guidance surfaces", () => {
     );
     expect(() =>
       validateContract(
-        DiagnosisCoreV1Schema,
+        DiagnosisCoreSchema,
         parsedDiagnosisCore,
         "Diagnose Demetri prompt core example"
       )
@@ -448,13 +440,15 @@ describe("closed prompt-guidance surfaces", () => {
       expect(prompt).not.toMatch(/only `artifact_read` is active/iu);
       expect(prompt).toContain("Do not claim persistence");
       expect(prompt).toMatch(/execute|execution/u);
-      const summaryExample = prompt.split(/\r?\n/u).find((line) => line.startsWith("SUMMARY:"));
-      if (summaryExample === undefined) throw new Error(`missing Define SUMMARY for ${phase}`);
-      const routing = parsePersistedRoutingSummary(summaryExample);
-      expect(routing, phase).toBeDefined();
-      expect(() =>
-        validateContract(registration.schema, routing?.details, `${phase} prompt example`)
-      ).not.toThrow();
+      const examples = prompt.split(/\r?\n/u).filter((line) => line.startsWith("SUMMARY:"));
+      expect(examples.length, phase).toBeGreaterThan(0);
+      const judgments = examples.map((example) => {
+        const routing = parsePersistedRoutingSummary(example);
+        if (!routing) throw new Error(`invalid Define SUMMARY for ${phase}`);
+        validateContract(registration.schema, routing.details, `${phase} prompt example`);
+        return routing.details.verdict;
+      });
+      if (phase === "verifying_specification") expect(judgments).toContain("UNVERIFIABLE");
     }
     const author = readFileSync(path.join(promptRoot, "rhea-authoring_specification.md"), "utf8");
     expect(author).toContain("MECHANICALLY_PROJECTED_SPECIFICATION_DRAFT_CONTRACT:");
@@ -464,8 +458,10 @@ describe("closed prompt-guidance surfaces", () => {
     expect(author).toContain("requirement.category` is scalar");
     expect(author).toContain("never fix one absence by removing or renaming another");
     expect(author).toContain("sole model-authored source-to-product relation");
-    expect(author).toContain("Omit compatibility-only draft `product_item_refs`");
-    expect(author).toContain("host ignores supplied values");
+    expect(author).toContain("Do not emit `product_item_refs`");
+    expect(author).toContain(
+      "host derives the sealed reciprocal product-item index from the item-side links"
+    );
     expect(author).toContain("fix the authoritative item-side links or source dispositions");
     expect(author).toContain("latest same-run sealed specification");
     expect(author).toContain("In `create`, emit `supersession_intents: []`");
@@ -507,7 +503,7 @@ describe("closed prompt-guidance surfaces", () => {
       expect(prompt).toContain("Do not claim persistence");
       const summaryExample = prompt.split(/\r?\n/u).find((line) => line.startsWith("SUMMARY:"));
       expect(prompt).toContain("plan-specification-source-index");
-      expect(prompt).toContain("PlanSpecificationSourceIndexV1");
+      expect(prompt).toContain("PlanSpecificationSourceIndex");
       expect(prompt).toContain("`missing_input:`");
       expect(prompt).not.toContain("MECHANICALLY_PROJECTED_SPECIFICATION_SOURCE_ITEMS");
       if (summaryExample === undefined) throw new Error(`missing Plan SUMMARY for ${phase}`);
@@ -520,7 +516,7 @@ describe("closed prompt-guidance surfaces", () => {
     const strategist = readFileSync(path.join(promptRoot, "piper-strategizing.md"), "utf8");
     expect(strategist).toContain("each request desired-outcome index appears exactly once");
     expect(strategist).toContain("never duplicate one across strategy outcomes");
-    expect(strategist).toContain("PlanSpecificationSourceIndexV1");
+    expect(strategist).toContain("PlanSpecificationSourceIndex");
     expect(strategist).toContain("plan-specification-source-index");
     expect(strategist).not.toContain("MECHANICALLY_PROJECTED_SPECIFICATION_SOURCE_ITEMS");
     expect(strategist).toContain("objectives and acceptance criteria");
@@ -577,13 +573,13 @@ describe("closed prompt-guidance surfaces", () => {
     if (onlyApproach === undefined) throw new Error("Produce Ida example has no approach");
     expect(() =>
       validateContract(
-        ArtifactApproachV1Schema,
+        ArtifactApproachSchema,
         { ...parsedApproach, approaches: [onlyApproach] },
         "single fully determined approach"
       )
     ).not.toThrow();
     const idaRole = readFileSync(path.join(PROJECT_ROOT, ".pi", "agents", "ida.md"), "utf8");
-    expect(idaRole).toMatch(/^selects: no$/mu);
+    expect(idaRole).toContain("**NO SELF-SELECTION**");
 
     const demetri = readFileSync(
       path.join(promptRoot, "demetri-selecting_artifact_approach.md"),
@@ -609,7 +605,7 @@ describe("closed prompt-guidance surfaces", () => {
     expect(demetri).toContain("differs only incidentally");
     expect(() =>
       validateContract(
-        ArtifactApproachDecisionV1Schema,
+        ArtifactApproachDecisionSchema,
         {
           schema_version: 1,
           disposition: "selected",
@@ -633,7 +629,7 @@ describe("closed prompt-guidance surfaces", () => {
       path.join(PROJECT_ROOT, ".pi", "agents", "demetri.md"),
       "utf8"
     );
-    expect(demetriRole).toMatch(/^selects: yes$/mu);
+    expect(demetriRole).toContain("the selection or ranking with its rationale");
 
     const skribble = readFileSync(
       path.join(promptRoot, "skribble-materializing_artifact.md"),
@@ -643,7 +639,7 @@ describe("closed prompt-guidance surfaces", () => {
       .split(/\r?\n/u)
       .find((line) => line.startsWith("PRODUCED_ARTIFACT_DRAFT:"));
     if (draftExample === undefined) throw new Error("Produce Skribble prompt lacks draft example");
-    const exampleRequest: ProduceRequestV1 = {
+    const exampleRequest: ProduceRequest = {
       schema_version: 1,
       purpose_statement: "Create a greeting artifact.",
       output_name: "artifact.txt",
@@ -656,7 +652,7 @@ describe("closed prompt-guidance surfaces", () => {
       known_uncertainties: [],
     };
     expect(() =>
-      parsePersistedProducedArtifactDraftV2(
+      parsePersistedProducedArtifactDraft(
         Buffer.from(`${draftExample}\nSUMMARY:{"confidence":"PROBABLE","complete":true}`),
         { request: exampleRequest }
       )
@@ -666,110 +662,6 @@ describe("closed prompt-guidance surfaces", () => {
     expect(skribble).not.toContain("filesystem_writes_performed:false");
     expect(skribble).not.toContain("tests_executed:false");
   });
-
-  it("keeps SCA guidance equal to only its active ordinary phases and schemas", () => {
-    if (SCA_PLAYBOOK_REGISTRATION.worker.kind !== "catalog-agent") {
-      throw new Error("SCA must use catalog agents");
-    }
-    const phases = [...SCA_PLAYBOOK_REGISTRATION.worker.phases].map(([phase, registration]) => ({
-      agent: registration.agent,
-      phase: registration.guidance_state_id ?? phase,
-    }));
-    expectClosedPromptSurface(SCA_SKILL_CONTRACT, phases);
-    // Reviews declare the exact schema/transport below without a copyable verdict example.
-    const examplePhases = new Map(
-      [...SCA_PLAYBOOK_REGISTRATION.worker.phases].filter(
-        ([, registration]) => canonicalJson(registration.schema) !== canonicalJson(ScaReviewSchema)
-      )
-    );
-    expectSummaryExamplesMatchRegistration("SCA", SCA_SKILL_CONTRACT, {
-      ...SCA_PLAYBOOK_REGISTRATION,
-      worker: { ...SCA_PLAYBOOK_REGISTRATION.worker, phases: examplePhases },
-    });
-  });
-
-  it("aligns every SCA review-kind template with the closed review contract and complete exact reads", () => {
-    if (SCA_PLAYBOOK_REGISTRATION.worker.kind !== "catalog-agent")
-      throw new Error("SCA must use catalog agents");
-    const reviews = [...SCA_PLAYBOOK_REGISTRATION.worker.phases].filter(
-      ([, registration]) => canonicalJson(registration.schema) === canonicalJson(ScaReviewSchema)
-    );
-    expect(reviews.map(([phase]) => phase)).toEqual([
-      "reviewing_report",
-      "verifying_final_product",
-    ]);
-    for (const [phase, registration] of reviews) {
-      const prompt = readFileSync(
-        path.join(
-          PROJECT_ROOT,
-          SCA_SKILL_CONTRACT.guidance.skill_root,
-          `${registration.agent}-${registration.guidance_state_id ?? phase}.md`
-        ),
-        "utf8"
-      );
-      const embedded: unknown = JSON.parse(
-        prompt.split("```json\n")[1]?.split("\n```")[0] ?? "null"
-      );
-      expect(embedded, phase).toEqual(JSON.parse(JSON.stringify(ScaReviewSchema)));
-      for (const field of Object.keys(ScaReviewSchema.properties))
-        expect(prompt, phase).toContain(`\`${field}\``);
-      expect(prompt, phase).toContain("PASS requires all six checks true and `issues: []`");
-      expect(prompt, phase).toContain("There is no review `gaps`, `rationale` or notes field");
-      expect(prompt, phase).toContain("return a genuine GAP");
-      expect(prompt, phase).toContain(
-        "Ordinary scope limitations belong in the checked existing report narrative"
-      );
-      expect(prompt, phase).toContain("handled by the existing worker");
-      expect(prompt, phase).not.toContain("this stage's gaps");
-      expect(prompt, phase).not.toContain("existing rationale, reason, gaps or issues field");
-      expect(prompt, phase).toContain("entire canonical report and all representations");
-      expect(prompt, phase).toContain("exact next_range together");
-      expect(prompt, phase).toContain("range equal to the returned next_range object UNCHANGED");
-      expect(prompt, phase).toContain(
-        "Distinct IDs with identical bodies still need their own exact reads"
-      );
-      expect(prompt, phase).toContain(
-        "host representation-validation result for deterministic equality, not as proof of semantic truth"
-      );
-      expect(prompt, phase).toContain("A size failure never authorizes a forced PASS");
-      expect(prompt, phase).toContain("complete actual representation against the active contract");
-      expect(prompt, phase).toContain("exact artifact and JSON Pointer");
-      expect(prompt, phase).toContain("the requirement that applies there");
-      expect(prompt, phase).toContain("Do not invent mandatory capability entries");
-      expect(prompt, phase).toContain(
-        "evaluate the latest claim against the evidence now supplied"
-      );
-      expect(prompt, phase).toContain(
-        "locate both the current assertion and the conflicting evidence"
-      );
-      expect(prompt, phase).toContain("These are the only two output lines");
-      expect(prompt, phase).toContain("same complete schema fields plus `confidence`");
-      expect(prompt, phase).toContain("NOTHING may follow the final SUMMARY line");
-      expect(prompt, phase).not.toMatch(/^SUMMARY:/mu);
-    }
-  });
-
-  it.each([
-    "skribble-materializing_report.md",
-    "carren-reviewing_report.md",
-    "vera-verifying_final_product.md",
-  ])(
-    "grounds %s accounting and advisory need in the supplied records rather than fixture counts",
-    (file) => {
-      const prompt = readFileSync(
-        path.join(PROJECT_ROOT, SCA_SKILL_CONTRACT.guidance.skill_root, file),
-        "utf8"
-      );
-      expect(prompt).toContain("Count each set from its own array");
-      expect(prompt).toContain(
-        "Zero formed hypotheses or findings does not make a nonempty lead/candidate pool empty"
-      );
-      expect(prompt).toContain("it is not a formal `refuted` disposition");
-      expect(prompt).toContain("no OSV query was needed, not a required-coverage failure");
-      expect(prompt).toContain("Unresolved coordinates, failed/partial capabilities");
-      expect(prompt).toContain("without erasing their origin records");
-    }
-  );
 
   it("keeps Imagegen guidance equal to its exact Annie/Synthia/Vera/Carren machine", () => {
     if (IMAGEGEN_PLAYBOOK_REGISTRATION.worker.kind !== "catalog-agent") {
@@ -829,5 +721,27 @@ describe("closed prompt-guidance surfaces", () => {
     const carren = readFileSync(path.join(promptRoot, "carren-critiquing_candidates.md"), "utf8");
     expect(vera).toMatch(/visually inspect every exact current/iu);
     expect(carren).toContain("total ranking");
+  });
+});
+
+// Roles and skill guidance describe the work. Only the executable contract and
+// its mechanically projected wire fields decide which exact payload is valid.
+describe("ordinary skill product vocabulary", () => {
+  const ordinary = ["assess", "decide", "define", "diagnose", "plan", "produce", "research"];
+  const roleRoot = path.join(PROJECT_ROOT, ".pi/agents");
+  const paths = readdirSync(roleRoot)
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => path.join(roleRoot, name));
+  for (const name of ordinary) {
+    const root = path.join(PROJECT_ROOT, ".pi/skills", name);
+    for (const entry of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+      if (/\.(?:md|html)$/u.test(entry)) paths.push(path.join(root, entry));
+    }
+  }
+  it("keeps numbered skill schema names out of roles, manifests, prompts and references", () => {
+    const offenders = paths.filter((file) =>
+      /\b[A-Z][A-Za-z]+V[1-9]\d*(?:Schema)?\b/u.test(readFileSync(file, "utf8"))
+    );
+    expect(offenders.map((file) => path.relative(PROJECT_ROOT, file))).toEqual([]);
   });
 });

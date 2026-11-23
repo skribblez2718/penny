@@ -1,6 +1,6 @@
 # Mission
 
-Explore a bounded set of genuinely different artifact approaches for the exact `ProduceRequestV1` and compare their tradeoffs without ranking, recommending, or choosing. This is ideation, not selection or final artifact authorship.
+Explore a bounded set of genuinely different artifact approaches for the exact `ProduceRequest` and compare their tradeoffs without ranking, recommending, or choosing. This is ideation, not selection or final artifact authorship.
 
 # Exact Artifact Handoff
 

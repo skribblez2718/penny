@@ -41,6 +41,7 @@ import type {
 import { Container, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 import {
+  PRODUCT_IDENTITY,
   OrchestrationService,
   PLAYBOOK_REGISTRY,
   selectedCompositionAssurance,
@@ -62,7 +63,7 @@ import {
 import {
   SkillResult,
   formatResult,
-  formatSealDiagnostics,
+  formatNegativeDiagnostics,
   truncateForPrevious,
   getFinalOutputFromSkillResult,
   detectSkillMode,
@@ -106,8 +107,13 @@ import { alignNativeSkillInstruction } from "./skill-prompt.js";
 import { resolveSkillIngress, type SkillIngressResolution } from "./skill-ingress.js";
 import { terminalImagePresentation } from "./terminal-image.js";
 import { PlaybookUiOwner } from "./playbook-ui.js";
+import { confirmDefineRevision, DefineRevisionInquiry } from "./define-revision-review.js";
 
-import { parseCurrentSkillResult } from "@penny/orchestration";
+import {
+  parseCurrentSkillResult,
+  skillFeedbackReportRefs,
+  skillResultNodes,
+} from "@penny/orchestration";
 import { createLogger, setSessionId } from "../../lib/logger/logger.js";
 
 const logger = createLogger("skill");
@@ -540,6 +546,10 @@ async function executeTypeScriptSkillUnchecked(
         workflowConstraints,
         "skill retry constraints"
       );
+      const requestedAssurance = retryConstraints.specification_assurance;
+      if (requestedAssurance !== "reviewed_definition" && requestedAssurance !== "semantic_only") {
+        throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID: missing or invalid retry policy");
+      }
       const existingAssurance = selectedCompositionAssurance(existing, service.artifacts).value;
       const supportedDefineRegistrationSha256 =
         existingAssurance.mode === "reviewed_definition"
@@ -578,7 +588,9 @@ async function executeTypeScriptSkillUnchecked(
       const refs =
         nativeInputs?.artifacts
           .map((item) => item.ref)
-          .filter((ref) => ref.content_schema?.schema_id === "penny.specification.v1") ?? [];
+          .filter(
+            (ref) => ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
+          ) ?? [];
       if (refs.length > 1) throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID: inputs");
       assertExistingStartAssurance({
         artifacts: service.artifacts,
@@ -599,12 +611,7 @@ async function executeTypeScriptSkillUnchecked(
           schema_version: admission.schema_version,
         },
         specification_ref: refs[0] ?? null,
-        mode:
-          refs.length === 0
-            ? "not_applicable"
-            : workflowConstraints.specification_assurance === "reviewed_definition"
-              ? "reviewed_definition"
-              : "semantic_only",
+        mode: refs.length === 0 ? "not_applicable" : requestedAssurance,
       });
     } else if (existing !== undefined && (skillName === "research" || skillName === "decide")) {
       assertExistingInputAdmission({
@@ -649,20 +656,40 @@ async function executeTypeScriptSkillUnchecked(
         onOrchestrationProgress
       );
     } else {
-      directive = await service.execute(
-        {
-          schema_version: 2,
-          action: "start",
-          identity,
-          goal: params.goal,
-          constraints: workflowConstraints,
-          project_root: projectRoot,
-          trust_profile: trustedProject ? "trusted-interactive" : "hardened-untrusted",
-          ...(inputArtifacts ? { input_artifacts: inputArtifacts } : {}),
-        },
-        signal,
-        onOrchestrationProgress
-      );
+      const request = {
+        schema_version: 2,
+        action: "start",
+        identity,
+        goal: params.goal,
+        constraints: workflowConstraints,
+        project_root: projectRoot,
+        trust_profile: trustedProject ? "trusted-interactive" : "hardened-untrusted",
+        ...(inputArtifacts ? { input_artifacts: inputArtifacts } : {}),
+      };
+      const revisionSignal = hostRuntime.singleRevisionSession;
+      if (
+        revisionSignal !== undefined &&
+        skillName === "define" &&
+        trustedProject &&
+        ctx.hasUI &&
+        ctx.mode === "tui" &&
+        clarificationResponse === undefined &&
+        workflowConstraints.schema_version === 2 &&
+        workflowConstraints.specification_assurance === "reviewed_definition" &&
+        isRecord(workflowConstraints.request) &&
+        workflowConstraints.request.mode === "revise"
+      ) {
+        const gateSignal =
+          signal === undefined ? revisionSignal : AbortSignal.any([signal, revisionSignal]);
+        directive = await service.executeWithDefineRevisionReview(
+          request,
+          (review) => confirmDefineRevision(review, ctx, gateSignal),
+          gateSignal,
+          onOrchestrationProgress
+        );
+      } else {
+        directive = await service.execute(request, signal, onOrchestrationProgress);
+      }
     }
 
     // The returned directive is durable engine truth; an aborted signal must not
@@ -783,7 +810,7 @@ async function executeTypeScriptSkillUnchecked(
         : [];
       const repairDiagnostics = directive.result.repair_diagnostics;
       const sealDiagnostics = directive.result.seal_diagnostics;
-      return {
+      const result: SkillResult = {
         success: directive.action === "complete" && directive.met === true,
         session_id: sessionId,
         skill_name: skillName,
@@ -792,7 +819,11 @@ async function executeTypeScriptSkillUnchecked(
         steps_total: agentsInvoked.length,
         agents_invoked: agentsInvoked,
         errors: directive.unresolved.map(String),
-        result: directive.result,
+        // Some shared negative terminals record met only on the directive.
+        result:
+          directive.result.met === undefined
+            ? { ...directive.result, met: directive.met }
+            : directive.result,
         ...(inputAssurance === undefined ? {} : { input_assurance: inputAssurance }),
         output_artifact_ref: outputRef,
         ...(partialRefs.length > 0 ? { best_partial_artifact_refs: partialRefs } : {}),
@@ -807,6 +838,8 @@ async function executeTypeScriptSkillUnchecked(
           ? { seal_diagnostics: parseSealDiagnostics(sealDiagnostics) }
           : {}),
       };
+      const reports = skillFeedbackReportRefs(result, directive.identity.run_id);
+      return reports.length === 0 ? result : { ...result, feedback_report_refs: reports };
     }
 
     throw new Error(`TypeScript orchestration stopped at unexpected action '${directive.action}'`);
@@ -823,14 +856,16 @@ async function executeTypeScriptSkill(
     return await executeTypeScriptSkillUnchecked(...args);
   } catch (error) {
     const code =
-      error instanceof CompositionAssuranceAdmissionError
-        ? error.refusal.code
-        : error instanceof Error &&
-            /^(?:SPECIFICATION_(?:ASSURANCE|REVISION)_|SKILL_RECOVERY_BINDING_INVALID:)/u.test(
-              error.message
-            )
-          ? error.message.split(":")[0]
-          : undefined;
+      error instanceof DefineRevisionInquiry
+        ? error.message
+        : error instanceof CompositionAssuranceAdmissionError
+          ? error.refusal.code
+          : error instanceof Error &&
+              /^(?:SPECIFICATION_(?:ASSURANCE|REVISION)_|SKILL_RECOVERY_BINDING_INVALID:)/u.test(
+                error.message
+              )
+            ? error.message.split(":")[0]
+            : undefined;
     if (code === undefined) throw error;
     return {
       success: false,
@@ -903,7 +938,7 @@ const SkillStep = Type.Object({
   constraints: Type.Optional(
     Type.Record(Type.String(), Type.Unknown(), {
       description:
-        "Per-step registered invocation. Define/Plan V2: {schema_version:2,request:<native V1 constraints>,specification_assurance:'reviewed_definition'|'semantic_only'}. Legacy V1 is semantic-only; neither chain position nor artifact slot upgrades it.",
+        "Per-step registered invocation. Define and Plan require {schema_version:2,request:<native constraints>,specification_assurance:'reviewed_definition'|'semantic_only'}. Chain inputs do not select the assurance policy.",
     })
   ),
   model: Type.Optional(
@@ -920,7 +955,7 @@ const StepOverride = Type.Object({
   constraints: Type.Optional(
     Type.Record(Type.String(), Type.Unknown(), {
       description:
-        "Override the failed step's caller-admitted constraints; Define/Plan V2 assurance must remain explicit. A V1 override requests semantic-only. Host liveness and inactivity controls cannot be raised here.",
+        "Override the failed step's caller-admitted constraints. Define and Plan still require the V2 wrapper and explicit assurance; an existing run requires the original invocation. Host liveness and inactivity controls cannot be raised here.",
     })
   ),
 });
@@ -954,7 +989,7 @@ const SkillParams = Type.Object({
   constraints: Type.Optional(
     Type.Record(Type.String(), Type.Unknown(), {
       description:
-        "Registered invocation constraints. Define/Plan V2 requires {schema_version:2,request:<native V1 constraints>,specification_assurance:'reviewed_definition'|'semantic_only'}. V1 means semantic-only; strict policy never comes from {previous}, slot or producer name.",
+        "Registered invocation constraints. Define and Plan require {schema_version:2,request:<native constraints>,specification_assurance:'reviewed_definition'|'semantic_only'}. The policy is required even without a Specification input.",
     })
   ),
   model: Type.Optional(
@@ -1758,6 +1793,8 @@ export interface SkillExtensionRuntimeOptions {
 interface SkillInvocationRuntime extends SkillExtensionRuntimeOptions {
   readonly browserDispatcher?: BrowserDispatcher;
   readonly ui?: PlaybookUiOwner;
+  /** Set only by single dispatch, not inherited by chain/parallel/recovery. */
+  readonly singleRevisionSession?: AbortSignal;
 }
 
 export interface SkillExtensionTestDependencies {
@@ -1771,7 +1808,11 @@ export default function skillExtension(
   hostRuntime: SkillExtensionRuntimeOptions = {}
 ): void {
   const ui = new PlaybookUiOwner();
-  pi.on("session_shutdown", () => ui.close());
+  const revisionSession = new AbortController();
+  pi.on("session_shutdown", () => {
+    revisionSession.abort();
+    ui.close();
+  });
   config = {
     skillsDir:
       process.env.PENNY_SKILLS_DIR ||
@@ -1802,7 +1843,7 @@ export default function skillExtension(
     return systemPrompt === event.systemPrompt ? undefined : { systemPrompt };
   });
 
-  /** Successful terminal communication is valid only after an exact re-read. */
+  /** Terminal outputs and feedback reports are communicated only after an exact re-read. */
   const verifyTerminalArtifact = async (
     result: SkillResult,
     projectRoot: string
@@ -1828,18 +1869,19 @@ export default function skillExtension(
     }
     let terminalImage: { readonly ref: ArtifactRef; readonly bytes: Buffer } | undefined;
     for (const ref of new Map(refs.map((value) => [value.artifact_id, value])).values()) {
-      const parsedRef = ref as ArtifactRef;
-      const bytes = await readArtifactOutput({
-        ref: parsedRef,
-        projectRoot,
-        env: process.env,
-      });
+      const bytes = await readArtifactOutput({ ref, projectRoot, env: process.env });
       if (
         result.success &&
-        result.output_artifact_ref?.artifact_id === parsedRef.artifact_id &&
-        parsedRef.media_type === "image/png"
+        result.output_artifact_ref?.artifact_id === ref.artifact_id &&
+        ref.media_type === "image/png"
       ) {
-        terminalImage = { ref: parsedRef, bytes };
+        terminalImage = { ref, bytes };
+      }
+    }
+    // Verify each terminal's selected feedback independently of product/image delivery.
+    for (const node of skillResultNodes(result)) {
+      for (const ref of skillFeedbackReportRefs(node)) {
+        await readArtifactOutput({ ref, projectRoot, env: process.env });
       }
     }
     return {
@@ -1984,7 +2026,7 @@ export default function skillExtension(
               });
             },
             ingressResolver,
-            invocationRuntime
+            { ...invocationRuntime, singleRevisionSession: revisionSession.signal }
           );
           result.mode = "single";
           break;
@@ -2209,11 +2251,8 @@ export default function skillExtension(
                 )
               );
             }
-            if (!child.success && child.seal_diagnostics) {
-              container.addChild(
-                new Text(formatSealDiagnostics(child, theme.fg.bind(theme)), 0, 0)
-              );
-            }
+            const diagnostics = formatNegativeDiagnostics(child, theme.fg.bind(theme));
+            if (diagnostics) container.addChild(new Text(diagnostics, 0, 0));
           }
           return container;
         }
@@ -2310,9 +2349,8 @@ export default function skillExtension(
                   0
                 )
               );
-              if (!r.success && r.seal_diagnostics) {
-                container.addChild(new Text(formatSealDiagnostics(r, theme.fg.bind(theme)), 0, 0));
-              }
+              const diagnostics = formatNegativeDiagnostics(r, theme.fg.bind(theme));
+              if (diagnostics) container.addChild(new Text(diagnostics, 0, 0));
             }
           }
         }

@@ -21,14 +21,7 @@ const PROJECT_ROOT = path.resolve(
   ".."
 );
 const SKILLS_DIR = path.join(PROJECT_ROOT, ".pi", "skills");
-const GENERIC_UNIVERSAL_SKILLS = [
-  "assess",
-  "decide",
-  "diagnose",
-  "plan",
-  "produce",
-  "sca",
-] as const;
+const GENERIC_UNIVERSAL_SKILLS = ["assess", "decide", "diagnose", "plan", "produce"] as const;
 
 describe("unified production skill registration", () => {
   it("exposes exact registered V2 Define/Plan assurance at the generic ingress", () => {
@@ -40,7 +33,7 @@ describe("unified production skill registration", () => {
       });
       expect(resolved.ok).toBe(true);
       if (!resolved.ok) throw new Error(resolved.message);
-      expect(resolved.registration.start_admission?.invocation_versions).toEqual([1, 2]);
+      expect(resolved.registration.start_admission?.invocation_versions).toEqual([2]);
       expect(resolved.registration.caller_documentation?.example.constraints).toMatchObject({
         schema_version: 2,
         specification_assurance: "reviewed_definition",
@@ -80,16 +73,13 @@ describe("unified production skill registration", () => {
     }
   });
 
-  it("exposes the registered SCA package to model invocation", () => {
+  it("does not discover or admit the retired SCA skill", () => {
     const discovered = discoverSkillsFromDirectory(SKILLS_DIR);
-    expect(discovered.find((skill) => skill.name === "sca")).toMatchObject({
-      engine: "orchestration",
-      disableModelInvocation: false,
-      metadataValid: true,
-    });
-    expect(modelInvocableSkills(discovered).map((skill) => skill.name)).toContain("sca");
+    expect(discovered.map((skill) => skill.name)).not.toContain("sca");
+    expect(modelInvocableSkills(discovered).map((skill) => skill.name)).not.toContain("sca");
+    expect(PLAYBOOK_REGISTRY.has("sca")).toBe(false);
     expect(
       resolveSkillIngress({ projectRoot: PROJECT_ROOT, skillsDir: SKILLS_DIR, name: "sca" })
-    ).toMatchObject({ ok: true, registration: { name: "sca" } });
+    ).toMatchObject({ ok: false });
   });
 });

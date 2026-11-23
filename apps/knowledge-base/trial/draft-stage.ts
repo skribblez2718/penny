@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
+import { readActiveBootstrap } from "./bootstrap.js";
 import { checkDraftProjection } from "./draft-evidence.js";
 import { makeDraft } from "./draft.js";
 import {
@@ -33,10 +34,20 @@ export const reviewSchema = Type.Object(
   { additionalProperties: false }
 );
 
-export async function prepareDraft(root: string, draftPath: string, review?: { packet: unknown }) {
+export async function publicDraft(root: string, candidateRoot: string) {
   const files = await snapshot(root);
+  const bootstrap = await readActiveBootstrap(candidateRoot);
+  return { files, draft: makeDraft(files, bootstrap) };
+}
+
+export async function prepareDraft(
+  root: string,
+  candidateRoot: string,
+  draftPath: string,
+  review?: { packet: unknown }
+) {
+  const { files, draft } = await publicDraft(root, candidateRoot);
   const raw = await readLocal(draftPath, MAX_PACKET);
-  const draft = makeDraft(files);
   const draftSha256 = sha(raw);
   insist(
     raw === `${JSON.stringify(draft, null, 2)}\n`,

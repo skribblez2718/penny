@@ -37,7 +37,11 @@ import { AdvancedScriptedClient } from "./helpers/sca-advanced-workflow.js";
 import { configuredOfflineFixture } from "./helpers/sca-configured-offline.js";
 import { canonicalJson, sha256 } from "../dist/canonical-json.js";
 import type { ArtifactRef } from "../dist/contracts.js";
-import { SCA_LIVE_LIMITS } from "../smoke/sca-ordinary-deepseek-fixture.js";
+import {
+  DISCLOSURE_FIXTURE_GUIDANCE,
+  SCA_DISCLOSURE_FIXTURE_REGISTRATION,
+  SCA_LIVE_LIMITS,
+} from "./helpers/sca-model-disclosure-fixture.js";
 import { ScaAdvancedPrivateSchema } from "../dist/sca/ordinary-advanced-host.js";
 import { validateContract } from "../dist/contracts.js";
 import { writeFileSync } from "node:fs";
@@ -265,7 +269,7 @@ describe("ordinary default service model disclosure composition", () => {
         .mockRejectedValue(new Error("must not delegate"));
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
-        playbookName: "sca",
+        playbookRegistration: SCA_DISCLOSURE_FIXTURE_REGISTRATION,
         env,
         hostOperationAdapters: fixtureAdapters("noalert"),
         ...(mode === "unconfigured" ? {} : { scaModel: { config } }),
@@ -310,7 +314,7 @@ describe("ordinary default service model disclosure composition", () => {
       });
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
-        playbookName: "sca",
+        playbookRegistration: SCA_DISCLOSURE_FIXTURE_REGISTRATION,
         env,
         hostOperationAdapters: fixtureAdapters("noalert"),
         scaModel: {
@@ -390,7 +394,7 @@ describe("ordinary default service model disclosure composition", () => {
       });
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
-        playbookName: "sca",
+        playbookRegistration: SCA_DISCLOSURE_FIXTURE_REGISTRATION,
         env,
         hostOperationAdapters: fixtureAdapters("noalert"),
         scaModel: { config },
@@ -438,7 +442,7 @@ describe("ordinary default service model disclosure composition", () => {
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,
-        playbookName: "sca",
+        playbookRegistration: SCA_DISCLOSURE_FIXTURE_REGISTRATION,
         hostOperationAdapters: fixtureAdapters("noalert"),
         scaModel: { config },
       });
@@ -499,7 +503,7 @@ describe("ordinary default service model disclosure composition", () => {
     });
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
-      playbookName: "sca",
+      playbookRegistration: SCA_DISCLOSURE_FIXTURE_REGISTRATION,
       env: {
         ...env,
         PENNY_SCA_ORDINARY_MODEL_CONFIG: modelConfig,
@@ -671,7 +675,7 @@ describe("ordinary default service model disclosure composition", () => {
         registration: {
           playbook_name: "sca",
           workflow_name: "sca",
-          guidance: { skill_root: ".pi/skills/sca/assets/prompts", resolution: "per_agent_phase" },
+          guidance: DISCLOSURE_FIXTURE_GUIDANCE,
           result_transport: "persisted_summary",
           opening_policy: "registration_guidance_task_artifacts",
           model_policy: "directive_override_or_runtime_default",
@@ -876,7 +880,7 @@ describe("ordinary default service model disclosure composition", () => {
         registration: {
           playbook_name: "sca",
           workflow_name: "sca",
-          guidance: { skill_root: ".pi/skills/sca/assets/prompts", resolution: "per_agent_phase" },
+          guidance: DISCLOSURE_FIXTURE_GUIDANCE,
           result_transport: "persisted_summary",
           opening_policy: "registration_guidance_task_artifacts",
           model_policy: "directive_override_or_runtime_default",
@@ -915,7 +919,7 @@ describe("ordinary default service model disclosure composition", () => {
     using owner = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
       env,
-      playbookName: "sca",
+      playbookRegistration: SCA_DISCLOSURE_FIXTURE_REGISTRATION,
       modelClient: new ScriptedScaClient(),
     });
     owner.handle(start(runId));
@@ -1004,7 +1008,7 @@ describe("ordinary default service model disclosure composition", () => {
       registration: {
         playbook_name: "sca",
         workflow_name: "sca",
-        guidance: { skill_root: ".pi/skills/sca/assets/prompts", resolution: "per_agent_phase" },
+        guidance: DISCLOSURE_FIXTURE_GUIDANCE,
         result_transport: "persisted_summary",
         opening_policy: "registration_guidance_task_artifacts",
         model_policy: "directive_override_or_runtime_default",

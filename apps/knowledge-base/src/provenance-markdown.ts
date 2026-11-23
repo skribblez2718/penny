@@ -1,3 +1,4 @@
+import MarkdownIt from "markdown-it";
 import type { SourceLine } from "./provenance-source.js";
 import type { IndexRoute } from "./provenance-types.js";
 
@@ -163,34 +164,29 @@ function headingOnLine(line: SourceLine, next: SourceLine | undefined): Markdown
   return null;
 }
 
+// Use the block parser only: links and citations still need offsets in the exact original.
+// Indentation alone cannot distinguish nested list prose from a code example.
+const blocks = new MarkdownIt("commonmark");
 export function scanMarkdown(lines: readonly SourceLine[], textEnd: number) {
-  const visible: SourceLine[] = [];
+  const tokens: Parameters<typeof blocks.block.parse>[3] = [];
+  blocks.block.parse(lines.map((line) => line.text).join("\n"), blocks, {}, tokens);
   const fences: Range[] = [];
-  let fence:
-    | { readonly start: number; readonly marker: string; readonly length: number }
-    | undefined;
-  let comment = false;
-  for (const line of lines) {
-    // Recognize indented and container-prefixed fences conservatively as examples too.
-    const marker = /^[\t ]*(?:>[\t ]*)*(?:(?:[-+*]|\d+[.)])[\t ]+)?(`{3,}|~{3,})(.*)$/u.exec(
-      line.text
-    );
-    const run = marker?.[1];
-    const rest = marker?.[2] ?? "";
-    if (fence) {
-      if (run && run[0] === fence.marker && run.length >= fence.length && !rest.trim()) {
-        fences.push({ start: fence.start, end: line.end });
-        fence = undefined;
-      }
-    } else if (!comment && run?.[0] && (run[0] === "~" || !rest.includes("`"))) {
-      fence = { start: line.start, marker: run[0], length: run.length };
-    } else if (comment || !/^(?: {4}|\t)/u.test(line.text)) {
-      const masked = maskComments(line.text, comment);
-      comment = masked.open;
-      visible.push(masked.text === line.text ? line : { ...line, text: masked.text });
-    }
+  const hidden = new Set<number>();
+  for (const token of tokens) {
+    if ((token.type !== "fence" && token.type !== "code_block") || !token.map) continue;
+    const [first, after] = token.map;
+    for (let i = first; i < after; i++) hidden.add(i);
+    const start = lines[first]?.start;
+    if (start !== undefined) fences.push({ start, end: lines[after]?.start ?? textEnd });
   }
-  if (fence) fences.push({ start: fence.start, end: textEnd });
+  const visible: SourceLine[] = [];
+  let comment = false;
+  for (const [index, line] of lines.entries()) {
+    if (hidden.has(index)) continue;
+    const masked = maskComments(line.text, comment);
+    comment = masked.open;
+    visible.push(masked.text === line.text ? line : { ...line, text: masked.text });
+  }
 
   const headings: MarkdownHeading[] = [];
   const definitions = new Map<string, Definition>();
@@ -222,7 +218,7 @@ export function scanMarkdown(lines: readonly SourceLine[], textEnd: number) {
   };
 }
 
-export function indexRoute(line: string, rawTarget: string): Omit<IndexRoute, "locator"> | null {
+export function readingRule(line: string, rawTarget: string): Omit<IndexRoute, "locator"> | null {
   const match =
     /^- \[[^\]]+\]\(([^)]+)\):[\t ]*(MUST READ FOR|READ WHEN|CONSULT WHEN)[\t ]+(\S.*)$/u.exec(
       line

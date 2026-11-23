@@ -2,15 +2,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   canonicalJson,
   sha256,
-  validateCanonicalProducedArtifactV2Bytes,
+  validateCanonicalProducedArtifactBytes,
   validateProduceRequest,
-  validateProduceQualityReceiptV2,
-  validateProduceValidityReceiptV2,
-  validateProduceProductIntegrityV2,
-  validateProduceProductEnvelopeV2,
+  validateProduceQualityReceipt,
+  validateProduceValidityReceipt,
+  validateProduceProductIntegrity,
+  validateProduceProductEnvelope,
   type ArtifactRef,
 } from "../dist/index.js";
 import { assertCurrentShippingBuild } from "../dist/build-provenance.js";
+import { validateDefineInvocation } from "../dist/skill-contracts/define.js";
 import { validateProduceMechanicalChecks } from "../dist/skill-contracts/produce.js";
 import { TEST_RECEIPT_AUTHORITY } from "./fixtures/test-receipt-authority.js";
 import { requireArrayItem, requireValue } from "./helpers/narrowing.js";
@@ -87,7 +88,7 @@ function assertRealReaderPath(
   run: ContentRun
 ) {
   const ref = acceptedContentProduct(run.terminal);
-  const product = validateCanonicalProducedArtifactV2Bytes(host.artifacts.read(ref), ref);
+  const product = validateCanonicalProducedArtifactBytes(host.artifacts.read(ref), ref);
   const context = requireValue(host.checkpointer.loadRunById(runId), "completed reader checkpoint");
   expect(context.terminalDirective).toEqual(run.terminal);
   expect(context.admittedInputArtifacts).toEqual(nonbindingContext(source));
@@ -143,10 +144,10 @@ function assertRealReaderPath(
     draft_artifact_id: draft.artifact_id,
     draft_artifact_sha256: draft.content_digest,
   });
-  const quality = validateProduceQualityReceiptV2(host.readProduct(qualityRef));
-  const validity = validateProduceValidityReceiptV2(host.readProduct(validityRef));
-  const integrity = validateProduceProductIntegrityV2(host.readProduct(integrityRef));
-  const envelope = validateProduceProductEnvelopeV2(host.readProduct(envelopeRef));
+  const quality = validateProduceQualityReceipt(host.readProduct(qualityRef));
+  const validity = validateProduceValidityReceipt(host.readProduct(validityRef));
+  const integrity = validateProduceProductIntegrity(host.readProduct(integrityRef));
+  const envelope = validateProduceProductEnvelope(host.readProduct(envelopeRef));
   for (const value of [quality, validity, integrity, envelope]) {
     expect(value.request_ref).toEqual(request);
     expect(value.approach_ref).toEqual(approach);
@@ -382,7 +383,7 @@ describe("UO-CONTENT-1 independent content oracles (scripted cognition, real nat
     "Plan -> Produce honors a genuinely blocked counterfactual (%s)",
     async (wording) => {
       const host = owner();
-      const source = requireValue(blockedPlan, "accepted blocked StrategyV2");
+      const source = requireValue(blockedPlan, "accepted blocked Strategy");
       expect(source.artifact_id).not.toBe(host.source("plan").artifact_id);
       const { product } = await checkedRun(host, `content-blocked-${wording}`, {
         producer: "plan",
@@ -526,8 +527,14 @@ describe("UO-CONTENT-1 independent content oracles (scripted cognition, real nat
     const host = owner();
     const spec = host.source("define");
     const revision = host.start("define", "content-revise-context-only", nonbindingContext(spec));
-    revision.constraints = { ...revision.constraints, mode: "revise" };
-    expect(() => host.engine("define").handle(revision)).toThrow();
+    const invocation = validateDefineInvocation(revision.constraints);
+    revision.constraints = {
+      ...revision.constraints,
+      request: { ...invocation.request, mode: "revise" },
+    };
+    expect(() => host.engine("define").handle(revision)).toThrow(
+      /revise mode requires exactly one/u
+    );
     expect(host.checkpointer.runExists(revision.identity.run_id)).toBe(false);
     const unaccepted = host.artifacts.persist({
       metadata: {
@@ -544,11 +551,7 @@ describe("UO-CONTENT-1 independent content oracles (scripted cognition, real nat
         ...nonbindingContext(requireValue(adversarialPlan, "adversarial context")).artifacts,
       ],
     });
-    strict.constraints = {
-      schema_version: 2,
-      request: strict.constraints,
-      specification_assurance: "reviewed_definition",
-    };
+    strict.constraints = { ...strict.constraints, specification_assurance: "reviewed_definition" };
     expect(() => host.engine("plan").handle(strict)).toThrow(/SPECIFICATION_ASSURANCE/u);
     expect(host.checkpointer.runExists(strict.identity.run_id)).toBe(false);
   });

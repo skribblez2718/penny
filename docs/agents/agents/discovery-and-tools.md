@@ -53,9 +53,8 @@ TypeScript orchestration catalog-worker phase:
 - Anonymous host-private isolated sessions use their separate typed tool matrices. They are not
   catalog-agent invocations and this exception does not change them.
 
-[Tool Authority Profiles](tool-profiles.md#rules) owns static `authority:` / `tool_profiles:`
-expansion and linting of the YAML maximum. A phase subset neither changes that lint nor mutates
-agent metadata or profile assignment.
+[Tool Authority](tool-profiles.md#rules) describes the static tool checks. They neither expand
+the YAML list nor choose phase subsets.
 
 A selected surface limits model-visible calls, not the effects of those calls. Neither exact
 YAML nor a subset creates OS/process sandboxing, reduces host permissions, or prevents provider

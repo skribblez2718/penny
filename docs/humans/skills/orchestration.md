@@ -74,7 +74,9 @@ source stops incomplete. Produce keeps its stronger immutable review-core checks
 Before Vera runs, Assess, Decide, Define, Diagnose, Plan and Research put the host's actual
 native check results in the signed task. Produce keeps its existing mechanical-checks
 artifact. These checks cover the exact product's custody, structure and lineage within each
-skill's scope—not semantic approval, proof of no effects, or post-review receipts.
+skill's scope—not semantic approval, proof of no effects, or post-review receipts. Assess and
+Produce require the current effect-evidence format, which can record unknown effects. Old
+no-effect assertions and mixed-version bundles cannot qualify a result.
 
 When verification capability or trustworthy evidence is unavailable, `UNVERIFIABLE` ends
 negative with `verification_incomplete`, retaining the product and report instead of sending
@@ -90,15 +92,14 @@ It also saves the original assignment so a later compatible prompt change cannot
 that evidence merely by changing its wording. This removes reference-copying as a model task;
 it does not relax review criteria or turn mechanical checks into semantic approval.
 
-Historical V1 reviews still require their original exact references. Interrupted runs bound
-to the old registration are refused rather than silently upgraded; start a fresh run under
-the new contract. Already committed terminals keep their existing replay behavior.
+Produce accepts only the V2 semantic review core. An incompatible interrupted run is not
+upgraded in place. Stored terminal replay is separate and does not requalify a result.
 
 ## Specification composition
 
-Define creates one canonical `SpecificationV1`; its exact source manifest numbers each request source. New starts record stable FrameV2 question identities and exact per-question caller responses or admitted evidence uses, then project a product-bound `DefinitionTraceV1` before Vera and Carren review. A claim that a material uncertainty is resolved needs actual target-specific support and review, not just an answer or artifact; unanswered material questions can still yield a useful **blocked** specification, not a ready one. New requests whose protected caller wording cannot fit the V1 product refuse before work begins rather than silently omitting it.
+Define creates one canonical `Specification`; its exact source manifest numbers each request source. New starts record stable Frame question identities and exact per-question caller responses or admitted evidence uses, then project a product-bound `DefinitionTrace` before Vera and Carren review. A claim that a material uncertainty is resolved needs actual target-specific support and review, not just an answer or artifact; unanswered material questions can still yield a useful **blocked** specification, not a ready one. New requests whose protected caller wording cannot fit the V1 product refuse before work begins rather than silently omitting it.
 
-Define-revise and Plan accept either `semantic_only` (validate exact canonical specification bytes, without verifying how it was produced) or `reviewed_definition` (verify a committed new-contract Define producer, its current trace/reviews/completion and immediate revision parent). V2 invocations choose explicitly; V1 invocations map to semantic-only; with no specification the mode is `not_applicable`. If strict evidence is missing, the request refuses before creating a consumer run—it never silently downgrades. Neither mode proves all ancestors or that external sources remain online. Chains still pass the one exact core ID, not a bundle of receipts.
+To start Define or Plan, put the native constraints under `request` in the closed `schema_version: 2` wrapper and set `specification_assurance` explicitly. `semantic_only` checks exact canonical specification bytes without verifying how they were produced. `reviewed_definition` verifies the completed Define run, its trace and reviews, and its immediate revision parent. If there is no Specification input, you still choose a policy and Penny records `not_applicable`. If strict evidence is missing, the request refuses before creating a consumer run—it never silently downgrades. Neither mode proves all ancestors or that external sources remain online. Chains still pass the one exact core ID, not a bundle of receipts.
 
 Provider-free tests cover contracts and workflow control, **not** live-model completion reliability. The repeated live qualification cohort for these seven-skill fixes has not been run.
 

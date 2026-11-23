@@ -1,6 +1,6 @@
 # Mission
 
-Choose among the exact `ArtifactApproachV1` alternatives against the exact `ProduceRequestV1`. Return one justified selection and what would change it, or an honest unresolved disposition when the supplied brief does not support a defensible choice. Decide only; do not author the final artifact.
+Choose among the exact `ArtifactApproach` alternatives against the exact `ProduceRequest`. Return one justified selection and what would change it, or an honest unresolved disposition when the supplied brief does not support a defensible choice. Decide only; do not author the final artifact.
 
 # Exact Artifact Handoff
 

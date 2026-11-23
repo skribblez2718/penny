@@ -22,6 +22,7 @@ import {
   type StartRequest,
 } from "../dist/index.js";
 import { PLAYBOOK_REGISTRY } from "../dist/playbooks/registry.js";
+import { validateDefineInvocation } from "../dist/skill-contracts/define.js";
 import { ordinaryContextFixture } from "./helpers/ordinary-context-fixtures.js";
 import { researchSemanticDraftFixture } from "./helpers/research-semantic-draft.js";
 import { TEST_RECEIPT_AUTHORITY } from "./fixtures/test-receipt-authority.js";
@@ -358,7 +359,8 @@ describe("universal NONBINDING context (deterministic admission, not semantic-us
     const ref = host.product("plan");
     for (const skill of skills.filter((skill) => skill !== "research")) {
       const request = host.start(skill, `missing-native-${skill}`, contextInput([ref]));
-      request.constraints = {};
+      request.constraints =
+        skill === "define" || skill === "plan" ? { ...request.constraints, request: {} } : {};
       expect(() => host.engine(skill).handle(request)).toThrow();
       expect(host.checkpointer.runExists(request.identity.run_id)).toBe(false);
     }
@@ -395,15 +397,19 @@ describe("universal NONBINDING context (deterministic admission, not semantic-us
       ],
     });
     request.constraints = {
-      schema_version: 2,
-      request: request.constraints,
+      ...request.constraints,
       specification_assurance: "reviewed_definition",
     };
     expect(() => host.engine("plan").handle(request)).toThrow(/SPECIFICATION_ASSURANCE/u);
     expect(host.checkpointer.runExists("strict-unaccepted")).toBe(false);
     const revise = host.start("define", "revise-context-only", contextInput([native]));
-    revise.constraints = { ...revise.constraints, mode: "revise" };
-    expect(() => host.engine("define").handle(revise)).toThrow();
+    const invocation = validateDefineInvocation(revise.constraints);
+    revise.constraints = {
+      ...revise.constraints,
+      request: { ...invocation.request, mode: "revise" },
+    };
+    expect(() => host.engine("define").handle(revise)).toThrow(/revise mode requires exactly one/u);
+    expect(host.checkpointer.runExists(revise.identity.run_id)).toBe(false);
   });
 
   it("refuses unaccepted, noncanonical, stale, wrong-identity and corrupt context before run creation", () => {

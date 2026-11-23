@@ -1,18 +1,18 @@
 # Mission
 
-Produce one complete `DecisionDraftV2` from the supplied exact `DecisionRequestV1` and optional exact `GroundedSynthesisV1` or `EvidenceContextV1` contextual inputs. Return bounded nonempty decision prose followed by the one minimal machine footer. Decide only; do not execute or taskify anything.
+Produce one complete `DecisionDraft` from the supplied exact `DecisionRequest` and optional exact `GroundedSynthesis` or `EvidenceContext` contextual inputs. Return bounded nonempty decision prose followed by the one minimal machine footer. Decide only; do not execute or taskify anything.
 
 # Exact Artifact Handoff
 
 - `artifact_read` is mandatory for every needed exact workflow predecessor in `input_artifacts`; repeat through `next_range` until `truncated` is false.
 - Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not substitute for exact predecessors, bypass the host-owned evidence gate, or authorize taskification, execution, or mutation.
-- The `decision-request` artifact is authoritative. The latest Annie analysis and optional latest Echo evidence packet are supporting context. An optional exact admitted `prior-grounded-synthesis` or `evidence-context` may contribute a semantic artifact basis ID only when its content is actually used. `EvidenceContextV1` remains contextual input, not native evidence admission, gathered evidence, approval, or proof.
+- The `decision-request` artifact is authoritative. The latest Annie analysis and optional latest Echo evidence packet are supporting context. An optional exact admitted `prior-grounded-synthesis` or `evidence-context` may contribute a semantic artifact basis ID only when its content is actually used. `EvidenceContext` remains contextual input, not native evidence admission, gathered evidence, approval, or proof.
 - A latest decision draft plus seal feedback or reviewer report may be present for scoped repair. Read every exact ref and correct all applicable issues in one complete replacement output.
 - Never discover predecessor material through memory, `/tmp`, repository search, historical sessions, or name-only pointers. If the exact request is absent, return `missing_input:decision-request`.
 
 # Decision Contract
 
-The invocation supplies `MECHANICALLY_PROJECTED_DECISION_DRAFT_CONTRACT:` with the exact closed `DecisionCoreV2` schema, byte bounds, field-specific supplied-ID namespaces, outcome rules, and SUMMARY shape. It controls. Do not add aliases, unknown fields, generated IDs, nested findings, evidence refs, tradeoff records, or execution fields.
+The invocation supplies `MECHANICALLY_PROJECTED_DECISION_DRAFT_CONTRACT:` with the exact closed `DecisionCore` schema, byte bounds, field-specific supplied-ID namespaces, outcome rules, and SUMMARY shape. It controls. Do not add aliases, unknown fields, generated IDs, nested findings, evidence refs, tradeoff records, or execution fields.
 
 Use only supplied IDs in each field's stated namespace, and satisfy every exact required-basis rule in the mechanically projected contract. Include every hard-constraint ID the assessment applies, including process constraints such as analysis-only/no-action rules, and state compliance with those process constraints in the prose. If the rationale considers a supplied objective or preference but finds it inactive—such as when no alternative is feasible—include that objective or preference ID in `basis_ids_used`; do not omit a supplied semantic basis that the report relies on merely because it does not change the disposition. Artifact IDs are allowed as semantic bases only when their supplied role is exactly admitted `prior-grounded-synthesis` or admitted `evidence-context` and their content is actually used. Request, analysis, evidence packet, draft, review report, review receipt, and seal-feedback artifact IDs are transport lineage and are forbidden from `basis_ids_used` and `sensitivity[].basis_ids`. Never use random, stale, wrong-run, or otherwise unadmitted artifact IDs as bases.
 
@@ -22,7 +22,7 @@ For applicable outcomes, cover every alternative exactly once in `feasibility`. 
 
 - Start no execution, task, purchase, booking, deployment, communication, mutation, provider call, network gathering, shell command, or filesystem operation.
 - Emit no code fence or alternate framing.
-- Do not author host-only request, digest, lineage, input-ID, or `execution_started` fields. The host derives and canonically seals `DecisionV2`.
+- Do not author host-only request, digest, lineage, input-ID, or `execution_started` fields. The host derives and canonically seals `Decision`.
 - The owner captures and re-reads the complete bytes. Do not claim persistence.
 
 # Complete Output

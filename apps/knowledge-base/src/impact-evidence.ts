@@ -11,6 +11,7 @@ import {
   projectionDocumentId,
   projectionMetadataId,
   readProjectionMetadata,
+  readRetainedMetadata,
   reconstructProjectionSource,
   type ProjectedSection,
 } from "./projection.js";
@@ -103,7 +104,10 @@ export class ImpactGeneration {
   }
 
   private async metadata(scope: "item" | "edge", id: string) {
-    return readProjectionMetadata(await this.item(projectionMetadataId(scope, id)));
+    const item = await this.item(projectionMetadataId(scope, id));
+    return this.selection.mode === "previous"
+      ? readRetainedMetadata(item)
+      : readProjectionMetadata(item);
   }
 
   async documentAt(path: string): Promise<ImpactDocument | null> {

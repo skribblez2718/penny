@@ -21,8 +21,8 @@ import {
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
-  type DiagnosisDraftV1,
-  type DiagnosisRequestV1,
+  type DiagnosisDraft,
+  type DiagnosisRequest,
   type Directive,
   type JsonValue,
   type ModelClient,
@@ -46,7 +46,7 @@ function environment(): NodeJS.ProcessEnv {
   return env;
 }
 
-function request(mode: "proposal_only" | "none" = "proposal_only"): DiagnosisRequestV1 {
+function request(mode: "proposal_only" | "none" = "proposal_only"): DiagnosisRequest {
   return {
     schema_version: 1,
     problem_statement: "Why are reads stale after an update?",
@@ -118,7 +118,7 @@ function hypothesis(id: string, rank: number, status: "supported" | "plausible" 
 
 function supportedDraft(
   reasoning = "The supplied evidence supports cache staleness."
-): DiagnosisDraftV1 {
+): DiagnosisDraft {
   return {
     schema_version: 1,
     disposition: "supported",
@@ -136,7 +136,7 @@ function supportedDraft(
   };
 }
 
-function inconclusiveDraft(): DiagnosisDraftV1 {
+function inconclusiveDraft(): DiagnosisDraft {
   return {
     ...supportedDraft(),
     disposition: "inconclusive",
@@ -152,7 +152,7 @@ function inconclusiveDraft(): DiagnosisDraftV1 {
   };
 }
 
-function persistedDraft(draft: DiagnosisDraftV1): string {
+function persistedDraft(draft: DiagnosisDraft): string {
   return `DIAGNOSIS_CORE:${canonicalJson(draft)}\nSUMMARY:{"confidence":"${draft.confidence}","complete":true}`;
 }
 
@@ -167,7 +167,7 @@ function veraPass(): string {
     gap_kind: "none",
     repair_owner: "none",
     findings: [],
-    evidence: ["The exact latest DiagnosisV1 and source lineage are valid."],
+    evidence: ["The exact latest Diagnosis and source lineage are valid."],
     strategy_delta: "Admit this exact diagnosis without executing tests or remediation.",
   })}`;
 }
@@ -1738,6 +1738,12 @@ describe("orchestrated diagnose workflow", () => {
     context.stateId = "adjudicating_diagnosis";
     const playbook = new DiagnosePlaybook(undefined, service.artifacts);
     expect(() => playbook.dispatch(context)).toThrow(/diagnostic/u);
+    context.selectedArtifacts[index] = {
+      ...original,
+      content_schema: { schema_id: "penny.seal-diagnostic.v2", schema_version: 2 },
+    };
+    // An unsupported diagnostic must not be treated as an absent correction history.
+    expect(() => playbook.dispatch(context)).toThrow(/wrong schema identity/u);
     expect(
       client.invocations.filter((invocation) => invocation.stateId === "adjudicating_diagnosis")
     ).toHaveLength(2);

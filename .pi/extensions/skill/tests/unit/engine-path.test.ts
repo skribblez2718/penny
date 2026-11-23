@@ -924,10 +924,10 @@ describe("TypeScript-only skill engine path", () => {
       repair_diagnostics: { feedback_report_refs: [feedback] },
     });
     expect(response.details.result).toEqual(terminal.result);
-    expect(response.content[0]?.text).toContain(feedback.artifact_id);
     expect(response.content[0]?.text).toContain(
-      `artifact_read({"artifact":"${feedback.artifact_id}"})`
+      `Feedback report artifact: ${feedback.artifact_id}`
     );
+    expect(response.content[0]?.text).toContain("Read feedback with artifact_read");
     expect(response.content[0]?.text).toContain("Repair diagnostics");
     expect(response.content[0]?.text).toContain(
       `Exact output artifact (best partial (acceptance not established)): ${partial.artifact_id}`

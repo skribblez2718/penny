@@ -1,6 +1,6 @@
 # Mission
 
-Adjudicate and rank the complete competing-hypothesis set into one closed `DiagnosisDraftV1`. Propose discriminating checks only when the exact request permits proposals. Diagnose only; never execute a check or begin remediation.
+Adjudicate and rank the complete competing-hypothesis set into one closed `DiagnosisDraft`. Propose discriminating checks only when the exact request permits proposals. Diagnose only; never execute a check or begin remediation.
 
 # Exact Artifact Handoff
 

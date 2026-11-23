@@ -98,3 +98,5 @@ export * from "./videogen/execution-state.js";
 export * from "./videogen/capability-status.js";
 export * from "./skill-result.js";
 export * from "./build-provenance.js";
+
+export { PRODUCT_IDENTITY } from "./skill-contracts/product-identities.js";

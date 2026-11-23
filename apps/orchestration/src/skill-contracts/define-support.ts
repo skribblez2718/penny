@@ -6,11 +6,11 @@ import {
   definitionRequestSourceItems,
   validateDefinitionClarificationResponse,
   validateDefinitionClarificationChallenge,
-  validateDefinitionFrameV2,
-  type DefinitionFrameV2,
-  type DefinitionRequestV1,
-  type SpecificationDraftV2,
-  type SpecificationV1,
+  validateDefinitionFrame,
+  type DefinitionFrame,
+  type DefinitionRequest,
+  type SpecificationDraft,
+  type Specification,
 } from "./define.js";
 import { specificationProfile } from "./define-profiles.js";
 import {
@@ -30,11 +30,11 @@ function exactBytes(reader: ArtifactHostStore, ref: ArtifactRef): Buffer {
 /** Read selected support bytes, resolve each use against its exact target and require material readiness. */
 export function validateDefinitionSupport(input: {
   readonly reader: ArtifactHostStore;
-  readonly request: DefinitionRequestV1;
-  readonly frame: DefinitionFrameV2;
+  readonly request: DefinitionRequest;
+  readonly frame: DefinitionFrame;
   readonly admission: EvidenceAdmissionV2;
-  readonly draft: SpecificationDraftV2;
-  readonly product: SpecificationV1;
+  readonly draft: SpecificationDraft;
+  readonly product: Specification;
 }): void {
   const { reader, request, frame, admission, draft, product } = input;
   if (
@@ -74,7 +74,7 @@ export function validateDefinitionSupport(input: {
       const requestRef = reader.refById(product.source_lineage.request_artifact_id);
       if (requestRef === undefined || orientationRef === undefined)
         throw new Error("caller support frame lacks operands");
-      const priorFrame = validateDefinitionFrameV2(
+      const priorFrame = validateDefinitionFrame(
         JSON.parse(frameBytes.toString("utf8")),
         request,
         requestRef,
@@ -155,11 +155,14 @@ export function validateDefinitionSupport(input: {
       throw new Error("pending material Define question is missing from blocked product");
     }
   }
+  const standards = new Map(
+    draft.specification.standards_status.map((standard) => [standard.draft_key, standard])
+  );
   for (const claim of draft.support_claims) {
     let use: DefinitionAllowedUseV1;
     if (claim.target.kind === "standard") {
-      const standard = draft.specification.standards_status[claim.target.standard_index];
-      if (standard === undefined) throw new Error("Define standard support target is out of range");
+      const standard = standards.get(claim.target.standard_key);
+      if (standard === undefined) throw new Error("Define standard support target is absent");
       use = { kind: "standard_category", category: standard.category };
       if (standard.status !== "satisfied_with_evidence" && claim.support.length > 0) {
         throw new Error("non-satisfied standard cannot claim evidence support");
@@ -185,10 +188,10 @@ export function validateDefinitionSupport(input: {
       checkDefinitionSupportLocator(selector.locator, exactBytes(reader, slot.ref));
     }
   }
-  draft.specification.standards_status.forEach((standard, index) => {
+  draft.specification.standards_status.forEach((standard) => {
     if (
       standard.status === "satisfied_with_evidence" &&
-      !claims.has(canonicalJson({ kind: "standard", standard_index: index }))
+      !claims.has(canonicalJson({ kind: "standard", standard_key: standard.draft_key }))
     ) {
       throw new Error("satisfied standard lacks a particular support claim");
     }

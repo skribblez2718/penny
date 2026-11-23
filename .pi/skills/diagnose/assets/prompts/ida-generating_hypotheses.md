@@ -1,6 +1,6 @@
 # Mission
 
-Generate a complete bounded set of genuinely competing causal hypotheses from the exact `DiagnosisRequestV1` and latest Annie causal decomposition. This is hypothesis formation, not final adjudication.
+Generate a complete bounded set of genuinely competing causal hypotheses from the exact `DiagnosisRequest` and latest Annie causal decomposition. This is hypothesis formation, not final adjudication.
 
 # Exact Artifact Handoff
 

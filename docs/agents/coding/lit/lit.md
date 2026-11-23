@@ -48,16 +48,15 @@ first use. Dates change only after live verification in authorized maintenance.
 
 When the caller-selected stack combines Lit with Tailwind CSS, a global utility sheet
 does not cross Lit's shadow boundary. Compile the sheet and adopt only trusted,
-compiled CSS into the component's shadow root. See the [Tailwind documentation
-map](../tailwind/AGENTS.md) and fetch the current Lit styles API before implementing
-an integration. Other selected styling systems need their own documented boundary.
+compiled CSS into the component's shadow root. Other styling systems need their own documented boundary.
+
+- [Tailwind documentation map](../tailwind/tailwind.md): READ WHEN the caller selects both Lit and Tailwind CSS — use the applicable Tailwind topic and fetch the current Lit styles API before implementing the integration.
 
 ## Secure Coding
 
-Use the mandatory security baseline and positive triggers in the
-[security index](../security/AGENTS.md); this section adds Lit-specific reminders,
-not a second guide selector.
+These Lit reminders supplement the baseline and specialist guides; they do not replace them.
 
+- [Security Invariants](../security/security-invariants.md#applies-when): MUST READ FOR every code-affecting task — start with the baseline and use its Security routes to select every triggered specialist guide.
 - Lit's normal escaping does not make raw rendering safe. `unsafeHTML`, `unsafeSVG`,
   the `unsafeStatic`/`html` helpers from `static-html`, and `.innerHTML` are privileged
   sinks. Never pass untrusted values without an explicit, reviewed sanitization

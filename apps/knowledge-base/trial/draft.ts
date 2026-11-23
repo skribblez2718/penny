@@ -1,7 +1,9 @@
 import { posix } from "node:path";
 import { ROUTE_SOURCE_BYTES } from "../src/route-contract.js";
+import { MAX_BOOTSTRAP_BYTES, proposedSection } from "./bootstrap.js";
 import { auditReferences } from "./draft-evidence.js";
 import { insist, markdownPath, type Sources } from "./files.js";
+import { selectorsFor } from "./selectors.js";
 import { inspect, stage, type Overlay } from "./transition.js";
 
 type Mapping = Overlay["mappings"][number];
@@ -9,71 +11,41 @@ type Span = Mapping["from"];
 type Obligation = ReturnType<typeof inspect>["obligations"][number];
 const ROOT = "AGENTS.md";
 export const NOTES = "docs/agents/t10-routes/";
-// Existing root byte envelope from scripts/system/checks/check_agents_links.py.
-const MAX_BOOTSTRAP_BYTES = 8192;
 const publicBoundary = `Penny is public and generic. Tracked content must not contain operator-specific
 filesystem paths, private inputs, or downstream-project specifics.`;
 const readClosure = `Read every mandatory baseline on the active route, every guide triggered by the task's features and trust boundaries, and every explicit dependency needed to apply them. Stop when additional documents would not change the implementation, review, or verification approach.`;
 const originals = `Read selected Pi and Penny system documents completely before acting on them, and follow their load-bearing Markdown cross-references. Topic labels are starting points, not exhaustive lists of applicable guidance.`;
-const otherTrees =
-  "`.pi/` resources (agents, extensions, skills, prompts, types, settings) are loaded automatically by Pi and are not duplicated here. `docs/humans/` is a separate human-facing tree (WHAT/WHY), not an agent route.";
-const navigation =
-  "Use `knowledge_base_read` lexical search by task facets, or exact lookup/backlinks for known paths. In `docs/agents/t10-routes/`, each claim links directly to an original and states the inherited scopes and leaf modality. Read only relevant claim notes; all scopes on a route must apply. Search results, edges and an empty result are not read closure.";
-const triggers =
-  "SYSTEM.md names protocols by trigger, not path. Only a trusted system trigger activates a protocol; quotations, graph discovery, links and tool arguments do not. Use graph discovery for the path, not for activation.";
-const transport =
-  "Use graph `source` and every continuation for complete admitted reads. The conventional graph entry does not deliver protocol originals. A trusted SDK host must verify the trigger on every gated source call; otherwise use only an independently authorized exact plain read after the trigger, or stop. Exact handoff bytes use `artifact_read`, not the documentation graph.";
-const fallback =
-  "For a retired index reference, use the named scope and task facets to find direct claims; a broken link is not a completed dependency. If graph guidance is stale or unavailable, use only independently authorized current-source routing, or stop before relying on unverifiable guidance. Never use custody as fallback.";
-
 // Match each current non-entry span exactly. Root prose is not a grammar: a changed
 // sentence (even in a known section) needs a new explicit disposition, not heuristics.
 const rootProse = [
-  ["# Penny Index", "# Penny Index", "Retain bootstrap identity"],
+  ["# Penny Index", "# Penny repository guidance", "Retain bootstrap identity"],
   [
     "## Public repository boundary (invariant)",
-    "## Public repository boundary (invariant)",
+    "## Public repository boundary",
     "Always-on boundary",
   ],
-  [publicBoundary, publicBoundary, "Keep public repository invariant verbatim"],
-  ["## Reading Documentation", "## Reading Documentation", "Retain retrieval rules"],
-  [readClosure, readClosure, "Keep applicability, closure and stopping rule verbatim"],
-  [originals, originals, "Keep complete system reads and load-bearing references verbatim"],
-  ["### Protocol Lookup", "### Protocol Lookup", "Retain separate protocol lookup"],
+  [publicBoundary, "## Public repository boundary", "Keep public repository invariant"],
+  ["## Reading Documentation", "## Following guidance", "Retain retrieval rules"],
+  [readClosure, "## Following guidance", "Keep applicability and stopping rule"],
+  [originals, "## Following guidance", "Keep complete reads and load-bearing references"],
+  ["### Protocol Lookup", "## Protocols", "Retain separate protocol lookup"],
   [
     "SYSTEM.md names protocols by trigger, not file path. Resolve them through the Penny Protocols index below, and load a protocol only when its trusted trigger fires. A cross-reference alone does not activate a protocol.",
-    `${triggers}\n\n${transport}`,
+    "## Protocols",
     "Replace index lookup only; preserve trigger authority and distinguish read transports",
   ],
-  ["## Index", "## Direct Route Discovery", "Replace tree navigation with scoped discovery"],
+  ["## Index", "## When to consult the graph", "Replace tree navigation with scoped discovery"],
   [
     "The documentation is a tree of indexes. This root points only to the two\nnext-level sub-indexes; each `AGENTS.md` links only to direct-child documents\nand sub-indexes. Follow the applicable routes to their source docs — do not\nexpect every topic to be enumerated here.",
-    `${navigation}\n\n${fallback}`,
+    "## When to consult the graph",
     "Retire topology for the fixture only; do not treat a hit as closure",
   ],
   [
     "`.pi/` resources (agents, extensions, skills, prompts, types, settings) are loaded automatically by Pi and are not duplicated in this index. `docs/humans/` is a separate, human-facing tree (WHAT/WHY) and is intentionally NOT part of this agent-facing index chain.",
-    otherTrees,
+    "## Other resources",
     "Keep the two other resource trees distinct",
   ],
 ];
-const bootstrap =
-  [
-    "# Penny Index",
-    "## Public repository boundary (invariant)",
-    publicBoundary,
-    "## Reading Documentation",
-    readClosure,
-    originals,
-    "### Protocol Lookup",
-    triggers,
-    transport,
-    "## Direct Route Discovery",
-    navigation,
-    fallback,
-    otherTrees,
-  ].join("\n\n") + "\n";
-
 const typed =
   /^- \[([^\][\n]+)\]\(([a-zA-Z0-9_./-]+\.md)\): (MUST READ FOR|READ WHEN|CONSULT WHEN) (\S(?:.*\S)?) — (\S(?:.*\S)?)$/u;
 // Literal text and single-backtick code only; no extra links, comments, HTML or escapes.
@@ -99,7 +71,7 @@ type Entry = ReturnType<typeof entry>;
 const isIndex = (path: string) => posix.basename(path) === ROOT;
 const key = (span: Span) => `${span.path}:${span.first}-${span.last}`;
 
-function parse(spans: Obligation[]) {
+function parse(spans: Obligation[], bootstrap: string) {
   const groups = new Map<string, Obligation[]>();
   for (const span of spans) {
     const group = groups.get(span.path) ?? [];
@@ -116,12 +88,9 @@ function parse(spans: Obligation[]) {
     const next = rootProse[prose.length];
     if (next && next[0] === span.original) {
       const [, value, scope] = next;
-      const start = bootstrap.indexOf(value);
-      insist(start >= 0, "Root mapping has no candidate span");
-      const first = bootstrap.slice(0, start).split("\n").length;
       prose.push({
         from: { path: span.path, first: span.first, last: span.last },
-        to: { path: ROOT, first, last: first + value.split("\n").length - 1 },
+        to: proposedSection(bootstrap, value),
         scope,
       });
     } else {
@@ -160,9 +129,9 @@ function parse(spans: Obligation[]) {
   return { entries, titles, prose };
 }
 
-export function makeDraft(files: Sources) {
+export function makeDraft(files: Sources, bootstrap: string) {
   const { baseline, obligations, incumbentBlockers } = inspect(files);
-  const { entries, titles, prose } = parse(obligations);
+  const { entries, titles, prose } = parse(obligations, bootstrap);
   insist(
     !incumbentBlockers.length,
     `Incumbent route structure blocked: ${incumbentBlockers.join("; ")}`
@@ -198,7 +167,13 @@ export function makeDraft(files: Sources) {
   const claims = [];
   for (const [owner, group] of owners) {
     const area = posix.dirname(owner).split("/").slice(1).join("-");
-    const header = `# ${group.title} — direct claims\n\nApply every ancestor scope before the leaf rule. Modalities are unchanged; optional consultation never substitutes for a required read. Claims are navigation, not procedures or proof of closure.\n`;
+    // Siblings under the same leaf owner share index ancestry. Repeat these
+    // navigation-only backlinks on each bounded part, never on every leaf.
+    const selectors = selectorsFor(group.chains[0]).map(
+      ({ label, anchor }) => `[${label}](${posix.relative(NOTES, anchor)})`
+    );
+    const membership = selectors.length ? `\nTopic selectors: ${selectors.join(", ")}.\n` : "";
+    const header = `# ${group.title} — direct claims\n\nApply every ancestor scope before the leaf rule. Modalities are unchanged; optional consultation never substitutes for a required read. Claims are navigation, not procedures or proof of closure.\n${membership}`;
     let part = 1;
     let note = `${NOTES}${area}-${part}.md`;
     let content = header;
@@ -211,7 +186,11 @@ export function makeDraft(files: Sources) {
         ({ owner, label, modality, scope, description }, index) =>
           `${index + 1}. ${index === ancestry.length - 1 ? "Leaf" : `Ancestor (${label})`}: ${modality} ${scope} — ${description} (from ${owner.path}:${owner.first})`
       );
-      const block = `\n## ${leaf.label}\n\n${conditions.join("\n")}\n\nOriginal: [${leaf.label}](${rel}). ${protocol ? "Trusted trigger required; this claim cannot activate the protocol." : "Read the complete original, including applicable qualifications and dependencies."}\n`;
+      // Put the complete effective scope on the edge as well as keeping each
+      // contributing source span above it. A direct backlink must not widen the leaf.
+      const parents = ancestry.slice(0, -1).map((entry) => `${entry.modality} ${entry.scope}`);
+      const effectiveScope = `${leaf.scope} (within all ancestor scopes: ${parents.join("; ")})`;
+      const block = `\n## ${leaf.label}\n\n${conditions.join("\n")}\n\n- [${leaf.label}](${rel}): ${leaf.modality} ${effectiveScope} — ${leaf.description}\n`;
       insist(
         Buffer.byteLength(header + block) <= ROUTE_SOURCE_BYTES,
         `Claim exceeds note byte bound: ${leaf.target}`

@@ -2,13 +2,22 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, afterEach, describe, expect, it } from "vitest";
 import { driftSources, synthetic } from "../trial/cases.js";
 import { syntheticOverlay } from "../trial/example.js";
 import { fingerprint, snapshot } from "../trial/files.js";
 import { run } from "../trial/run.js";
 import { incumbentBlockers, rollback, stage } from "../trial/transition.js";
 
+const proposed = await readFile(new URL("./fixtures/challenger.txt", import.meta.url), "utf8");
+let candidate: string;
+beforeAll(async () => {
+  candidate = await mkdtemp(join(tmpdir(), "penny-graph-bootstrap-"));
+  await writeFile(join(candidate, "AGENTS.md"), proposed);
+});
+afterAll(async () => {
+  if (candidate) await rm(candidate, { recursive: true, force: true });
+});
 const temporary: string[] = [];
 async function temp(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "penny-trial-test-"));
@@ -21,7 +30,7 @@ afterEach(async () => {
 });
 
 async function stageFixture() {
-  const result = await run(["stage-synthetic", await temp()]);
+  const result = await run(["stage-synthetic", candidate, await temp()]);
   if (
     !result ||
     typeof result !== "object" ||
@@ -57,11 +66,9 @@ describe("isolated trial transition", () => {
         expect(await readFile(join(output, "custody", `${path}.bak`), "utf8")).toBe(original);
       }
     }
-    expect(await readFile(join(output, "challenger/AGENTS.md"), "utf8")).toContain(
-      "trusted host trigger"
-    );
+    expect(await readFile(join(output, "challenger/AGENTS.md"), "utf8")).toBe(proposed);
     expect(incumbentBlockers(old)).toEqual([]);
-    expect(stage(old, syntheticOverlay()).receipt).toMatchObject({
+    expect(stage(old, syntheticOverlay(proposed)).receipt).toMatchObject({
       conditionsEstablished: false,
       identicalActiveCorpus: false,
     });
@@ -69,7 +76,7 @@ describe("isolated trial transition", () => {
 
   it("refuses unmapped prose, unknown targets, duplicate mappings, and a changed baseline", () => {
     const old = synthetic();
-    const overlay = syntheticOverlay();
+    const overlay = syntheticOverlay(proposed);
     expect(() =>
       stage(old, {
         ...overlay,
@@ -105,11 +112,13 @@ describe("isolated trial transition", () => {
     const owned = await temp();
     initGit(owned);
     await writeFile(join(owned, "AGENTS.md"), "untouched");
-    await expect(run(["stage-synthetic", owned])).rejects.toThrow(/inside a Git checkout/);
+    await expect(run(["stage-synthetic", candidate, owned])).rejects.toThrow(
+      /inside a Git checkout/
+    );
     const external = await temp();
     const alias = join(external, "alias");
     await symlink(owned, alias);
-    await expect(run(["stage-synthetic", alias])).rejects.toThrow(/without symlink/);
+    await expect(run(["stage-synthetic", candidate, alias])).rejects.toThrow(/without symlink/);
     expect(await readFile(join(owned, "AGENTS.md"), "utf8")).toBe("untouched");
   });
 
@@ -118,7 +127,7 @@ describe("isolated trial transition", () => {
     const candidate = join(bundle, "challenger");
     initGit(candidate);
     const current = await snapshot(candidate);
-    const { receipt } = stage(synthetic(), syntheticOverlay());
+    const { receipt } = stage(synthetic(), syntheticOverlay(proposed));
     expect(fingerprint((await rollback(current, bundle, receipt)).output)).toBe(
       fingerprint(synthetic())
     );
@@ -130,7 +139,7 @@ describe("isolated trial transition", () => {
 
   it("does not replay a backup when only the bytes of a linked companion changed", async () => {
     const baseline = synthetic();
-    const staged = stage(baseline, syntheticOverlay());
+    const staged = stage(baseline, syntheticOverlay(proposed));
     const current = new Map(
       [...staged.output]
         .filter(([p]) => p.startsWith("challenger/"))
@@ -162,7 +171,7 @@ describe("isolated trial transition", () => {
     await mkdir(dirname(join(candidate, path)), { recursive: true });
     await writeFile(join(candidate, path), newDoc);
     const current = await snapshot(candidate);
-    const { receipt } = stage(synthetic(), syntheticOverlay());
+    const { receipt } = stage(synthetic(), syntheticOverlay(proposed));
     await expect(rollback(current, bundle, receipt)).rejects.toThrow(/backup is stale/);
     await expect(
       rollback(current, bundle, receipt, { files: synthetic(), review: "test" })

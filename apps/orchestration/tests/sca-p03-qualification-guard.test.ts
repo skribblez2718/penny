@@ -134,7 +134,7 @@ describe("P03 accepted registration and exact persisted V3 snapshot", () => {
     );
     expect(PLAYBOOK_REGISTRY.has("sca-p03")).toBe(false);
     expect(PLAYBOOK_REGISTRY.has("sca-p03-candidate")).toBe(false);
-    expect(PLAYBOOK_REGISTRY.get("sca")?.name).toBe("sca");
+    expect(PLAYBOOK_REGISTRY.has("sca")).toBe(false);
     for (const registration of [SCA_P03_CANDIDATE_REGISTRATION, SCA_P03_PHASE_REGISTRATION]) {
       expect(() => validateRegistrationContract(registration)).not.toThrow();
       expect(registration.worker.kind).toBe("none");

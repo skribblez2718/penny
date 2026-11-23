@@ -30,21 +30,24 @@ import {
   sha256,
   specificationStrategySourceItems,
   validateSpecification,
-  validateStrategyV2,
-  type StrategyCoreV2,
+  validateStrategy,
+  type StrategyCore,
 } from "../dist/index.js";
 import {
   genericSpecificationFixture,
   genericDefinitionFrame,
   genericSpecificationCore,
-  persistedSpecificationDraftV3,
+  keyedSpecificationDraft,
+  persistedSpecificationDraft,
 } from "./fixtures/define-fixtures.js";
 import {
-  defineRequestConstraints,
-  DefinitionRequestV1Schema,
-  parseSpecificationDraftV3Candidate,
-  persistedSpecificationDraftV3 as serializeSpecificationDraftV3,
-  type DefinitionRequestV1,
+  definitionRequestConstraints,
+  definitionRequestSourceItems,
+  DefinitionRequestSchema,
+  parseSpecificationDraftCandidate,
+  persistedSpecificationDraft as serializeSpecificationDraft,
+  type DefinitionRequest,
+  type SpecificationDraft,
 } from "../dist/skill-contracts/define.js";
 import { DEFINE_PLAYBOOK_REGISTRATION } from "../dist/playbooks/define.js";
 import { bindGenericChildYamlAuthority, resolvePlaybook } from "../dist/playbooks/registry.js";
@@ -116,7 +119,7 @@ class Client implements ModelClient {
       ...(this.includeBase
         ? [
             orientation,
-            Buffer.from(persistedSpecificationDraftV3(fixture.draft)).toString("utf8"),
+            Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
             pass,
             approve,
           ]
@@ -165,7 +168,7 @@ function admission(
 async function completed(
   service: OrchestrationService,
   runId = "define-assurance-producer",
-  request: DefinitionRequestV1 = genericSpecificationFixture().request,
+  request: DefinitionRequest = genericSpecificationFixture().request,
   imports: readonly ArtifactRef[] = []
 ) {
   const terminal = await service.execute({
@@ -179,7 +182,11 @@ async function completed(
       engine_owner: "typescript",
     },
     goal: request.goal,
-    constraints: defineRequestConstraints(request),
+    constraints: {
+      schema_version: 2,
+      request: definitionRequestConstraints(request),
+      specification_assurance: "semantic_only",
+    },
     input_artifacts: {
       schema_version: 2,
       artifacts: imports.map((ref, index) => ({ slot: `prior-skill-import-${index}`, ref })),
@@ -193,6 +200,41 @@ async function completed(
   if (ref === undefined) throw new Error("Define omitted specification");
   return ref;
 }
+function draftCoveringExactInput(
+  request: DefinitionRequest,
+  input: ArtifactRef,
+  report: string,
+  rationale: string
+) {
+  const inputDigest = sha256(canonicalJson(input.artifact_id));
+  const source = definitionRequestSourceItems(request).find(
+    (item) => item.kind === "input_artifact" && item.canonical_value_sha256 === inputDigest
+  );
+  if (source === undefined) throw new Error("exact input is absent from the Definition sources");
+  const base = keyedSpecificationDraft(
+    { ...genericSpecificationCore(genericDefinitionFrame(request)), specification_report: report },
+    request
+  );
+  const anchor = base.specification.objectives[0];
+  if (anchor === undefined) throw new Error("fixture is missing its anchor objective");
+  const draft: SpecificationDraft = {
+    ...base,
+    specification: {
+      ...base.specification,
+      objectives: base.specification.objectives.map((item) =>
+        item.draft_key === anchor.draft_key
+          ? { ...item, source_item_indexes: [...item.source_item_indexes, source.ordinal] }
+          : item
+      ),
+      source_coverage: [
+        ...base.specification.source_coverage,
+        { source_item_index: source.ordinal, disposition: "incorporated", rationale },
+      ],
+    },
+  };
+  return { draft, source };
+}
+
 function service(env = environment()): OrchestrationService {
   return new OrchestrationService({
     projectRoot,
@@ -208,7 +250,7 @@ function streamingDefinitionFixture() {
   return validateContract(
     Type.Object(
       {
-        request: DefinitionRequestV1Schema,
+        request: DefinitionRequestSchema,
         outputs: Type.Tuple([Type.String(), Type.String(), Type.String(), Type.String()]),
       },
       { additionalProperties: false }
@@ -353,6 +395,63 @@ describe("project-bound composition assurance", () => {
     });
   }
 
+  async function completedWithImport(env: NodeJS.ProcessEnv, runId: string, imported: ArtifactRef) {
+    const fixture = genericSpecificationFixture();
+    const request = canonicalizeDefinitionRequest({
+      goal: fixture.request.goal,
+      constraints: definitionRequestConstraints(fixture.request),
+      exactInputArtifactIds: [imported.artifact_id],
+    });
+    const rationale = "The exact imported semantic input informs the bounded objective.";
+    const { draft, source } = draftCoveringExactInput(
+      request,
+      imported,
+      fixture.draft.specification_report,
+      rationale
+    );
+    const client = new Client(
+      [
+        orientation,
+        Buffer.from(serializeSpecificationDraft(draft)).toString("utf8"),
+        pass,
+        approve,
+      ],
+      false
+    );
+    using producer = new OrchestrationService({
+      projectRoot,
+      env,
+      playbookName: "define",
+      modelClient: client,
+    });
+    const specificationRef = await completed(producer, runId, request, [imported]);
+    expect(producer.checkpointer.completionAdmission(runId)).toBeDefined();
+    const terminal = producer.checkpointer.loadRunById(runId)?.terminalDirective;
+    expect(terminal).toMatchObject({ action: "complete", status: "complete", met: true });
+    if (terminal?.action !== "complete") throw new Error("Define terminal missing");
+    expect(terminal.artifacts).toContainEqual(imported);
+    expect(client.invocations.map((entry) => entry.stateId)).toEqual([
+      "framing_definition",
+      "authoring_specification",
+      "verifying_specification",
+      "critiquing_specification",
+    ]);
+    const specification = validateSpecification(
+      JSON.parse(producer.artifacts.read(specificationRef).toString("utf8"))
+    );
+    expect(specification.source_items).toContainEqual(source);
+    const objective = specification.objectives[0];
+    if (objective === undefined) throw new Error("sealed anchor objective is absent");
+    expect(objective.source_item_ids).toContain(source.source_item_id);
+    expect(specification.source_coverage).toContainEqual({
+      source_item_id: source.source_item_id,
+      disposition: "incorporated",
+      product_item_ids: [objective.item_id],
+      rationale,
+    });
+    return { specificationRef, specification };
+  }
+
   it.each(["grounded", "decision", "context"] as const)(
     "completes the exact %s import → Define → strict Plan chain and replays its owner proof",
     async (kind) => {
@@ -361,63 +460,12 @@ describe("project-bound composition assurance", () => {
       // Canonical native imports need not have a completed producer. Strict assurance attests
       // the completed Define graph and readable imported bytes, not reviewed import ancestry.
       const imported = importedEvidence(owner, kind);
-      const fixture = genericSpecificationFixture();
-      const request = canonicalizeDefinitionRequest({
-        goal: fixture.request.goal,
-        constraints: defineRequestConstraints(fixture.request),
-        exactInputArtifactIds: [imported.artifact_id],
-      });
-      const draft = {
-        ...fixture.draft,
-        objectives: fixture.draft.objectives.map((entry) => ({
-          ...entry,
-          source_item_indexes: [...entry.source_item_indexes, 6],
-        })),
-        source_coverage: [
-          ...fixture.draft.source_coverage,
-          {
-            source_item_index: 6,
-            disposition: "incorporated" as const,
-            rationale: "The exact imported semantic input informs the bounded objective.",
-          },
-        ],
-      };
-      const defineClient = new Client(
-        [
-          orientation,
-          Buffer.from(persistedSpecificationDraftV3(draft, request)).toString("utf8"),
-          pass,
-          approve,
-        ],
-        false
+      const { specificationRef, specification } = await completedWithImport(
+        env,
+        `define-import-${kind}`,
+        imported
       );
-      let specificationRef: ArtifactRef;
-      {
-        using producer = new OrchestrationService({
-          projectRoot,
-          env,
-          playbookName: "define",
-          modelClient: defineClient,
-        });
-        specificationRef = await completed(producer, `define-import-${kind}`, request, [imported]);
-        expect(producer.checkpointer.completionAdmission(specificationRef.run_id)).toBeDefined();
-        const definition = producer.checkpointer.loadRunById(
-          specificationRef.run_id
-        )?.terminalDirective;
-        expect(definition).toMatchObject({ action: "complete", status: "complete", met: true });
-        if (definition?.action !== "complete") throw new Error("Define terminal missing");
-        expect(definition.artifacts).toContainEqual(imported);
-      }
-      expect(defineClient.invocations.map((entry) => entry.stateId)).toEqual([
-        "framing_definition",
-        "authoring_specification",
-        "verifying_specification",
-        "critiquing_specification",
-      ]);
-      const specification = validateSpecification(
-        JSON.parse(owner.artifacts.read(specificationRef).toString("utf8"))
-      );
-      const core: StrategyCoreV2 = {
+      const core: StrategyCore = {
         schema_version: 2,
         disposition: "ready",
         applicability_reason: "The reviewed definition supports a bounded plan.",
@@ -502,8 +550,11 @@ describe("project-bound composition assurance", () => {
           roles: ["imported_semantic_input"],
         });
         expect(
-          validateStrategyV2(JSON.parse(consumer.artifacts.read(strategyRef).toString("utf8")))
-            .execution_started
+          validateStrategy(JSON.parse(consumer.artifacts.read(strategyRef).toString("utf8")), {
+            specification,
+            specificationArtifactId: specificationRef.artifact_id,
+            strictSourceValidation: true,
+          }).execution_started
         ).toBe(false);
         expect(consumer.checkpointer.completionAdmission(runId)).toBeDefined();
       }
@@ -542,64 +593,11 @@ describe("project-bound composition assurance", () => {
       const env = environment();
       using owner = service(env);
       const imported = importedEvidence(owner, kind);
-      const fixture = genericSpecificationFixture();
-      const request = canonicalizeDefinitionRequest({
-        goal: fixture.request.goal,
-        constraints: defineRequestConstraints(fixture.request),
-        exactInputArtifactIds: [imported.artifact_id],
-      });
-      const draft = {
-        ...fixture.draft,
-        objectives: fixture.draft.objectives.map((entry) => ({
-          ...entry,
-          source_item_indexes: [...entry.source_item_indexes, 6],
-        })),
-        source_coverage: [
-          ...fixture.draft.source_coverage,
-          {
-            source_item_index: 6,
-            disposition: "incorporated" as const,
-            rationale: "The exact imported semantic input informs the bounded objective.",
-          },
-        ],
-      };
-      const defineClient = new Client(
-        [
-          orientation,
-          Buffer.from(persistedSpecificationDraftV3(draft, request)).toString("utf8"),
-          pass,
-          approve,
-        ],
-        false
+      const { specificationRef } = await completedWithImport(
+        env,
+        `define-negative-${kind}-${corruption}`,
+        imported
       );
-      let specificationRef: ArtifactRef;
-      {
-        using producer = new OrchestrationService({
-          projectRoot,
-          env,
-          playbookName: "define",
-          modelClient: defineClient,
-        });
-        specificationRef = await completed(
-          producer,
-          `define-negative-${kind}-${corruption}`,
-          request,
-          [imported]
-        );
-        expect(producer.checkpointer.completionAdmission(specificationRef.run_id)).toBeDefined();
-        const terminal = producer.checkpointer.loadRunById(
-          specificationRef.run_id
-        )?.terminalDirective;
-        expect(terminal).toMatchObject({ action: "complete", status: "complete", met: true });
-        if (terminal?.action !== "complete") throw new Error("Define terminal missing");
-        expect(terminal.artifacts).toContainEqual(imported);
-      }
-      expect(defineClient.invocations.map((entry) => entry.stateId)).toEqual([
-        "framing_definition",
-        "authoring_specification",
-        "verifying_specification",
-        "critiquing_specification",
-      ]);
       const client = new Client([], false);
       using consumer = new OrchestrationService({
         projectRoot,
@@ -769,7 +767,11 @@ describe("project-bound composition assurance", () => {
             engine_owner: "typescript",
           },
           goal: request.goal,
-          constraints: defineRequestConstraints(request),
+          constraints: {
+            schema_version: 2,
+            request: definitionRequestConstraints(request),
+            specification_assurance: "semantic_only",
+          },
           project_root: projectRoot,
           trust_profile: "hardened-untrusted",
           input_artifacts: {
@@ -799,13 +801,13 @@ describe("project-bound composition assurance", () => {
     expect(client.invocations).toHaveLength(0);
   });
 
-  it("closes both invocation wrappers and maps legacy constraints only to semantic-only", () => {
-    const define = defineRequestConstraints(genericSpecificationFixture().request);
+  it("requires a closed wrapper with an explicit assurance choice", () => {
+    const define = definitionRequestConstraints(genericSpecificationFixture().request);
     for (const [validator, request] of [
       [validateDefineInvocation, define],
       [validatePlanInvocation, planConstraints],
     ] as const) {
-      expect(validator(request)).toMatchObject({ specification_assurance: "semantic_only" });
+      expect(() => validator(request)).toThrow();
       expect(
         validator({ schema_version: 2, request, specification_assurance: "reviewed_definition" })
       ).toMatchObject({ specification_assurance: "reviewed_definition" });
@@ -823,7 +825,7 @@ describe("project-bound composition assurance", () => {
         expect(() => validator(invalid)).toThrow();
     }
   });
-  it("admits V1 and explicit V2 semantic-only and durable no-spec, but refuses unsupported invocation shapes", async () => {
+  it("admits explicit semantic-only and durable no-spec, but refuses bare requests and unsupported invocation shapes", async () => {
     const env = environment();
     using producer = service(env);
     const spec = await completed(producer);
@@ -834,7 +836,6 @@ describe("project-bound composition assurance", () => {
       modelClient: new Client([], false),
     });
     for (const [runId, policy, expected] of [
-      ["plan-v1-semantic", null, "semantic_only"],
       ["plan-v2-semantic", "semantic_only", "semantic_only"],
       ["plan-v2-absent", "reviewed_definition", "not_applicable"],
     ] as const) {
@@ -853,6 +854,7 @@ describe("project-bound composition assurance", () => {
       ).toMatchObject({ mode: expected });
     }
     for (const [runId, constraints] of [
+      ["plan-bare", planConstraints],
       ["plan-unknown-version", { ...planConstraints, schema_version: 3 }],
       [
         "plan-extra-field",
@@ -927,7 +929,11 @@ describe("project-bound composition assurance", () => {
         engine_owner: "typescript",
       },
       goal: genericSpecificationFixture().request.goal,
-      constraints: defineRequestConstraints(genericSpecificationFixture().request),
+      constraints: {
+        schema_version: 2,
+        request: definitionRequestConstraints(genericSpecificationFixture().request),
+        specification_assurance: "semantic_only",
+      },
       project_root: projectRoot,
       trust_profile: "hardened-untrusted",
     });
@@ -1008,7 +1014,10 @@ describe("project-bound composition assurance", () => {
     using producer = service(env);
     const priorRef = await completed(producer);
     const fixture = genericSpecificationFixture();
-    const constraints = { ...defineRequestConstraints(fixture.request), mode: "revise" as const };
+    const constraints = {
+      ...definitionRequestConstraints(fixture.request),
+      mode: "revise" as const,
+    };
     const request = canonicalizeDefinitionRequest({
       goal: fixture.request.goal,
       constraints,
@@ -1034,12 +1043,12 @@ describe("project-bound composition assurance", () => {
     const outputs = [
       orientation,
       Buffer.from(
-        persistedSpecificationDraftV3(
+        persistedSpecificationDraft(
           { ...draft, source_coverage: draft.source_coverage.slice(0, -1) },
           request
         )
       ).toString("utf8"),
-      Buffer.from(persistedSpecificationDraftV3(draft, request)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(draft, request)).toString("utf8"),
       pass,
       approve,
     ];
@@ -1160,13 +1169,13 @@ describe("project-bound composition assurance", () => {
   });
   it("seals and reviews a V3 draft above all former authored byte caps, without truncation", async () => {
     const fixture = streamingDefinitionFixture();
-    const { draft } = parseSpecificationDraftV3Candidate(Buffer.from(fixture.outputs[1]), "replay");
+    const { draft } = parseSpecificationDraftCandidate(Buffer.from(fixture.outputs[1]), "replay");
     const expectedReport = `${draft.specification_report}\n${"Public synthetic résumé context.\n".repeat(3_500)}`;
     const source = draft.specification.source_coverage.find(
       (row) => row.disposition === "incorporated"
     );
     if (source === undefined) throw new Error("missing incorporated source");
-    const draftBytes = serializeSpecificationDraftV3({
+    const draftBytes = serializeSpecificationDraft({
       ...draft,
       specification_report: expectedReport,
       specification: {
@@ -1213,12 +1222,9 @@ describe("project-bound composition assurance", () => {
     async (size) => {
       const fixture = streamingDefinitionFixture();
       const outputs = [...fixture.outputs];
-      const { draft } = parseSpecificationDraftV3Candidate(
-        Buffer.from(fixture.outputs[1]),
-        "replay"
-      );
+      const { draft } = parseSpecificationDraftCandidate(Buffer.from(fixture.outputs[1]), "replay");
       outputs[1] = Buffer.from(
-        serializeSpecificationDraftV3(
+        serializeSpecificationDraft(
           size === "larger"
             ? {
                 ...draft,
@@ -1517,7 +1523,11 @@ describe("project-bound composition assurance", () => {
         engine_owner: "typescript",
       },
       goal: fixture.request.goal,
-      constraints: defineRequestConstraints(fixture.request),
+      constraints: {
+        schema_version: 2,
+        request: definitionRequestConstraints(fixture.request),
+        specification_assurance: "semantic_only",
+      },
       project_root: projectRoot,
       trust_profile: "hardened-untrusted",
     });
@@ -1574,53 +1584,43 @@ describe("project-bound composition assurance", () => {
     };
     // This canonical immediate parent has no producer run. Strict revision checks closure,
     // not complete reviewed ancestry.
-    const constraints = { ...defineRequestConstraints(prior.request), mode: "revise" as const };
-    const draftFor = (priorId: string) => {
-      const request = canonicalizeDefinitionRequest({
-        goal: prior.request.goal,
-        constraints,
-        exactInputArtifactIds: [priorId],
-      });
-      const core = genericSpecificationCore(genericDefinitionFrame(request));
-      const draft = {
-        ...core,
-        specification_report: "This complete revision retains the source's requirements.",
-        objectives: core.objectives.map((entry, index) =>
-          index === 0 ? { ...entry, source_item_indexes: [...entry.source_item_indexes, 6] } : entry
-        ),
-        source_coverage: [
-          ...core.source_coverage,
-          {
-            source_item_index: 6,
-            disposition: "incorporated" as const,
-            product_item_refs: [{ kind: "objective" as const, index: 0 }],
-            rationale: "The immediate parent anchors this revision.",
-          },
-        ],
-      };
-      return { request, draft };
-    };
+    const constraints = { ...definitionRequestConstraints(prior.request), mode: "revise" as const };
     const outputs: string[] = [];
+    const client = new Client(outputs, false);
     using owner = new OrchestrationService({
       projectRoot,
       env: environment(),
-      modelClient: new Client(outputs, false),
+      modelClient: client,
       playbookName: "define",
     });
     const priorRef = owner.artifacts.persist({
       metadata: priorMetadata,
       content: canonicalJson(prior.specification),
     });
-    const { request, draft } = draftFor(priorRef.artifact_id);
+    const request = canonicalizeDefinitionRequest({
+      goal: prior.request.goal,
+      constraints,
+      exactInputArtifactIds: [priorRef.artifact_id],
+    });
+    const { draft, source } = draftCoveringExactInput(
+      request,
+      priorRef,
+      "This complete revision retains the source's requirements.",
+      "The immediate parent anchors this revision."
+    );
+    const missingCoverage: SpecificationDraft = {
+      ...draft,
+      specification: {
+        ...draft.specification,
+        source_coverage: draft.specification.source_coverage.filter(
+          (row) => row.source_item_index !== source.ordinal
+        ),
+      },
+    };
     outputs.push(
       orientation,
-      Buffer.from(
-        persistedSpecificationDraftV3(
-          { ...draft, source_coverage: draft.source_coverage.slice(0, -1) },
-          request
-        )
-      ).toString("utf8"),
-      Buffer.from(persistedSpecificationDraftV3(draft, request)).toString("utf8"),
+      Buffer.from(serializeSpecificationDraft(missingCoverage)).toString("utf8"),
+      Buffer.from(serializeSpecificationDraft(draft)).toString("utf8"),
       pass,
       approve
     );
@@ -1636,7 +1636,11 @@ describe("project-bound composition assurance", () => {
         engine_owner: "typescript",
       },
       goal: request.goal,
-      constraints,
+      constraints: {
+        schema_version: 2,
+        request: constraints,
+        specification_assurance: "semantic_only",
+      },
       project_root: projectRoot,
       trust_profile: "hardened-untrusted",
       input_artifacts: {
@@ -1644,7 +1648,28 @@ describe("project-bound composition assurance", () => {
         artifacts: [{ slot: "prior-specification", ref: priorRef }],
       },
     });
+    expect(terminal).toMatchObject({ action: "complete", status: "complete", met: true });
     if (terminal.action !== "complete") throw new Error(`revision ended ${terminal.action}`);
+    expect(client.invocations.map((entry) => entry.stateId)).toEqual([
+      "framing_definition",
+      "authoring_specification",
+      "authoring_specification",
+      "verifying_specification",
+      "critiquing_specification",
+    ]);
+    const diagnostic = client.invocations[2]?.inputArtifacts.find(
+      (ref) => ref.kind === "seal-diagnostic"
+    );
+    if (diagnostic === undefined) throw new Error("source coverage repair diagnostic is absent");
+    expect(JSON.parse(owner.artifacts.read(diagnostic).toString("utf8"))).toHaveProperty(
+      "issues",
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "MISSING_SOURCE_ORDINAL",
+          source_ordinals: [source.ordinal],
+        }),
+      ])
+    );
     const revised = terminal.artifacts.find(
       (item) => item.kind === "specification" && item.run_id === runId
     );

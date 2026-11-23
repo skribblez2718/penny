@@ -65,6 +65,12 @@ registered origin-state/kind `repair_routing` entry, records detail/strategy-del
 Domain bookkeeping cannot mutate engine-owned control fields. Structural malformed-result
 correction stays on the separate P1.2 routing/liveness path under its actual policy.
 
+Research also honors an explicit research-round limit and finite decomposition width. Those
+control evidence gathering, not worker liveness. The shared `LivenessController` admits work
+and records progress-lease snapshots; Research does not maintain a second admission or
+snapshot payload. An inactivity lease can expire during silence, but productive work can
+continue past the nominal interval. See [Research request, budgets, and context](../capabilities/research-skill/research-skill.md#request-budgets-and-context).
+
 Choose another attempt only when changed inputs, method, model, or evidence can add information.
 A repair returns to evidence/review before acceptance; exhaustion preserves best partials and
 unresolved work, never a fake pass. Exact repair recurrence, Research's native repeated-issue
@@ -236,13 +242,13 @@ Same-model self-critique is the degenerate critic and must not be the sole gate.
 
 Match the loop stack to the task's verifiability and step-predictability:
 
-| Task Type             | Primary Loops                                        | Oracle Strength               | Key Risk                       | Penny Skill                        |
-| --------------------- | ---------------------------------------------------- | ----------------------------- | ------------------------------ | ---------------------------------- |
-| Coding/production     | L2+L3; L4 only when consequences require it          | High (tests/lint)             | Premature "done"               | Direct/delegated work or `produce` |
-| Assessment/diagnosis  | L2; policy-led L3 when registered                    | Evidence and rule application | Unsupported findings           | `assess` or `diagnose`             |
-| Decision/planning     | L2+L3; L4 only when consequences require it          | Mixed                         | Critique replacing evidence    | `decide` or `plan`                 |
-| Research              | L5+L1 fan-out+L2 (optional primary L6 across runs)   | Source grounding              | Shallow or unsupported report  | `research`                         |
-| Scheduling/automation | externally scheduled L7+L5 (+L4 before side effects) | High but narrow               | Double execution, silent retry | caller/scheduler + engine resume   |
+| Task Type             | Primary Loops                                         | Oracle Strength               | Key Risk                       | Penny Skill                        |
+| --------------------- | ----------------------------------------------------- | ----------------------------- | ------------------------------ | ---------------------------------- |
+| Coding/production     | L2+L3; L4 only when consequences require it           | High (tests/lint)             | Premature "done"               | Direct/delegated work or `produce` |
+| Assessment/diagnosis  | L2; policy-led L3 when registered                     | Evidence and rule application | Unsupported findings           | `assess` or `diagnose`             |
+| Decision/planning     | L2+L3; L4 only when consequences require it           | Mixed                         | Critique replacing evidence    | `decide` or `plan`                 |
+| Research              | L5+L1 fan-out+L2+L3 (optional primary L6 across runs) | Source grounding              | Shallow or unsupported report  | `research`                         |
+| Scheduling/automation | externally scheduled L7+L5 (+L4 before side effects)  | High but narrow               | Double execution, silent retry | caller/scheduler + engine resume   |
 
 **Principle:** Tasks with crisp external oracles can lean on tight verifier-gated retry loops. Fuzzy-oracle tasks must lean on explicit evidence criteria and human escalation because model judgment is weaker than an oracle.
 
@@ -268,7 +274,7 @@ not authenticity; test fabricated-but-nonempty evidence and valid non-command so
 
 ### Rec 4 — Harden verifiers against gaming
 
-Research exposes `validate_model` for citation-gate model selection. Whether another reviewer
+Research exposes `verification_model_override` for citation-gate model selection. Whether another reviewer
 improves catch rate, or disagreement should escalate, remains empirical. Stronger source checks,
 reproducible output, exact-product binding, and honest gaps matter more than model agreement.
 

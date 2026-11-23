@@ -1,14 +1,12 @@
-# P03 bootstrap retired from ordinary SCA
+# P03 bootstrap and SCA compatibility reference
 
-The SCA-specific bootstrap, native operator enrollment/login, predecessor certification and activation ceremony is **retired as an implementation or runtime prerequisite**. Ordinary SCA uses the existing skill registry, orchestration engine, catalog agents, immutable artifacts and registered host-operation infrastructure. Do not run the legacy CLI or compose a private host/profile to enable ordinary SCA, and do not create a replacement install/auth UI.
-
-The extension registers only `sca_source_query`, `sca_graph_query` and `sca_application_test`. It no longer installs `/sca-p03-initial` or authentication commands, nor eagerly imports their native-host modules. Dormant components and tests remain useful historical implementation evidence; their presence does not make them a required setup path.
-
-Keep real scanner and graph fidelity checks, PHP + JavaScript/TypeScript coverage, exact source/evidence bindings, bounded execution and exports, cancellation, cleanup and quarantine. Target execution still requires the admitted execution-plan/policy and isolation boundary. Normal platform human approval remains at the actual exact-report release/publication consequence, not before ordinary engineering or tests. Complete ordinary-skill integration and live capability evidence are still in progress; this retirement notice does not claim they passed.
+The SCA skill and its Pi tool extension have been removed. This reference describes
+historical host-side contracts and retired setup paths, not a way to enable a skill or
+register tools. The host service's broker wire protocol is unchanged.
 
 ## Historical implementation reference — not setup instructions
 
-The following original guide is preserved verbatim for component behavior, schema identities and recorded verification limits. Its imperative commands and private bootstrap/capsule/operator-profile/phase-activation requirements apply only to that retired path. They are not next-work instructions or authority for ordinary SCA. No legacy operation is authorized by this page.
+The Pi skill and tool extension have since been removed. The following guide is historical and is preserved verbatim for component behavior, schema identities and recorded verification limits. Its imperative commands and private bootstrap/capsule/operator-profile/phase-activation requirements apply only to that retired path. They are not next-work instructions or authority for ordinary SCA. No legacy operation is authorized by this page.
 
 <details>
 <summary>Retired P03 guide (historical text)</summary>

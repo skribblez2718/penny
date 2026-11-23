@@ -138,6 +138,45 @@ describe("source sections and explicit references", () => {
     expect(slice(protocol, reference.target.locator)).toBe(protocol.text);
   });
 
+  it("types cross-directory reading rules but not quoted examples, ordinary links or outside targets", () => {
+    const rules = doc(
+      "docs/agents/review/permissions.md",
+      [
+        "# Permission model",
+        "- [Baseline](../guide.md): MUST READ FOR permission reviews — include the governing exception.",
+        "- [Missing](../missing.md): READ WHEN reviewing a proposed change — check the missing original.",
+        "- [Vocabulary](../guide.md#storage): CONSULT WHEN a term is unclear — terminology only.",
+        "See [guide](../guide.md) for background.",
+        "> - [Quote](../guide.md): MUST READ FOR everything — not an instruction.",
+        "- [External](https://example.invalid/): MUST READ FOR everything — outside the corpus.",
+        "- [Excluded](../../../AGENTS.md): READ WHEN matching words — outside the admitted roots.",
+        "```md",
+        "- [Example](../guide.md): MUST READ FOR everything — not a rule.",
+        "```",
+        "<!-- - [Hidden](../guide.md): MUST READ FOR everything — not a rule. -->",
+        "",
+      ].join("\n")
+    );
+    const refs = buildProvenanceGraph([rules, playbook]).references.filter(
+      (ref) => ref.from.locator.path === rules.path
+    );
+    expect(refs.map((ref) => [ref.label, ref.route?.modality ?? null])).toEqual([
+      ["Baseline", "required"],
+      ["Missing", "conditional"],
+      ["Vocabulary", "optional"],
+      ["guide", null],
+      ["Quote", null],
+      ["External", null],
+      ["Excluded", null],
+    ]);
+    const baseline = at(refs, 0).route;
+    if (!baseline) throw new Error("Absent non-index rule");
+    expect(slice(rules, baseline.locator)).toBe(
+      "- [Baseline](../guide.md): MUST READ FOR permission reviews — include the governing exception.\n"
+    );
+    expect(at(refs, 1).target).toMatchObject({ status: "unresolved", reason: "not-admitted" });
+  });
+
   it("preserves authored route modalities, complete triggering text, unresolved routes, and the trusted protocol boundary", () => {
     const graph = buildProvenanceGraph([playbook, protocol, guideIndex, protocolIndex, nested]);
     const routes = graph.references.filter((link) => link.from.locator.path === guideIndex.path);
@@ -471,4 +510,41 @@ describe("model admission and semantic comparison", () => {
       })
     ).toEqual({ status: "refused", reason: "aborted" });
   });
+});
+
+it("indexes indented list continuations at exact source offsets without indexing code blocks", () => {
+  const source = doc(
+    "docs/agents/list.md",
+    [
+      "# Checks",
+      "",
+      "- [ ] Verify the following",
+      "      using [checked](guide.md).",
+      "19. Follow the rule",
+      "    in [ordered](guide.md).",
+      "",
+      "End of list.",
+      "",
+      "    [code](guide.md)",
+      "",
+      "```md",
+      "    [fenced](guide.md)",
+      "```",
+      "",
+    ].join("\r\n")
+  );
+  const refs = buildProvenanceGraph([source, playbook]).references.filter(
+    (r) => r.from.locator.path === source.path
+  );
+  expect(
+    refs.map((r) => [
+      r.label,
+      r.from.locator.startLine,
+      slice(source, r.from.locator),
+      r.target.status,
+    ])
+  ).toEqual([
+    ["checked", 4, "[checked](guide.md)", "resolved"],
+    ["ordered", 6, "[ordered](guide.md)", "resolved"],
+  ]);
 });

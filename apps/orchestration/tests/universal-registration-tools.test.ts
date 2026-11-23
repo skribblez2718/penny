@@ -79,12 +79,7 @@ function replaceFirstPhaseTools(
 describe("universal registration tool authority", () => {
   it("keeps direct Echo at its exact YAML maximum and narrows only the five Echo phases", () => {
     expect(EXPECTED_ECHO_WORKFLOW_TOOLS).toHaveLength(49);
-    expect(declaredTools("echo")).toEqual([
-      ...EXPECTED_ECHO_WORKFLOW_TOOLS,
-      "sca_source_query",
-      "sca_graph_query",
-      KB_READ,
-    ]);
+    expect(declaredTools("echo")).toEqual([...EXPECTED_ECHO_WORKFLOW_TOOLS, KB_READ]);
     const pinned: string[] = [];
     const catalogRegistrations = [...PLAYBOOK_REGISTRY.values()].filter(
       (registration) => registration.worker.kind === "catalog-agent"
@@ -98,7 +93,6 @@ describe("universal registration tool authority", () => {
       "plan",
       "produce",
       "research",
-      "sca",
       // Hidden from model discovery, but still a catalog worker with exact YAML authority.
       "videogen",
     ]);
@@ -108,8 +102,8 @@ describe("universal registration tool authority", () => {
       for (const [state, phase] of registration.worker.phases) {
         const label = `${registration.name}/${state}`;
         const yamlTools = declaredTools(phase.agent);
-        expect(yamlTools.includes(KB_READ), label).toBe(phase.agent === "echo");
-        if (registration.name === "sca" || registration.name === "imagegen") {
+        expect(yamlTools, label).toContain(KB_READ);
+        if (registration.name === "imagegen") {
           expect(phase.allowed_tools, label).toEqual(["artifact_read"]);
           expect(yamlTools, label).toContain("artifact_read");
           expect(yamlTools.length, label).toBeGreaterThan(phase.allowed_tools?.length ?? 0);

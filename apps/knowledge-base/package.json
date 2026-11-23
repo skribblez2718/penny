@@ -10,11 +10,13 @@
     "smoke:model-assist": "bun --no-env-file smoke/model-assist-live.ts"
   },
   "dependencies": {
+    "markdown-it": "14.1.0",
     "typebox": "1.3.27"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.4.0",
     "@earendil-works/pi-coding-agent": "1.4.0",
+    "@types/markdown-it": "14.2.0",
     "@types/node": "^25.6.0",
     "typescript": "6.0.3",
     "vitest": "^2.1.0"

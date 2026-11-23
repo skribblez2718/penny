@@ -468,17 +468,3 @@ export function collectEffectEvidence(input: {
 export function effectEvidenceSha256(value: unknown): string {
   return sha256(canonicalJson(validateEffectEvidenceGraph(value)));
 }
-
-/** Compatibility interpretation for historical literal-false contracts. */
-export function legacyUnverifiedEffectEvidence(input: {
-  readonly runId: string;
-  readonly phases: readonly string[];
-}): {
-  readonly interpretation: "legacy_unverified_assertion";
-  readonly effect_evidence: EffectEvidenceGraphV1;
-} {
-  return {
-    interpretation: "legacy_unverified_assertion",
-    effect_evidence: unknownEffectEvidenceGraph(input),
-  };
-}

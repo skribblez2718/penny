@@ -6,5 +6,5 @@
 - [Invocation](invocation.md): READ WHEN dispatching agents or changing or reviewing artifact capture, chains, fan-in, or recovery — invocation and handoff contract.
 - [Bounded Work](bounded-work.md): READ WHEN decomposing substantial work, coordinating dependent assignments, or executing a bounded delegation — context fit, task readiness, dependency boundaries, and semantic handoff.
 - [System Prompt Security](system-prompt-security.md): READ WHEN changing or reviewing trust boundaries, task authority, or execution isolation — prompt/runtime security model.
-- [Tool Authority Profiles](tool-profiles.md): READ WHEN defining, validating, or reviewing tool profiles and agent permissions — authority ladder and guarantee limits.
-- [Capability Registry](capability-registry.md): READ WHEN adding, removing, changing, or reviewing catalog capability metadata or neighbours — registry schema and admission rules.
+- [Tool Authority](tool-profiles.md): READ WHEN defining or reviewing agent permissions — catalog ceilings and guarantee limits.
+- [Capability Registry](capability-registry.md): READ WHEN adding, removing, changing, or reviewing catalog roles — routing descriptions and admission.

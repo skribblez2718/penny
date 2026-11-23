@@ -32,7 +32,7 @@ import {
   type InlineExtension,
   type OrchestrationServiceOptions,
 } from "@penny/orchestration";
-import type { AssessmentDraftV2, AssessmentRequestV1 } from "@penny/orchestration";
+import type { AssessmentDraft, AssessmentRequest } from "@penny/orchestration";
 import { isRecord, requireDefined } from "../../../../lib/tests/test-narrowers.js";
 
 export const repository = path.resolve(import.meta.dirname, "../../../../..");
@@ -42,7 +42,7 @@ export type ContinuationMode =
   | "native-silent"
   | "provider-error"
   | "cancel";
-const request: AssessmentRequestV1 = {
+const request: AssessmentRequest = {
   schema_version: 1,
   assessment_purpose: "Assess the supplied release note.",
   target: [{ statement: "Maintenance starts Tuesday at 09:00 UTC." }],
@@ -52,7 +52,7 @@ const request: AssessmentRequestV1 = {
   non_goals: [{ statement: "Do not rewrite or send the note." }],
   known_uncertainties: [{ statement: "The audience was not specified." }],
 };
-const draft: AssessmentDraftV2 = {
+const draft: AssessmentDraft = {
   schema_version: 2,
   disposition: "meets",
   criterion_outcomes: [

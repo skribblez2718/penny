@@ -22,7 +22,7 @@ import {
   type JsonValue,
   type ModelClient,
   type PlaybookRegistration,
-  type StrategyCoreV2,
+  type StrategyCore,
 } from "../dist/index.js";
 import { researchSemanticDraftFixture } from "./helpers/research-semantic-draft.js";
 import { decisionRequest, persistedDecisionDraft } from "./fixtures/decision-fixtures.js";
@@ -179,7 +179,7 @@ function decideStart(root: string, runId: string, grounded: ArtifactRef) {
   };
 }
 
-function strategyCore(): StrategyCoreV2 {
+function strategyCore(): StrategyCore {
   return {
     schema_version: 2,
     disposition: "ready",
@@ -215,20 +215,24 @@ function planStart(root: string, runId: string, grounded: ArtifactRef, decision:
     identity: identity(runId, "plan"),
     goal: "Demonstrate an exact provider-free Research to Decide to Plan chain.",
     constraints: {
-      schema_version: 1,
-      desired_outcomes: ["A provider-free workflow chain is demonstrated."],
-      current_state: { status: "provided", facts: ["Research and Decide completed."] },
-      hard_constraints: ["Do not execute or call a provider."],
-      non_goals: ["Do not taskify the strategy."],
-      known_uncertainties: [
-        { statement: "No live semantic quality was measured.", material: true },
-      ],
-      prior_decisions: [
-        {
-          statement: "Keep candidates disabled.",
-          binding_effect: "No enablement or promotion is authorized.",
-        },
-      ],
+      schema_version: 2,
+      request: {
+        schema_version: 1,
+        desired_outcomes: ["A provider-free workflow chain is demonstrated."],
+        current_state: { status: "provided", facts: ["Research and Decide completed."] },
+        hard_constraints: ["Do not execute or call a provider."],
+        non_goals: ["Do not taskify the strategy."],
+        known_uncertainties: [
+          { statement: "No live semantic quality was measured.", material: true },
+        ],
+        prior_decisions: [
+          {
+            statement: "Keep candidates disabled.",
+            binding_effect: "No enablement or promotion is authorized.",
+          },
+        ],
+      },
+      specification_assurance: "semantic_only",
     },
     project_root: root,
     trust_profile: "hardened-untrusted" as const,

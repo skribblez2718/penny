@@ -9,7 +9,7 @@ intake → Annie causal decomposition → Ida competing hypotheses
        → host validity receipt + integrity/envelope admission → complete
 ```
 
-Host seal rejection creates a readable `SealDiagnosticV1` for the exact rejected draft, including the final rejection. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Old diagnostics never enter a new epoch. Seal corrections do not spend semantic review repair budget. An exhausted run is incomplete; its rejected draft is not a canonical product.
+Host seal rejection creates a readable `SealDiagnostic` for the exact rejected draft, including the final rejection. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Old diagnostics never enter a new epoch. Seal corrections do not spend semantic review repair budget. An exhausted run is incomplete; its rejected draft is not a canonical product.
 
 ## Frozen boundaries
 
@@ -18,7 +18,7 @@ Host seal rejection creates a readable `SealDiagnosticV1` for the exact rejected
 - Annie decomposes causes; Ida forms competing hypotheses; Demetri ranks and adjudicates; the host seals; Vera verifies validity; the host alone mints receipts and admits completion.
 - Vera `analysis_gap` and `evidence_gap` return through Annie, Ida, and Demetri. `diagnosis_product_gap` returns to Demetri. Every revision is resealed and reverified.
 - There is no Carren phase.
-- The host derives canonical `DiagnosisV1` with exact request/decomposition/hypotheses/draft lineage and literal `tests_executed:false` and `remediation_started:false`.
+- The host derives canonical `Diagnosis` with exact request/decomposition/hypotheses/draft lineage and literal `tests_executed:false` and `remediation_started:false`.
 - Pre-review native host checks are bound into the signed verifier task as canonical `HOST_MECHANICAL_CHECKS`; they establish mechanical validity, not semantic approval or effect absence. Post-review receipts/envelopes are not verifier prerequisites.
 - Vera `UNVERIFIABLE/verification_incomplete/none` ends durably incomplete with findings and evidence limitations, no author repair or positive receipt. A valid inconclusive product remains eligible for PASS; unknown effects alone are not a defect.
 - Review routing repair preserves the complete original SUMMARY judgment and confidence. A missing judgment cannot acquire PASS. Exact request/candidate/failure recurrence can end `repair_stalled` on product gaps only while upstream decomposition and hypothesis bytes remain unchanged throughout the run. Analysis/evidence gaps and any changed upstream prose are unmeasured (`null`), not proof of progress. No time/count cap or prose classifier is added.

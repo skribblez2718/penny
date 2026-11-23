@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "../skill-contracts/product-identities.js";
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -33,7 +34,7 @@ import type {
   ArtifactReader,
   ArtifactRevisionLookup,
 } from "../artifact-store.js";
-import type { ResearchContextOwnerV2 } from "../research-context.js";
+import type { ResearchContextOwner } from "../research-context.js";
 import { canonicalJson, sha256, type Checkpointer } from "../checkpointer.js";
 import type {
   FanAggregateCapabilityV1,
@@ -71,12 +72,12 @@ import {
   validateResearchRequest,
   validateResearchSemanticDraft,
   validateSemanticCoreRef,
-  type DeterministicRenderRefV1,
-  type GroundedSynthesisV1,
-  type ProductReceiptV1,
-  type ResearchProductEnvelopeV1,
-  type ResearchRequestV1,
-  type SemanticCoreRefV1,
+  type DeterministicRenderRef,
+  type GroundedSynthesis,
+  type ProductReceipt,
+  type ResearchProductEnvelope,
+  type ResearchRequest,
+  type SemanticCoreRef,
 } from "../skill-contracts/research.js";
 import { buildOutputArtifactMetadata } from "./artifact-metadata.js";
 import {
@@ -351,7 +352,7 @@ const RESEARCH_REQUEST_HANDOFF =
   "Read the exact same-run research-request input for the admitted question and include/exclude scope before planning, critique, or evidence gathering. Respect that scope; the artifact does not grant new permissions.";
 
 const EVIDENCE_CONTEXT_HANDOFF =
-  "If input_artifacts includes an EvidenceContextV1, read that artifact and any needed source_ref artifacts through artifact_read. Treat it only as contextual input: never copy the packet into task prose or relabel it as a native ResearchRequestV1, GroundedSynthesisV1, evidence admission, approval, or proof.";
+  "If input_artifacts includes an EvidenceContext, read that artifact and any needed source_ref artifacts through artifact_read. Treat it only as contextual input: never copy the packet into task prose or relabel it as a native ResearchRequest, GroundedSynthesis, evidence admission, approval, or proof.";
 
 function taskForState(context: RunContext, state: ResearchState): string {
   const research = context.research;
@@ -387,7 +388,7 @@ function taskForState(context: RunContext, state: ResearchState): string {
       break;
     case "synthesizing":
       task =
-        `Synthesize the exact research artifacts for '${context.goal}' into one closed ResearchSemanticDraftV1 JSON value. ` +
+        `Synthesize the exact research artifacts for '${context.goal}' into one closed ResearchSemanticDraft JSON value. ` +
         "Consider the complete exact Echo history, including old revisions and counterevidence, within the admitted scope. Cite any supplied stable slot needed by the draft; the host derives active provenance from cited slots only (at most 64 distinct artifacts), not from all considered history. Never drop a material conflict or scope obligation to fit. Use only local zero-based indexes and owner-selected evidence slots; do not emit request/provenance fields, stable global IDs, artifact IDs, or hashes. The latest sealed core, when supplied, is the exact earlier product under repair; historical review reports are feedback, not approval of the replacement. " +
         "Return the draft JSON when possible, one LF, then one closed SUMMARY JSON line. " +
         "Report synthesis_complete as the actual boolean outcome and confidence as CERTAIN, PROBABLE, POSSIBLE, or UNCERTAIN supported by the evidence. " +
@@ -425,7 +426,7 @@ function isEvidenceContextRef(artifact: ArtifactRef): boolean {
 function selectedInputRefs(
   context: RunContext,
   state: ResearchState,
-  contextOwner?: ResearchContextOwnerV2,
+  contextOwner?: ResearchContextOwner,
   sealCorrection?: { readonly ref: ArtifactRef; readonly diagnostic: SealDiagnosticV1 } | null
 ): ArtifactRef[] {
   const phases = new Set(INPUT_PHASES_BY_STATE[state]);
@@ -637,7 +638,7 @@ export const RESEARCH_SKILL_CONTRACT: SkillContract = {
     request: RESEARCH_PORTS.request,
     input_ports: [
       RESEARCH_PORTS.prior_grounded_synthesis,
-      RESEARCH_PORTS.legacy_context,
+      RESEARCH_PORTS.legacy_context, // Exact typed context only; admission refuses untyped inputs.
       RESEARCH_PORTS.evidence_context,
     ],
     active_output_ports: [RESEARCH_PORTS.grounded_synthesis],
@@ -746,8 +747,8 @@ export const RESEARCH_SKILL_CONTRACT: SkillContract = {
     required_receipt_predicates: ["research_latest_core_dod.v1"],
     latest_product: {
       selector: "terminal_artifact",
-      schema_id: "penny.grounded-synthesis.v1",
-      product_schema_version: 1,
+      schema_id: PRODUCT_IDENTITY.groundedSynthesis.schema_id,
+      product_schema_version: PRODUCT_IDENTITY.groundedSynthesis.schema_version,
       artifact_kind: "semantic-core",
       producing_state: "sealing_core",
     },
@@ -780,7 +781,7 @@ export class ResearchPlaybook
 {
   constructor(
     private readonly revisions?: ArtifactRevisionLookup,
-    private readonly contextOwner?: ResearchContextOwnerV2,
+    private readonly contextOwner?: ResearchContextOwner,
     private readonly artifactStore?: ArtifactHostStore,
     private readonly checkpointer?: Checkpointer,
     private readonly researchHostFault?: (point: string) => void,
@@ -864,6 +865,7 @@ export class ResearchPlaybook
     env: NodeJS.ProcessEnv = process.env
   ): string | undefined {
     if (state === "validating") {
+      // The checkpoint field is populated from the admitted verification_model_override.
       const explicit = String(context.constraints.validate_model ?? "").trim();
       if (explicit.length > 0) {
         return explicit;
@@ -1689,7 +1691,7 @@ export class ResearchPlaybook
           },
         };
       }
-      const renders = new Map<RenderName, DeterministicRenderRefV1>();
+      const renders = new Map<RenderName, DeterministicRenderRef>();
       for (const name of RENDER_NAMES) {
         const render = ensureRenderArtifact(context, store, intent, name);
         renders.set(name, render.render);
@@ -2111,7 +2113,7 @@ export class ResearchPlaybook
 
 type RenderName = (typeof RENDER_NAMES)[number];
 
-interface RenderTargetIntentV1 {
+interface RenderTargetIntent {
   readonly render_name: RenderName;
   readonly target_relative_path: "report.md" | "sources.md" | "README.md";
   readonly content: string;
@@ -2119,14 +2121,14 @@ interface RenderTargetIntentV1 {
   readonly byte_length: number;
 }
 
-interface ResearchRenderIntentV1 {
+interface ResearchRenderIntent {
   readonly schema_version: 1;
   readonly renderer_id: typeof RENDERER_ID;
   readonly operation_identity: string;
   readonly receipt_time: string;
   readonly target_directory: string;
-  readonly semantic_core: SemanticCoreRefV1;
-  readonly targets: readonly RenderTargetIntentV1[];
+  readonly semantic_core: SemanticCoreRef;
+  readonly targets: readonly RenderTargetIntent[];
 }
 
 interface PersistedHostArtifact {
@@ -2135,22 +2137,22 @@ interface PersistedHostArtifact {
 }
 
 interface PersistedReceipt extends PersistedHostArtifact {
-  readonly receipt: ProductReceiptV1;
+  readonly receipt: ProductReceipt;
 }
 
 interface PersistedIntent extends PersistedHostArtifact {
-  readonly intent: ResearchRenderIntentV1;
+  readonly intent: ResearchRenderIntent;
 }
 
 interface PersistedRender extends PersistedHostArtifact {
-  readonly render: DeterministicRenderRefV1;
+  readonly render: DeterministicRenderRef;
 }
 
 interface PersistedEnvelope extends PersistedHostArtifact {
-  readonly envelope: ResearchProductEnvelopeV1;
+  readonly envelope: ResearchProductEnvelope;
 }
 
-function renderPath(name: RenderName): RenderTargetIntentV1["target_relative_path"] {
+function renderPath(name: RenderName): RenderTargetIntent["target_relative_path"] {
   if (name === "report") return "report.md";
   if (name === "sources") return "sources.md";
   return "README.md";
@@ -2164,7 +2166,7 @@ function inlineIds(values: readonly string[]): string {
   return values.map((value) => `\`${value}\``).join(", ");
 }
 
-function posture(core: GroundedSynthesisV1): "Complete" | "Qualified complete" {
+function posture(core: GroundedSynthesis): "Complete" | "Qualified complete" {
   return core.claims.some((claim) => claim.support_status === "qualified") ||
     core.contradictions.some((item) => item.status === "qualified") ||
     core.unresolved_gaps.length > 0 ||
@@ -2174,8 +2176,8 @@ function posture(core: GroundedSynthesisV1): "Complete" | "Qualified complete" {
 }
 
 export function renderResearchCompatibility(input: {
-  readonly core: GroundedSynthesisV1;
-  readonly semanticCore: SemanticCoreRefV1;
+  readonly core: GroundedSynthesis;
+  readonly semanticCore: SemanticCoreRef;
   /** Exact historical v1 bytes remain readable for persisted intents/terminals. */
   readonly layout?: "legacy" | "claim-navigation";
 }): Readonly<Record<RenderName, string>> {
@@ -2485,11 +2487,11 @@ function latestSemanticCore(context: RunContext): ArtifactRef {
   return core;
 }
 
-function semanticCoreRef(artifact: ArtifactRef): SemanticCoreRefV1 {
+function semanticCoreRef(artifact: ArtifactRef): SemanticCoreRef {
   return validateSemanticCoreRef({
     schema_version: 1,
-    schema_id: "penny.grounded-synthesis.v1",
-    product_schema_version: 1,
+    schema_id: PRODUCT_IDENTITY.groundedSynthesis.schema_id,
+    product_schema_version: PRODUCT_IDENTITY.groundedSynthesis.schema_version,
     artifact_ref: artifact,
     sha256: artifact.content_digest,
   });
@@ -2512,25 +2514,22 @@ function admittedResearchRequestArtifact(context: RunContext): ArtifactRef {
     context,
     (candidate) => candidate.kind === "research-request" && candidate.phase === "intake"
   );
-  if (artifact === undefined) throw new Error("admitted ResearchRequestV1 artifact is absent");
+  if (artifact === undefined) throw new Error("admitted ResearchRequest artifact is absent");
   return artifact;
 }
 
-function canonicalResearchRequest(
-  store: ArtifactHostStore,
-  context: RunContext
-): ResearchRequestV1 {
+function canonicalResearchRequest(store: ArtifactHostStore, context: RunContext): ResearchRequest {
   const artifact = admittedResearchRequestArtifact(context);
   const bytes = store.readById(artifact.artifact_id);
   let value: unknown;
   try {
     value = JSON.parse(bytes.toString("utf8"));
   } catch {
-    throw new Error("admitted ResearchRequestV1 artifact is not JSON");
+    throw new Error("admitted ResearchRequest artifact is not JSON");
   }
   const request = validateResearchRequest(value);
   if (canonicalJson(request) !== bytes.toString("utf8")) {
-    throw new Error("admitted ResearchRequestV1 bytes are not canonical");
+    throw new Error("admitted ResearchRequest bytes are not canonical");
   }
   return request;
 }
@@ -2638,7 +2637,7 @@ function currentResearchSealDiagnostic(
 type ResearchCoreProjection =
   | {
       readonly status: "sealed";
-      readonly core: GroundedSynthesisV1;
+      readonly core: GroundedSynthesis;
       readonly upstreamRefs: readonly ArtifactRef[];
     }
   | { readonly status: "capacity_refused"; readonly detail: string }
@@ -2819,7 +2818,7 @@ function sealProjectedResearchCore(
     operationLabel: "semantic-core",
     producer: "host:core-sealer",
     mediaType: "application/json",
-    contentSchema: { schema_id: "penny.grounded-synthesis.v1", schema_version: 1 },
+    contentSchema: PRODUCT_IDENTITY.groundedSynthesis,
     upstreamRefs: projection.upstreamRefs,
     content: canonicalJson(projection.core),
   });
@@ -2898,7 +2897,7 @@ function latestReviewEvidence(input: {
 function readProductReceipt(
   store: Pick<ArtifactReader, "readById">,
   artifact: ArtifactRef
-): ProductReceiptV1 {
+): ProductReceipt {
   const bytes = store.readById(artifact.artifact_id);
   let value: unknown;
   try {
@@ -2914,7 +2913,7 @@ function readProductReceipt(
 }
 
 function receiptBranch(
-  kind: ProductReceiptV1["receipt_kind"]
+  kind: ProductReceipt["receipt_kind"]
 ): "grounding" | "quality" | "deterministic" {
   if (kind === "grounding_verification") return "grounding";
   if (kind === "quality_critique") return "quality";
@@ -2924,9 +2923,9 @@ function receiptBranch(
 function latestReceiptForCore(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
-  readonly kind: ProductReceiptV1["receipt_kind"];
+  readonly kind: ProductReceipt["receipt_kind"];
   readonly core: ArtifactRef;
-}): { readonly artifact: ArtifactRef; readonly receipt: ProductReceiptV1 } | undefined {
+}): { readonly artifact: ArtifactRef; readonly receipt: ProductReceipt } | undefined {
   const artifact = selectedLatest(
     input.context,
     (candidate) =>
@@ -2970,7 +2969,7 @@ function ensureAgentProductReceipt(input: {
     state,
     verdict: input.receiptKind === "grounding_verification" ? "PASS" : "APPROVE",
   });
-  const body: Omit<ProductReceiptV1, "receipt_id"> = {
+  const body: Omit<ProductReceipt, "receipt_id"> = {
     schema_id: "penny.product-receipt.v1",
     schema_version: 1,
     receipt_kind: input.receiptKind,
@@ -3027,7 +3026,7 @@ function isUnknownArray(value: unknown): value is unknown[] {
   return Array.isArray(value);
 }
 
-function parseRenderIntent(bytes: Buffer): ResearchRenderIntentV1 {
+function parseRenderIntent(bytes: Buffer): ResearchRenderIntent {
   let value: unknown;
   try {
     value = JSON.parse(bytes.toString("utf8"));
@@ -3055,7 +3054,7 @@ function parseRenderIntent(bytes: Buffer): ResearchRenderIntentV1 {
   ) {
     throw new Error("render intent fields are invalid");
   }
-  const targets: RenderTargetIntentV1[] = rawTargets.map((target) => {
+  const targets: RenderTargetIntent[] = rawTargets.map((target) => {
     if (!isUnknownRecord(target)) throw new Error("render intent target is invalid");
     const renderName = target["render_name"];
     const targetPath = target["target_relative_path"];
@@ -3085,7 +3084,7 @@ function parseRenderIntent(bytes: Buffer): ResearchRenderIntentV1 {
   if (canonicalJson(targets.map((target) => target.render_name)) !== canonicalJson(RENDER_NAMES)) {
     throw new Error("render intent target order is invalid");
   }
-  const intent: ResearchRenderIntentV1 = {
+  const intent: ResearchRenderIntent = {
     schema_version: 1,
     renderer_id: RENDERER_ID,
     operation_identity: operationIdentity,
@@ -3103,7 +3102,7 @@ function parseRenderIntent(bytes: Buffer): ResearchRenderIntentV1 {
 function assertIntentMatchesCurrent(input: {
   readonly context: RunContext;
   readonly store: Pick<ArtifactReader, "readById">;
-  readonly intent: ResearchRenderIntentV1;
+  readonly intent: ResearchRenderIntent;
 }): void {
   const coreArtifact = latestSemanticCore(input.context);
   const core = validateCanonicalGroundedSynthesisBytes(
@@ -3168,7 +3167,7 @@ function ensureRenderIntent(context: RunContext, store: ArtifactHostStore): Pers
   );
   const coreRef = semanticCoreRef(currentCore);
   const rendered = renderResearchCompatibility({ core, semanticCore: coreRef });
-  const intent: ResearchRenderIntentV1 = {
+  const intent: ResearchRenderIntent = {
     schema_version: 1,
     renderer_id: RENDERER_ID,
     operation_identity: `research-render:${sha256(context.identity.run_id).slice(0, 32)}:${currentCore.artifact_id}`,
@@ -3347,7 +3346,7 @@ function materializedRenderNames(
 
 function materializeRenderTarget(
   context: RunContext,
-  intent: ResearchRenderIntentV1,
+  intent: ResearchRenderIntent,
   name: RenderName,
   fault: (point: string) => void
 ): void {
@@ -3410,8 +3409,8 @@ function materializeRenderTarget(
 
 function verifyRenderedFiles(
   context: RunContext,
-  intent: ResearchRenderIntentV1,
-  renders: readonly DeterministicRenderRefV1[]
+  intent: ResearchRenderIntent,
+  renders: readonly DeterministicRenderRef[]
 ): void {
   const directory = ensureRenderDirectory(context.projectRoot, intent.target_directory);
   if (renders.length !== 3) throw new Error("exactly three deterministic renders are required");
@@ -3439,7 +3438,7 @@ function ensureDeterministicValidationReceipt(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly intent: PersistedIntent;
-  readonly renders: readonly DeterministicRenderRefV1[];
+  readonly renders: readonly DeterministicRenderRef[];
 }): PersistedReceipt {
   const core = input.intent.intent.semantic_core.artifact_ref;
   const existing = latestReceiptForCore({
@@ -3449,7 +3448,7 @@ function ensureDeterministicValidationReceipt(input: {
     core,
   });
   if (existing !== undefined) return { ...existing, added: false };
-  const body: Omit<ProductReceiptV1, "receipt_id"> = {
+  const body: Omit<ProductReceipt, "receipt_id"> = {
     schema_id: "penny.product-receipt.v1",
     schema_version: 1,
     receipt_kind: "deterministic_product_validation",
@@ -3484,8 +3483,8 @@ function currentReceiptSet(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly core: ArtifactRef;
-}): Array<{ readonly artifact: ArtifactRef; readonly receipt: ProductReceiptV1 }> {
-  const required: ProductReceiptV1["receipt_kind"][] = [
+}): Array<{ readonly artifact: ArtifactRef; readonly receipt: ProductReceipt }> {
+  const required: ProductReceipt["receipt_kind"][] = [
     "grounding_verification",
     ...(input.context.research.critique_passes >= 1 ? ["quality_critique" as const] : []),
     "deterministic_product_validation",
@@ -3503,11 +3502,11 @@ function ensureResearchProductEnvelope(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly intent: PersistedIntent;
-  readonly renders: readonly DeterministicRenderRefV1[];
+  readonly renders: readonly DeterministicRenderRef[];
 }): PersistedEnvelope {
   const core = input.intent.intent.semantic_core.artifact_ref;
   const receipts = currentReceiptSet({ context: input.context, store: input.store, core });
-  const body: Omit<ResearchProductEnvelopeV1, "envelope_id"> = {
+  const body: Omit<ResearchProductEnvelope, "envelope_id"> = {
     schema_id: "penny.research-product-envelope.v1",
     schema_version: 1,
     run_id: input.context.identity.run_id,
@@ -3551,7 +3550,7 @@ function ensureResearchProductEnvelope(input: {
 function readResearchEnvelope(
   store: Pick<ArtifactReader, "readById">,
   artifact: ArtifactRef
-): ResearchProductEnvelopeV1 {
+): ResearchProductEnvelope {
   const bytes = store.readById(artifact.artifact_id);
   let value: unknown;
   try {
@@ -3570,7 +3569,7 @@ function verifyResearchProductGraphFromStore(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly envelopeArtifact: ArtifactRef;
-}): ResearchProductEnvelopeV1 {
+}): ResearchProductEnvelope {
   const envelope = readResearchEnvelope(input.store, input.envelopeArtifact);
   const coreBytes = input.store.readById(envelope.semantic_core.artifact_ref.artifact_id);
   const core = validateCanonicalGroundedSynthesisBytes(
@@ -3610,7 +3609,7 @@ function verifyResearchProductGraphFromStore(input: {
   return envelope;
 }
 
-function qualifiedResearchCore(core: GroundedSynthesisV1 | undefined): boolean {
+function qualifiedResearchCore(core: GroundedSynthesis | undefined): boolean {
   return core === undefined ? false : posture(core) === "Qualified complete";
 }
 
@@ -3620,7 +3619,7 @@ function positiveProductArtifactRefs(
 ):
   | {
       readonly core: ArtifactRef;
-      readonly coreValue: GroundedSynthesisV1;
+      readonly coreValue: GroundedSynthesis;
       readonly envelope: ArtifactRef;
       readonly artifacts: ArtifactRef[];
     }
@@ -3654,7 +3653,7 @@ function positiveProductArtifactRefs(
 function parseCanonicalResearchRequest(
   reader: ArtifactReader,
   artifact: ArtifactRef
-): ResearchRequestV1 {
+): ResearchRequest {
   const bytes = reader.readById(artifact.artifact_id);
   let value: unknown;
   try {
@@ -3710,9 +3709,9 @@ function exactReviewCompletionEvidence(input: {
 
 function verifyTerminalRenderedFiles(input: {
   readonly context: RunContext;
-  readonly core: GroundedSynthesisV1;
-  readonly coreRef: SemanticCoreRefV1;
-  readonly envelope: ResearchProductEnvelopeV1;
+  readonly core: GroundedSynthesis;
+  readonly coreRef: SemanticCoreRef;
+  readonly envelope: ResearchProductEnvelope;
   readonly reader: ArtifactReader;
 }): void {
   // An old immutable terminal must replay its exact historical layout, not be

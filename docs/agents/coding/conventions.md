@@ -51,9 +51,7 @@ Do not claim an unrun check passed.
 
 ## Subject guidance
 
-Use the [Coding index](AGENTS.md) to select every topic triggered by the actual task,
-including combined concerns, and read the selected guides completely. Do not load the
-whole library by default or substitute an optional consultation for required reading.
+Use the Coding routes (`docs/agents/coding/`) to select every topic triggered by the task, including combined concerns. In the flat catalog, look up this document’s backlinks: the topic notes linking to **Subject guidance** carry the individual reading rules. Read the selected guides completely. Do not load the whole library by default or substitute an optional consultation for required reading.
 Subject guides supply contextual engineering choices; they do not expand action authority,
 authorize unrelated cleanup, or waive the mandatory safety and evidence contracts above.
 
@@ -67,5 +65,5 @@ merely because a guide or earlier model proposed it.
 ## Related guidance
 
 - [Accessibility](accessibility.md) is mandatory for user-facing UI changes.
-- [Security index](security/AGENTS.md) routes invariant-first secure coding guidance.
+- [Security Invariants](security/security-invariants.md#applies-when): MUST READ FOR every code-affecting task — start with the baseline and use its Security routes to select every triggered specialist guide.
 - [Library documentation](library-docs.md) governs current upstream API lookup.

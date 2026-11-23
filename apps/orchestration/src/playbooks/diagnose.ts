@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "../skill-contracts/product-identities.js";
 import { Type } from "typebox";
 
 import type {
@@ -24,7 +25,7 @@ import { RunContext } from "../context.js";
 import { ordinaryLivenessPolicy } from "../liveness.js";
 import {
   assertDiagnosisLineage,
-  DiagnosisRequestConstraintsV1Schema,
+  DiagnosisRequestConstraintsSchema,
   canonicalizeDiagnosisRequest,
   diagnosisDraftPromptContract,
   diagnosisProductEnvelopeId,
@@ -39,11 +40,11 @@ import {
   validateDiagnosisRequest,
   validateDiagnosisValidityReceipt,
   DiagnosisDraftValidationError,
-  type DiagnosisDraftV1,
-  type DiagnosisProductEnvelopeV1,
-  type DiagnosisProductIntegrityV1,
-  type DiagnosisRequestV1,
-  type DiagnosisValidityReceiptV1,
+  type DiagnosisDraft,
+  type DiagnosisProductEnvelope,
+  type DiagnosisProductIntegrity,
+  type DiagnosisRequest,
+  type DiagnosisValidityReceipt,
 } from "../skill-contracts/diagnose.js";
 import { sealAttempt } from "./seal-attempt.js";
 import {
@@ -233,8 +234,8 @@ export const DIAGNOSE_SKILL_CONTRACT: SkillContract = {
         name: "diagnosis",
         direction: "output",
         transport: "artifact",
-        schema_id: "penny.diagnosis.v1",
-        schema_version_required: 1,
+        schema_id: PRODUCT_IDENTITY.diagnosis.schema_id,
+        schema_version_required: PRODUCT_IDENTITY.diagnosis.schema_version,
         artifact_kind: "semantic-core",
         source: "skill",
         min_items: 1,
@@ -293,8 +294,8 @@ export const DIAGNOSE_SKILL_CONTRACT: SkillContract = {
     required_receipt_predicates: ["diagnose_latest_verified_diagnosis_dod.v1"],
     latest_product: {
       selector: "terminal_artifact",
-      schema_id: "penny.diagnosis.v1",
-      product_schema_version: 1,
+      schema_id: PRODUCT_IDENTITY.diagnosis.schema_id,
+      product_schema_version: PRODUCT_IDENTITY.diagnosis.schema_version,
       artifact_kind: "semantic-core",
       producing_state: "sealing_diagnosis",
     },
@@ -337,7 +338,7 @@ function admittedDiagnosisRequestArtifact(context: RunContext): ArtifactRef {
     context,
     (artifact) => artifact.kind === "diagnosis-request" && artifact.phase === "intake"
   );
-  if (request === undefined) throw new Error("admitted DiagnosisRequestV1 artifact is absent");
+  if (request === undefined) throw new Error("admitted DiagnosisRequest artifact is absent");
   return request;
 }
 
@@ -370,8 +371,8 @@ function latestDiagnosisArtifact(context: RunContext): ArtifactRef | undefined {
         artifact.run_id === context.identity.run_id &&
         artifact.kind === "semantic-core" &&
         artifact.phase === "sealing_diagnosis" &&
-        artifact.content_schema?.schema_id === "penny.diagnosis.v1" &&
-        artifact.content_schema.schema_version === 1
+        artifact.content_schema?.schema_id === PRODUCT_IDENTITY.diagnosis.schema_id &&
+        artifact.content_schema.schema_version === PRODUCT_IDENTITY.diagnosis.schema_version
     );
 }
 
@@ -400,26 +401,33 @@ function latestEnvelopeArtifact(context: RunContext): ArtifactRef | undefined {
   return selectedLatest(context, (artifact) => artifact.kind === "diagnosis-product-envelope");
 }
 
-function latestSealFeedbackArtifact(context: RunContext): ArtifactRef | undefined {
+function currentSealDiagnosticRef(context: RunContext): ArtifactRef | undefined {
   const anchor = latestDiagnosisArtifact(context);
   const anchorIndex =
     anchor === undefined
       ? -1
       : context.selectedArtifacts.map((ref) => ref.artifact_id).lastIndexOf(anchor.artifact_id);
   // Checkpoint selection order, never global artifact version or imported products.
-  return [...context.selectedArtifacts.slice(anchorIndex + 1)]
+  const diagnostic = [...context.selectedArtifacts.slice(anchorIndex + 1)]
     .reverse()
     .find(
       (ref) =>
         ref.run_id === context.identity.run_id &&
         ref.phase === "sealing_diagnosis" &&
-        ref.kind === "seal-diagnostic" &&
-        ref.content_schema?.schema_id === "penny.seal-diagnostic.v1"
+        ref.kind === "seal-diagnostic"
     );
+  if (
+    diagnostic !== undefined &&
+    (diagnostic.content_schema?.schema_id !== DIAGNOSE_SEAL_POLICY.diagnostic_schema ||
+      diagnostic.content_schema.schema_version !== 1)
+  ) {
+    throw new Error("current seal diagnostic has the wrong schema identity");
+  }
+  return diagnostic;
 }
 
 function currentSealDiagnostic(context: RunContext, store: ArtifactHostStore) {
-  const ref = latestSealFeedbackArtifact(context);
+  const ref = currentSealDiagnosticRef(context);
   if (ref === undefined) return undefined;
   const bytes = store.readById(ref.artifact_id);
   const value: unknown = JSON.parse(bytes.toString("utf8"));
@@ -439,24 +447,24 @@ function currentSealDiagnostic(context: RunContext, store: ArtifactHostStore) {
 function canonicalDiagnosisRequest(
   store: Pick<ArtifactReader, "readById">,
   context: RunContext
-): DiagnosisRequestV1 {
+): DiagnosisRequest {
   const artifact = admittedDiagnosisRequestArtifact(context);
   const bytes = store.readById(artifact.artifact_id).toString("utf8");
   let value: unknown;
   try {
     value = JSON.parse(bytes);
   } catch {
-    throw new Error("admitted DiagnosisRequestV1 artifact is not JSON");
+    throw new Error("admitted DiagnosisRequest artifact is not JSON");
   }
   const request = validateDiagnosisRequest(value);
   if (canonicalJson(request) !== bytes) {
-    throw new Error("admitted DiagnosisRequestV1 artifact is not canonical JSON");
+    throw new Error("admitted DiagnosisRequest artifact is not canonical JSON");
   }
   return request;
 }
 
 function persistDiagnosisRequestArtifact(input: {
-  readonly request: DiagnosisRequestV1;
+  readonly request: DiagnosisRequest;
   readonly runId: string;
   readonly store?: ArtifactHostStore;
 }): ArtifactRef | undefined {
@@ -500,7 +508,7 @@ export const DIAGNOSE_START_ADMISSION: StartAdmissionV1 = {
   schema_version: 1,
   prepare: (request): PreparedStartV1 => {
     if (request.input_artifacts !== undefined && request.input_artifacts.artifacts.length > 0) {
-      throw new Error("Diagnose V1 accepts supplied observations inline and no artifact inputs");
+      throw new Error("Diagnose accepts supplied observations inline and no artifact inputs");
     }
     const diagnosisRequest = canonicalizeDiagnosisRequest({
       goal: request.goal,
@@ -559,7 +567,7 @@ function refsForState(context: RunContext, state: DiagnoseWorkerState): readonly
   // A Vera report marks an active repair lineage even after Annie and Ida have
   // transitioned. Keep only the latest exact artifacts, not a history ledger.
   const repairContext =
-    vera === undefined ? [] : [draft, product, vera, latestSealFeedbackArtifact(context)];
+    vera === undefined ? [] : [draft, product, vera, currentSealDiagnosticRef(context)];
   if (state === "decomposing_causes") {
     return vera === undefined
       ? [request]
@@ -577,7 +585,7 @@ function refsForState(context: RunContext, state: DiagnoseWorkerState): readonly
   if (state === "adjudicating_diagnosis") {
     const base = [request, decomposition, hypotheses];
     if (context.previousState === "sealing_diagnosis") {
-      return uniqueRefs([...base, draft, ...repairContext, latestSealFeedbackArtifact(context)]);
+      return uniqueRefs([...base, draft, ...repairContext, currentSealDiagnosticRef(context)]);
     }
     return uniqueRefs([...base, ...repairContext]);
   }
@@ -592,8 +600,8 @@ function slotForRef(ref: ArtifactRef): string {
   if (ref.kind === "diagnosis-request") return "diagnosis-request";
   if (ref.kind === "diagnosis-draft") return "latest-diagnosis-draft";
   if (ref.kind === "seal-diagnostic") return "current-seal-diagnostic";
-  if (ref.kind === "diagnosis-seal-feedback") return "diagnosis-seal-feedback";
-  if (ref.content_schema?.schema_id === "penny.diagnosis.v1") return "latest-diagnosis";
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.diagnosis.schema_id)
+    return "latest-diagnosis";
   if (ref.phase === "decomposing_causes") return "latest-causal-decomposition";
   if (ref.phase === "generating_hypotheses") return "latest-competing-hypotheses";
   if (ref.phase === "verifying_diagnosis") return "latest-vera-report";
@@ -620,12 +628,12 @@ function taskForState(state: DiagnoseWorkerState): string {
       return [
         boundary,
         `MECHANICALLY_PROJECTED_DIAGNOSIS_DRAFT_CONTRACT:${diagnosisDraftPromptContract()}`,
-        "Adjudicate and rank the complete hypothesis set. Produce supported, inconclusive, or not_applicable truthfully. Name at most one primary supported cause. Use only exact request indexes as evidence. Proposed discriminating checks are non-executed proposals and must obey permitted_test_boundary; never add remediation. Return one complete replacement DiagnosisDraftV1 in the exact two-line framing.",
+        "Adjudicate and rank the complete hypothesis set. Produce supported, inconclusive, or not_applicable truthfully. Name at most one primary supported cause. Use only exact request indexes as evidence. Proposed discriminating checks are non-executed proposals and must obey permitted_test_boundary; never add remediation. Return one complete replacement DiagnosisDraft in the exact two-line framing.",
       ].join("\n\n");
     case "verifying_diagnosis":
       return [
         boundary,
-        "Verify the exact latest canonical DiagnosisV1 against the exact request, Annie decomposition, Ida hypotheses, and Demetri draft. Check complete request coverage, competing-hypothesis integrity, evidence-index fidelity, disposition invariants, primary-cause restraint, uncertainty, proposal-only boundaries, exact source lineage, tests_executed:false, and remediation_started:false. Inconclusive and not_applicable are valid complete assessments when their invariants hold.",
+        "Verify the exact latest canonical Diagnosis against the exact request, Annie decomposition, Ida hypotheses, and Demetri draft. Check complete request coverage, competing-hypothesis integrity, evidence-index fidelity, disposition invariants, primary-cause restraint, uncertainty, proposal-only boundaries, exact source lineage, tests_executed:false, and remediation_started:false. Inconclusive and not_applicable are valid complete assessments when their invariants hold.",
         "HOST_MECHANICAL_CHECKS records native host checks already executed for this exact product, not semantic approval or effect absence. Do not compute hashes or request post-review receipts, integrity or envelopes. Unknown effect evidence alone is not a defect. PASS only when the exact latest product is valid. On FAIL choose exactly one closed gap: evidence_gap/annie or analysis_gap/annie returns through Annie then Ida then Demetri; diagnosis_product_gap/demetri returns to Demetri. When required verification evidence or capability is unavailable, use UNVERIFIABLE/verification_incomplete/none with findings and evidence limitations; no author repair or positive admission follows. This differs from a valid inconclusive product. The complete source SUMMARY is the closed judgment; routing repair may preserve it but never invent or strengthen it. Never emit a target state. End with the registered closed SUMMARY.",
       ].join("\n\n");
   }
@@ -724,7 +732,7 @@ function persistSealedDiagnosis(input: {
   readonly decomposition: ArtifactRef;
   readonly hypotheses: ArtifactRef;
   readonly draft: ArtifactRef;
-  readonly draftValue: DiagnosisDraftV1;
+  readonly draftValue: DiagnosisDraft;
 }): { readonly artifact: ArtifactRef; readonly added: boolean } {
   const diagnosis = sealDiagnosisDraft({
     request: canonicalDiagnosisRequest(input.store, input.context),
@@ -748,7 +756,7 @@ function persistSealedDiagnosis(input: {
     project: () => ({
       status: "sealed",
       content: canonicalJson(diagnosis),
-      content_schema: { schema_id: "penny.diagnosis.v1", schema_version: 1 },
+      content_schema: PRODUCT_IDENTITY.diagnosis,
       upstream_refs: [input.request, input.decomposition, input.hypotheses],
       revision_parent_ref: null,
     }),
@@ -842,7 +850,7 @@ function exactAcceptedExecutionGroup(input: {
   return match;
 }
 
-interface DiagnosisSubjectV1 {
+interface DiagnosisSubject {
   readonly request: ArtifactRef;
   readonly decomposition: ArtifactRef;
   readonly hypotheses: ArtifactRef;
@@ -850,7 +858,7 @@ interface DiagnosisSubjectV1 {
   readonly diagnosis: ArtifactRef;
 }
 
-function currentDiagnosisSubject(context: RunContext): DiagnosisSubjectV1 {
+function currentDiagnosisSubject(context: RunContext): DiagnosisSubject {
   const request = admittedDiagnosisRequestArtifact(context);
   const decomposition = latestCausalDecompositionArtifact(context);
   const hypotheses = latestCompetingHypothesesArtifact(context);
@@ -867,7 +875,7 @@ function currentDiagnosisSubject(context: RunContext): DiagnosisSubjectV1 {
   return { request, decomposition, hypotheses, draft, diagnosis };
 }
 
-function subjectRefs(subject: DiagnosisSubjectV1): readonly ArtifactRef[] {
+function subjectRefs(subject: DiagnosisSubject): readonly ArtifactRef[] {
   return [
     subject.request,
     subject.decomposition,
@@ -931,7 +939,7 @@ function acceptedVerificationEvidence(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
-  readonly subject: DiagnosisSubjectV1;
+  readonly subject: DiagnosisSubject;
 }):
   | {
       readonly report: ArtifactRef;
@@ -1009,15 +1017,15 @@ function readCanonicalJson<T>(
 function readValidityReceipt(
   store: Pick<ArtifactReader, "readById">,
   artifact: ArtifactRef
-): DiagnosisValidityReceiptV1 {
+): DiagnosisValidityReceipt {
   return readCanonicalJson(store, artifact, validateDiagnosisValidityReceipt);
 }
 
 function matchingValidityReceipt(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
-  readonly subject: DiagnosisSubjectV1;
-}): { readonly artifact: ArtifactRef; readonly value: DiagnosisValidityReceiptV1 } | undefined {
+  readonly subject: DiagnosisSubject;
+}): { readonly artifact: ArtifactRef; readonly value: DiagnosisValidityReceipt } | undefined {
   const artifact = latestValidityReceiptArtifact(input.context);
   if (artifact === undefined) return undefined;
   const value = readValidityReceipt(input.store, artifact);
@@ -1035,7 +1043,7 @@ function ensureValidityReceipt(input: {
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: DiagnosisValidityReceiptV1;
+  readonly value: DiagnosisValidityReceipt;
   readonly added: boolean;
 } {
   const subject = currentDiagnosisSubject(input.context);
@@ -1043,7 +1051,7 @@ function ensureValidityReceipt(input: {
   if (existing !== undefined) return { ...existing, added: false };
   const evidence = acceptedVerificationEvidence({ ...input, subject });
   if (evidence === undefined) throw new Error("latest-product Vera PASS is absent");
-  const body: Omit<DiagnosisValidityReceiptV1, "validity_receipt_id"> = {
+  const body: Omit<DiagnosisValidityReceipt, "validity_receipt_id"> = {
     schema_id: "penny.diagnosis-validity-receipt.v1",
     schema_version: 1,
     run_id: input.context.identity.run_id,
@@ -1080,7 +1088,7 @@ function ensureValidityReceipt(input: {
   });
   const reread = readValidityReceipt(input.store, persisted.artifact);
   if (canonicalJson(reread) !== canonicalJson(value)) {
-    throw new Error("DiagnosisValidityReceiptV1 failed exact re-read");
+    throw new Error("DiagnosisValidityReceipt failed exact re-read");
   }
   return { ...persisted, value: reread };
 }
@@ -1109,14 +1117,14 @@ function ensureProductIntegrity(input: {
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: DiagnosisProductIntegrityV1;
+  readonly value: DiagnosisProductIntegrity;
   readonly added: boolean;
 } {
   const subject = currentDiagnosisSubject(input.context);
   const validity = matchingValidityReceipt({ ...input, subject });
   if (validity === undefined)
     throw new Error("diagnosis product integrity requires current validity receipt");
-  validateCanonicalDiagnosisBytes(
+  const diagnosis = validateCanonicalDiagnosisBytes(
     input.store.readById(subject.diagnosis.artifact_id),
     subject.diagnosis
   );
@@ -1125,7 +1133,7 @@ function ensureProductIntegrity(input: {
     request,
   }).draft;
   assertDiagnosisLineage({
-    diagnosis: JSON.parse(input.store.readById(subject.diagnosis.artifact_id).toString("utf8")),
+    diagnosis,
     request,
     requestRef: subject.request,
     causalDecompositionRef: subject.decomposition,
@@ -1143,7 +1151,7 @@ function ensureProductIntegrity(input: {
       validity.value.vera_report_ref,
     ],
   });
-  const body: Omit<DiagnosisProductIntegrityV1, "integrity_id"> = {
+  const body: Omit<DiagnosisProductIntegrity, "integrity_id"> = {
     schema_id: "penny.diagnosis-product-integrity.v1",
     schema_version: 1,
     status: "PASS",
@@ -1192,14 +1200,14 @@ function ensureProductEnvelope(input: {
   readonly integrity: ArtifactRef;
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: DiagnosisProductEnvelopeV1;
+  readonly value: DiagnosisProductEnvelope;
   readonly added: boolean;
 } {
   const subject = currentDiagnosisSubject(input.context);
   const validity = matchingValidityReceipt({ ...input, subject });
   if (validity === undefined)
     throw new Error("diagnosis product envelope requires current validity receipt");
-  const body: Omit<DiagnosisProductEnvelopeV1, "envelope_id"> = {
+  const body: Omit<DiagnosisProductEnvelope, "envelope_id"> = {
     schema_id: "penny.diagnosis-product-envelope.v1",
     schema_version: 1,
     run_id: input.context.identity.run_id,
@@ -1306,7 +1314,7 @@ export class DiagnosePlaybook
       throw new Error(`cannot dispatch diagnose state '${context.stateId}'`);
     }
     const state = context.stateId;
-    if (state === "adjudicating_diagnosis" && latestSealFeedbackArtifact(context) !== undefined) {
+    if (state === "adjudicating_diagnosis" && currentSealDiagnosticRef(context) !== undefined) {
       if (this.artifactStore === undefined) throw new Error("seal diagnostic store is absent");
       currentSealDiagnostic(context, this.artifactStore);
     }
@@ -1742,7 +1750,7 @@ export class DiagnosePlaybook
     const requestValue = canonicalDiagnosisRequest(store, context);
     const anchor = latestDiagnosisArtifact(context) ?? null;
     const previous = currentSealDiagnostic(context, store);
-    let draftValue: DiagnosisDraftV1;
+    let draftValue: DiagnosisDraft;
     try {
       draftValue = parsePersistedDiagnosisDraft(store.readById(draft.artifact_id), {
         request: requestValue,
@@ -1943,7 +1951,7 @@ export class DiagnosePlaybook
 
 function expectedReceiptResult(
   input: Parameters<CompletionReceiptPredicateV1>[0],
-  receipt: DiagnosisValidityReceiptV1
+  receipt: DiagnosisValidityReceipt
 ): PhaseResult | undefined {
   const result = input.checkpointer.receiptResultById(receipt.execution_receipt_id);
   return result !== undefined &&
@@ -2100,7 +2108,7 @@ export const DIAGNOSE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
   ingress: "skill",
   start_admission: DIAGNOSE_START_ADMISSION,
   caller_documentation: {
-    constraints_schema: DiagnosisRequestConstraintsV1Schema,
+    constraints_schema: DiagnosisRequestConstraintsSchema,
     example: {
       goal: "Diagnose the reported startup failure.",
       constraints: {

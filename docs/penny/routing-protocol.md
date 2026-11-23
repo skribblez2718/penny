@@ -40,22 +40,24 @@ Reuse accepted products through exact IDs, assess shared-resource conflicts befo
 ## Engine-backed skills (orchestration)
 
 Playbooks are registered TypeScript `PlaybookCore` implementations.
-`PLAYBOOK_REGISTRY` is the sole executable registry; the common engine owns
-validated phase results, deterministic repair routing, bounded attempts,
-checkpointing, and terminal admission.
+[`PLAYBOOK_REGISTRY`](../../apps/orchestration/src/playbooks/registry.ts) is the sole
+executable registry; the common engine owns validated phase results, deterministic
+repair routing, applicable attempt limits, checkpointing, and terminal admission.
 
-The generic `skill()` ingress exposes the six catalog skills `assess`, `decide`,
-`diagnose`, `plan`, `produce`, and `research`. Direct work remains a first-class routing path outside `PLAYBOOK_REGISTRY`; use ordinary tool-capable
-model behavior when orchestration state would add no value.
+Use the active Pi skill catalog for model-visible choices and the registration's
+ingress for execution authority. [`define`](../../.pi/skills/define/SKILL.md#invocation)
+is registered and model-visible: use it for a durable, reviewed specification,
+not for planning or execution. Work directly when orchestration state would add
+no value.
 
-Role/state prompt guidance is resolved from the active registry binding for each
-phase. Review and approval are task- and consequence-conditioned: the six generic
-skills declare no additional planned approval gate. Existing trust
-and action boundaries still govern every direct or orchestrated action.
+Route by capability and follow the selected skill's generated Invocation block
+for the `skill` call and its registered caller constraints and artifact inputs.
+Role/state guidance, reviews, and any user gates follow the active registration.
+A clarification gate is not approval to act. Existing trust and action boundaries
+still govern both direct and orchestrated work.
 
 State lives in a durable checkpointer keyed by `run_id` (no `--state`, no `/tmp`),
-and interrupted runs resume from durable state. Route by capability, then invoke
-a matching generic skill with `skill({ skill_name, goal })`. Do not implement hidden
+and interrupted runs resume from durable state. Do not implement hidden
 skill-specific executable branches outside the registry.
 
 ## Context passing

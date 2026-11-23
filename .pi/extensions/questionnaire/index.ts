@@ -19,6 +19,7 @@ import type {
   AgentToolResult,
   ExtensionAPI,
   ExtensionCommandContext,
+  ExtensionContext,
   Theme,
   ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
@@ -599,6 +600,42 @@ export function createQuestionnaireUI(
   };
 }
 
+function showQuestionnaire(
+  questions: Question[],
+  ctx: ExtensionContext
+): Promise<QuestionnaireResult> {
+  return ctx.ui.custom<QuestionnaireResult>((tui, theme, _kb, done) =>
+    createQuestionnaireUI(questions, tui, theme, done)
+  );
+}
+
+/** Same owner transport and TUI as the tool, but kept inside the native caller.
+ * Preserve the distinction between a selected option and typed text. */
+export async function presentTrustedNativeQuestionnaire(
+  capability: string,
+  ctx: ExtensionContext,
+  signal?: AbortSignal
+): Promise<QuestionnaireResult | undefined> {
+  try {
+    signal?.throwIfAborted();
+    if (!ctx.hasUI || ctx.mode !== "tui") return undefined;
+    const pending = resolveTrustedQuestionnaireTransport(capability);
+    if (pending === undefined) return undefined;
+    const result = await showQuestionnaire(pending.questions, ctx);
+    signal?.throwIfAborted();
+    if (result.cancelled) return undefined;
+    const consumed = consumeTrustedQuestionnaireTransport(capability);
+    if (consumed === undefined) return undefined;
+    if (consumed.completion !== undefined) {
+      consumed.completion.revoke();
+      return undefined;
+    }
+    return result;
+  } finally {
+    revokeTrustedQuestionnaireTransport(capability);
+  }
+}
+
 // ============================================================
 // Extension Registration
 // ============================================================
@@ -708,9 +745,7 @@ export default function questionnaire(pi: ExtensionAPI): void {
       // ── Interactive mode (TUI) ──
       let result: QuestionnaireResult;
       try {
-        result = await ctx.ui.custom<QuestionnaireResult>((tui, theme, _kb, done) => {
-          return createQuestionnaireUI(questions, tui, theme, done);
-        });
+        result = await showQuestionnaire(questions, ctx);
         signal?.throwIfAborted();
       } catch (error) {
         if (capability) revokeTrustedQuestionnaireTransport(capability);

@@ -102,7 +102,7 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
 import { registerTool } from "../../../.pi/lib/pi-tool-registration.js";
 import { ArtifactStore } from "../dist/artifact-store.js";
 import { canonicalBrowserNetworkAllowlist } from "../dist/browser-policy-carrier.js";
-import { Checkpointer } from "../dist/checkpointer.js";
+import { Checkpointer, sha256 } from "../dist/checkpointer.js";
 import { validateContract, type Directive } from "../dist/contracts.js";
 import { assertCurrentShippingBuild } from "../dist/build-provenance.js";
 import { initializePennyState } from "../dist/state/setup.js";
@@ -124,7 +124,12 @@ import {
   resolvePlaybook,
   type PlaybookRegistration,
 } from "../dist/playbooks/registry.js";
-import { validateContextSourceRef } from "../dist/skill-contracts/research.js";
+import type { ResearchContextOverlay } from "../dist/research-context.js";
+import {
+  type AdmittedContextSourceRef,
+  validateAdmittedContextSourceRef,
+  validateContextSourceUse,
+} from "../dist/skill-contracts/research.js";
 import { WorkerExecutor } from "../dist/worker.js";
 import { writeModelSelectionFixture } from "./helpers/model-selection-fixture.js";
 import { unavailableMemoryReplacement } from "./helpers/unavailable-memory-replacement.js";
@@ -281,7 +286,41 @@ function contextVector() {
     throw new Error("research positive vector is not an object");
   }
   if (!("context_source_ref" in fixture)) throw new Error("research context vector is absent");
-  return validateContextSourceRef(fixture.context_source_ref);
+  return validateAdmittedContextSourceRef(fixture.context_source_ref);
+}
+
+// This test starts at the SDK seam, with the owner's successful use-time projection.
+function resolvedOverlay(envelope: AdmittedContextSourceRef, body: string): ResearchContextOverlay {
+  const source = {
+    ...envelope,
+    content: { ...envelope.content, sha256: sha256(body), utf8_bytes: Buffer.byteLength(body) },
+  };
+  const { admission } = source;
+  if (admission.authority_kind !== "resolver_v2") throw new Error("Missing resolver admission");
+  const { content, current, validated_at } = validateContextSourceUse({
+    source,
+    now: Date.parse("2026-09-02T00:00:00Z"),
+    boundSourceIds: [source.source_id],
+    resolution: {
+      schema_id: admission.resolver_schema_id,
+      schema_version: admission.resolver_schema_version,
+      source_id: source.source_id,
+      source_kind: source.source_kind,
+      content: body,
+      media_type: source.content.media_type,
+      role: source.role,
+      scope_id: source.scope_id,
+      revision: source.revision,
+      freshness: source.freshness,
+      upstream_locators: source.upstream_locators,
+      provider: source.provider,
+      verification_disposition: source.verification_disposition,
+      conflict: source.conflict,
+      eligibility: admission.eligibility,
+      approval: admission.approval,
+    },
+  });
+  return { source, content, validation: { authority_kind: "resolver_v2", current, validated_at } };
 }
 
 function directive(
@@ -840,7 +879,13 @@ describe("TypeScript skill worker exact tool surfaces", () => {
     });
     const shipped = registration(agent);
     const document = contextVector();
-    const approvedKb = validateContextSourceRef({
+    if (
+      document.admission.authority_kind !== "resolver_v2" ||
+      document.admission.eligibility.status !== "eligible"
+    ) {
+      throw new Error("Document context fixture lacks eligibility");
+    }
+    const approvedKb = validateAdmittedContextSourceRef({
       ...document,
       source_kind: "approved_kb_result",
       source_id: "approved-kb-vector",
@@ -854,15 +899,14 @@ describe("TypeScript skill worker exact tool surfaces", () => {
       },
       upstream_locators: [{ source_id: "approved-kb-vector", locator: "kb-result:vector" }],
       verification_disposition: "advisory_only",
+      admission: {
+        ...document.admission,
+        approval: { ...document.admission.eligibility, status: "approved" },
+      },
     });
-    const modes = [
-      [{ source: document, content: "document content" }],
-      [{ source: approvedKb, content: "approved KB content" }],
-      [
-        { source: document, content: "document content" },
-        { source: approvedKb, content: "approved KB content" },
-      ],
-    ] as const;
+    const documentOverlay = resolvedOverlay(document, "document content");
+    const kbOverlay = resolvedOverlay(approvedKb, "approved KB content");
+    const modes = [[documentOverlay], [kbOverlay], [documentOverlay, kbOverlay]];
     for (const trustProfile of TRUST_PROFILES) {
       for (const overlays of modes) {
         const captureIndex = sessionCaptures.length;

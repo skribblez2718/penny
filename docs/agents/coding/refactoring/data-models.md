@@ -24,7 +24,9 @@ Distinguish fixed behavioral variants, mutable lifecycle states and ordinary cod
 
 Presentation and domain state can be separated without inventing two independent truths. If a view must maintain a copy, define authority, synchronization, invalidation and loop prevention. Preserve the applicable atomic update or reconciliation contract. UI-only state does not need a duplicate domain representation just to fit an architectural pattern.
 
-For durable data or external formats, follow the applicable [Data Systems](../data-systems/AGENTS.md) guidance. A migration of stored meaning or compatibility is not behavior preservation merely because the in-memory change looks structural.
+## Durable data and external formats
+
+When a refactor affects durable data or an external format, select the applicable Data Systems guidance (`docs/agents/coding/data-systems/`). In the flat catalog, look up this document’s backlinks and use the Data Systems topic notes linking to this section. Apply each matching reading rule, not the whole catalog. A migration of stored meaning or compatibility is not behavior preservation merely because the in-memory change looks structural.
 
 ## Verification
 

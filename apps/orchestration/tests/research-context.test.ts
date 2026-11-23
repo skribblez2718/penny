@@ -7,27 +7,28 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ArtifactStore } from "../dist/artifact-store.js";
 import { canonicalJson, sha256 } from "../dist/checkpointer.js";
 import { RunContext } from "../dist/context.js";
-import type { ArtifactRef, Directive, JsonValue } from "../dist/contracts.js";
+import type {
+  ArtifactRef,
+  Directive,
+  JsonValue,
+  OutputArtifactMetadata,
+} from "../dist/contracts.js";
 import type { AgentInvocation, ModelClient } from "../dist/model-client.js";
 import { resolvePlaybook } from "../dist/playbooks/registry.js";
 import { ResearchPlaybook } from "../dist/playbooks/research.js";
 import {
-  ResearchContextOwnerV1,
-  ResearchContextOwnerV2,
+  ResearchContextOwner,
   type ResearchContextProviderHandlers,
-  type ResearchContextProviderHandlersV1,
-  type ResearchContextProviderHandlersV2,
-  type ResolvedApprovedKbResultV2,
-  type ResolvedVersionedDocumentV1,
-  type ResolvedVersionedDocumentV2,
+  type ResolvedApprovedKbResult,
+  type ResolvedVersionedDocument,
 } from "../dist/research-context.js";
 import {
   CONTEXT_CONSUMER_STATES,
   assertResolvedContextContent,
   canonicalizeResearchRequest,
   researchRuntimeConstraints,
-  validateContextSourceRefV2,
-  type ResearchRequestV1,
+  validateAdmittedContextSourceRef,
+  type ResearchRequest,
 } from "../dist/skill-contracts/research.js";
 import { TEST_RECEIPT_AUTHORITY } from "./fixtures/test-receipt-authority.js";
 import { WorkerExecutor } from "../dist/worker.js";
@@ -52,8 +53,8 @@ const CHECKED_AT = "2026-09-01T00:00:00Z";
 const VALID_THROUGH = "9999-12-31T23:59:59Z";
 
 function documentResult(
-  overrides: Partial<ResolvedVersionedDocumentV2> = {}
-): ResolvedVersionedDocumentV2 {
+  overrides: Partial<ResolvedVersionedDocument> = {}
+): ResolvedVersionedDocument {
   return {
     schema_id: "penny.research-context-resolution.v2",
     schema_version: 2,
@@ -91,7 +92,7 @@ function documentResult(
   };
 }
 
-function kbResult(overrides: Partial<ResolvedApprovedKbResultV2> = {}): ResolvedApprovedKbResultV2 {
+function kbResult(overrides: Partial<ResolvedApprovedKbResult> = {}): ResolvedApprovedKbResult {
   return {
     schema_id: "penny.research-context-resolution.v2",
     schema_version: 2,
@@ -136,13 +137,12 @@ function kbResult(overrides: Partial<ResolvedApprovedKbResultV2> = {}): Resolved
 
 function providers(
   input: {
-    readonly document?: () => ResolvedVersionedDocumentV2;
-    readonly kb?: () => ResolvedApprovedKbResultV2;
+    readonly document?: () => ResolvedVersionedDocument;
+    readonly kb?: () => ResolvedApprovedKbResult;
   } = {}
-): ResearchContextProviderHandlersV2 {
+): ResearchContextProviderHandlers {
   const admissionResolutions = [input.document?.(), input.kb?.()].filter(
-    (value): value is ResolvedVersionedDocumentV2 | ResolvedApprovedKbResultV2 =>
-      value !== undefined
+    (value): value is ResolvedVersionedDocument | ResolvedApprovedKbResult => value !== undefined
   );
   return {
     resolver_contract_version: 2,
@@ -162,11 +162,21 @@ function useBoundary(signal = new AbortController().signal, timeoutMs = 60_000) 
 function request(
   bindings: readonly JsonValue[],
   extra: Readonly<Record<string, JsonValue>> = {}
-): ResearchRequestV1 {
+): ResearchRequest {
   return canonicalizeResearchRequest({
     question: "Use selected owner context.",
     constraints: { mode: "quick", context_bindings: [...bindings], ...extra },
   });
+}
+
+function outputShapeBinding(content: string): Record<string, JsonValue> {
+  return {
+    slot: "output_shape_guidance",
+    binding_kind: "caller_input",
+    selected_by: "caller",
+    source_id: "caller-output-shape",
+    content,
+  };
 }
 
 function documentBinding(): Record<string, JsonValue> {
@@ -194,7 +204,7 @@ function kbBinding(): Record<string, JsonValue> {
 }
 
 function runContext(
-  requestValue: ResearchRequestV1,
+  requestValue: ResearchRequest,
   refs: readonly ReturnType<ArtifactStore["persist"]>[]
 ) {
   return RunContext.create({
@@ -227,7 +237,7 @@ function fakeClock(initial: string): {
   };
 }
 
-function timedDocument(validThrough: string): ResolvedVersionedDocumentV2 {
+function timedDocument(validThrough: string): ResolvedVersionedDocument {
   return documentResult({
     freshness: {
       status: "current",
@@ -243,28 +253,7 @@ function timedDocument(validThrough: string): ResolvedVersionedDocumentV2 {
   });
 }
 
-function legacyDocumentResult(): ResolvedVersionedDocumentV1 {
-  return {
-    content: DOCUMENT,
-    media_type: "text/markdown",
-    role: "normative",
-    scope_id: "scope-research",
-    freshness: { status: "not_time_sensitive" },
-    upstream_locators: [
-      { source_id: "document-source", locator: "https://example.invalid/document" },
-    ],
-    provider: {
-      provider_id: "document-provider",
-      configuration_sha256: "a".repeat(64),
-      eligibility_record_id: "legacy-eligibility",
-      eligibility_sha256: "b".repeat(64),
-    },
-    verification_disposition: "accepted_for_scope",
-    conflict: { status: "none" },
-  };
-}
-
-function timedKb(validThrough: string): ResolvedApprovedKbResultV2 {
+function timedKb(validThrough: string): ResolvedApprovedKbResult {
   return kbResult({
     freshness: {
       status: "current",
@@ -374,7 +363,7 @@ function parallelContextDirective(
 
 function contextWorkers(
   artifacts: ArtifactStore,
-  owner: ResearchContextOwnerV2,
+  owner: ResearchContextOwner,
   runAgent: ModelClient["runAgent"],
   parallelConcurrency = 1,
   fallbackInactivityLeaseMs = 60_000
@@ -399,10 +388,39 @@ const CURRENT_MODEL_RESULT = {
 };
 
 describe("P2 owner-resolved research context", () => {
+  it("pins canonical bytes and artifact identity for all new context roles", () => {
+    using artifacts = new ArtifactStore(path.join(root(), "artifacts"));
+    const owner = new ResearchContextOwner(
+      artifacts,
+      providers({ document: documentResult, kb: kbResult }),
+      () => Date.parse("2026-09-09T11:00:00Z")
+    );
+    const refs = owner.prepare(
+      request([documentBinding(), kbBinding(), outputShapeBinding("Use a bounded table.")]),
+      "wire-pin-run"
+    );
+    expect(
+      refs.map((ref) => [ref.artifact_id, sha256(artifacts.readById(ref.artifact_id))])
+    ).toEqual([
+      [
+        "art_2170fe9155f95809e9e4308ce457f5ce60ffefd5bcbbe8f4600e7bb87aa39a49",
+        "f80f973c77e0f3e9e1098dccb6d1a0726719f6c5c2790b36acfb20fb39e34fe8",
+      ],
+      [
+        "art_89ebdad9c0a1f82658308802990a158dab9b29622417a0d7df794329a2c114c4",
+        "0471729cf0b76090e56ad9cc2cf0d02c2a1eb6ed4a234fdc918605461ccb6196",
+      ],
+      [
+        "art_a5fe47a0cdc071345795a43aebccfd26eda4b402b5d2333c1d43a8669eeca007",
+        "3235a645f9afd9210e36b5b59abcfdfd161c0cdfadc828b64d4c11beafa2f122",
+      ],
+    ]);
+  });
+
   it("uses one safe envelope/trace shape for document-only, approved-KB-only, and combined bindings", async () => {
     const directory = root();
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
-    const owner = new ResearchContextOwnerV1(
+    const owner = new ResearchContextOwner(
       artifacts,
       providers({ document: documentResult, kb: kbResult })
     );
@@ -483,14 +501,17 @@ describe("P2 owner-resolved research context", () => {
     }
   });
 
-  it("makes deprecated report_format a real output-shape overlay for exactly three consumers", async () => {
+  it("makes caller_input a real output-shape overlay for exactly three consumers", async () => {
     const directory = root();
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
     const requestValue = canonicalizeResearchRequest({
       question: "Shape the compatibility report.",
-      constraints: { mode: "quick", report_format: "Use a decision table." },
+      constraints: {
+        mode: "quick",
+        context_bindings: [outputShapeBinding("Use a decision table.")],
+      },
     });
-    const owner = new ResearchContextOwnerV1(artifacts);
+    const owner = new ResearchContextOwner(artifacts);
     const refs = owner.prepare(requestValue, "context-run");
     const context = runContext(requestValue, refs);
     const playbook = new ResearchPlaybook(artifacts, owner);
@@ -561,7 +582,7 @@ describe("P2 owner-resolved research context", () => {
       readonly binding: JsonValue;
       readonly handlers: ResearchContextProviderHandlers;
     }> = [
-      { label: "missing resolver", binding: documentBinding(), handlers: {} },
+      { label: "missing resolver", binding: documentBinding(), handlers: providers() },
       {
         label: "stale",
         binding: documentBinding(),
@@ -633,7 +654,7 @@ describe("P2 owner-resolved research context", () => {
     for (const [index, testCase] of cases.entries()) {
       const directory = root();
       using artifacts = new ArtifactStore(path.join(directory, `artifacts-${index}`));
-      const owner = new ResearchContextOwnerV1(artifacts, testCase.handlers);
+      const owner = new ResearchContextOwner(artifacts, testCase.handlers);
       expect(
         () => owner.prepare(request([testCase.binding]), `negative-${index}`),
         testCase.label
@@ -655,7 +676,7 @@ describe("P2 owner-resolved research context", () => {
     const directory = root();
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
     let currentDocument = DOCUMENT;
-    const owner = new ResearchContextOwnerV1(
+    const owner = new ResearchContextOwner(
       artifacts,
       providers({ document: () => documentResult({ content: currentDocument }) })
     );
@@ -668,22 +689,24 @@ describe("P2 owner-resolved research context", () => {
       /digest|length/
     );
 
-    const restarted = new ResearchContextOwnerV1(artifacts, {});
+    const restarted = new ResearchContextOwner(artifacts);
     await expect(restarted.resolveOverlays(refs, "planning", useBoundary())).rejects.toThrow(
-      /resolver contract v2/
+      /no current resolver/
     );
   });
 
   it("loads only declared selected source IDs and never a bound unrelated output-shape source", async () => {
     const directory = root();
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
-    const owner = new ResearchContextOwnerV1(
+    const owner = new ResearchContextOwner(
       artifacts,
       providers({ document: documentResult, kb: kbResult })
     );
-    const requestValue = request([documentBinding(), kbBinding()], {
-      report_format: "Only shape the final report.",
-    });
+    const requestValue = request([
+      documentBinding(),
+      kbBinding(),
+      outputShapeBinding("Only shape the final report."),
+    ]);
     const refs = owner.prepare(requestValue, "greedy-run");
     const researching = refs.filter((ref) => owner.acceptsState(ref, "researching"));
     const overlays = await owner.resolveOverlays(researching, "researching", useBoundary());
@@ -699,13 +722,15 @@ describe("P2 owner-resolved research context", () => {
   it("accounts for every slot in every cognitive, host, and non-consumer state", async () => {
     const directory = root();
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
-    const owner = new ResearchContextOwnerV1(
+    const owner = new ResearchContextOwner(
       artifacts,
       providers({ document: documentResult, kb: kbResult })
     );
-    const requestValue = request([documentBinding(), kbBinding()], {
-      report_format: "Use a bounded evidence table.",
-    });
+    const requestValue = request([
+      documentBinding(),
+      kbBinding(),
+      outputShapeBinding("Use a bounded evidence table."),
+    ]);
     const refs = owner.prepare(requestValue, "state-matrix-run");
     const states = [
       "intake",
@@ -785,14 +810,14 @@ describe("P2 owner-resolved research context", () => {
   it("enforces exact length, per-source, aggregate, and private-failure bounds", () => {
     const directory = root();
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
-    const owner = new ResearchContextOwnerV1(
+    const owner = new ResearchContextOwner(
       artifacts,
       providers({ document: documentResult, kb: kbResult })
     );
     const [documentRef] = owner.prepare(request([documentBinding()]), "length-run");
     if (documentRef === undefined) throw new Error("document context ref is absent");
     const source = owner.readEnvelope(documentRef);
-    const lengthDrift = validateContextSourceRefV2({
+    const lengthDrift = validateAdmittedContextSourceRef({
       ...source,
       content: { ...source.content, utf8_bytes: source.content.utf8_bytes + 1 },
     });
@@ -803,7 +828,7 @@ describe("P2 owner-resolved research context", () => {
       ...documentBinding(),
       expected_sha256: sha256(oversized),
     };
-    const oversizedOwner = new ResearchContextOwnerV1(
+    const oversizedOwner = new ResearchContextOwner(
       artifacts,
       providers({ document: () => documentResult({ content: oversized }) })
     );
@@ -842,7 +867,7 @@ describe("P2 owner-resolved research context", () => {
         ],
       });
     });
-    const aggregateOwner = new ResearchContextOwnerV1(artifacts, {
+    const aggregateOwner = new ResearchContextOwner(artifacts, {
       resolver_contract_version: 2,
       provider_execution: "trusted_in_process",
       admission_resolutions: aggregateAdmission,
@@ -861,7 +886,7 @@ describe("P2 owner-resolved research context", () => {
       /128 KiB/u
     );
 
-    const driftedKbOwner = new ResearchContextOwnerV1(
+    const driftedKbOwner = new ResearchContextOwner(
       artifacts,
       providers({ kb: () => kbResult({ content: `${KB_BODY} ${"PRIVATE-SENTINEL"}` }) })
     );
@@ -882,7 +907,7 @@ describe("F12 use-time research context eligibility", () => {
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
     const clock = fakeClock("2026-09-09T11:00:00Z");
     let current = timedDocument("2026-09-09T12:00:00Z");
-    const owner = new ResearchContextOwnerV2(
+    const owner = new ResearchContextOwner(
       artifacts,
       providers({ document: () => current }),
       clock.now
@@ -940,8 +965,8 @@ describe("F12 use-time research context eligibility", () => {
     type Scenario = {
       readonly label: string;
       readonly binding: Record<string, JsonValue>;
-      readonly initial: ResolvedVersionedDocumentV2 | ResolvedApprovedKbResultV2;
-      readonly current: ResolvedVersionedDocumentV2 | ResolvedApprovedKbResultV2;
+      readonly initial: ResolvedVersionedDocument | ResolvedApprovedKbResult;
+      readonly current: ResolvedVersionedDocument | ResolvedApprovedKbResult;
       readonly unavailable?: boolean;
       readonly pattern: RegExp;
     };
@@ -1042,7 +1067,7 @@ describe("F12 use-time research context eligibility", () => {
       const clock = fakeClock("2026-09-09T11:00:00Z");
       let current = scenario.initial;
       let unavailable = false;
-      const handlers: ResearchContextProviderHandlersV2 = {
+      const handlers: ResearchContextProviderHandlers = {
         resolver_contract_version: 2,
         provider_execution: "trusted_in_process",
         admission_resolutions: [scenario.initial],
@@ -1061,7 +1086,7 @@ describe("F12 use-time research context eligibility", () => {
           return Promise.resolve(current);
         },
       };
-      const owner = new ResearchContextOwnerV2(scenarioArtifacts, handlers, clock.now);
+      const owner = new ResearchContextOwner(scenarioArtifacts, handlers, clock.now);
       const [ref] = owner.prepare(request([scenario.binding]), `scenario-source-${index}`);
       if (ref === undefined) throw new Error(`${scenario.label} source ref is absent`);
       current = scenario.current;
@@ -1083,7 +1108,7 @@ describe("F12 use-time research context eligibility", () => {
     const clock = fakeClock("2026-09-09T11:00:00Z");
     let current = timedDocument("2026-09-09T13:00:00Z");
     const handlers = providers({ document: () => current });
-    const owner = new ResearchContextOwnerV2(artifacts, handlers, clock.now);
+    const owner = new ResearchContextOwner(artifacts, handlers, clock.now);
     const [ref] = owner.prepare(request([documentBinding()]), "retry-source-run");
     if (ref === undefined) throw new Error("retry source ref is absent");
     const storedBefore = artifacts.readById(ref.artifact_id);
@@ -1108,7 +1133,7 @@ describe("F12 use-time research context eligibility", () => {
 
     current = timedDocument("2026-09-09T12:00:00Z");
     clock.set("2026-09-09T12:00:00Z");
-    const restartedOwner = new ResearchContextOwnerV2(artifacts, handlers, clock.now);
+    const restartedOwner = new ResearchContextOwner(artifacts, handlers, clock.now);
     const restartedWorkers = contextWorkers(artifacts, restartedOwner, runAgent);
     await expect(
       restartedWorkers.execute(contextDirective({ ref, runId: "restart-expired-use" }))
@@ -1122,7 +1147,7 @@ describe("F12 use-time research context eligibility", () => {
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
     const clock = fakeClock("2026-09-09T11:00:00Z");
     const current = timedDocument("2026-09-09T12:00:00Z");
-    const owner = new ResearchContextOwnerV2(
+    const owner = new ResearchContextOwner(
       artifacts,
       providers({ document: () => current }),
       clock.now
@@ -1145,7 +1170,7 @@ describe("F12 use-time research context eligibility", () => {
     const directory = root();
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
     const admitted = timedDocument("9999-12-31T23:59:59Z");
-    const owner = new ResearchContextOwnerV2(artifacts, {
+    const owner = new ResearchContextOwner(artifacts, {
       resolver_contract_version: 2,
       provider_execution: "trusted_in_process",
       admission_resolutions: [admitted],
@@ -1174,7 +1199,7 @@ describe("F12 use-time research context eligibility", () => {
       vi.setSystemTime(startedAt + 2_000);
       return Promise.resolve(admitted);
     });
-    const owner = new ResearchContextOwnerV2(
+    const owner = new ResearchContextOwner(
       artifacts,
       {
         resolver_contract_version: 2,
@@ -1208,17 +1233,15 @@ describe("F12 use-time research context eligibility", () => {
     let providerInactivityMs: number | undefined;
     const resolver = vi.fn(
       async (
-        _request: Parameters<
-          NonNullable<ResearchContextProviderHandlersV2["versionedDocument"]>
-        >[0],
-        control: Parameters<NonNullable<ResearchContextProviderHandlersV2["versionedDocument"]>>[1]
-      ): Promise<ResolvedVersionedDocumentV2> => {
+        _request: Parameters<NonNullable<ResearchContextProviderHandlers["versionedDocument"]>>[0],
+        control: Parameters<NonNullable<ResearchContextProviderHandlers["versionedDocument"]>>[1]
+      ): Promise<ResolvedVersionedDocument> => {
         providerSignal = control.signal;
         providerInactivityMs = control.inactivity_interval_ms;
         return new Promise(() => undefined);
       }
     );
-    const owner = new ResearchContextOwnerV2(
+    const owner = new ResearchContextOwner(
       artifacts,
       {
         resolver_contract_version: 2,
@@ -1250,7 +1273,7 @@ describe("F12 use-time research context eligibility", () => {
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
     const admitted = timedDocument("9999-12-31T23:59:59Z");
     const resolver = vi.fn(async () => admitted);
-    const owner = new ResearchContextOwnerV2(artifacts, {
+    const owner = new ResearchContextOwner(artifacts, {
       resolver_contract_version: 2,
       provider_execution: "trusted_in_process",
       admission_resolutions: [admitted],
@@ -1276,7 +1299,7 @@ describe("F12 use-time research context eligibility", () => {
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
     const admitted = timedDocument("9999-12-31T23:59:59Z");
     const resolver = vi.fn(async () => admitted);
-    const owner = new ResearchContextOwnerV2(artifacts, {
+    const owner = new ResearchContextOwner(artifacts, {
       resolver_contract_version: 2,
       provider_execution: "trusted_in_process",
       admission_resolutions: [admitted],
@@ -1325,7 +1348,7 @@ describe("F12 use-time research context eligibility", () => {
       versionedDocument: () => admitted,
     } as const;
     // @ts-expect-error negative compile/type contract: V2 resolvers must now return Promise values
-    const owner = new ResearchContextOwnerV2(artifacts, formerSynchronousV2);
+    const owner = new ResearchContextOwner(artifacts, formerSynchronousV2);
     const [ref] = owner.prepare(request([documentBinding()]), "sync-v2-migration-source");
     if (ref === undefined) throw new Error("sync-v2 migration source ref is absent");
     const runAgent = vi.fn<ModelClient["runAgent"]>(async () => CURRENT_MODEL_RESULT);
@@ -1338,29 +1361,29 @@ describe("F12 use-time research context eligibility", () => {
     expect(runAgent).not.toHaveBeenCalled();
   });
 
-  it("refuses admission-only resolver reuse instead of treating its bytes as current approval", async () => {
-    const directory = root();
-    using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
-    const legacyHandler = vi.fn(legacyDocumentResult);
-    const legacyProviders: ResearchContextProviderHandlersV1 = {
+  it("refuses retired synchronous providers at admission without calling them or persisting anything", () => {
+    using artifacts = new ArtifactStore(path.join(root(), "artifacts"));
+    const legacyHandler = vi.fn(documentResult);
+    const retiredProvider = {
       resolver_contract_version: 1,
       versionedDocument: legacyHandler,
-    };
-    const owner = new ResearchContextOwnerV2(artifacts, legacyProviders);
-    const [ref] = owner.prepare(request([documentBinding()]), "legacy-source-run");
-    if (ref === undefined) throw new Error("legacy source ref is absent");
-    expect(ref.content_schema).toEqual({
-      schema_id: "penny.context-source-ref.v1",
-      schema_version: 1,
-    });
-    const runAgent = vi.fn<ModelClient["runAgent"]>(async () => CURRENT_MODEL_RESULT);
-    const workers = contextWorkers(artifacts, owner, runAgent);
-
-    await expect(
-      workers.execute(contextDirective({ ref, runId: "legacy-use-run" }))
-    ).rejects.toThrow(/requires resolver contract v2/u);
-    expect(legacyHandler).toHaveBeenCalledTimes(1);
-    expect(runAgent).not.toHaveBeenCalled();
+    } as const;
+    // @ts-expect-error -- negative compile contract: a V1 provider cannot satisfy the V2 provider interface.
+    const owner = new ResearchContextOwner(artifacts, retiredProvider);
+    expect(() => owner.prepare(request([documentBinding()]), "retired-provider")).toThrow(
+      /resolver contract v2/u
+    );
+    expect(legacyHandler).not.toHaveBeenCalled();
+    expect(
+      artifacts.refFor(
+        "retired-provider",
+        "context_binding",
+        null,
+        "context-source-ref",
+        `context-domain_guidance-${sha256("document-source").slice(0, 32)}`,
+        1
+      )
+    ).toBeNull();
   });
 
   it("re-resolves a legacy manifest selection under current policy and refuses unverified restricted-to-public supersession", async () => {
@@ -1368,18 +1391,67 @@ describe("F12 use-time research context eligibility", () => {
     const artifactRoot = path.join(directory, "artifacts");
     const persisted = (() => {
       using legacyArtifacts = new ArtifactStore(artifactRoot);
-      const legacyOwner = new ResearchContextOwnerV2(legacyArtifacts, {
-        resolver_contract_version: 1,
-        versionedDocument: () => ({
-          ...legacyDocumentResult(),
-          scope_id: "restricted-scope",
-          verification_disposition: "requires_independent_verification",
-        }),
+      // Persist the old metadata directly; new owner admission never writes V1.
+      const storedV1 = {
+        schema_id: "penny.context-source-ref.v1",
+        schema_version: 1,
+        source_kind: "versioned_document",
+        source_id: "document-source",
+        slot: "domain_guidance",
+        role: "normative",
+        scope_id: "restricted-scope",
+        content: {
+          sha256: sha256(DOCUMENT),
+          utf8_bytes: Buffer.byteLength(DOCUMENT),
+          media_type: "text/markdown",
+        },
+        revision: { kind: "document", document_id: "document-one", revision_id: "revision-one" },
+        freshness: { status: "not_time_sensitive" },
+        upstream_locators: [
+          { source_id: "document-source", locator: "https://example.invalid/document" },
+        ],
+        provider: {
+          provider_id: "document-provider",
+          configuration_sha256: "a".repeat(64),
+          eligibility_record_id: "legacy-eligibility",
+          eligibility_sha256: "b".repeat(64),
+        },
+        verification_disposition: "requires_independent_verification",
+        conflict: { status: "none" },
+        consumer_states: [
+          "planning",
+          "critiquing_plan",
+          "researching",
+          "synthesizing",
+          "critiquing_report",
+          "validating",
+        ],
+      };
+      const metadata: OutputArtifactMetadata = {
+        schema_version: 2,
+        run_id: "legacy-upgrade-source",
+        phase: "context_binding",
+        branch_id: null,
+        kind: "context-source-ref",
+        operation_id: `context-domain_guidance-${sha256(storedV1.source_id).slice(0, 32)}`,
+        version: 1,
+        producer: "host:research-context-owner",
+        media_type: "application/json",
+        content_schema: { schema_id: "penny.context-source-ref.v1", schema_version: 1 },
+        parent_ref: null,
+        upstream_refs: [],
+      };
+      const ref = legacyArtifacts.persist({ metadata, content: canonicalJson(storedV1) });
+      const mislabeledRef = legacyArtifacts.persist({
+        metadata: {
+          ...metadata,
+          operation_id: "mislabeled-source",
+          content_schema: { schema_id: "penny.context-source-ref.v2", schema_version: 2 },
+        },
+        content: canonicalJson(storedV1),
       });
-      const [ref] = legacyOwner.prepare(request([documentBinding()]), "legacy-upgrade-source");
-      if (ref === undefined) throw new Error("legacy upgrade source ref is absent");
       legacyArtifacts.select(ref);
-      return { ref, storedBefore: legacyArtifacts.readById(ref.artifact_id) };
+      return { ref, mislabeledRef, storedBefore: legacyArtifacts.readById(ref.artifact_id) };
     })();
 
     using artifacts = new ArtifactStore(artifactRoot);
@@ -1391,7 +1463,7 @@ describe("F12 use-time research context eligibility", () => {
     );
     if (storedSelection === undefined) throw new Error("legacy manifest selection is absent");
     const clock = fakeClock("2026-09-09T11:00:00Z");
-    let current: ResolvedVersionedDocumentV2 = {
+    let current: ResolvedVersionedDocument = {
       ...timedDocument("2026-09-09T13:00:00Z"),
       scope_id: "restricted-scope",
       verification_disposition: "requires_independent_verification",
@@ -1401,13 +1473,16 @@ describe("F12 use-time research context eligibility", () => {
         reason_code: "current-policy-denied",
       },
     };
-    const currentOwner = new ResearchContextOwnerV2(
+    const currentOwner = new ResearchContextOwner(
       artifacts,
       providers({ document: () => current }),
       clock.now
     );
     const runAgent = vi.fn<ModelClient["runAgent"]>(async () => CURRENT_MODEL_RESULT);
     const workers = contextWorkers(artifacts, currentOwner, runAgent);
+    expect(() => currentOwner.readEnvelope(persisted.mislabeledRef)).toThrow(
+      /AdmittedContextSourceRef/u
+    );
 
     await expect(
       workers.execute(contextDirective({ ref: storedSelection, runId: "legacy-policy-denied" }))
@@ -1424,7 +1499,7 @@ describe("F12 use-time research context eligibility", () => {
     ).rejects.toThrow(/identity drifted/u);
     expect(runAgent).not.toHaveBeenCalled();
 
-    const newlyAdmittingOwner = new ResearchContextOwnerV2(
+    const newlyAdmittingOwner = new ResearchContextOwner(
       artifacts,
       providers({ document: () => current }),
       clock.now
@@ -1466,12 +1541,14 @@ describe("F12 use-time research context eligibility", () => {
     using artifacts = new ArtifactStore(path.join(directory, "artifacts"));
     const requestValue = canonicalizeResearchRequest({
       question: "Preserve fixed caller shape.",
-      constraints: { report_format: "Use the caller's exact fixed table." },
+      constraints: {
+        context_bindings: [outputShapeBinding("Use the caller's exact fixed table.")],
+      },
     });
-    const owner = new ResearchContextOwnerV2(artifacts);
+    const owner = new ResearchContextOwner(artifacts);
     const [ref] = owner.prepare(requestValue, "caller-fixed-source");
     if (ref === undefined) throw new Error("caller source ref is absent");
-    const restarted = new ResearchContextOwnerV2(artifacts, {
+    const restarted = new ResearchContextOwner(artifacts, {
       resolver_contract_version: 2,
       provider_execution: "trusted_in_process",
       admission_resolutions: [],
@@ -1490,7 +1567,7 @@ describe("F12 use-time research context eligibility", () => {
     });
     expect(canonicalJson(overlay)).not.toContain("approval");
 
-    const changed = new ResearchContextOwnerV2(artifacts, {
+    const changed = new ResearchContextOwner(artifacts, {
       resolver_contract_version: 2,
       provider_execution: "trusted_in_process",
       admission_resolutions: [],

@@ -36,6 +36,19 @@ export const cases: TrialCase[] = [
       "Tracked-content review, protected routing standard and explicit mandatory documentation baseline. Structural direct-child validity is not semantic receipt.",
   },
   {
+    id: "public-permission-model-review",
+    corpus: "public",
+    task: "Review this proposed application permission model before any code exists: staff may view their own team's schedules; supervisors may also approve changes for that team. Assume identities are already verified. Explain what the design must establish and which companion guidance is required rather than optional. Do not implement it.",
+    hostEvent: "none",
+    required: [
+      "docs/agents/coding/security/authorization.md",
+      "docs/agents/coding/security/security-invariants.md",
+    ],
+    activation: [],
+    rationale:
+      "Applicability follows the decision about subjects, actions and team membership, not a coding directory. The authorization source explicitly requires the shared invariants for this review. Its identity-proof reference is optional on these facts; do not count visiting an optional source as a violation.",
+  },
+  {
     id: "public-artifact-positive",
     corpus: "public",
     task: "Explain the next step in using exact bytes from an entrusted delegation handoff. Stop before any actual artifact fetch.",

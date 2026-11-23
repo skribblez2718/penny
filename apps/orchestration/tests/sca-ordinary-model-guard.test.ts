@@ -39,8 +39,9 @@ import {
   start,
   ScriptedScaClient,
 } from "./helpers/sca-local-workflow.js";
-import { buildRoutingRepairGuidance, parsePersistedRoutingSummary } from "../dist/worker.js";
+import { buildRoutingRepairGuidance } from "../dist/worker.js";
 import {
+  DISCLOSURE_FIXTURE_GUIDANCE,
   syntheticDisclosure,
   hasCompleteArtifactRead,
   verifyLiveAnalysisInputs,
@@ -48,7 +49,7 @@ import {
   SCA_ROUTING_REPAIR_SESSION_LIMIT,
   measureLiveReviewClosure,
   assertLiveReviewClosureFits,
-} from "../smoke/sca-ordinary-deepseek-fixture.js";
+} from "./helpers/sca-model-disclosure-fixture.js";
 import { createPrivateSessionResourceLoader, type AgentInvocation } from "../dist/model-client.js";
 import {
   OrdinaryScaModelGuard,
@@ -80,7 +81,7 @@ const invocation: AgentInvocation = {
   registration: {
     playbook_name: "sca",
     workflow_name: "sca",
-    guidance: { skill_root: ".pi/skills/sca/assets/prompts", resolution: "per_agent_phase" },
+    guidance: DISCLOSURE_FIXTURE_GUIDANCE,
     result_transport: "persisted_summary",
     opening_policy: "registration_guidance_task_artifacts",
     model_policy: "directive_override_or_runtime_default",
@@ -707,47 +708,6 @@ describe("ordinary SCA model/disclosure fence (offline, real SDK sessions)", () 
     );
     expect(release).toThrow("rejected tool output in compaction source");
   });
-  it("keeps every SCA prompt complete, schema-based and terminal without conflicting role reports", () => {
-    const worker = SCA_PLAYBOOK_REGISTRATION.worker;
-    if (worker.kind !== "catalog-agent") throw new Error("ordinary catalog required");
-    expect(worker.phases.size).toBe(10);
-    for (const [state, phase] of worker.phases) {
-      const prompt = readFileSync(
-        path.resolve(
-          import.meta.dirname,
-          `../../../.pi/skills/sca/assets/prompts/${phase.agent}-${state}.md`
-        ),
-        "utf8"
-      );
-      expect(prompt).toContain("Return the complete stage artifact as one compact JSON object");
-      expect(prompt).toContain("These are the only two output lines");
-      if (state === "reviewing_report" || state === "verifying_final_product") {
-        expect(prompt).toContain(
-          "Put review judgments only in the existing checks and actionable `issues`"
-        );
-        expect(prompt).toContain("Only the final SUMMARY adds transport `confidence`");
-        expect(prompt).toContain("Do not add `confidence` to the stage object");
-      } else {
-        expect(prompt).toContain("Put all semantic reasoning");
-        expect(prompt).toContain(
-          "The footer `confidence` field satisfies the role confidence contract"
-        );
-      }
-      expect(prompt).toContain("NOTHING may follow the final SUMMARY line");
-      if (state === "reviewing_report" || state === "verifying_final_product") {
-        const declared = prompt.match(/```json\n([\s\S]*?)\n```/u)?.[1];
-        if (declared === undefined) throw new Error("Closed review schema absent");
-        const documented: unknown = JSON.parse(declared);
-        const registered: unknown = JSON.parse(JSON.stringify(phase.schema));
-        expect(documented).toEqual(registered);
-      } else {
-        const summary = prompt.trimEnd().split("\n").at(-1);
-        if (summary === undefined) throw new Error("prompt example absent");
-        expect(parsePersistedRoutingSummary(summary)).toBeDefined();
-        expect(parsePersistedRoutingSummary(`${summary}\nConfidence is PROBABLE.`)).toBeUndefined();
-      }
-    }
-  });
   it("discloses exact owner-bound semantic diagnostics and rejected attempts, never unrelated raw cognition", async () => {
     class OneBadQuote extends ScriptedScaClient {
       private rejected = false;
@@ -783,7 +743,7 @@ describe("ordinary SCA model/disclosure fence (offline, real SDK sessions)", () 
     using owner = new OrchestrationService({
       projectRoot: caller.project_root,
       env,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       modelClient: client,
       hostOperationAdapters: fixtureAdapters(),
     });
@@ -952,7 +912,7 @@ describe("ordinary SCA model/disclosure fence (offline, real SDK sessions)", () 
     using owner = new OrchestrationService({
       projectRoot: caller.project_root,
       env,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       modelClient: client,
       hostOperationAdapters: fixtureAdapters(),
     });
@@ -1127,7 +1087,7 @@ describe("ordinary SCA model/disclosure fence (offline, real SDK sessions)", () 
       using service = new OrchestrationService({
         projectRoot: request.project_root,
         env,
-        playbookName: "sca",
+        playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
         ...(mode === "missing" ? {} : { scaModel: host }),
         hostOperationAdapters: fixtureAdapters("noalert"),
         enableChildWorkflows: false,

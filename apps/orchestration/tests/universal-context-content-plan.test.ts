@@ -12,7 +12,7 @@ import {
   validateReviewReceipt,
   validateStrategyProductEnvelope,
   validateStrategyProductIntegrity,
-  validateStrategyV2,
+  validateStrategy,
   type ArtifactRef,
 } from "../dist/index.js";
 import { assertCurrentShippingBuild } from "../dist/build-provenance.js";
@@ -73,7 +73,7 @@ function assertNativePath(
   const ref = acceptedContentProduct(terminal);
   if (terminal.action !== "complete") throw new Error("Plan terminal absent");
   const context = requireValue(host.checkpointer.loadRunById(runId), "completed checkpoint");
-  const product = validateStrategyV2(host.readProduct(ref));
+  const product = validateStrategy(host.readProduct(ref));
   expect(product.request).toEqual(request);
   expect(product.request.prior_decisions).toEqual([
     {
@@ -385,7 +385,7 @@ describe("UO-CONTENT-PLAN: native communication strategy with independent finite
     const source = host.source("define");
     const engine = host.engine("plan");
     const missing = host.start("plan", "plan-missing-brief", nonbindingContext(source));
-    missing.constraints = {};
+    missing.constraints = { ...missing.constraints, request: {} };
     expect(() => engine.handle(missing)).toThrow();
     expect(host.checkpointer.runExists(missing.identity.run_id)).toBe(false);
     const request = bulletinPlanRequest();

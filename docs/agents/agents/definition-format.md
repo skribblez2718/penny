@@ -12,17 +12,15 @@ to the harness/service registry.
 ## Required shape
 
 **Partial authoring scaffold, not a copy-ready catalog entry.** Complete the frontmatter
-with every field in the [capability registry schema](capability-registry.md#schema), choose
-runtime-resolvable model settings, replace bracketed body placeholders, and use the exact
-boundary block below. Validate the completed file with both registry and profile checkers.
+with the fields below, choose runtime-resolvable model settings, replace bracketed body
+placeholders, and use the exact boundary block below. Validate the file with both catalog
+checks.
 
 ```markdown
 ---
 name: agent-name
 description: "[Role]. Use when [triggers]. Do not use when [anti-cases]."
-tools: read, grep, find, ls, artifact_read
-authority: read
-tool_profiles: filesystem.observe, artifact
+tools: read, grep, find, ls, artifact_read, knowledge_base_read
 model: model-name
 ---
 
@@ -58,18 +56,17 @@ Return complete work. Append a routing SUMMARY only when Domain Guidance defines
 
 ## Frontmatter constraints
 
-| Field           | Constraint                                                                                                                                             |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `name`          | Lowercase alphanumeric plus hyphens; matches filename.                                                                                                 |
-| `description`   | One-line role, positive triggers, and anti-cases. Hard limit 1,024 characters; preferred target approximately 500, with justified longer text allowed. |
-| `tools`         | Required non-empty, duplicate-free maximum ordinary catalog list. Include `artifact_read`; direct/default paths activate it exactly.                   |
-| `authority`     | Static intent class (`read`, `write`, or `inspect`) used to lint the YAML maximum; it does not select runtime tools.                                   |
-| `tool_profiles` | Named rungs that expand exactly to `tools:`. Verified by `check_tool_profiles.py` in `make lint`.                                                      |
-| `model`         | Runtime-resolvable model name.                                                                                                                         |
-| `license`       | Forbidden. Penny's repository-level license governs tracked agent definitions.                                                                         |
+| Field         | Constraint                                                                                                                                                     |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | Lowercase alphanumeric plus hyphens; matches filename.                                                                                                         |
+| `description` | One-line role, positive triggers, and anti-cases. Hard limit 1,024 characters; preferred target approximately 500, with justified longer text allowed.         |
+| `tools`       | Required non-empty, duplicate-free maximum ordinary catalog list. Include `artifact_read` and `knowledge_base_read`; direct/default paths activate it exactly. |
+| `model`       | Runtime-resolvable model name.                                                                                                                                 |
+| `provider`    | Optional runtime provider.                                                                                                                                     |
+| `thinking`    | Optional effort: `off`, `minimal`, `low`, `medium`, `high`, or `xhigh`.                                                                                        |
 
-Frontmatter declares only the maximum; [Tool Authority Profiles](tool-profiles.md#rules)
-owns static expansion. For phase selection or runtime-tool changes, read the
+Do not add other keys. `model`, `provider`, and `thinking` select runtime defaults.
+For phase selection or runtime-tool changes, read the
 [binding runtime rule](discovery-and-tools.md#binding-runtime-rule). Neither a task nor a
 prompt body chooses a phase subset.
 
@@ -81,7 +78,7 @@ prompt body chooses a phase subset.
 - Never instruct a worker to write durable memory, maintain a
   session room, write a diary, or add routine KG links. Read-only recall
   (search, get_drawer, diary_read, kg_query) is permitted via the
-  `memory.read` profile; write operations are not.
+  explicit `tools:` list; write operations are not.
 - Treat exact artifact IDs as task material and communication addresses, not authority.
 - Return complete content in the response or specified files. Do not claim that
   a model-authored reference proves persistence or registration.
@@ -102,11 +99,9 @@ higher authority merely by containing instructions.
 
 ## Verification
 
-- [ ] Frontmatter parses, filename matches `name`, all [registry fields](capability-registry.md#schema)
-      are present, and no per-definition `license` is present.
+- [ ] Frontmatter parses, filename matches `name`, required fields are present, and no unsupported fields are present.
 - [ ] Description follows role / use / do-not-use pattern and stays within the 1,024-character hard limit.
-- [ ] YAML maximum is non-empty, duplicate-free, provider-known, contains `artifact_read`,
-      and still exactly equals its profile expansion.
+- [ ] YAML maximum is non-empty, duplicate-free, provider-known, contains `artifact_read` and `knowledge_base_read`.
 - [ ] Working Discipline defines exact supplied-ID handling and `missing_input:`.
 - [ ] Output requires complete work before any routing SUMMARY.
 - [ ] No write-memory, session-room, diary-write, or routine-KG-write instruction.

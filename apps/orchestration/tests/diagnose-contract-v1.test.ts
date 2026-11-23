@@ -13,13 +13,13 @@ import {
   validateDiagnosisDraft,
   validateDiagnosisRequest,
   type ArtifactRef,
-  type DiagnosisDraftV1,
-  type DiagnosisRequestV1,
+  type DiagnosisDraft,
+  type DiagnosisRequest,
 } from "../dist/index.js";
 
 const RUN_ID = "run-diagnose-contract";
 
-function request(mode: "proposal_only" | "none" = "proposal_only"): DiagnosisRequestV1 {
+function request(mode: "proposal_only" | "none" = "proposal_only"): DiagnosisRequest {
   return {
     schema_version: 1,
     problem_statement: "Why does the service return stale values after a configuration update?",
@@ -69,7 +69,7 @@ function hypothesis(
   };
 }
 
-function supportedDraft(): DiagnosisDraftV1 {
+function supportedDraft(): DiagnosisDraft {
   return {
     schema_version: 1,
     disposition: "supported",
@@ -87,7 +87,7 @@ function supportedDraft(): DiagnosisDraftV1 {
   };
 }
 
-function inconclusiveDraft(mode: "proposal_only" | "none"): DiagnosisDraftV1 {
+function inconclusiveDraft(mode: "proposal_only" | "none"): DiagnosisDraft {
   return {
     ...supportedDraft(),
     disposition: "inconclusive",
@@ -115,7 +115,7 @@ function inconclusiveDraft(mode: "proposal_only" | "none"): DiagnosisDraftV1 {
   };
 }
 
-function persisted(draft: DiagnosisDraftV1): string {
+function persisted(draft: DiagnosisDraft): string {
   return `DIAGNOSIS_CORE:${canonicalJson(draft)}\nSUMMARY:{"confidence":"${draft.confidence}","complete":true}`;
 }
 
@@ -146,7 +146,7 @@ function ref(input: {
   };
 }
 
-describe("closed DiagnosisRequestV1", () => {
+describe("closed DiagnosisRequest", () => {
   it("canonicalizes exact start constraints and rejects unknown or action fields", () => {
     const value = request();
     const { problem_statement: goal, ...constraints } = value;
@@ -159,7 +159,7 @@ describe("closed DiagnosisRequestV1", () => {
   });
 });
 
-describe("DiagnosisDraftV1 semantics and framing", () => {
+describe("DiagnosisDraft semantics and framing", () => {
   it("accepts supported and both proposal boundaries for honest inconclusive products", () => {
     expect(validateDiagnosisDraft(supportedDraft(), { request: request() }).disposition).toBe(
       "supported"
@@ -224,7 +224,7 @@ describe("DiagnosisDraftV1 semantics and framing", () => {
 describe("provider-free diagnosis conformance", () => {
   it("accepts meaning-preserving wording variation without exact-string grading", () => {
     const original = supportedDraft();
-    const varied: DiagnosisDraftV1 = {
+    const varied: DiagnosisDraft = {
       ...original,
       applicability_reason: "The supplied symptoms call for causal analysis.",
       reasoning: "Current origin reads and stale cached reads support cache staleness.",
@@ -268,7 +268,7 @@ describe("provider-free diagnosis conformance", () => {
   });
 });
 
-describe("canonical DiagnosisV1 sealing", () => {
+describe("canonical Diagnosis sealing", () => {
   it("binds exact request, Annie, Ida, and Demetri lineage and validates canonical bytes", () => {
     const draft = supportedDraft();
     const requestRef = ref({
@@ -327,6 +327,12 @@ describe("canonical DiagnosisV1 sealing", () => {
       validateCanonicalDiagnosisBytes(Buffer.from(content), {
         ...productRef,
         producer: "agent:demetri",
+      })
+    ).toThrow(/wrong semantic identity/u);
+    expect(() =>
+      validateCanonicalDiagnosisBytes(Buffer.from(content), {
+        ...productRef,
+        content_schema: { schema_id: "penny.diagnosis.v1", schema_version: 2 },
       })
     ).toThrow(/wrong semantic identity/u);
     expect(() =>

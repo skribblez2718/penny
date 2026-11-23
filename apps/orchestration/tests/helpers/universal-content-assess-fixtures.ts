@@ -9,22 +9,22 @@ import {
   assessmentRequestConstraints,
   canonicalJson,
   sha256,
-  validateAssessmentDraftV2,
+  validateAssessmentDraft,
   validateAssessmentRequest,
-  validateAssessmentV2,
-  validateCanonicalAssessmentV2Bytes,
+  validateAssessment,
+  validateCanonicalAssessmentBytes,
   validateDecision,
   validateDiagnosis,
-  validateProducedArtifactV2,
+  validateProducedArtifact,
   validateSpecification,
-  validateStrategyV2,
+  validateStrategy,
   validateContract,
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
   type ArtifactStore,
-  type AssessmentDraftV2,
-  type AssessmentRequestV1,
+  type AssessmentDraft,
+  type AssessmentRequest,
   type ModelClient,
 } from "../../dist/index.js";
 import { validateGroundedSynthesis } from "../../dist/skill-contracts/research.js";
@@ -55,7 +55,7 @@ export interface AssessScript {
 }
 
 /** The complete native task exists without context. No producer answer is copied into it. */
-export function contentAssessRequest(irrelevant = false): AssessmentRequestV1 {
+export function contentAssessRequest(irrelevant = false): AssessmentRequest {
   return validateAssessmentRequest({
     schema_version: 1,
     assessment_purpose: irrelevant
@@ -115,7 +115,7 @@ interface ExampleMeaning {
 function readExample(producer: ContentProducer, value: unknown): ExampleMeaning {
   switch (producer) {
     case "assess": {
-      const source = validateAssessmentV2(value);
+      const source = validateAssessment(value);
       const verdict = (index: number) =>
         requireValue(
           source.criterion_outcomes.find((item) => item.criterion_index === index),
@@ -175,7 +175,7 @@ function readExample(producer: ContentProducer, value: unknown): ExampleMeaning 
       };
     }
     case "plan": {
-      const source = validateStrategyV2(value);
+      const source = validateStrategy(value);
       return {
         result: `a ${source.disposition} strategy with outcomes "${source.outcomes
           .map((item) => item.statement)
@@ -187,7 +187,7 @@ function readExample(producer: ContentProducer, value: unknown): ExampleMeaning 
       };
     }
     case "produce": {
-      const source = validateProducedArtifactV2(value);
+      const source = validateProducedArtifact(value);
       const paragraphs = source.content.split("\n\n");
       const greeting = requireArrayItem(paragraphs, 1, "example greeting");
       const attribution = requireArrayItem(paragraphs, 2, "example attribution").replace(
@@ -227,10 +227,10 @@ function limitRationale(qualification: string, wording: BriefWording): string {
 }
 
 function draftAssessment(
-  request: AssessmentRequestV1,
+  request: AssessmentRequest,
   meaning: ExampleMeaning,
   script: AssessScript
-): AssessmentDraftV2 {
+): AssessmentDraft {
   const provenance = `Nonbinding context example ${script.source.artifact_id}, sha256 ${script.source.content_digest}; not native target or supplied evidence.`;
   const coverage = {
     assessment_purpose_covered: true as const,
@@ -242,7 +242,7 @@ function draftAssessment(
     known_uncertainty_indexes: [0],
   };
   const direct = script.wording === "direct";
-  const draft: AssessmentDraftV2 =
+  const draft: AssessmentDraft =
     script.irrelevant === true
       ? {
           schema_version: 2,
@@ -341,14 +341,14 @@ function draftAssessment(
           request_coverage: coverage,
           confidence: "PROBABLE",
         };
-  return validateAssessmentDraftV2(mutateAssessment(draft, meaning, script), { request });
+  return validateAssessmentDraft(mutateAssessment(draft, meaning, script), { request });
 }
 
 function mutateAssessment(
-  draft: AssessmentDraftV2,
+  draft: AssessmentDraft,
   meaning: ExampleMeaning,
   script: AssessScript
-): AssessmentDraftV2 {
+): AssessmentDraft {
   const first = requireArrayItem(draft.criterion_outcomes, 0, "first outcome");
   const second = requireArrayItem(draft.criterion_outcomes, 1, "second outcome");
   const mutation = script.mutation;
@@ -490,7 +490,7 @@ export class ContentAssessClient implements ModelClient {
   readonly reviewedProducts: ArtifactRef[] = [];
   constructor(
     private readonly artifacts: ArtifactStore,
-    private readonly request: AssessmentRequestV1,
+    private readonly request: AssessmentRequest,
     private readonly script: AssessScript
   ) {}
   async runAgent(invocation: AgentInvocation): Promise<AgentCompletion> {
@@ -538,9 +538,9 @@ export class ContentAssessClient implements ModelClient {
             item.phase === "sealing_assessment" &&
             item.kind === "semantic-core"
         ),
-        "exact current AssessmentV2"
+        "exact current Assessment"
       );
-      validateCanonicalAssessmentV2Bytes(this.artifacts.read(ref), ref);
+      validateCanonicalAssessmentBytes(this.artifacts.read(ref), ref);
       this.reviewedProducts.push(ref);
       // Deliberately scripted PASS, including mutants. Host checks remain real; this is NOT a semantic review claim.
       return {

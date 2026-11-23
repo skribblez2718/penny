@@ -175,7 +175,8 @@ import {
   type PiAgentClientOptions,
 } from "../dist/model-client.js";
 import { DECIDE_PLAYBOOK_REGISTRATION } from "../dist/playbooks/decide.js";
-import { validateContextSourceRef } from "../dist/skill-contracts/research.js";
+import { ResearchContextOwner } from "../dist/research-context.js";
+import { canonicalizeResearchRequest } from "../dist/skill-contracts/research.js";
 import { resolvePlaybook } from "../dist/playbooks/registry.js";
 import { WorkerExecutor } from "../dist/worker.js";
 import { parseJson, requireRecord } from "./helpers/narrowing.js";
@@ -982,32 +983,37 @@ describe("PiAgentClient created-session lifecycle", () => {
   it("marks owner-resolved context for Pi default compaction without copying it into the companion", async () => {
     const { projectRoot, sessionRoot } = temporaryProject();
     const projectId = `prj_${"b".repeat(32)}`;
-    const fixture = requireRecord(
-      parseJson(
-        readFileSync(
-          path.join(
-            PROJECT_ROOT,
-            "apps",
-            "orchestration",
-            "tests",
-            "fixtures",
-            "skills",
-            "research",
-            "positive-vectors.json"
-          ),
-          "utf8"
-        )
-      ),
-      "research positive vectors"
-    );
-    const source = validateContextSourceRef(fixture.context_source_ref);
     const privateSentinel = "PRIVATE OWNER-RESOLVED BODY MUST NOT ENTER THE COMPANION";
+    using artifacts = new ArtifactStore(path.join(projectRoot, "context-fixture-artifacts"));
+    const owner = new ResearchContextOwner(artifacts);
+    const runId = "private-context-continuity-mode";
+    const refs = owner.prepare(
+      canonicalizeResearchRequest({
+        question: "Synthetic private continuity fixture",
+        constraints: {
+          context_bindings: [
+            {
+              slot: "output_shape_guidance",
+              binding_kind: "caller_input",
+              selected_by: "caller",
+              source_id: "private-continuity-vector",
+              content: privateSentinel,
+            },
+          ],
+        },
+      }),
+      runId
+    );
+    const contextOverlays = await owner.resolveOverlays(refs, "synthesizing", {
+      signal: new AbortController().signal,
+      inactivity_interval_ms: 60_000,
+    });
     const invocationValue: AgentInvocation = {
       ...decideCandidateInvocation({
         projectRoot,
-        runId: "private-context-continuity-mode",
+        runId,
       }),
-      contextOverlays: [{ source, content: privateSentinel }],
+      contextOverlays,
     };
     const client = new PiAgentClient({ catalogSessions: { projectId, root: sessionRoot } });
     lifecycleHarness.outcomes.push("success");

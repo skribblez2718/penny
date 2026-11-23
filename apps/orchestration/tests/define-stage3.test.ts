@@ -10,21 +10,22 @@ import {
   RunContext,
   canonicalJson,
   sha256,
-  defineRequestConstraints,
+  definitionRequestConstraints,
   definitionQuestionId,
   evaluateDefineLatestReviewedSpecificationDod,
   initializePennyState,
-  validateDefinitionTraceV1,
+  validateDefinitionTrace,
+  validateEvidenceAdmissionV2,
   validateReviewReceiptV2,
-  validateSpecificationProductIntegrityV2,
-  validateSpecificationProductEnvelopeV2,
+  validateSpecificationProductIntegrity,
+  validateSpecificationProductEnvelope,
   type AgentCompletion,
   type AgentInvocation,
   type ModelClient,
 } from "../dist/index.js";
 import {
   genericSpecificationFixture,
-  persistedSpecificationDraftV3,
+  persistedSpecificationDraft,
 } from "./fixtures/define-fixtures.js";
 
 const projectRoot = path.resolve(import.meta.dirname, "../../..");
@@ -57,7 +58,11 @@ function start(runId: string) {
       engine_owner: "typescript" as const,
     },
     goal: request.goal,
-    constraints: defineRequestConstraints(request),
+    constraints: {
+      schema_version: 2,
+      request: definitionRequestConstraints(request),
+      specification_assurance: "semantic_only",
+    },
     project_root: projectRoot,
     trust_profile: "hardened-untrusted" as const,
   };
@@ -114,7 +119,7 @@ const echo = `Evidence is unavailable.\nSUMMARY:${canonicalJson({
 function blockedDraft(): Uint8Array {
   const fixture = genericSpecificationFixture();
   const question = "Which exact standard applies?";
-  return persistedSpecificationDraftV3(
+  return persistedSpecificationDraft(
     {
       ...fixture.draft,
       disposition: "blocked",
@@ -145,9 +150,7 @@ function blockedDraft(): Uint8Array {
 function readyOutputs(): string[] {
   return [
     orientation(),
-    Buffer.from(persistedSpecificationDraftV3(genericSpecificationFixture().draft)).toString(
-      "utf8"
-    ),
+    Buffer.from(persistedSpecificationDraft(genericSpecificationFixture().draft)).toString("utf8"),
     pass,
     approve,
   ];
@@ -200,7 +203,7 @@ describe("active trace-bound Define review and completion", () => {
     const trace = ref("definition-trace", "trace");
     const product = ref("specification");
     expect(
-      validateDefinitionTraceV1(
+      validateDefinitionTrace(
         JSON.parse(service.artifacts.readById(trace.artifact_id).toString("utf8"))
       ).product_ref
     ).toEqual(product);
@@ -215,14 +218,14 @@ describe("active trace-bound Define review and completion", () => {
         trace
       );
     }
-    const integrity = validateSpecificationProductIntegrityV2(
+    const integrity = validateSpecificationProductIntegrity(
       JSON.parse(
         service.artifacts
           .readById(ref("specification-product-integrity", "integrity").artifact_id)
           .toString("utf8")
       )
     );
-    const envelope = validateSpecificationProductEnvelopeV2(
+    const envelope = validateSpecificationProductEnvelope(
       JSON.parse(
         service.artifacts
           .readById(ref("specification-product-envelope").artifact_id)
@@ -293,12 +296,303 @@ describe("active trace-bound Define review and completion", () => {
       disposition: "blocked",
       planning_handoff: { planning_ready: false },
     });
-    const trace = validateDefinitionTraceV1(
+    const trace = validateDefinitionTrace(
       JSON.parse(service.artifacts.readById(traceRef.artifact_id).toString("utf8"))
     );
     expect(trace.readiness.blocking_question_ids).toHaveLength(1);
     expect(trace.question_resolutions[0]?.status).toBe("pending");
     expect(evaluateDefineLatestReviewedSpecificationDod(input).passed).toBe(true);
+  });
+
+  it.each(["author", "evidence"] as const)(
+    "after reframing to %s completes with only evidence from the current assignment",
+    async (route) => {
+      const blocked = Buffer.from(blockedDraft()).toString("utf8");
+      const fail = `The framing needs revision.\nSUMMARY:${canonicalJson({
+        confidence: "CERTAIN",
+        verdict: "FAIL",
+        gap_kind: route === "evidence" ? "evidence_gap" : "analysis_gap",
+        repair_owner: route === "evidence" ? "echo" : "piper",
+        findings: ["Revisit the current question before handoff."],
+        evidence: ["The transition still must not be executed."],
+        specification_delta: "Preserve the blocker without inventing a standard.",
+      })}`;
+      const newEcho = echo.replace(
+        "Evidence is unavailable.",
+        "The follow-up also found no evidence."
+      );
+      const client = new Client([
+        orientation("evidence"),
+        echo,
+        blocked,
+        fail,
+        orientation(route),
+        ...(route === "evidence" ? [newEcho] : []),
+        blocked,
+        pass,
+        approve,
+      ]);
+      using service = new OrchestrationService({
+        projectRoot,
+        env: environment(),
+        modelClient: client,
+        playbookRegistration: DEFINE_PLAYBOOK_REGISTRATION,
+      });
+      const runId = `define-stage3-reframe-${route}`;
+      const terminal = await service.execute(start(runId));
+      const input = completionInput(service, runId);
+      const reports = input.context.selectedArtifacts.filter(
+        (ref) => ref.phase === "gathering_definition_evidence" && ref.kind === "agent-output"
+      );
+      const earlier = reports[0];
+      if (terminal.action !== "complete" || earlier === undefined)
+        throw new Error("Current blocked graph missing");
+      expect(service.artifacts.readById(earlier.artifact_id).toString()).toBe(echo);
+      const current = route === "evidence" ? reports[1] : undefined;
+      if (route === "evidence" && current === undefined) throw new Error("New Echo report missing");
+      const wanted = current === undefined ? [] : [current];
+      const isEcho = (ref: { phase: string }) => ref.phase === "gathering_definition_evidence";
+      expect(terminal.artifacts.filter(isEcho)).toEqual(wanted);
+      for (const invocation of client.invocations.slice(-3)) {
+        expect(invocation.inputArtifacts.filter(isEcho)).toEqual(wanted);
+      }
+      const ref = terminal.artifacts.find((item) => item.kind === "definition-trace");
+      if (ref === undefined) throw new Error("Current trace missing");
+      const trace = validateDefinitionTrace(
+        JSON.parse(service.artifacts.readById(ref.artifact_id).toString())
+      );
+      expect(trace.support_refs.filter(isEcho)).toEqual(wanted);
+      expect(trace.readiness).toMatchObject({ disposition: "blocked" });
+      expect(evaluateDefineLatestReviewedSpecificationDod(input).passed).toBe(true);
+      if (current !== undefined) {
+        input.context.selectedArtifacts = input.context.selectedArtifacts.filter(
+          (item) => item.artifact_id !== current.artifact_id
+        );
+        expect(evaluateDefineLatestReviewedSpecificationDod(input).passed).toBe(false);
+      }
+    }
+  );
+
+  it("changes a reviewed-ready candidate to a blocked candidate through a fresh evidence assignment", async () => {
+    const fail = `An external requirement remains unknown.\nSUMMARY:${canonicalJson({
+      confidence: "CERTAIN",
+      verdict: "FAIL",
+      gap_kind: "evidence_gap",
+      repair_owner: "echo",
+      findings: ["Find the exact standard or mark this question as blocking."],
+      evidence: ["No current source establishes the applicable standard."],
+      specification_delta: "Reframe and preserve the unknown if still unresolved.",
+    })}`;
+    const client = new Client([
+      ...readyOutputs().slice(0, 2),
+      fail,
+      orientation("evidence"),
+      echo,
+      Buffer.from(blockedDraft()).toString("utf8"),
+      pass,
+      approve,
+    ]);
+    using service = new OrchestrationService({
+      projectRoot,
+      env: environment(),
+      modelClient: client,
+      playbookRegistration: DEFINE_PLAYBOOK_REGISTRATION,
+    });
+    const runId = "define-stage3-ready-to-evidence";
+    const terminal = await service.execute(start(runId));
+    expect(terminal.action).toBe("complete");
+    expect(client.invocations.map((invocation) => invocation.agent)).toEqual([
+      "piper",
+      "rhea",
+      "vera",
+      "piper",
+      "echo",
+      "rhea",
+      "vera",
+      "carren",
+    ]);
+    const input = completionInput(service, runId);
+    expect(
+      JSON.parse(service.artifacts.readById(input.latestProduct.product_id).toString())
+    ).toMatchObject({
+      disposition: "blocked",
+      planning_handoff: { planning_ready: false },
+      execution_started: false,
+    });
+    expect(evaluateDefineLatestReviewedSpecificationDod(input).passed).toBe(true);
+  });
+
+  it.each([false, true])(
+    "reopens a second admission write (substitute older report: %s)",
+    async (substitute) => {
+      const env = environment();
+      const runId = `define-stage3-acquisition-restart-${substitute}`;
+      const blocked = Buffer.from(blockedDraft()).toString("utf8");
+      const fail = `Reframe before publishing.\nSUMMARY:${canonicalJson({
+        confidence: "CERTAIN",
+        verdict: "FAIL",
+        gap_kind: "evidence_gap",
+        repair_owner: "echo",
+        findings: ["The first search did not settle the question."],
+        evidence: ["The source is not yet established."],
+        specification_delta: "Try the newly authorized exact assignment.",
+      })}`;
+      let writes = 0;
+      const registration = {
+        ...DEFINE_PLAYBOOK_REGISTRATION,
+        construct: (options: Parameters<typeof DEFINE_PLAYBOOK_REGISTRATION.construct>[0]) =>
+          new DefinePlaybook(
+            options.artifactRevisions,
+            options.artifactStore,
+            options.checkpointer,
+            (point) => {
+              if (point === "gathering_definition_evidence:admission-persistence" && ++writes === 2)
+                throw new Error("second admission crash");
+            }
+          ),
+      };
+      using first = new OrchestrationService({
+        projectRoot,
+        env,
+        modelClient: new Client([
+          orientation("evidence"),
+          echo,
+          blocked,
+          fail,
+          orientation("evidence"),
+          echo,
+        ]),
+        playbookRegistration: registration,
+      });
+      await expect(first.execute(start(runId))).rejects.toThrow("second admission crash");
+      const before = first.checkpointer.loadRunById(runId);
+      if (before === undefined) throw new Error("No checkpoint at the acquisition crash");
+      expect(before.pendingDirective).toBeNull();
+      const assignment = before.selectedArtifacts
+        .filter((ref) => ref.kind === "evidence-admission")
+        .at(-1);
+      const reports = before.selectedArtifacts.filter(
+        (ref) => ref.phase === "gathering_definition_evidence" && ref.kind === "agent-output"
+      );
+      const [earlier, current] = reports;
+      if (assignment === undefined || earlier === undefined || current === undefined)
+        throw new Error("Both acquisitions must be retained");
+      expect(earlier.artifact_id).not.toBe(current.artifact_id);
+      expect(earlier.content_digest).toBe(current.content_digest);
+      const orphan = first.artifacts.refFor(
+        runId,
+        assignment.phase,
+        assignment.branch_id,
+        assignment.kind,
+        assignment.operation_id,
+        2
+      );
+      if (orphan === null)
+        throw new Error("No final admission orphan at the selected assignment coordinate");
+      expect(
+        validateEvidenceAdmissionV2(
+          JSON.parse(first.artifacts.readById(orphan.artifact_id).toString())
+        ).support_slots[0]?.ref
+      ).toEqual(current);
+      if (substitute) {
+        // Only the older, same-byte report remains selected; it cannot fill the current slot.
+        before.selectedArtifacts = before.selectedArtifacts.filter(
+          (ref) => ref.artifact_id !== current.artifact_id
+        );
+        first.checkpointer.saveRun(before, "fixture_stale_echo_selection", { run_id: runId });
+      }
+      const client = new Client([blocked, pass, approve]);
+      using reopened = new OrchestrationService({
+        projectRoot,
+        env,
+        modelClient: client,
+        playbookRegistration: DEFINE_PLAYBOOK_REGISTRATION,
+      });
+      const request = {
+        schema_version: 2 as const,
+        action: "recover" as const,
+        identity: start(runId).identity,
+      };
+      if (substitute) {
+        expect(await reopened.execute(request)).toMatchObject({
+          action: "incomplete",
+          met: false,
+          result: { incomplete_reason: "definition_evidence_assignment_invalid" },
+        });
+        expect(reopened.checkpointer.completionAdmission(runId)).toBeUndefined();
+        expect(client.invocations).toEqual([]);
+        return;
+      }
+      const terminal = await reopened.execute(request);
+      if (terminal.action !== "complete") throw new Error("Reopened acquisition did not complete");
+      expect(client.invocations.map((call) => call.agent)).toEqual(["rhea", "vera", "carren"]);
+      expect(terminal.artifacts.filter((ref) => ref.kind === "evidence-admission")).toEqual([
+        orphan,
+      ]);
+      expect(
+        terminal.artifacts.filter((ref) => ref.phase === "gathering_definition_evidence")
+      ).toEqual([current]);
+      expect(await reopened.execute(request)).toEqual(terminal);
+      expect(
+        evaluateDefineLatestReviewedSpecificationDod(completionInput(reopened, runId)).passed
+      ).toBe(true);
+    }
+  );
+
+  it("refuses fresh assurance without a target-bound contract and preserves checkpoints across registration changes", async () => {
+    const env = environment();
+    const terminalId = "define-stage3-retained-terminal-binding";
+    const runningId = "define-stage3-retained-pending-binding";
+    using service = new OrchestrationService({
+      projectRoot,
+      env,
+      modelClient: new Client(readyOutputs()),
+      playbookRegistration: DEFINE_PLAYBOOK_REGISTRATION,
+    });
+    const terminal = await service.execute(start(terminalId));
+    const before = completionInput(service, terminalId);
+    const binding = before.context.registrationContractBinding;
+    if (binding === undefined) throw new Error("No active Define binding");
+    const priorContract = {
+      ...DEFINE_PLAYBOOK_REGISTRATION.contract,
+      objective:
+        "Produce one evidence-grounded specification assessment through separate orientation, specification authorship, host sealing, objective verification, and quality critique without taskification or execution.",
+    };
+    // Exercise independent replay, not a rewrite of an already admitted terminal.
+    const unbound = RunContext.fromSnapshot({
+      ...before.context.snapshot(),
+      registration_contract_binding: {
+        ...binding,
+        contract_sha256: sha256(canonicalJson(priorContract)),
+      },
+    });
+    expect(
+      evaluateDefineLatestReviewedSpecificationDod({ ...before, context: unbound }).passed
+    ).toBe(false);
+    expect(service.handle(start(runningId)).action).toBe("invoke_agent");
+    const pending = service.checkpointer.loadRun(start(runningId).identity).snapshot();
+    const envelope = service.checkpointer.completionAdmission(terminalId);
+    const reader = new Client([]);
+    using changed = new OrchestrationService({
+      projectRoot,
+      env,
+      modelClient: reader,
+      playbookRegistration: { ...DEFINE_PLAYBOOK_REGISTRATION, contract: priorContract },
+    });
+    for (const action of ["status", "recover"] as const) {
+      expect(
+        await changed.execute({ schema_version: 2, action, identity: start(terminalId).identity })
+      ).toEqual(terminal);
+      expect(
+        await changed.execute({ schema_version: 2, action, identity: start(runningId).identity })
+      ).toMatchObject({
+        action: "error",
+        result: { code: "REGISTRATION_CONTRACT_MISMATCH", checkpoint_unchanged: true },
+      });
+    }
+    expect(changed.checkpointer.completionAdmission(terminalId)).toEqual(envelope);
+    expect(changed.checkpointer.loadRun(start(runningId).identity).snapshot()).toEqual(pending);
+    expect(reader.invocations).toEqual([]);
   });
 
   it("recovers after a V2 receipt write without replacing it or skipping the review order", async () => {

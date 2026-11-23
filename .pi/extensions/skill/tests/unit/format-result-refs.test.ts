@@ -303,8 +303,9 @@ describe("repair diagnostic presentation", () => {
     ).toThrow();
   });
   it("shows exact feedback separately for nested parallel and chain results", () => {
-    const report = ref(ARTIFACT_ID);
-    if (report === undefined) throw new Error("missing report ref");
+    const template = ref(ARTIFACT_ID);
+    if (template === undefined) throw new Error("missing report ref");
+    const report = { ...template, artifact_id: artifactIdFor(template) };
     const child = baseResult({
       success: false,
       state: "incomplete",
@@ -326,9 +327,35 @@ describe("repair diagnostic presentation", () => {
     expect(text).toContain(
       "Repair diagnostics (parallel 1: research): verifying:product_gap; budget used 2/2"
     );
-    expect(text).toContain(`Feedback report artifact: ${ARTIFACT_ID}`);
-    expect(text).toContain(`artifact_read({"artifact":"${ARTIFACT_ID}"})`);
+    expect(text).toContain(
+      `Feedback report artifact: ${report.artifact_id} (parallel 1: research)`
+    );
+    expect(text.split(report.artifact_id)).toHaveLength(2);
+    expect(text).toContain("Read feedback with artifact_read");
     expect(text).not.toContain("Exact output artifact (best partial)");
+  });
+
+  it("formats retained feedback from either terminal spelling without a projected field", () => {
+    const template = ref(ARTIFACT_ID);
+    if (template === undefined) throw new Error("missing report ref");
+    const report = { ...template, artifact_id: artifactIdFor(template) };
+    const text = formatResult(
+      baseResult({
+        success: false,
+        state: "incomplete",
+        result: {
+          met: false,
+          feedback_report_refs: [report],
+          feedback_artifact_refs: [report, report],
+          unrelated_body: "SYNTHETIC REPORT BODY",
+        },
+      }),
+      plain
+    );
+    expect(text).toContain(`Feedback report artifact: ${report.artifact_id}`);
+    expect(text.split(report.artifact_id)).toHaveLength(2);
+    expect(text).not.toContain("Exact output artifact");
+    expect(text).not.toContain("SYNTHETIC REPORT BODY");
   });
 
   it("says when an exhausted receipt has no feedback report; success has no diagnostics", () => {

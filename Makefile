@@ -1,4 +1,4 @@
-.PHONY: setup setup-ready setup-dev setup-browser doctor state-status memory-status verify-runtime preflight-core preflight-js preflight-python config-check venv install-py install-js build-orchestration build-observability init clean test test-integration check-public check-agents-links check-doc-links check-tool-profiles check-tool-descriptions check-skill-structure check-capability-registry check-agent-roster lint typecheck verify-publication format
+.PHONY: setup setup-install setup-dev setup-browser doctor state-status memory-status verify-runtime preflight-js config-check install-py install-js build-orchestration build-observability clean test test-integration check-public check-agents-links check-doc-links check-tool-profiles check-tool-descriptions check-skill-structure check-capability-registry check-agent-roster lint typecheck verify-publication format
 
 # ── Setup ───────────────────────────────────────────────────────────────────
 
@@ -12,43 +12,32 @@ export PENNY_SETUP_STATE_MODE := $(STATE_MODE)
 export PENNY_SETUP_MEMORY_MODE := $(MEMORY_MODE)
 export PENNY_SETUP_MEMORY_HUB_CONFIG := $(MEMORY_HUB_CONFIG)
 
-# The dependency graph, rather than recipe order, makes `make -j setup` safe:
-# each package tree and dist directory has one writer and doctor runs last.
-SETUP_MEMORY_TARGET := install-py
-ifeq ($(MEMORY_MODE),disabled)
-SETUP_MEMORY_TARGET :=
-endif
+# One writer per build in a make invocation; doctor runs after both builds.
+# Setup never fetches dependencies.
+setup: config-check build-observability
+	@PENNY_SETUP_DOCTOR_COMPONENT=all PENNY_SETUP_ALLOW_FRESH_INIT=$(if $(filter fresh,$(STATE_MODE)),1,0) node scripts/setup/doctor.mjs
+	@echo "Core setup checks passed for MEMORY_MODE=$(MEMORY_MODE). Verify Pi and separately provisioned capabilities using SETUP.md."
 
-setup: setup-ready
-
-setup-ready: preflight-js config-check $(SETUP_MEMORY_TARGET) build-observability
-	@PENNY_SETUP_ALLOW_FRESH_INIT=$(if $(filter fresh,$(STATE_MODE)),1,0) node scripts/setup/doctor.mjs
-	@echo ""
-	@echo "Setup complete. Penny is ready for the selected profile."
-	@echo "Start Pi in the project directory."
-
-preflight-core: preflight-js preflight-python
+# Explicit package downloads only, with the committed lockfiles. A global Pi is
+# not needed to install the repository-local one.
+setup-install: install-js install-py
 
 preflight-js:
 	@node scripts/setup/preflight.mjs javascript
 
-preflight-python:
-	@node scripts/setup/preflight.mjs python
-
 config-check: preflight-js
 	@node scripts/setup/check-config.mjs
 
-# Core memory is part of the default runtime. uv creates .venv when absent.
-venv: install-py
+# uv creates .venv using an already installed interpreter, not the active venv.
+install-py:
+	UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --no-python-downloads --python 3.12
 
-install-py: preflight-python
-	uv sync --frozen --offline
+install-js:
+	@node scripts/setup/preflight.mjs install-js
+	bun install --frozen-lockfile
 
-install-js: preflight-js
-	bun install --frozen-lockfile --offline
-
-build-orchestration: install-js
-	bash scripts/setup/init-orchestration.sh build
+build-orchestration: preflight-js
+	bun --no-env-file run build:orchestration
 
 build-observability: build-orchestration
 	bash scripts/setup/init-observability.sh
@@ -57,7 +46,7 @@ build-observability: build-orchestration
 # Share the build dependency so targets within one make invocation have one dist writer.
 # Readiness never initializes, upgrades, or repairs retained state.
 verify-runtime: build-orchestration
-	@bash scripts/setup/init-orchestration.sh readiness
+	@PENNY_SETUP_ALLOW_FRESH_INIT=0 PENNY_SETUP_DOCTOR_COMPONENT=runtime node scripts/setup/doctor.mjs
 
 # Readiness-only entrypoint: never authorizes fresh state initialization.
 doctor:
@@ -70,15 +59,11 @@ memory-status:
 	@PENNY_SETUP_ALLOW_FRESH_INIT=0 PENNY_SETUP_DOCTOR_COMPONENT=memory node scripts/setup/doctor.mjs
 
 # Browser binaries and development/check dependencies are explicit opt-ins.
-setup-browser: install-js
+setup-browser:
 	bash scripts/setup/init-external-tools.sh
 
-setup-dev: preflight-core
-	bun install --frozen-lockfile --offline
-	uv sync --frozen --offline --all-extras
-
-# Compatibility alias for callers that previously used `make init`.
-init: doctor
+setup-dev: install-js
+	UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --no-python-downloads --python 3.12 --all-extras
 
 # ── Development ─────────────────────────────────────────────────────────────
 
@@ -157,9 +142,7 @@ check-agents-links:
 check-doc-links:
 	@.venv/bin/python scripts/system/checks/check_markdown_links.py
 
-# Tool-authority conformance: each agent's `tools:` must be exactly the expansion of
-# its declared `tool_profiles:`. Fails on drift, forbidden tools, and any non-modifying
-# role exceeding the browser authority ceiling. See docs/agents/agents/tool-profiles.md.
+# Tool authority: validate the explicit YAML maximum and enforce catalog ceilings.
 check-tool-profiles:
 	@.venv/bin/python scripts/system/checks/check_tool_profiles.py
 
@@ -174,9 +157,7 @@ check-tool-descriptions:
 check-skill-structure:
 	@.venv/bin/python scripts/system/checks/check_skill_structure.py
 
-# Capability registry: `.pi/agents/*.md` frontmatter is the single source of truth for
-# the roster. Validates completeness, enums, unique capabilities, neighbour referential
-# integrity, and the description budget (silent truncation is the defect being prevented).
+# Agent catalog: validate supported runtime fields and the routing description budget.
 check-capability-registry:
 	@.venv/bin/python scripts/system/checks/check_capability_registry.py
 
@@ -201,12 +182,16 @@ lint:
 typecheck:
 	bun run typecheck
 
-# Complete offline-safe publication gate. It never stages, commits, contacts a Git
-# remote, or enables the live-model cohort; final candidate-tree/range checks remain
-# Phase-5 procedures because they require an explicitly reviewed index and remote base.
-verify-publication:
-	bun install --frozen-lockfile
-	uv sync --frozen --all-extras
+.PHONY: verify-graphrag-release
+verify-graphrag-release:
+	cd .pi/extensions/knowledge-base && PENNY_KB_RELEASE_ACCEPTANCE=1 bun --no-env-file run test:unit
+
+# Provider-free publication gate. Dependencies may be downloaded; it never
+# stages, commits, contacts a Git remote, or enables the live-model cohort.
+verify-publication: setup-dev
+	bun --no-env-file run build:observability
+	bun --no-env-file run build:sca-service
+	$(MAKE) verify-graphrag-release
 	bun run format:check
 	bun run lint
 	bun run typecheck
@@ -215,8 +200,6 @@ verify-publication:
 	bun run typescript:guard-tests
 	bun run test:typescript
 	bun run test:all
-	bun run build:observability
-	bun run build:orchestration
 	$(MAKE) lint
 	$(MAKE) test
 	$(MAKE) test-integration
@@ -231,4 +214,4 @@ format:
 
 clean:
 	rm -rf .venv node_modules
-	@echo "Cleaned code dependencies; memory data was preserved. Run 'make setup' to rebuild."
+	@echo "Cleaned code dependencies; memory data was preserved. See SETUP.md to reinstall dependencies and rebuild."

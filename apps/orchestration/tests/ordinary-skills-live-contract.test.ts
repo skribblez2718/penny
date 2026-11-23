@@ -56,7 +56,7 @@ import {
 
 import {
   canonicalizeDefinitionRequest,
-  canonicalizeDefinitionFrameV2,
+  canonicalizeDefinitionFrame,
   definitionSourceManifest,
 } from "../dist/skill-contracts/define.js";
 import {
@@ -65,8 +65,8 @@ import {
 } from "../dist/skill-contracts/evidence-admission.js";
 import {
   canonicalizeProduceRequest,
-  sealProducedArtifactV2,
-  type ProducedArtifactDraftV2,
+  sealProducedArtifact,
+  type ProducedArtifactDraft,
 } from "../dist/skill-contracts/produce.js";
 import {
   unknownEffectEvidenceGraph,
@@ -123,7 +123,7 @@ const roles = [
 /** Offline parser fixtures only, not accepted owner terminals or live model outputs. */
 function nativeProducedFixture(step: LiveStep, content: unknown) {
   const request = canonicalizeProduceRequest({ goal: step.goal, constraints: step.constraints });
-  const draft: ProducedArtifactDraftV2 = {
+  const draft: ProducedArtifactDraft = {
     schema_version: 2,
     disposition: "produced",
     output_name: request.output_name,
@@ -171,7 +171,7 @@ function nativeProducedFixture(step: LiveStep, content: unknown) {
       ...(schema_id === undefined ? {} : { content_schema: { schema_id, schema_version } }),
     };
   }
-  const product = sealProducedArtifactV2({
+  const product = sealProducedArtifact({
     request,
     draft,
     requestRef: ref("produce-request", "intake", "host:request-admission", request),
@@ -522,7 +522,7 @@ describe("ordinary live harness oracles (provider execution NOT RUN)", () => {
       { note: "Raw frame carrier, not a semantic authorship operand." },
       "framing_definition"
     );
-    const frame = canonicalizeDefinitionFrameV2({
+    const frame = canonicalizeDefinitionFrame({
       request,
       requestRef,
       orientationRef: raw,
@@ -1743,11 +1743,11 @@ describe("ordinary live harness oracles (provider execution NOT RUN)", () => {
     ).toBe(false);
     expect(contextualProductMatches(good.product, { ...scenario, context_refs: [] })).toBe(false);
   });
-  it("requires Plan meaning and original StrategyV2 context provenance in a native Produce product", () => {
+  it("requires Plan meaning and original Strategy context provenance in a native Produce product", () => {
     const chain = buildCohort("plan-produce-context-chain", unitRunIds());
     const [plan, consumer] = chain.steps;
     if (plan === undefined || consumer === undefined) throw new Error("Missing chain fixtures");
-    // Metadata-only Plan source fixture. Live harness separately validates the actual StrategyV2 bytes.
+    // Metadata-only Plan source fixture. Live harness separately validates the actual Strategy bytes.
     const base = fanInFixture().refs[0];
     if (base === undefined) throw new Error("Missing source fixture ref");
     const ref: ArtifactRef = {

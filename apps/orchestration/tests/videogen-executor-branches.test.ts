@@ -1,3 +1,5 @@
+import { VideogenInformationTriggerV1Schema } from "../dist/videogen/runtime-config.js";
+import { genericDefinitionRequest } from "./fixtures/define-fixtures.js";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { canonicalJson } from "../dist/canonical-json.js";
@@ -88,70 +90,113 @@ describe("videogen optional branches (isolated engine paths, not production qual
       expect(s.synthesis_keys).toHaveLength(1);
       expect(f.checkpointer.childWorkflowCallsForParent(f.run_id)).toHaveLength(0);
     });
-  it("emits the unchanged native informational request under separate parent-only authority", async () => {
-    using f = new FoundationFixture();
-    const base = setup(f).providers;
-    const target = GENERIC_CHILD_PARENT_POLICY.targets.find((x) => x.child_name === "decide");
-    if (!target) throw new Error("decide target absent");
-    const ordinary = PLAYBOOK_REGISTRY.get("decide");
-    if (!ordinary?.generic_child) throw new Error("decide provider absent");
-    const authority = {
-      schema_version: 1 as const,
-      authorization_id: "operator.videogen-information-child.v1" as const,
-      parent_states: ["child_call"] as const,
-      parent_policy: {
-        ...GENERIC_CHILD_PARENT_POLICY,
+  it.each(["define", "decide"] as const)(
+    "emits the exact %s request and its policy under separate parent-only authority",
+    async (childName) => {
+      using f = new FoundationFixture();
+      const base = setup(f).providers;
+      const target = GENERIC_CHILD_PARENT_POLICY.targets.find((x) => x.child_name === childName);
+      if (!target) throw new Error("target absent");
+      const ordinary = PLAYBOOK_REGISTRY.get(childName);
+      if (!ordinary?.generic_child) throw new Error("provider absent");
+      const authority = {
+        schema_version: 1 as const,
         authorization_id: "operator.videogen-information-child.v1" as const,
-        max_calls: 1,
-        targets: [target],
-      },
-    };
-    const { decisionRequest } = await import("./fixtures/decision-fixtures.js");
-    const providers = {
-      ...base,
-      information_child: authority,
-      information_triggers: [
-        {
-          trigger_state: "story_plan" as const,
-          child_name: "decide" as const,
-          request: validateContract(JsonValueSchema, decisionRequest(), "fixture child request"),
-          input_slots: ["brief_analysis"],
+        parent_states: ["child_call"] as const,
+        parent_policy: {
+          ...GENERIC_CHILD_PARENT_POLICY,
+          authorization_id: "operator.videogen-information-child.v1" as const,
+          max_calls: 1,
+          targets: [target],
         },
-      ],
-    };
-    const x = setup(f, providers);
-    let directive = x.engine.handle(start(f));
-    for (let i = 0; i < 20 && directive.action !== "invoke_child_workflow"; i++) {
-      if (directive.action !== "invoke_agent") throw new Error(canonicalJson(directive));
-      directive = x.engine.authorizeDispatch(directive);
-      directive = x.engine.acceptWorkerResults(
-        directive.identity,
-        await x.worker.execute(directive)
+      };
+      const { decisionRequest } = await import("./fixtures/decision-fixtures.js");
+      const nativeRequest = childName === "define" ? genericDefinitionRequest() : decisionRequest();
+      const trigger = validateContract(
+        VideogenInformationTriggerV1Schema,
+        {
+          trigger_state: "story_plan",
+          child_name: childName,
+          request: nativeRequest,
+          input_slots: ["brief_analysis"],
+          ...(childName === "define"
+            ? {
+                invocation_policy: {
+                  schema_version: 2,
+                  specification_assurance: "reviewed_definition",
+                },
+              }
+            : {}),
+        },
+        "fixture information trigger"
       );
+      const providers = {
+        ...base,
+        information_child: authority,
+        information_triggers: [trigger],
+      };
+      const x = setup(f, providers);
+      let directive = x.engine.handle(start(f));
+      for (let i = 0; i < 20 && directive.action !== "invoke_child_workflow"; i++) {
+        if (directive.action !== "invoke_agent") throw new Error(canonicalJson(directive));
+        directive = x.engine.authorizeDispatch(directive);
+        directive = x.engine.acceptWorkerResults(
+          directive.identity,
+          await x.worker.execute(directive)
+        );
+      }
+      expect(directive.action).toBe("invoke_child_workflow");
+      if (directive.action !== "invoke_child_workflow") throw new Error("no child");
+      expect(directive.state_id).toBe("child_call");
+      expect(directive.child_name).toBe(childName);
+      const request = validateChildWorkflowRequest(
+        JSON.parse(f.store.read(directive.request_ref).toString())
+      );
+      expect(request.provider_request).toEqual(nativeRequest);
+      expect(request.invocation_policy).toEqual(
+        childName === "define"
+          ? { schema_version: 2, specification_assurance: "reviewed_definition" }
+          : undefined
+      );
+      expect(request.provider_request_schema_id).toBe(
+        ordinary.generic_child.provider.native_request.port.schema_id
+      );
+      expect(x.registration.generic_child).toBeUndefined();
+      expect(x.registration.information_child).toEqual(authority);
+      expect(GENERIC_CHILD_PARENT_POLICY.targets).toHaveLength(7);
+      const corrupt = createVideogenRegistration(providers);
+      const malformed: unknown = {
+        ...corrupt,
+        information_child: { ...authority, parent_states: ["story_plan"] },
+      };
+      expect(() => {
+        Reflect.apply(validateRegistrationContract, undefined, [malformed, root]);
+      }).toThrow();
     }
-    expect(directive.action).toBe("invoke_child_workflow");
-    if (directive.action !== "invoke_child_workflow") throw new Error("no child");
-    expect(directive.state_id).toBe("child_call");
-    expect(directive.child_name).toBe("decide");
-    const request = validateChildWorkflowRequest(
-      JSON.parse(f.store.read(directive.request_ref).toString())
-    );
-    expect(request.provider_request).toEqual(decisionRequest());
-    expect(request.provider_request_schema_id).toBe(
-      ordinary.generic_child.provider.native_request.port.schema_id
-    );
-    expect(x.registration.generic_child).toBeUndefined();
-    expect(x.registration.information_child).toEqual(authority);
-    expect(GENERIC_CHILD_PARENT_POLICY.targets).toHaveLength(7);
-    const corrupt = createVideogenRegistration(providers);
-    const malformed: unknown = {
-      ...corrupt,
-      information_child: { ...authority, parent_states: ["story_plan"] },
-    };
-    expect(() => {
-      Reflect.apply(validateRegistrationContract, undefined, [malformed, root]);
-    }).toThrow();
-  });
+  );
+  it.each(["define", "plan"])(
+    "requires an explicit policy in a %s information trigger",
+    (child_name) => {
+      const trigger = { trigger_state: "story_plan", child_name, request: {}, input_slots: [] };
+      expect(() =>
+        validateContract(VideogenInformationTriggerV1Schema, trigger, "trigger")
+      ).toThrow();
+      const withPolicy = {
+        ...trigger,
+        invocation_policy: { schema_version: 2, specification_assurance: "semantic_only" },
+      };
+      expect(validateContract(VideogenInformationTriggerV1Schema, withPolicy, "trigger")).toEqual(
+        withPolicy
+      );
+      expect(() =>
+        validateContract(
+          VideogenInformationTriggerV1Schema,
+          { ...withPolicy, child_name: "decide" },
+          "trigger"
+        )
+      ).toThrow();
+    }
+  );
   it("consumes a real ordinary Decide child and reruns its parent worker without granting an effect", async () => {
     const { CompleteVideogenFixture } = await import("./helpers/videogen-complete-fixture.js");
     const { OrchestrationService } = await import("../dist/service.js");
@@ -199,7 +244,7 @@ describe("videogen optional branches (isolated engine paths, not production qual
         gap_kind: "none",
         repair_owner: "none",
         findings: [],
-        evidence: ["Exact current fixture DecisionV2"],
+        evidence: ["Exact current fixture Decision"],
         strategy_delta: "Advance to independent quality review",
       }),
       summary({

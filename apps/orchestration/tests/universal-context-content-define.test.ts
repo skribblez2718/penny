@@ -1,17 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   canonicalJson,
-  defineRequestConstraints,
+  definitionRequestConstraints,
   definitionRequestSourceItems,
   evaluateDefineLatestReviewedSpecificationDod,
   sha256,
   validateDefinitionSourceManifest,
-  validateDefinitionTraceV1,
+  validateDefinitionTrace,
   validateEvidenceAdmissionV2,
   validateReviewReceiptV2,
   validateSpecification,
-  validateSpecificationProductEnvelopeV2,
-  validateSpecificationProductIntegrityV2,
+  validateSpecificationProductEnvelope,
+  validateSpecificationProductIntegrity,
   type ArtifactRef,
 } from "../dist/index.js";
 import { assertCurrentShippingBuild } from "../dist/build-provenance.js";
@@ -127,7 +127,7 @@ function assertNativePath(
     ...request.non_goals,
   ]);
   const traceRef = selected("definition-trace");
-  const trace = validateDefinitionTraceV1(host.readProduct(traceRef));
+  const trace = validateDefinitionTrace(host.readProduct(traceRef));
   expect(trace.product_ref).toEqual(ref);
   expect(trace.request_ref).toEqual(requestRef);
   expect(trace.manifest_ref).toEqual(manifestRef);
@@ -192,8 +192,8 @@ function assertNativePath(
     validityRef
   );
   const integrityRef = selected("specification-product-integrity");
-  const integrity = validateSpecificationProductIntegrityV2(host.readProduct(integrityRef));
-  const envelope = validateSpecificationProductEnvelopeV2(
+  const integrity = validateSpecificationProductIntegrity(host.readProduct(integrityRef));
+  const envelope = validateSpecificationProductEnvelope(
     host.readProduct(selected("specification-product-envelope"))
   );
   expect(integrity.specification_ref).toEqual(ref);
@@ -412,13 +412,16 @@ describe("UO-CONTENT-DEFINE: real native creation, independent finite content or
     const request = bulletinDefinitionRequest();
     const engine = host.engine("define");
     const missing = host.start("define", "define-missing-brief", nonbindingContext(source));
-    missing.constraints = {};
+    missing.constraints = { ...missing.constraints, request: {} };
     expect(() => engine.handle(missing)).toThrow();
     expect(host.checkpointer.runExists(missing.identity.run_id)).toBe(false);
     const revise = host.start("define", "define-context-not-subject", nonbindingContext(source));
     revise.goal = request.goal;
-    revise.constraints = { ...defineRequestConstraints(request), mode: "revise" };
-    expect(() => engine.handle(revise)).toThrow();
+    revise.constraints = {
+      ...revise.constraints,
+      request: { ...definitionRequestConstraints(request), mode: "revise" },
+    };
+    expect(() => engine.handle(revise)).toThrow(/revise mode requires exactly one/u);
     expect(host.checkpointer.runExists(revise.identity.run_id)).toBe(false);
   });
   it("binds this column to the supplied build, seven exact pairs and fixture-only evidence", () => {

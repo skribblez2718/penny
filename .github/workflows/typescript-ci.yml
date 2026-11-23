@@ -88,6 +88,12 @@ jobs:
       - name: Install frozen dependencies
         run: bun install --frozen-lockfile
 
+      - name: Build observability and orchestration
+        run: bun run build:observability
+
+      - name: Build SCA service
+        run: bun run build:sca-service
+
       - name: Validate workflow YAML and regression policy
         run: |
           bunx prettier --check ".github/workflows/*.{yml,yaml,mjs}"
@@ -117,9 +123,3 @@ jobs:
 
       - name: Provider-free skill conformance
         run: bun run test:skill-conformance
-
-      - name: Build observability
-        run: bun run build:observability
-
-      - name: Build orchestration
-        run: bun run build:orchestration

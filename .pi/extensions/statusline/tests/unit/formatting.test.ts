@@ -3,8 +3,6 @@
  *
  * Tests the TUI footer rendering with mocked filesystem:
  * - Skill/extension discovery
- * - Context bar rendering
- * - Color calculations
  * - Format functions
  */
 
@@ -23,53 +21,14 @@ import { readdir } from "fs/promises";
 // Color constants (Atom One Dark)
 const COLORS = {
   purple: "\x1b[38;2;198;120;221m",
-  blue: "\x1b[38;2;97;175;239m",
   darkBlue: "\x1b[38;2;85;155;210m",
-  green: "\x1b[38;2;152;195;121m",
   orange: "\x1b[38;2;209;154;102m",
-  red: "\x1b[38;2;224;108;117m",
-  yellow: "\x1b[38;2;229;192;123m",
   cyan: "\x1b[38;2;86;182;194m",
   white: "\x1b[38;2;255;255;255m",
   gray: "\x1b[38;2;171;178;191m",
   dimGray: "\x1b[38;2;75;82;95m",
   reset: "\x1b[0m",
 };
-
-// Helper functions extracted from extension for testing
-function getContextBarColor(pct: number): string {
-  let r: number, g: number, b: number;
-
-  if (pct <= 33) {
-    const t = pct / 33;
-    r = Math.round(152 + (229 - 152) * t);
-    g = Math.round(195 + (192 - 195) * t);
-    b = Math.round(121 + (123 - 121) * t);
-  } else if (pct <= 66) {
-    const t = (pct - 33) / 33;
-    r = Math.round(229 + (209 - 229) * t);
-    g = Math.round(192 + (154 - 192) * t);
-    b = Math.round(123 + (102 - 123) * t);
-  } else {
-    const t = (pct - 66) / 34;
-    r = Math.round(209 + (224 - 209) * t);
-    g = Math.round(154 + (108 - 154) * t);
-    b = Math.round(102 + (117 - 102) * t);
-  }
-
-  return `\x1b[38;2;${r};${g};${b}m`;
-}
-
-function expectAnsiTrueColor(color: string): void {
-  const prefix = "\x1b[38;2;";
-  expect(color.startsWith(prefix)).toBe(true);
-  expect(color.endsWith("m")).toBe(true);
-  const channels = color.slice(prefix.length, -1).split(";");
-  expect(channels).toHaveLength(3);
-  for (const channel of channels) {
-    expect(Number.isInteger(Number(channel))).toBe(true);
-  }
-}
 
 function formatTokens(count: number): string {
   if (count < 1000) return count.toString();
@@ -114,35 +73,6 @@ describe("formatTokens", () => {
   });
 });
 
-describe("getContextBarColor", () => {
-  it("should return greenish for low context (0%)", () => {
-    const color = getContextBarColor(0);
-    expect(color).toContain("152"); // R
-    expect(color).toContain("195"); // G
-    expect(color).toContain("121"); // B
-  });
-
-  it("should return yellowish for medium context (50%)", () => {
-    const color = getContextBarColor(50);
-    // Should be in transition from green to yellow to red
-    expectAnsiTrueColor(color);
-  });
-
-  it("should return reddish for high context (100%)", () => {
-    const color = getContextBarColor(100);
-    expect(color).toContain("224"); // R
-    expect(color).toContain("108"); // G
-    expect(color).toContain("117"); // B
-  });
-
-  it("should smoothly transition across percentage range", () => {
-    const colors = [0, 25, 33, 50, 66, 75, 100].map((pct) => getContextBarColor(pct));
-
-    // All should be valid ANSI color codes
-    colors.forEach(expectAnsiTrueColor);
-  });
-});
-
 describe("formatItemList", () => {
   const icon = "🎯";
   const label = "Skills";
@@ -171,58 +101,6 @@ describe("formatItemList", () => {
     const result = formatItemList(["test"], "🎯", "Skills");
     expect(result).toContain("🎯");
     expect(result).toContain("Skills");
-  });
-});
-
-describe("Context Bar Rendering", () => {
-  const EMPTY_BUCKET = "\x1b[38;2;75;82;95m";
-
-  function renderContextBar(pct: number, width: number = 16): string {
-    const filled = Math.round((pct / 100) * width);
-    const buckets: string[] = [];
-
-    for (let i = 0; i < width; i++) {
-      if (i < filled) {
-        const color = getContextBarColor((i / width) * 100);
-        buckets.push(`${color}█${COLORS.reset}`);
-      } else {
-        buckets.push(`${EMPTY_BUCKET}░${COLORS.reset}`);
-      }
-    }
-
-    return buckets.join(" ");
-  }
-
-  it("should render empty bar for 0%", () => {
-    const bar = renderContextBar(0, 16);
-    expect(bar).toContain("░");
-    expect(bar).not.toContain("█");
-  });
-
-  it("should render full bar for 100%", () => {
-    const bar = renderContextBar(100, 16);
-    // Full bar should have 16 filled buckets
-    const filledCount = (bar.match(/█/g) || []).length;
-    expect(filledCount).toBe(16);
-  });
-
-  it("should render partial bar for 50%", () => {
-    const bar = renderContextBar(50, 16);
-    const filledCount = (bar.match(/█/g) || []).length;
-    const emptyCount = (bar.match(/░/g) || []).length;
-    expect(filledCount).toBe(8);
-    expect(emptyCount).toBe(8);
-  });
-
-  it("should respect custom width", () => {
-    const bar12 = renderContextBar(50, 12);
-    const bar4 = renderContextBar(50, 4);
-
-    const filled12 = (bar12.match(/█/g) || []).length;
-    const filled4 = (bar4.match(/█/g) || []).length;
-
-    expect(filled12).toBe(6); // 50% of 12
-    expect(filled4).toBe(2); // 50% of 4
   });
 });
 

@@ -4,7 +4,7 @@ import {
   canonicalJson,
   validateDecision,
   type ArtifactRef,
-  type DecisionV2,
+  type Decision,
 } from "../../dist/index.js";
 import { requireArrayItem } from "./narrowing.js";
 import type { ContentProducer } from "./universal-content-oracle.js";
@@ -249,7 +249,7 @@ function equal(actual: unknown, expected: unknown, label: string): void {
 }
 
 /** Native validity is checked first; semantic comparisons are independent of scripted PASS reviews. */
-export function assertContextDecision(value: unknown, expected: DecideExpectation): DecisionV2 {
+export function assertContextDecision(value: unknown, expected: DecideExpectation): Decision {
   const product = validateDecision(value);
   const irrelevant = expected.scenario === "irrelevant";
   const meaning = irrelevant

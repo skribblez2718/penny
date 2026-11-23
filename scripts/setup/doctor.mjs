@@ -79,7 +79,7 @@ function stateError(completed) {
   return { status: actionRequired ? "action_required" : "failed", detail: disposition };
 }
 
-function stateReadiness({ projectRoot, environment, stateMode, allowFreshInit }) {
+function stateReadiness({ projectRoot, environment, stateMode, allowFreshInit, command }) {
   const stateCli = path.join(projectRoot, "apps", "orchestration", "dist", "state-cli.js");
   try {
     accessSync(stateCli, fsConstants.R_OK);
@@ -89,9 +89,9 @@ function stateReadiness({ projectRoot, environment, stateMode, allowFreshInit })
       components: [component("canonical_state", "failed", "orchestration state CLI is not built")],
     };
   }
-  const args = [stateCli, "status", `--project-root=${projectRoot}`];
+  const args = [stateCli, command, `--project-root=${projectRoot}`];
   let completed = run(process.execPath, args, { cwd: projectRoot, env: environment });
-  if (completed.status !== 0 && stateMode === "fresh") {
+  if (completed.status !== 0 && stateMode === "fresh" && command === "status") {
     const initial = stateError(completed);
     if (!allowFreshInit) {
       return {
@@ -135,7 +135,7 @@ function stateReadiness({ projectRoot, environment, stateMode, allowFreshInit })
   if (
     state === null ||
     state.schema_version !== 1 ||
-    state.action !== "status" ||
+    state.action !== command ||
     typeof state.project_id !== "string"
   ) {
     return {
@@ -260,7 +260,7 @@ async function memoryReadiness({ projectRoot, environment, memoryMode, memoryHub
   return {
     status: "ready",
     components: [
-      component("memory", "ready", "hub supervised, healthy, authenticated, and read-ready"),
+      component("memory", "ready", "hub supervisor and authenticated status verified"),
       component(
         "memory_writes",
         writeMode === "enabled" ? "enabled_external" : "disabled_policy",
@@ -460,18 +460,19 @@ async function main() {
   const memoryHubConfig = process.env.PENNY_SETUP_MEMORY_HUB_CONFIG || "";
   const selected = process.env.PENNY_SETUP_DOCTOR_COMPONENT || "all";
   const allowFreshInit = process.env.PENNY_SETUP_ALLOW_FRESH_INIT === "1";
-  if (!new Set(["all", "state", "memory"]).has(selected)) {
-    process.stderr.write("PENNY_SETUP_DOCTOR_COMPONENT must be all, state, or memory\n");
+  if (!new Set(["all", "state", "runtime", "memory"]).has(selected)) {
+    process.stderr.write("PENNY_SETUP_DOCTOR_COMPONENT must be all, state, runtime, or memory\n");
     process.exitCode = 2;
     return;
   }
 
+  const stateOnly = selected === "state" || selected === "runtime";
   const config = checkSetupConfiguration({
     projectRoot,
     memoryMode,
     stateMode,
     memoryHubConfig,
-    requireMemory: selected !== "state",
+    requireMemory: !stateOnly,
   });
   const results = [];
   if (config.status !== "ready") {
@@ -493,14 +494,13 @@ async function main() {
     if (typeof value === "string" && !process.env[key]) process.env[key] = value;
   }
 
-  const preflightProfile =
-    selected === "state"
-      ? "node"
-      : selected === "memory"
-        ? "python"
-        : memoryMode === "hub"
-          ? "core"
-          : "javascript";
+  const preflightProfile = stateOnly
+    ? "node"
+    : selected === "memory"
+      ? "python"
+      : memoryMode === "hub"
+        ? "core"
+        : "javascript";
   const preflight = runPreflight({ projectRoot, profile: preflightProfile });
   if (preflight.status === "ready") {
     results.push({
@@ -521,8 +521,16 @@ async function main() {
   if ((selected === "all" || selected === "memory") && overallStatus(results) === "ready") {
     results.push(await memoryReadiness({ projectRoot, environment, memoryMode, memoryHubConfig }));
   }
-  if ((selected === "all" || selected === "state") && overallStatus(results) === "ready") {
-    results.push(stateReadiness({ projectRoot, environment, stateMode, allowFreshInit }));
+  if ((selected === "all" || stateOnly) && overallStatus(results) === "ready") {
+    results.push(
+      stateReadiness({
+        projectRoot,
+        environment,
+        stateMode,
+        allowFreshInit,
+        command: selected === "runtime" ? "readiness" : "status",
+      })
+    );
   }
   if (selected === "all" && overallStatus(results) === "ready") {
     results.push(await observabilityReadiness({ projectRoot, environment }));

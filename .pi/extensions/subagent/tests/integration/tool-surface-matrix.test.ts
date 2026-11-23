@@ -153,9 +153,12 @@ describe("subagent production-mode exact tool surfaces", () => {
         return [agent, [...parseSsotTools(document, agent)]] as const;
       })
     );
-    expect(
-      agents.filter((agent) => declaredByAgent.get(agent)?.includes("knowledge_base_read"))
-    ).toEqual(["echo"]);
+    for (const [agent, tools] of declaredByAgent) {
+      expect(
+        tools.filter((name) => name.startsWith("knowledge_base_")),
+        agent
+      ).toEqual(["knowledge_base_read"]);
+    }
     const memoryNames = [
       ...new Set([...declaredByAgent.values()].flat().filter((name) => name.startsWith("memory_"))),
     ];

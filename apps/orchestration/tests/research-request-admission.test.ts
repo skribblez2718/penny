@@ -5,10 +5,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ArtifactStore } from "../dist/artifact-store.js";
-import { canonicalJson } from "../dist/checkpointer.js";
-import { Checkpointer } from "../dist/checkpointer.js";
-import type { ArtifactRef } from "../dist/contracts.js";
+import { canonicalJson, Checkpointer, sha256 } from "../dist/checkpointer.js";
+import type { ArtifactRef, JsonValue } from "../dist/contracts.js";
 import { OrchestrationEngine } from "../dist/engine.js";
+import { resolvePlaybook } from "../dist/playbooks/registry.js";
 import { validateGroundedSynthesis } from "../dist/skill-contracts/research.js";
 import { TEST_RECEIPT_AUTHORITY } from "./fixtures/test-receipt-authority.js";
 
@@ -98,13 +98,14 @@ function start(
   projectRoot: string,
   runId: string,
   refs: ReadonlyArray<{ readonly slot: string; readonly ref: ArtifactRef }>,
-  constraints: Record<string, boolean | number | string> = { mode: "quick" }
+  constraints: Record<string, JsonValue> = { mode: "quick" },
+  goal = "Consume an exact prior Grounded Synthesis."
 ) {
   return engine.handle({
     schema_version: 2,
     action: "start",
     identity: identity(runId),
-    goal: "Consume an exact prior Grounded Synthesis.",
+    goal,
     constraints,
     project_root: projectRoot,
     trust_profile: "trusted-interactive",
@@ -112,9 +113,141 @@ function start(
   });
 }
 
-describe("P2 pre-model research request and import admission", () => {
+describe("Pre-model Research request and import admission", () => {
+  it("admits the generated Quick example and a goal-only request", () => {
+    const projectRoot = root("current-invocation");
+    const { artifacts, checkpointer, engine } = engineRuntime(projectRoot);
+    const example = resolvePlaybook("research")?.caller_documentation?.example;
+    if (example === undefined) throw new Error("missing Research example");
+    expect(
+      start(engine, projectRoot, "generated-quick", [], example.constraints, example.goal)
+    ).toMatchObject({
+      action: "invoke_agent",
+      state_id: "researching",
+    });
+    expect(start(engine, projectRoot, "goal-only", [], {})).toMatchObject({
+      action: "invoke_agent",
+      state_id: "planning",
+    });
+    checkpointer.close();
+    artifacts.close();
+  });
+
+  it("applies caller limits to the actual run without introducing mode defaults", () => {
+    const projectRoot = root("budget-admission");
+    const { artifacts, checkpointer, engine } = engineRuntime(projectRoot);
+    try {
+      const runId = "explicit-budget";
+      start(engine, projectRoot, runId, [], {
+        mode: "quick",
+        budget_overrides: {
+          max_sub_queries: 12,
+          max_fan_width: 3,
+          total_research_rounds: 4,
+          max_evaluator_attempts_per_loop: 5,
+          critique_passes: 1,
+        },
+      });
+      const bounded = checkpointer.loadRun(identity(runId));
+      expect(bounded.research).toMatchObject({
+        max_sub_queries: 3,
+        max_research_rounds: 4,
+        critique_passes: 1,
+      });
+      expect(bounded.maxIterations).toBe(5);
+
+      const defaultRun = "default-budget";
+      start(engine, projectRoot, defaultRun, [], { mode: "quick" });
+      const unbounded = checkpointer.loadRun(identity(defaultRun));
+      expect(unbounded.research).toMatchObject({ max_research_rounds: null, critique_passes: 0 });
+      expect(unbounded.maxIterations).toBeNull();
+    } finally {
+      checkpointer.close();
+      artifacts.close();
+    }
+  });
+
+  it("admits exact typed agent context but refuses untyped or mismatched context", () => {
+    const projectRoot = root("context-port");
+    const { artifacts, checkpointer, engine } = engineRuntime(projectRoot);
+    const schemaId = "penny.research-legacy-agent-output.v1";
+    const metadata = {
+      artifacts,
+      runId: "prior-context",
+      kind: "agent-output",
+      content: "Exact context body.",
+    };
+    const exact = persist({ ...metadata, operation: "exact-context", schemaId });
+    const directive = start(engine, projectRoot, "exact-context", [
+      { slot: "context", ref: exact },
+    ]);
+    expect(directive).toMatchObject({ action: "invoke_agent", state_id: "researching" });
+    if (directive.action !== "invoke_agent") throw new Error("expected Research assignment");
+    expect(directive.input_artifacts.artifacts.map(({ ref }) => ref)).toContainEqual(exact);
+    const requestRef = directive.input_artifacts.artifacts.find(
+      ({ ref }) => ref.kind === "research-request"
+    )?.ref;
+    if (requestRef === undefined) throw new Error("missing canonical Research request");
+    expect(artifacts.readById(requestRef.artifact_id).toString("utf8")).toBe(
+      canonicalJson({
+        schema_id: "penny.research-request.v1",
+        schema_version: 1,
+        question: "Consume an exact prior Grounded Synthesis.",
+        scope: { include: [], exclude: [] },
+        mode: "quick",
+        verification_model_override: null,
+        budget_overrides: {},
+        context_bindings: [],
+        input_products: [],
+      })
+    );
+
+    for (const [ref, diagnostic] of [
+      [persist({ ...metadata, operation: "untyped-context" }), /untyped agent-output/],
+      [
+        persist({ ...metadata, operation: "wrong-version", schemaId, schemaVersion: 2 }),
+        /COMPOSITION_PORT_UNMATCHED/,
+      ],
+    ] as const) {
+      const runId = `refused-${ref.operation_id}`;
+      expect(() => start(engine, projectRoot, runId, [{ slot: "context", ref }])).toThrow(
+        diagnostic
+      );
+      expect(checkpointer.runExists(runId)).toBe(false);
+      expect(
+        artifacts.refFor(
+          runId,
+          "intake",
+          null,
+          "research-request",
+          `research-request:${sha256(runId).slice(0, 32)}`,
+          1
+        )
+      ).toBeNull();
+    }
+    checkpointer.close();
+    artifacts.close();
+  });
+
+  it.each([
+    { validate_model: "verifier-model" },
+    { max_research_rounds: 2, total_research_rounds: 2 },
+    { max_iterations: 3 },
+    { budget_overrides: { max_iterations: 3 } },
+    { report_format: "Use a decision table." },
+  ])("refuses retired invocation fields before creating a run: %j", (retired) => {
+    const projectRoot = root("retired-invocation");
+    const { artifacts, checkpointer, engine } = engineRuntime(projectRoot);
+    const runId = "retired-invocation";
+    expect(() => start(engine, projectRoot, runId, [], { mode: "quick", ...retired })).toThrow(
+      /research constraints/
+    );
+    expect(checkpointer.runExists(runId)).toBe(false);
+    checkpointer.close();
+    artifacts.close();
+  });
   it.each(["chain_input", "sealing_core"])(
-    "admits and directly assigns an exact canonical GroundedSynthesisV1 import at %s",
+    "admits and directly assigns an exact canonical GroundedSynthesis import at %s",
     (phase) => {
       const projectRoot = root("typed-import");
       const { artifacts, checkpointer, engine } = engineRuntime(projectRoot);
@@ -256,7 +389,7 @@ describe("P2 pre-model research request and import admission", () => {
     const projectRoot = root("request-negative");
     const { artifacts, checkpointer, engine } = engineRuntime(projectRoot);
     expect(() => start(engine, projectRoot, "unknown-request", [], { surprise: true })).toThrow(
-      /unknown/
+      /research constraints/
     );
     expect(() =>
       start(engine, projectRoot, "rigor-request", [], { rigor_escalation: true })

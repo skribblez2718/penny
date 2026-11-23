@@ -5,7 +5,7 @@ import {
   JsonValueSchema,
   canonicalJson,
   validateContract,
-  validateProducedArtifactV2,
+  validateProducedArtifact,
   type ArtifactRef,
   type JsonValue,
 } from "../../dist/index.js";
@@ -192,7 +192,7 @@ export function assertReaderBrief(
   productValue: unknown,
   expected: ReaderBriefExpectation
 ): ReaderBrief {
-  const product = validateProducedArtifactV2(productValue);
+  const product = validateProducedArtifact(productValue);
   if (product.artifact_kind !== "json" || product.media_type !== "application/json")
     throw new Error("CONTENT_ORACLE: native reader brief must be JSON");
   if (Buffer.byteLength(product.content, "utf8") > 16_384)

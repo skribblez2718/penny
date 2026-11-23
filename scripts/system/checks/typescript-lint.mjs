@@ -61,25 +61,6 @@ export const TYPE_AWARE_LINT_TARGETS = Object.freeze([
     excludedPrefixes: [],
   }),
   Object.freeze({
-    id: "extension:sca-source",
-    scopeRoot: ".pi/extensions",
-    project: ".pi/extensions/sca/tsconfig.json",
-    prefixes: [".pi/extensions/sca/src"],
-    exactFiles: [".pi/extensions/sca/index.ts"],
-    excludedPrefixes: [],
-  }),
-  Object.freeze({
-    id: "extension:sca-tests",
-    scopeRoot: ".pi/extensions",
-    project: ".pi/extensions/sca/tsconfig.test.json",
-    prefixes: [".pi/extensions/sca/tests"],
-    exactFiles: [
-      ".pi/extensions/sca/vitest.config.ts",
-      ".pi/extensions/sca/vitest.integration.config.ts",
-    ],
-    excludedPrefixes: [],
-  }),
-  Object.freeze({
     id: "shared-lib",
     scopeRoot: ".pi/lib",
     project: ".pi/lib/tsconfig.json",
@@ -165,18 +146,6 @@ export const TYPE_AWARE_LINT_TARGETS = Object.freeze([
     exactFiles: [
       "apps/orchestration/smoke/sca-p05-deepseek-smoke.test.ts",
       "apps/orchestration/vitest.sca-p05-model-smoke.config.ts",
-    ],
-    excludedPrefixes: [],
-  }),
-  Object.freeze({
-    id: "orchestration-sca-ordinary-deepseek",
-    scopeRoot: "apps/orchestration",
-    project: "apps/orchestration/tsconfig.sca-ordinary-deepseek.json",
-    prefixes: [],
-    exactFiles: [
-      "apps/orchestration/smoke/sca-ordinary-deepseek.test.ts",
-      "apps/orchestration/smoke/sca-ordinary-deepseek-fixture.ts",
-      "apps/orchestration/vitest.sca-ordinary-deepseek.config.ts",
     ],
     excludedPrefixes: [],
   }),

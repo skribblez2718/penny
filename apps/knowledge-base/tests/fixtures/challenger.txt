@@ -1,0 +1,21 @@
+# Penny repository guidance
+
+## Public repository boundary
+
+Keep private material outside the public repository.
+
+## When to consult the graph
+
+Use the documentation graph to discover applicable guidance.
+
+## Following guidance
+
+Read applicable originals and their required references in full.
+
+## Protocols
+
+A document match never activates a protocol. Require the trusted event.
+
+## Other resources
+
+Keep human documentation and Pi resources separate.

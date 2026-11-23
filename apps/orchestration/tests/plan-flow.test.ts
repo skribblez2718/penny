@@ -39,11 +39,12 @@ function jsonConstant(name: "N" | "E"): unknown {
   throw new Error(`Plan flow ${name} literal is unbalanced`);
 }
 
-function nodeIds(value: unknown): readonly string[] {
+function flowNodes(): Record<string, unknown> {
+  const value = jsonConstant("N");
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Plan flow nodes are malformed");
   }
-  return Object.keys(value);
+  return Object.fromEntries(Object.entries(value));
 }
 
 function edgeIds(value: unknown): readonly string[] {
@@ -101,8 +102,22 @@ describe("Plan canonical flow descriptor", () => {
   it("matches the frozen normative topology in both machine and documentation", () => {
     expect([...PLAN_FLOW.states]).toEqual(NORMATIVE_STATES);
     expect(PLAN_FLOW.edges.map(([from, to]) => `${from}→${to}`)).toEqual(NORMATIVE_EDGES);
-    expect([...nodeIds(jsonConstant("N"))].sort()).toEqual([...NORMATIVE_STATES].sort());
+    expect(Object.keys(flowNodes()).sort()).toEqual([...NORMATIVE_STATES].sort());
     expect([...edgeIds(jsonConstant("E"))].sort()).toEqual([...NORMATIVE_EDGES].sort());
+  });
+
+  it("names the active draft and sealed strategy formats on their workflow nodes", () => {
+    const nodes = flowNodes();
+    for (const [state, label] of [
+      ["strategizing", /\bStrategyDraft\b/u],
+      ["sealing_strategy", /\bStrategy\b/u],
+    ] as const) {
+      const node = nodes[state];
+      if (node === null || typeof node !== "object" || !("desc" in node)) {
+        throw new Error(`Plan flow node '${state}' lacks its description`);
+      }
+      expect(node.desc).toMatch(label);
+    }
   });
 
   it("has no clarification or engine-fault playbook state/edge/action", () => {

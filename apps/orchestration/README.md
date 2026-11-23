@@ -293,8 +293,8 @@ publishes a deletion receipt. It is never reachable from ordinary startup or mod
   equality-sized lists, then passes the accepted list exactly to Pi and checks active equality
   before the prompt. Task, trust profile, input, runtime condition, model/liveness policy,
   context, typed product, and optional-service state cannot select tools. The five registered
-  Echo phases tighten to a fixed 49-tool subset: neither SCA query tool nor the direct-only
-  documentation reader is available. Ordinary
+  Echo phases use a fixed 49-tool subset: neither SCA query tool nor the catalog's
+  documentation reader is available in those phases. Ordinary
   Assess, Decide, Diagnose, Plan, and Produce have no ordinary elapsed-time, model-turn, tool-call,
   or external-call quota; routing-only repair remains separately bounded. A subset changes no
   agent metadata/profile and supplies no OS/process sandbox or extension-code isolation.
@@ -302,48 +302,64 @@ publishes a deletion receipt. It is never reachable from ordinary startup or mod
   side-effect/approval/stop/escalation consequences, required guidance, named budget
   policy/resolver/admission/snapshot bindings, state-aware repair routes, and the completion gate.
   The recursive contract oracle has no declaration-only debt.
-- Assess, Decide, Define, Diagnose, Plan, and Produce allow one deterministic seal correction per
-  same-run product epoch. A first rejection has a persisted diagnostic with ordinal 1, used 0/limit 1,
-  `correction_offered`; a rejected corrective draft gets its own final diagnostic with ordinal 2,
-  used 1/limit 1, `exhausted`. Research retains its separately registered finite allowance
-  (`max_iterations - 1`, two corrections by default). Semantic reviewer repair and malformed
-  routing repair are separate budgets. `seal_product` and `seal_diagnostic` each use an exact
-  draft-addressed version-1 operation, not a run-global artifact version counter. Interrupted
-  writes adopt only exact bytes. A negative terminal reports `seal_diagnostics` separately from
-  `repair_diagnostics` and labels a rejected draft as such even if a legacy output ref points to it;
-  an earlier accepted best partial is not a current reviewed completion.
-- Define creates a deterministic `DefinitionSourceManifestV1` from the admitted request before
-  framing. New starts use FrameV2 stable question identities, per-question clarification response,
-  EvidenceAdmissionV2 allowed-use support slots and a SpecificationDraftV2 footer. Protected caller
-  constraints, non-goals, exclusions and binding decision effects cannot be silently excluded;
-  unrepresentable content refuses before run/model creation. Host `DefinitionTraceV1` projection
-  binds exact product, draft, source, question and support refs before Vera/Carren review. Material
-  unanswered or unsupported questions cannot yield ready, but a useful blocked specification can
-  complete. Structural support-slot presence alone does not prove the claim's meaning.
-- Define-revise and Plan accept V2 `specification_assurance` modes `semantic_only` and
-  `reviewed_definition`; V1 maps to semantic-only, absent specification to `not_applicable`.
+- Deterministic seal correction follows the selected playbook. Define accepts only the keyed
+  V3 draft transport. [`DEFINE_SEAL_POLICY`](src/playbooks/define.ts) has no fixed correction
+  count when unspecified; actual operator limits, repeated rejected bytes or unchanged diagnostic
+  sets, inactivity, and cancellation can still stop work. Consult each other playbook's
+  registration for its own limits. Seal correction, semantic reviewer repair, and malformed routing
+  repair are separate.
+  `seal_product` and `seal_diagnostic` each use a draft-addressed version-1 operation, not a
+  run-global revision counter. Interrupted writes adopt only exact bytes. Negative results distinguish
+  `seal_diagnostics`, `repair_diagnostics`, and any feedback report IDs from the best partial.
+  A rejected draft or earlier best partial is not a current reviewed completion.
+- Define is active in [`PLAYBOOK_REGISTRY`](src/playbooks/registry.ts). Use the
+  [generated Define invocation](../../.pi/skills/define/SKILL.md#invocation) for caller constraints.
+  The host derives `DefinitionSourceManifest` before framing. New starts use Frame question IDs,
+  per-question clarification, EvidenceAdmission support slots, and a keyed `SpecificationDraft`
+  `SPECIFICATION_CORE` footer. The report is prose before the footer, not a field in it. The host
+  seals the canonical `Specification` product, projects `DefinitionTrace`, and binds the current
+  Vera and Carren judgments in host receipts. Unrepresentable protected caller constraints,
+  non-goals, exclusions, or binding decision effects refuse before run/model creation. Material
+  unanswered or unsupported questions cannot yield readiness, but a useful blocked specification can
+  complete. See the [Define contract reference](../../.pi/skills/define/resources/reference.md)
+  for clarification replies, trace, and support.
+- Assess and Produce require their current V2 draft, product, and effect-evidence bindings.
+  Legacy literal-false effects and mixed-version evidence bundles cannot qualify a product.
+  Produce also requires the V2 semantic review core and its exact host assignment. Stored terminal
+  replay is a separate engine policy, not permission to re-admit or reseal retired evidence.
+- New Define and Plan starts accept only the closed
+  `{schema_version:2, request:<native constraints>, specification_assurance:...}` wrapper.
+  The caller must choose `semantic_only` or `reviewed_definition`; without a Specification input
+  the host records `not_applicable`.
   Semantic-only checks canonical bytes without attesting producer completion. Strict mode verifies
   the committed, trace-capable Define producer's exact current owner/review/completion graph and
   immediate-parent closure before consumer creation; failure refuses without fallback. The
   consumer-bound assurance ref joins reviews and completion. `{previous}` remains one exact core ID.
   Neither mode guarantees full reviewed ancestry or availability of original external sources.
+  The sole cross-registration exception is a **new single Define revision in the trusted Pi TUI**.
+  The composition owner reruns the supported contract's completion, trace, and lineage checks
+  under the original producer binding and authenticates stored execution receipts, including the
+  review decisions in the signed output bytes. Unverifiable proof fails closed. That proof is not
+  consent: only the native Continue option lets the service recheck and consume its in-process
+  continuation for the exact request and model. The new run uses the current registration and
+  must earn its own reviews. No exception applies to Plan, composition modes, or recovery.
   Provider-free checks do not demonstrate live-model completion reliability for this change; the
   repeated seven-skill live qualification cohort has not been run.
-- A new research start canonicalizes `ResearchRequestV1` and validates imported
-  `GroundedSynthesisV1` canonical bytes before run mutation or model/session work. Generic artifact
+- A new research start canonicalizes `ResearchRequest` and validates imported
+  `GroundedSynthesis` canonical bytes before run mutation or model/session work. Generic artifact
   refs may carry optional closed `content_schema`; old refs without it remain valid.
 - Research context bindings are identifier-only. The artifact plane stores metadata-only
-  `ContextSourceRefV1` envelopes; worker owner code re-resolves selected document, caller, or exact
+  `ContextSourceRef` envelopes; worker owner code re-resolves selected document, caller, or exact
   pre-resolved approved-KB content and verifies digest, length, freshness, approval, conflict, and
   consumer state before the model. Context never changes the registration-selected tool surface or
   source grants/approvals.
 - Production research activates the frozen P3 graph. The sole output port and chain handoff are the
-  latest exact canonical `GroundedSynthesisV1` `semantic-core`; the legacy report artifact remains a
+  latest exact canonical `GroundedSynthesis` `semantic-core`; the legacy report artifact remains a
   recognized compatibility schema only. Vera and optional report Carren receipts, three deterministic
   renders, and the research product envelope bind that exact core outside it.
-- Synthia emits a closed `ResearchSemanticDraftV1`; deterministic host projection resolves local
+- Synthia emits a closed `ResearchSemanticDraft`; deterministic host projection resolves local
   indexes, verifies exact excerpt containment/hashes and request/context/Echo/Synthia lineage, then
-  seals canonical `GroundedSynthesisV1` bytes before Vera. Every changed core re-enters Vera before
+  seals canonical `GroundedSynthesis` bytes before Vera. Every changed core re-enters Vera before
   optional report Carren, deterministic rendering, or completion. Host `sealing_core` and `rendering`
   consume no model turns/tools and use existing selected refs plus append-only checkpoint events.
 - Renderer `penny.research.compat-markdown.v1` persists stable intent/time, immutable render artifacts,
@@ -390,7 +406,8 @@ conversion or archive is an explicit operator migration disposition.
 | Variable                                   | Purpose                                   | Default             |
 | ------------------------------------------ | ----------------------------------------- | ------------------- |
 | `PENNY_STATE_ROOT`                         | Optional absolute Penny state root        | Pi agent dir/penny  |
-| `PENNY_ORCHESTRATION_MAX_STEPS`            | Finite workflow step allocation           | `96`                |
+| `PENNY_ORCHESTRATION_MAX_STEPS`            | Optional finite workflow step allocation  | Unset               |
+| `PENNY_ORCHESTRATION_MAX_ITERATIONS`       | Optional evaluator iteration limit        | Unset               |
 | `PENNY_ORCHESTRATION_PARALLEL_CONCURRENCY` | Worker fan concurrency                    | `4`                 |
 | `PENNY_ORCHESTRATION_MAX_RETAINED_RUNS`    | Bounded terminal-run retention            | `500`               |
 | `PENNY_ARTIFACT_DISPATCH_MODE`             | `active` or `paused`                      | `active`            |

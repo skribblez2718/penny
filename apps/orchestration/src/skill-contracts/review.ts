@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "./product-identities.js";
 import { Type, type Static } from "typebox";
 
 import { canonicalJson, sha256 } from "../checkpointer.js";
@@ -100,23 +101,22 @@ export function validateReviewReceipt(value: unknown): ReviewReceiptV1 {
   const receipt = validateSkillSchema(ReviewReceiptV1Schema, value, "ReviewReceiptV1");
   const subject = receipt.subject;
   const productIdentity =
-    subject.product_schema_id === "penny.decision.v2" && subject.product_schema_version === 2
+    subject.product_schema_id === PRODUCT_IDENTITY.decision.schema_id &&
+    subject.product_schema_version === PRODUCT_IDENTITY.decision.schema_version
       ? {
           kind: "semantic-core",
           validityPhase: "verifying_decision",
           qualityPhase: "critiquing_decision",
         }
-      : subject.product_schema_id === "penny.specification.v1" &&
-          subject.product_schema_version === 1
+      : subject.product_schema_id === PRODUCT_IDENTITY.specification.schema_id &&
+          subject.product_schema_version === PRODUCT_IDENTITY.specification.schema_version
         ? {
             kind: "specification",
             validityPhase: "verifying_specification",
             qualityPhase: "critiquing_specification",
           }
-        : (subject.product_schema_id === "penny.strategy.v1" &&
-              subject.product_schema_version === 1) ||
-            (subject.product_schema_id === "penny.strategy.v2" &&
-              subject.product_schema_version === 2)
+        : subject.product_schema_id === PRODUCT_IDENTITY.strategy.schema_id &&
+            subject.product_schema_version === PRODUCT_IDENTITY.strategy.schema_version
           ? {
               kind: "strategy",
               validityPhase: "verifying_strategy",
@@ -301,8 +301,8 @@ export function validateReviewReceiptV2(value: unknown): ReviewReceiptV2 {
   const receipt = validateSkillSchema(ReviewReceiptV2Schema, value, "ReviewReceiptV2");
   const subject = receipt.subject;
   if (
-    subject.product_schema_id !== "penny.specification.v1" ||
-    subject.product_schema_version !== 1 ||
+    subject.product_schema_id !== PRODUCT_IDENTITY.specification.schema_id ||
+    subject.product_schema_version !== PRODUCT_IDENTITY.specification.schema_version ||
     subject.product_ref.kind !== "specification" ||
     subject.product_ref.content_schema?.schema_id !== subject.product_schema_id ||
     subject.product_ref.content_digest !== subject.product_sha256 ||
@@ -317,8 +317,8 @@ export function validateReviewReceiptV2(value: unknown): ReviewReceiptV2 {
     subject.analysis_ref.run_id !== subject.product_ref.run_id ||
     subject.admission_ref.run_id !== subject.product_ref.run_id ||
     subject.draft_ref.run_id !== subject.product_ref.run_id ||
-    (subject.draft_ref.content_schema?.schema_id !== "penny.specification-draft.v2" &&
-      subject.draft_ref.content_schema?.schema_id !== "penny.specification-draft.v3") ||
+    subject.draft_ref.content_schema?.schema_id !== "penny.specification-draft.v3" ||
+    subject.draft_ref.content_schema.schema_version !== 3 ||
     subject.analysis_ref.phase !== "framing_definition" ||
     subject.analysis_ref.kind !== "agent-output" ||
     subject.product_ref.phase !== "sealing_specification" ||

@@ -1,3 +1,4 @@
+import { SCA_PLAYBOOK_REGISTRATION } from "../dist/playbooks/sca.js";
 /** Exact diagnostic delivery; real artifact store and engine, offline cognition only. */
 import { afterEach, describe, expect, it } from "vitest";
 import { rmSync } from "node:fs";
@@ -58,7 +59,7 @@ async function fixture(mode: "confirmed" | "missing" = "confirmed", gap?: string
   const service = new OrchestrationService({
     projectRoot: PROJECT_ROOT,
     env,
-    playbookName: "sca",
+    playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
     modelClient: client,
     hostOperationAdapters: fixtureAdapters(mode),
   });

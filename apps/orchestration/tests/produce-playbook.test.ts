@@ -37,25 +37,25 @@ import {
   unknownEffectEvidenceGraph,
   validateEffectEvidenceGraph,
   validateProduceEvidenceBundle,
-  validateProduceProductEnvelopeV2,
-  validateProduceProductIntegrityV2,
-  validateProduceQualityReceiptV2,
+  validateProduceProductEnvelope,
+  validateProduceProductIntegrity,
+  validateProduceQualityReceipt,
   validateProduceMechanicalChecks,
   validateProduceRequest,
-  validateProduceValidityReceiptV2,
-  validateProducedArtifactV2,
+  validateProduceValidityReceipt,
+  validateProducedArtifact,
   type AgentCompletion,
   type AgentInvocation,
-  type ArtifactApproachDecisionV1,
-  type ArtifactApproachV1,
+  type ArtifactApproachDecision,
+  type ArtifactApproach,
   type Directive,
   type EffectEvidenceRequestV1,
   type JsonValue,
   type ModelClient,
   type PlaybookRegistration,
   type ProduceArtifactKind,
-  type ProduceRequestV1,
-  type ProducedArtifactDraftV2,
+  type ProduceRequest,
+  type ProducedArtifactDraft,
 } from "../dist/index.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -78,7 +78,7 @@ function environment(): NodeJS.ProcessEnv {
 function request(
   kind: ProduceArtifactKind = "markdown",
   outputName = "greeting.md"
-): ProduceRequestV1 {
+): ProduceRequest {
   return {
     schema_version: 1,
     purpose_statement: "Create a concise greeting artifact from the supplied statement.",
@@ -107,7 +107,7 @@ function start(
   runId: string,
   kind: ProduceArtifactKind = "markdown",
   outputName = "greeting.md",
-  requestOverride?: ProduceRequestV1
+  requestOverride?: ProduceRequest
 ) {
   const value = requestOverride ?? request(kind, outputName);
   const { purpose_statement: goal, ...constraints } = value;
@@ -122,7 +122,7 @@ function start(
   };
 }
 
-function approach(label = "direct"): ArtifactApproachV1 {
+function approach(label = "direct"): ArtifactApproach {
   return {
     schema_version: 1,
     approaches: [
@@ -147,7 +147,7 @@ function persistedApproach(value = approach()): string {
   return `ARTIFACT_APPROACH:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true}`;
 }
 
-function approachDecision(label = "direct"): ArtifactApproachDecisionV1 {
+function approachDecision(label = "direct"): ArtifactApproachDecision {
   return {
     schema_version: 1,
     disposition: "selected",
@@ -177,7 +177,7 @@ function persistedApproachDecision(value = approachDecision()): string {
   return `ARTIFACT_APPROACH_DECISION:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true,"disposition":"${value.disposition}"}`;
 }
 
-function unresolvedApproachDecision(): ArtifactApproachDecisionV1 {
+function unresolvedApproachDecision(): ArtifactApproachDecision {
   return {
     ...approachDecision(),
     disposition: "unresolved",
@@ -202,7 +202,7 @@ function coverage(value = request()) {
 function draft(
   content = "# Greeting\n\nHello, world.\n\n*Supplied by the caller.*",
   requestValue = request()
-): ProducedArtifactDraftV2 {
+): ProducedArtifactDraft {
   return {
     schema_version: 2,
     disposition: "produced",
@@ -218,7 +218,7 @@ function draft(
   };
 }
 
-function notApplicableDraft(requestValue: ProduceRequestV1): ProducedArtifactDraftV2 {
+function notApplicableDraft(requestValue: ProduceRequest): ProducedArtifactDraft {
   return {
     ...draft("placeholder", requestValue),
     disposition: "not_applicable",
@@ -228,7 +228,7 @@ function notApplicableDraft(requestValue: ProduceRequestV1): ProducedArtifactDra
   };
 }
 
-function persistedDraft(value: ProducedArtifactDraftV2): string {
+function persistedDraft(value: ProducedArtifactDraft): string {
   return `PRODUCED_ARTIFACT_DRAFT:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true}`;
 }
 
@@ -1050,8 +1050,8 @@ describe("orchestrated produce workflow", () => {
         );
         if (receiptRef === undefined) throw new Error("host review receipt absent");
         const host = quality
-          ? validateProduceQualityReceiptV2(readJson(service, receiptRef.artifact_id))
-          : validateProduceValidityReceiptV2(readJson(service, receiptRef.artifact_id));
+          ? validateProduceQualityReceipt(readJson(service, receiptRef.artifact_id))
+          : validateProduceValidityReceipt(readJson(service, receiptRef.artifact_id));
         const result = service.checkpointer.receiptResultById(host.execution_receipt_id);
         if (result === undefined) throw new Error("signed raw source absent");
         service.engine.receiptAuthority.verify(result.worker_receipt);
@@ -1062,8 +1062,8 @@ describe("orchestrated produce workflow", () => {
         expect(result.worker_receipt.output_digest).toBe(sha256(raw));
         expect(host.execution_result_sha256).toBe(sha256(canonicalJson(result)));
         const report = quality
-          ? validateProduceQualityReceiptV2(host).carren_report_ref
-          : validateProduceValidityReceiptV2(host).vera_report_ref;
+          ? validateProduceQualityReceipt(host).carren_report_ref
+          : validateProduceValidityReceipt(host).vera_report_ref;
         expect(report).toEqual(result.output_artifact);
         expect(result.worker_receipt.output_artifact_ref).toEqual(report);
         expect(service.artifacts.metadata(report)).toEqual(assignment.output_artifact);
@@ -1220,7 +1220,7 @@ describe("orchestrated produce workflow", () => {
       if (context === undefined) throw new Error("completed context absent");
       const qualityRef = terminal.artifacts.find((ref) => ref.kind === "produce-quality-receipt");
       if (qualityRef === undefined) throw new Error("quality receipt absent");
-      const quality = validateProduceQualityReceiptV2(readJson(service, qualityRef.artifact_id));
+      const quality = validateProduceQualityReceipt(readJson(service, qualityRef.artifact_id));
       const source = service.checkpointer.receiptResultById(quality.execution_receipt_id);
       if (source === undefined) throw new Error("original signed source absent");
       const { signature: _signature, ...unsigned } = source.worker_receipt;
@@ -2242,7 +2242,7 @@ SUMMARY:${JSON.stringify({
       "vera",
     ]);
     const product = productRef(terminal);
-    const sealed = validateProducedArtifactV2(readJson(service, String(product.artifact_id)));
+    const sealed = validateProducedArtifact(readJson(service, String(product.artifact_id)));
     expect(sealed.content).toBe('{"doors":"18:00","entry":"free","start":"18:30"}');
     const contentValue: unknown = JSON.parse(sealed.content);
     expect(contentValue).toEqual({ doors: "18:00", start: "18:30", entry: "free" });
@@ -2463,9 +2463,7 @@ SUMMARY:${JSON.stringify({
     ).toBe(true);
 
     const product = productRef(terminal);
-    expect(
-      validateProducedArtifactV2(readJson(service, String(product.artifact_id)))
-    ).toMatchObject({
+    expect(validateProducedArtifact(readJson(service, String(product.artifact_id)))).toMatchObject({
       schema_id: "penny.produced-artifact.v2",
       disposition: "produced",
       output_name: "greeting.md",
@@ -2492,34 +2490,30 @@ SUMMARY:${JSON.stringify({
     ) {
       throw new Error("produce product evidence graph is incomplete");
     }
-    expect(validateProduceQualityReceiptV2(readJson(service, quality.artifact_id))).toMatchObject({
+    expect(validateProduceQualityReceipt(readJson(service, quality.artifact_id))).toMatchObject({
       verdict: "APPROVE",
       reviewer: "carren",
       product_ref: { artifact_id: product.artifact_id },
     });
-    expect(validateProduceValidityReceiptV2(readJson(service, validity.artifact_id))).toMatchObject(
-      {
-        verdict: "PASS",
-        reviewer: "vera",
-        product_ref: { artifact_id: product.artifact_id },
-        quality_receipt_ref: { artifact_id: quality.artifact_id },
-      }
-    );
-    expect(
-      validateProduceProductIntegrityV2(readJson(service, integrity.artifact_id))
-    ).toMatchObject({
-      status: "PASS",
+    expect(validateProduceValidityReceipt(readJson(service, validity.artifact_id))).toMatchObject({
+      verdict: "PASS",
+      reviewer: "vera",
       product_ref: { artifact_id: product.artifact_id },
       quality_receipt_ref: { artifact_id: quality.artifact_id },
-      validity_receipt_ref: { artifact_id: validity.artifact_id },
     });
-    expect(validateProduceProductEnvelopeV2(readJson(service, envelope.artifact_id))).toMatchObject(
+    expect(validateProduceProductIntegrity(readJson(service, integrity.artifact_id))).toMatchObject(
       {
-        status: "complete",
+        status: "PASS",
         product_ref: { artifact_id: product.artifact_id },
-        integrity_ref: { artifact_id: integrity.artifact_id },
+        quality_receipt_ref: { artifact_id: quality.artifact_id },
+        validity_receipt_ref: { artifact_id: validity.artifact_id },
       }
     );
+    expect(validateProduceProductEnvelope(readJson(service, envelope.artifact_id))).toMatchObject({
+      status: "complete",
+      product_ref: { artifact_id: product.artifact_id },
+      integrity_ref: { artifact_id: integrity.artifact_id },
+    });
     expect(
       validateProduceEvidenceBundle({
         runId: terminal.identity.run_id,
@@ -2610,7 +2604,7 @@ SUMMARY:${JSON.stringify({
   });
 
   it("completes truthful not_applicable when required inline source material is absent", async () => {
-    const value: ProduceRequestV1 = {
+    const value: ProduceRequest = {
       ...request("text", "missing-source.txt"),
       source_material: [],
       specification: [{ statement: "Quote the required source statement exactly." }],
@@ -2636,9 +2630,7 @@ SUMMARY:${JSON.stringify({
       )
     );
     const product = productRef(terminal);
-    expect(
-      validateProducedArtifactV2(readJson(service, String(product.artifact_id)))
-    ).toMatchObject({
+    expect(validateProducedArtifact(readJson(service, String(product.artifact_id)))).toMatchObject({
       disposition: "not_applicable",
       content: "",
       content_sha256: sha256(""),
@@ -2701,7 +2693,7 @@ SUMMARY:${JSON.stringify({
     const integrity = terminal.artifacts.find((ref) => ref.kind === "produce-product-integrity");
     if (integrity === undefined) throw new Error("integrity absent");
     expect(
-      validateProduceProductIntegrityV2(readJson(service, integrity.artifact_id))
+      validateProduceProductIntegrity(readJson(service, integrity.artifact_id))
         .execution_receipt_ids
     ).toHaveLength(5);
     expect(productRef(terminal)).toMatchObject({ kind: "semantic-core", version: 1 });
@@ -2903,7 +2895,7 @@ SUMMARY:${JSON.stringify({
       "verifying_artifact",
     ]);
     expect(
-      validateProducedArtifactV2(readJson(service, String(productRef(terminal).artifact_id)))
+      validateProducedArtifact(readJson(service, String(productRef(terminal).artifact_id)))
     ).toMatchObject({
       effect_evidence: { assurance: "unknown" },
     });
@@ -3046,7 +3038,7 @@ SUMMARY:${JSON.stringify({
       (artifact) => artifact.kind === "produce-validity-receipt"
     );
     if (validity === undefined) throw new Error("recovered validity receipt is absent");
-    const recoveredEffects = validateProduceValidityReceiptV2(
+    const recoveredEffects = validateProduceValidityReceipt(
       readJson(recovered, validity.artifact_id)
     ).effect_evidence;
     expect(terminal.result.effect_evidence).toEqual(recoveredEffects);
@@ -3523,7 +3515,7 @@ function recurrenceFailure(gap: RecurrenceGap, strategy?: string): string {
 
 function recurrenceCycle(
   gap: RecurrenceGap,
-  candidate: ProducedArtifactDraftV2,
+  candidate: ProducedArtifactDraft,
   review: string | ((invocation: AgentInvocation) => string)
 ) {
   return [persistedDraft(candidate), ...(gap === "quality_gap" ? [] : [qualityApprove()]), review];
@@ -3708,7 +3700,7 @@ describe("Produce exact repair recurrence", () => {
         "vera",
       ]);
       expect(
-        validateProducedArtifactV2(readJson(service, acceptedProduct(terminal).artifact_id)).content
+        validateProducedArtifact(readJson(service, acceptedProduct(terminal).artifact_id)).content
       ).toBe(third.content);
       expect(terminal.result.effect_limitation).toBe(UNKNOWN_EFFECT_LIMITATION);
       expect(service.checkpointer.completionAdmission(runId)).toBeDefined();
@@ -3989,7 +3981,7 @@ describe("Produce exact repair recurrence", () => {
           ...args: Parameters<ProducePlaybook["repairProgressFingerprint"]>
         ) {
           const parser = vi
-            .spyOn(produceContracts, "parsePersistedProducedArtifactDraftV2")
+            .spyOn(produceContracts, "parsePersistedProducedArtifactDraft")
             .mockImplementation(() => {
               nativeDraftValidated = true;
               throw new Error("injected native draft validation failure");

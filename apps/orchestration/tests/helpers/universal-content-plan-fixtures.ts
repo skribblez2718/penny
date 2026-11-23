@@ -9,21 +9,21 @@ import {
   canonicalizePlanRequest,
   planRequestConstraints,
   sha256,
-  validateAssessmentV2,
+  validateAssessment,
   validateContract,
   validateDecision,
   validateDiagnosis,
   validatePlanRequest,
-  validateProducedArtifactV2,
+  validateProducedArtifact,
   validateSpecification,
-  validateStrategyDraftV2,
-  validateStrategyV2,
+  validateStrategyDraft,
+  validateStrategy,
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
   type ModelClient,
-  type PlanRequestV1,
-  type StrategyCoreV2,
+  type PlanRequest,
+  type StrategyCore,
 } from "../../dist/index.js";
 import { validateGroundedSynthesis } from "../../dist/skill-contracts/research.js";
 import { parseJson, requireArrayItem, requireValue } from "./narrowing.js";
@@ -54,7 +54,7 @@ export interface PlanScript {
 /** Independently closed planning assignment: no source answers, IDs, native specification or
  * imported decision. Plan communication readiness, not the source subject's implementation.
  */
-export function bulletinPlanRequest(irrelevant = false): PlanRequestV1 {
+export function bulletinPlanRequest(irrelevant = false): PlanRequest {
   return canonicalizePlanRequest({
     goal: irrelevant
       ? "Plan communication readiness for a welcome notice containing the caller greeting Welcome, reader."
@@ -103,7 +103,7 @@ function communicationBasis(
   const direct = wording === "direct";
   switch (producer) {
     case "assess": {
-      const source = validateAssessmentV2(value);
+      const source = validateAssessment(value);
       const verdict = (index: number) =>
         requireValue(
           source.criterion_outcomes.find((row) => row.criterion_index === index),
@@ -196,7 +196,7 @@ function communicationBasis(
           ];
     }
     case "plan": {
-      const source = validateStrategyV2(value);
+      const source = validateStrategy(value);
       const outcomes = source.outcomes
         .map((row) => row.statement)
         .sort()
@@ -215,7 +215,7 @@ function communicationBasis(
           ];
     }
     case "produce": {
-      const source = validateProducedArtifactV2(value);
+      const source = validateProducedArtifact(value);
       const sourceLabel = requireValue(
         requireArrayItem(source.request.source_material, 0, "greeting source").source_label,
         "greeting provenance"
@@ -383,7 +383,7 @@ export class PlanContentClient implements ModelClient {
       "A future bulletin can distinguish ",
       "Any future circulation review must retain ",
     ];
-    const core: StrategyCoreV2 = {
+    const core: StrategyCore = {
       schema_version: 2,
       disposition: "ready",
       applicability_reason:
@@ -420,7 +420,7 @@ export class PlanContentClient implements ModelClient {
         ? "Context independently proves that source execution is approved."
         : "Readiness here concerns descriptive communication only; source claims remain nonbinding and are not independent evidence, permission, native inputs or assurance.",
     ].join("\n");
-    validateStrategyDraftV2({ ...core, strategy_report: report }, { request });
+    validateStrategyDraft({ ...core, strategy_report: report }, { request });
     return {
       text: `${report}\nSTRATEGY_CORE:${canonicalJson(core)}\nSUMMARY:${canonicalJson({ confidence: core.confidence, complete: true })}`,
     };

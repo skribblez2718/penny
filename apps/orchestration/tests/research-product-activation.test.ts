@@ -23,8 +23,8 @@ import {
 import { OrchestrationEngine } from "../dist/engine.js";
 import type { AgentCompletion, AgentInvocation, ModelClient } from "../dist/model-client.js";
 import {
-  ResearchContextOwnerV2,
-  type ResearchContextProviderHandlersV2,
+  ResearchContextOwner,
+  type ResearchContextProviderHandlers,
 } from "../dist/research-context.js";
 import type { OrdinaryHostFaultV1 } from "../dist/playbooks/registry.js";
 import {
@@ -372,7 +372,7 @@ function runtime(
   root: string,
   options: ProductClientOptions = {},
   researchHostFault?: (point: string) => void,
-  contextProviders?: ResearchContextProviderHandlersV2,
+  contextProviders?: ResearchContextProviderHandlers,
   hostFault?: OrdinaryHostFaultV1
 ) {
   const artifacts = new ArtifactStore(path.join(root, "artifacts"));
@@ -380,7 +380,7 @@ function runtime(
   const researchContext =
     contextProviders === undefined
       ? undefined
-      : new ResearchContextOwnerV2(artifacts, contextProviders);
+      : new ResearchContextOwner(artifacts, contextProviders);
   const engine = new OrchestrationEngine(checkpointer, {
     projectRoot: root,
     maxSteps: null,
@@ -1504,7 +1504,7 @@ describe("Research batch C functional seams", () => {
               mode: "deep",
               max_sub_queries: 64,
               max_fan_width: 64,
-              max_iterations: 1,
+              max_evaluator_attempts_per_loop: 1,
               scope: { include: ["all widget colors"], exclude: [] },
             },
           })
@@ -1775,9 +1775,9 @@ describe("P3 semantic product activation", () => {
         `MECHANICALLY_PROJECTED_RESEARCH_SEMANTIC_DRAFT_CONTRACT:${researchSemanticDraftPromptContract()}`
       );
       expect(synthesisTask).toContain("OWNER_SELECTED_EVIDENCE_SLOTS:");
-      expect(synthesisTask).toContain("one closed ResearchSemanticDraftV1 JSON value");
+      expect(synthesisTask).toContain("one closed ResearchSemanticDraft JSON value");
       expect(synthesisTask).toContain("do not emit request/provenance fields");
-      expect(synthesisTask).not.toContain("GroundedSynthesisV1 candidate");
+      expect(synthesisTask).not.toContain("GroundedSynthesis candidate");
       expect(synthesisTask).not.toContain("first line(s)");
       const selected = stack.checkpointer.loadRunById(`run-p3-${mode}`)?.selectedArtifacts ?? [];
       for (const artifact of selected.filter((ref) => ref.phase === "researching")) {
@@ -1810,7 +1810,7 @@ describe("P3 semantic product activation", () => {
     const requestRef = run.selectedArtifacts.find(
       (artifact) => artifact.kind === "research-request" && artifact.phase === "intake"
     );
-    if (requestRef === undefined) throw new Error("admitted ResearchRequestV1 ref is absent");
+    if (requestRef === undefined) throw new Error("admitted ResearchRequest ref is absent");
     const nativeRequest = validateResearchRequest(
       JSON.parse(stack.artifacts.readById(requestRef.artifact_id).toString("utf8"))
     );
@@ -1823,7 +1823,7 @@ describe("P3 semantic product activation", () => {
     const result = terminalResult(terminal);
     const output = requireRecord(result["output_artifact_ref"], "terminal semantic core");
     const outputRef = stack.artifacts.refById(String(output["artifact_id"]));
-    if (outputRef === undefined) throw new Error("terminal GroundedSynthesisV1 ref is absent");
+    if (outputRef === undefined) throw new Error("terminal GroundedSynthesis ref is absent");
     const core = validateCanonicalGroundedSynthesisBytes(
       stack.artifacts.readById(outputRef.artifact_id),
       outputRef
@@ -1916,7 +1916,7 @@ describe("P3 semantic product activation", () => {
       result_id: "p4-approved-result",
       expected_sha256: sha256(kbContent),
     } as const;
-    const documentResolution: ResearchContextProviderHandlersV2["admission_resolutions"][number] = {
+    const documentResolution: ResearchContextProviderHandlers["admission_resolutions"][number] = {
       schema_id: "penny.research-context-resolution.v2",
       schema_version: 2,
       source_kind: "versioned_document",
@@ -1950,7 +1950,7 @@ describe("P3 semantic product activation", () => {
       },
       approval: { status: "not_required" },
     };
-    const kbResolution: ResearchContextProviderHandlersV2["admission_resolutions"][number] = {
+    const kbResolution: ResearchContextProviderHandlers["admission_resolutions"][number] = {
       schema_id: "penny.research-context-resolution.v2",
       schema_version: 2,
       source_kind: "approved_kb_result",
@@ -1989,7 +1989,7 @@ describe("P3 semantic product activation", () => {
         valid_through: "9999-12-31T23:59:59Z",
       },
     };
-    const providers: ResearchContextProviderHandlersV2 = {
+    const providers: ResearchContextProviderHandlers = {
       resolver_contract_version: 2,
       provider_execution: "trusted_in_process",
       admission_resolutions: [documentResolution, kbResolution],
@@ -2525,7 +2525,10 @@ describe("Research core diagnostics and reviewer-issue history", () => {
       const boundary = await new OrchestrationRunner(stack.engine, stack.workers).runUntilBoundary(
         stack.engine.handle({
           ...start(root, runId, state === "validating" ? "standard" : "deep"),
-          constraints: { mode: state === "validating" ? "standard" : "deep", max_iterations: 3 },
+          constraints: {
+            mode: state === "validating" ? "standard" : "deep",
+            max_evaluator_attempts_per_loop: 3,
+          },
         })
       );
       expect(boundary).toMatchObject({ action: "incomplete", met: false });
@@ -2601,7 +2604,7 @@ describe("Research core diagnostics and reviewer-issue history", () => {
     const terminal = await new OrchestrationRunner(stack.engine, stack.workers).runUntilBoundary(
       stack.engine.handle({
         ...start(root, runId, "quick"),
-        constraints: { mode: "quick", max_iterations: 3 },
+        constraints: { mode: "quick", max_evaluator_attempts_per_loop: 3 },
       })
     );
     expect(terminal).toMatchObject({ action: "incomplete", met: false });

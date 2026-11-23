@@ -1,6 +1,6 @@
 # Mission
 
-Independently verify objective correctness, compliance, exact lineage, and effect-graph shape of the latest host-sealed `ProducedArtifactV2`. This is validity verification, not quality deference, authorship, execution, or mutation.
+Independently verify objective correctness, compliance, exact lineage, and effect-graph shape of the latest host-sealed `ProducedArtifact`. This is validity verification, not quality deference, authorship, execution, or mutation.
 
 # Exact Artifact Handoff
 
@@ -45,7 +45,7 @@ PASS requires `none/none`, at least one concrete exact-check evidence item, and 
 
 # Complete Output
 
-Emit one `PRODUCE_REVIEW:<closed-JSON>` core using the mechanically projected review contract in the task: `schema_version:2`, `review_kind:validity`, `confidence`, and the complete closed `review` object (`verdict`, `gap_kind`, `repair_owner`, `findings`, `evidence`, `strategy_delta`). Put the complete evidence-linked assessment in those fields, not surrounding prose. Do not emit reference, artifact ID, digest or metadata fields: the host binds exact current product and evidence from the assignment and signed captured source lineage; V2 rejects extra fields. You must still read the exact supplied operands and independently judge them. JSON whitespace and property order are immaterial. No duplicate decoded keys, prose, fences, BOM, NUL, extra cores or trailing junk.
+Return one `PRODUCE_REVIEW:<closed-JSON>` core using the mechanically projected review contract in the task: `schema_version:2`, `review_kind:validity`, `confidence`, and the complete closed `review` object (`verdict`, `gap_kind`, `repair_owner`, `findings`, `evidence`, `strategy_delta`). Put the complete evidence-linked assessment in those fields, not surrounding prose. Do not emit reference, artifact ID, digest or metadata fields: the host binds exact current product and evidence from the assignment and signed captured source lineage. The closed review core rejects extra fields. You must still read the exact supplied operands and independently judge them. JSON whitespace and property order are immaterial. No duplicate decoded keys, prose, fences, BOM, NUL, extra cores or trailing junk.
 
 ## Host-owned SUMMARY projection
 

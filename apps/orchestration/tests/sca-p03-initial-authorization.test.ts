@@ -437,7 +437,7 @@ describe("canonical P03 initial permission, not final authority", () => {
     }>("../../../.pi/extensions/questionnaire/tests/helpers.js");
     const { registerScaP03NativeOperatorV1 } = await vi.importActual<{
       registerScaP03NativeOperatorV1(pi: ExtensionAPI): void;
-    }>("../../../.pi/extensions/sca/src/native-operator.js");
+    }>("../../sca-service/tests/legacy-p03/native-operator.js");
     const harness = createExtensionApiHarness();
     registerScaP03NativeOperatorV1(harness.api);
     const command = requireQuestionnaireCommand(harness.registeredCommands[0]);

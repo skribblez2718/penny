@@ -34,6 +34,8 @@ export interface KnowledgeBaseReadBinding {
   readonly ports: RoutePorts;
   /** Additional host policy, not a substitute for exact active-tool admission by Pi. */
   readonly allowRead?: (call: ReadCall) => boolean;
+  /** Opt in to semantic for omitted-mode searches, only when semantic(call) admits the call. */
+  readonly defaultSearchMode?: "semantic";
   readonly semantic?: (call: ReadCall) => RouteReadOptions["semantic"];
   readonly allowProtocolSource?: (
     binding: Parameters<NonNullable<RouteReadOptions["allowProtocolSource"]>>[0],
@@ -87,7 +89,7 @@ function registerRead(pi: ExtensionAPI, binding: () => KnowledgeBaseReadBinding 
     name: KNOWLEDGE_BASE_READ,
     label: "Read documentation graph",
     description:
-      "Discover current Markdown guidance by task search or exact path, section, supported entity, reference or backlinks, and read the complete admitted original by path. Use for Penny documentation navigation and impact review of exact changed paths against the retained prior generation. Impact windows are not completed reads or a drift verdict. Search and graph relationships are leads, not completed source reads, new obligations, or trusted triggers; follow continuations and read all applicable originals. Semantic search requires a separate host grant and never falls back silently. Do not use for other corpora, protocol activation, graph administration or source edits.",
+      "Discover current Markdown guidance by task search or exact path, section, supported entity, reference or backlinks, and read the complete admitted original by path. Use for Penny documentation navigation and impact review of exact changed paths against the retained prior generation. Impact windows are not completed reads or a drift verdict. Search and graph relationships are leads, not completed source reads, new obligations, or trusted triggers; follow continuations and read all applicable originals. Choose exact graph lookup, semantic discovery, or both in either order. In a configured trusted interactive primary, semantic search needs the protected PENNY_KB_LOCAL_SEARCH=1 opt-in. Without it, semantic search is refused without a dialog or lexical fallback. With it, fixed local Ollama dengcao/Qwen3-Reranker-4B:Q8_0 gets the ordinary task query and bounded non-protocol excerpts from the authorized current worktree; with a current reviewed vector pack, nomic-embed-text:latest gets only the query. No per-query dialog or permission for external processing or export. SDK hosts require their own authorization. Choose lexical for model-free search. Do not use for other corpora, protocol activation, graph administration or source edits.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     parameters: ReadToolParams,
     async execute(toolCallId, params, signal, _update, ctx) {
@@ -116,6 +118,17 @@ function registerRead(pi: ExtensionAPI, binding: () => KnowledgeBaseReadBinding 
         if (!allowed())
           return text("Refused: read grant unavailable in this session or phase.", true);
         engine ??= createKnowledgeBaseRoute(host.projectRoot, host.ports);
+        const request = params.request;
+        const useSemanticDefault =
+          request.action === "search" &&
+          request.mode === undefined &&
+          host.defaultSearchMode === "semantic";
+        const semantic =
+          request.action === "search" && (request.mode === "semantic" || useSemanticDefault)
+            ? host.semantic?.(call)
+            : undefined;
+        const effectiveRequest =
+          useSemanticDefault && semantic ? { ...request, mode: "semantic" as const } : request;
         const options: RouteReadOptions = {
           signal: operation,
           ...(host.allowProtocolSource === undefined
@@ -124,27 +137,40 @@ function registerRead(pi: ExtensionAPI, binding: () => KnowledgeBaseReadBinding 
                 allowProtocolSource: (scope) =>
                   allowed() && host?.allowProtocolSource?.(scope, call) === true,
               }),
-          ...(params.request.action === "search" &&
-          params.request.mode === "semantic" &&
-          host.semantic !== undefined
-            ? { semantic: host.semantic(call) }
-            : {}),
         };
-        const semantic = options.semantic;
-        const result = await engine.read(
-          params.request,
-          semantic
-            ? {
-                ...options,
-                semantic: {
+        // Apply active-tool and host read authority around either kind of grant.
+        function guard<Args extends unknown[], Grant>(
+          authorize: (...args: Args) => Grant | Promise<Grant>
+        ) {
+          return async (...args: Args) => {
+            if (!allowed()) return undefined;
+            const grant = await authorize(...args);
+            return allowed() ? grant : undefined;
+          };
+        }
+        const result = await engine.read(effectiveRequest, {
+          ...options,
+          semantic: !semantic
+            ? undefined
+            : semantic.kind === "qwen"
+              ? {
                   signal: semantic.signal,
+                  authorize: guard(semantic.authorize.bind(semantic)),
+                  authorizeLocal:
+                    semantic.authorizeLocal && guard(semantic.authorizeLocal.bind(semantic)),
+                  kind: "qwen",
+                  denseSeeds: semantic.denseSeeds,
+                  modelAvailable: () => allowed() && semantic.modelAvailable(),
+                }
+              : {
+                  signal: semantic.signal,
+                  authorize: guard(semantic.authorize.bind(semantic)),
                   runtime: {
                     getPhysicalModel: (provider, id) =>
                       semantic.runtime.getPhysicalModel(provider, id),
                     streamSimple: (...args) => {
                       const stream = semantic.runtime.streamSimple(...args);
-                      // Observe available final usage without consuming the adapter's stream
-                      // or waiting past its cancellation deadline for a provider to finish.
+                      // Observe final SDK usage without consuming or waiting for the stream.
                       void stream.result().then(
                         (reply) => {
                           usage = reply.usage;
@@ -154,16 +180,14 @@ function registerRead(pi: ExtensionAPI, binding: () => KnowledgeBaseReadBinding 
                       return stream;
                     },
                   },
-                  authorize: async (scope, disclosure) => {
-                    if (!allowed()) return undefined;
-                    const grant = await semantic.authorize(scope, disclosure);
-                    return allowed() ? grant : undefined;
-                  },
                 },
-              }
-            : options
-        );
-        if (!allowed())
+        });
+        if (
+          !allowed() ||
+          (semantic?.kind === "qwen" &&
+            "freshness" in result &&
+            (semantic.signal?.aborted || !semantic.modelAvailable()))
+        )
           return withUsage(
             text(
               "Refused or interrupted: active read authority no longer verified; no evidence delivered.",

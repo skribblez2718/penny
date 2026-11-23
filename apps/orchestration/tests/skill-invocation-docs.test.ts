@@ -56,22 +56,54 @@ describe("generated skill Invocation contracts", () => {
     }
   });
 
-  it("publishes explicit V2 Define/Plan policy while identifying V1 as semantic-only", () => {
-    for (const skill of ["define", "plan"] as const) {
+  it.each(["define", "plan"] as const)(
+    "publishes and requires the closed V2 %s invocation",
+    (skill) => {
       const registration = resolvePlaybook(skill);
-      const example = registration?.caller_documentation?.example.constraints;
-      expect(example).toMatchObject({
+      const schema = registration?.caller_documentation?.constraints_schema;
+      const admission = registration?.start_admission;
+      if (schema === undefined || admission === undefined)
+        throw new Error("missing caller binding");
+
+      const start = requestFor(skill);
+      const { request, ...wrapper } = start.constraints;
+      if (request === null || typeof request !== "object" || Array.isArray(request))
+        throw new Error("expected native constraints object");
+      expect(request.schema_version).toBe(1);
+      expect(wrapper).toEqual({
         schema_version: 2,
         specification_assurance: "reviewed_definition",
       });
+      expect(admission.invocation_versions).toEqual([2]);
       const manifest = readFileSync(
         path.join(projectRoot, ".pi", "skills", skill, "SKILL.md"),
         "utf8"
       );
       expect(manifest).toContain('"specification_assurance":"reviewed_definition"');
-      expect(manifest).toContain("legacy V1 constraints always mean `semantic_only`");
+      expect(manifest).toContain("Unwrapped constraints are rejected");
+
+      const semanticOnly = { ...start.constraints, specification_assurance: "semantic_only" };
+      expect(() => validateContract(schema, semanticOnly, skill)).not.toThrow();
+      expect(() => admission.prepare({ ...start, constraints: semanticOnly }, {})).toThrow(
+        "SPECIFICATION_ASSURANCE_UNAVAILABLE"
+      );
+
+      const label = skill === "define" ? "DefineInvocation" : "PlanInvocation";
+      for (const constraints of [
+        request,
+        { schema_version: 2, request },
+        { ...wrapper, request, schema_version: 1 },
+        { ...wrapper, request, specification_assurance: "not_applicable" },
+        { ...wrapper, request, unexpected: true },
+        { ...wrapper, request: { ...request, unexpected: true } },
+      ]) {
+        expect(() => validateContract(schema, constraints, label)).toThrow(label);
+        expect(() => admission.prepare({ ...start, constraints }, {})).toThrow(
+          `${label} failed validation`
+        );
+      }
     }
-  });
+  );
 
   it("validates every generated example through its runtime schema and real admission path", () => {
     for (const skill of DOCUMENTED_SKILL_INGRESS_NAMES) {

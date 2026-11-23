@@ -4,7 +4,9 @@ services:
   neo4j:
     image: docker.io/library/neo4j:2026.10.2-community@sha256:4a2fd4f41ce384aa7d6a74b399f22c202e154f3966119c28a18ed9a500904f5e
     pull_policy: never
+    # Bootstrap only: neo4j-local.py sets unless-stopped on this ID after admission.
     restart: "no"
+    stop_grace_period: 1m
     network_mode: host
     labels:
       org.penny.kb.resume-attempt: "${PENNY_KB_RESUME_ATTEMPT:?use neo4j-local.py resume}"

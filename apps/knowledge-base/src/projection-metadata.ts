@@ -139,9 +139,15 @@ const edge = Type.Union([
   Type.Object({ kind: Type.Literal("entity-mention"), id, evidence: claim }, closed),
   Type.Object({ kind: Type.Literal("model-span"), id, evidence: claim }, closed),
 ]);
-const metadata = Type.Union([manifest, document, section, edge]);
-export const PROJECTION_VERSION = 2;
-const envelope = Type.Object({ version: Type.Literal(PROJECTION_VERSION), metadata }, closed);
+const storedManifest = Type.Object({ ...manifest.properties, rowsDigest: digest }, closed);
+const metadata = Type.Union([storedManifest, document, section, edge]);
+const envelope = Type.Object({ metadata }, closed);
+// Read-only transition for the snapshot already in production. Never write this
+// form or accept it as the current head after the change.
+const formerEnvelope = Type.Object(
+  { version: Type.Literal(3), metadata: Type.Union([manifest, document, section, edge]) },
+  closed
+);
 
 export type ProjectionMetadata = Static<typeof metadata>;
 export type ProjectionManifest = Static<typeof manifest>;
@@ -154,7 +160,7 @@ export function projectionMetadataId(scope: "item" | "edge", id: string): string
   return identity("kb-meta", scope, id);
 }
 
-function companionId(value: ProjectionMetadata): string {
+function companionId(value: ProjectionMetadata | ProjectionManifest): string {
   switch (value.kind) {
     case "manifest":
       return projectionManifestId;
@@ -172,7 +178,7 @@ export function projectionCompanion(value: ProjectionMetadata): Neo4jEntity {
   return {
     kind: "entity",
     id: companionId(value),
-    name: JSON.stringify({ version: PROJECTION_VERSION, metadata: value }),
+    name: JSON.stringify({ metadata: value }),
   };
 }
 
@@ -180,15 +186,28 @@ export function isProjectionCompanion(item: Neo4jItem): item is Neo4jEntity {
   return item.kind === "entity" && item.id.startsWith("kb-meta:");
 }
 
-/** Null means missing, incompatible, or malformed evidence, not an empty result. */
-export function readProjectionMetadata(item: Neo4jItem | null): ProjectionMetadata | null {
+function decode(item: Neo4jItem | null): unknown {
   if (!item || !isProjectionCompanion(item)) return null;
-  let value: unknown;
   try {
-    value = JSON.parse(item.name);
+    return JSON.parse(item.name);
   } catch {
     return null;
   }
-  if (!Value.Check(envelope, value) || companionId(value.metadata) !== item.id) return null;
-  return value.metadata;
+}
+
+/** Only the single canonical representation can be served as current. */
+export function readProjectionMetadata(item: Neo4jItem | null): ProjectionMetadata | null {
+  const value = decode(item);
+  return Value.Check(envelope, value) && companionId(value.metadata) === item?.id
+    ? value.metadata
+    : null;
+}
+
+/** For an already fenced previous selection, never for current-source reads. */
+export function readRetainedMetadata(
+  item: Neo4jItem | null
+): ProjectionMetadata | ProjectionManifest | null {
+  const value = decode(item);
+  if (!Value.Check(envelope, value) && !Value.Check(formerEnvelope, value)) return null;
+  return companionId(value.metadata) === item?.id ? value.metadata : null;
 }

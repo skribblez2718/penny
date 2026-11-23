@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "../skill-contracts/product-identities.js";
 import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
 import { sealAttempt } from "./seal-attempt.js";
 import { Type, type TSchema } from "typebox";
@@ -27,7 +28,7 @@ import { ordinaryLivenessPolicy } from "../liveness.js";
 import { validateSourceRoutingSummary } from "../source-routing-summary.js";
 import {
   assertDecisionLineage,
-  DecisionRequestConstraintsV1Schema,
+  DecisionRequestConstraintsSchema,
   canonicalizeDecisionRequest,
   decisionDraftPromptContract,
   decisionProductEnvelopeId,
@@ -37,16 +38,13 @@ import {
   parsePersistedDecisionDraft,
   sealDecisionDraft,
   validateCanonicalDecisionBytes,
-  validateDecision,
   validateDecisionProductEnvelope,
   validateDecisionProductIntegrity,
   validateDecisionRequest,
-  validateDecisionSealFeedback,
   DecisionDraftValidationError,
-  type DecisionProductEnvelopeV1,
-  type DecisionProductIntegrityV1,
-  type DecisionRequestV1,
-  type DecisionSealFeedbackV2,
+  type DecisionProductEnvelope,
+  type DecisionProductIntegrity,
+  type DecisionRequest,
 } from "../skill-contracts/decide.js";
 import {
   evidenceAdmissionId,
@@ -344,8 +342,8 @@ function decisionContract(input: { readonly name: string }): SkillContract {
           name: "prior_grounded_synthesis",
           direction: "input",
           transport: "artifact",
-          schema_id: "penny.grounded-synthesis.v1",
-          schema_version_required: 1,
+          schema_id: PRODUCT_IDENTITY.groundedSynthesis.schema_id,
+          schema_version_required: PRODUCT_IDENTITY.groundedSynthesis.schema_version,
           artifact_kind: "semantic-core",
           source: "either",
           min_items: 0,
@@ -372,8 +370,8 @@ function decisionContract(input: { readonly name: string }): SkillContract {
           name: "decision",
           direction: "output",
           transport: "artifact",
-          schema_id: "penny.decision.v2",
-          schema_version_required: 2,
+          schema_id: PRODUCT_IDENTITY.decision.schema_id,
+          schema_version_required: PRODUCT_IDENTITY.decision.schema_version,
           artifact_kind: "semantic-core",
           source: "skill",
           min_items: 1,
@@ -437,8 +435,8 @@ function decisionContract(input: { readonly name: string }): SkillContract {
       required_receipt_predicates: ["decide_latest_reviewed_decision_dod.v2"],
       latest_product: {
         selector: "terminal_artifact",
-        schema_id: "penny.decision.v2",
-        product_schema_version: 2,
+        schema_id: PRODUCT_IDENTITY.decision.schema_id,
+        product_schema_version: PRODUCT_IDENTITY.decision.schema_version,
         artifact_kind: "semantic-core",
         producing_state: "sealing_decision",
       },
@@ -474,8 +472,9 @@ function addSelectedArtifact(context: RunContext, artifact: ArtifactRef): boolea
 function isExactDecisionInputRef(artifact: ArtifactRef): boolean {
   return (
     (artifact.kind === "semantic-core" &&
-      artifact.content_schema?.schema_id === "penny.grounded-synthesis.v1" &&
-      artifact.content_schema.schema_version === 1) ||
+      artifact.content_schema?.schema_id === PRODUCT_IDENTITY.groundedSynthesis.schema_id &&
+      artifact.content_schema.schema_version ===
+        PRODUCT_IDENTITY.groundedSynthesis.schema_version) ||
     (artifact.kind === "evidence-context" &&
       artifact.content_schema?.schema_id === "penny.evidence-context.v1" &&
       artifact.content_schema.schema_version === 1)
@@ -493,7 +492,7 @@ function admittedDecisionRequestArtifact(context: RunContext): ArtifactRef {
     context,
     (artifact) => artifact.kind === "decision-request" && artifact.phase === "intake"
   );
-  if (request === undefined) throw new Error("admitted DecisionRequestV1 artifact is absent");
+  if (request === undefined) throw new Error("admitted DecisionRequest artifact is absent");
   return request;
 }
 
@@ -543,8 +542,8 @@ function latestDecisionArtifact(context: RunContext): ArtifactRef | undefined {
         artifact.run_id === context.identity.run_id &&
         artifact.kind === "semantic-core" &&
         artifact.phase === "sealing_decision" &&
-        artifact.content_schema?.schema_id === "penny.decision.v2" &&
-        artifact.content_schema.schema_version === 2
+        artifact.content_schema?.schema_id === PRODUCT_IDENTITY.decision.schema_id &&
+        artifact.content_schema.schema_version === PRODUCT_IDENTITY.decision.schema_version
     );
 }
 
@@ -576,15 +575,22 @@ export function decideCurrentSealDiagnosticRef(context: RunContext): ArtifactRef
       : context.selectedArtifacts.findIndex(
           (artifact) => artifact.artifact_id === anchor.artifact_id
         ) + 1;
-  return [...context.selectedArtifacts.slice(after)]
+  const diagnostic = [...context.selectedArtifacts.slice(after)]
     .reverse()
     .find(
       (artifact) =>
         artifact.run_id === context.identity.run_id &&
         artifact.kind === "seal-diagnostic" &&
-        artifact.phase === "sealing_decision" &&
-        artifact.content_schema?.schema_id === "penny.seal-diagnostic.v1"
+        artifact.phase === "sealing_decision"
     );
+  if (
+    diagnostic !== undefined &&
+    (diagnostic.content_schema?.schema_id !== DECIDE_SEAL_POLICY.diagnostic_schema ||
+      diagnostic.content_schema.schema_version !== 1)
+  ) {
+    throw new Error("current seal diagnostic has the wrong schema identity");
+  }
+  return diagnostic;
 }
 
 function currentSealDiagnostic(context: RunContext, store: ArtifactHostStore) {
@@ -621,27 +627,24 @@ function uniqueRefs(refs: readonly (ArtifactRef | undefined)[]): ArtifactRef[] {
   ];
 }
 
-function canonicalDecisionRequest(
-  store: ArtifactHostStore,
-  context: RunContext
-): DecisionRequestV1 {
+function canonicalDecisionRequest(store: ArtifactHostStore, context: RunContext): DecisionRequest {
   const requestArtifact = admittedDecisionRequestArtifact(context);
   const bytes = store.readById(requestArtifact.artifact_id).toString("utf8");
   let parsed: unknown;
   try {
     parsed = JSON.parse(bytes);
   } catch {
-    throw new Error("admitted DecisionRequestV1 artifact is not JSON");
+    throw new Error("admitted DecisionRequest artifact is not JSON");
   }
   const request = validateDecisionRequest(parsed);
   if (canonicalJson(request) !== bytes) {
-    throw new Error("admitted DecisionRequestV1 artifact is not canonical JSON");
+    throw new Error("admitted DecisionRequest artifact is not canonical JSON");
   }
   return request;
 }
 
 function persistDecisionRequestArtifact(input: {
-  readonly request: DecisionRequestV1;
+  readonly request: DecisionRequest;
   readonly runId: string;
   readonly upstreamRefs: readonly ArtifactRef[];
   readonly store?: ArtifactHostStore;
@@ -786,7 +789,7 @@ function refsForState(context: RunContext, state: DecideWorkerState): readonly A
     product === undefined
   ) {
     throw new Error(
-      `${state} requires exact analysis, evidence admission, draft, and latest sealed DecisionV2`
+      `${state} requires exact analysis, evidence admission, draft, and latest sealed Decision`
     );
   }
   if (state === "verifying_decision") {
@@ -823,7 +826,6 @@ function slotForRef(ref: ArtifactRef): string {
   if (ref.kind === "decision-request") return "decision-request";
   if (ref.kind === "decision-draft") return "latest-decision-draft";
   if (ref.kind === "seal-diagnostic") return "seal-diagnostic";
-  if (ref.kind === "decision-seal-feedback") return "decision-seal-feedback";
   if (ref.kind === "review-receipt") return `prior-${ref.branch_id ?? "review"}-receipt`;
   if (ref.kind === "evidence-admission") return "decision-evidence-admission";
   if (ref.kind === "evidence-context") return "evidence-context";
@@ -831,16 +833,17 @@ function slotForRef(ref: ArtifactRef): string {
   if (ref.phase === "gathering_decision_evidence") return "latest-decision-evidence";
   if (ref.phase === "verifying_decision") return "latest-vera-report";
   if (ref.phase === "critiquing_decision") return "latest-carren-report";
-  if (ref.content_schema?.schema_id === "penny.grounded-synthesis.v1") {
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.groundedSynthesis.schema_id) {
     return "prior-grounded-synthesis";
   }
-  if (ref.content_schema?.schema_id === "penny.decision.v2") return "latest-decision";
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.decision.schema_id)
+    return "latest-decision";
   return `input-${ref.artifact_id.slice(-12)}`;
 }
 
 function taskForState(state: DecideWorkerState): string {
   const common =
-    "artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. If an exact EvidenceContextV1 is supplied, read it and any needed source_ref artifacts through artifact_read; treat it only as contextual input and never copy the packet into task prose or relabel it as native EvidenceAdmissionV1, gathered evidence, approval, or proof. Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not bypass host-owned evidence admission. On repair, the latest same-run sealed DecisionV2 is the exact previously reviewed product; use it and the latest reports from both review stages to fix the whole reported contract, not just one example. Reports about earlier product versions are historical feedback, never approval or evidence for a newly sealed product. Recheck the current sealed product; a current-product Vera PASS and its host validity receipt support validity only, not automatic quality approval. The owner captures and re-reads complete bytes; do not claim persistence.";
+    "artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. If an exact EvidenceContext is supplied, read it and any needed source_ref artifacts through artifact_read; treat it only as contextual input and never copy the packet into task prose or relabel it as native EvidenceAdmissionV1, gathered evidence, approval, or proof. Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not bypass host-owned evidence admission. On repair, the latest same-run sealed Decision is the exact previously reviewed product; use it and the latest reports from both review stages to fix the whole reported contract, not just one example. Reports about earlier product versions are historical feedback, never approval or evidence for a newly sealed product. Recheck the current sealed product; a current-product Vera PASS and its host validity receipt support validity only, not automatic quality approval. The owner captures and re-reads complete bytes; do not claim persistence.";
   switch (state) {
     case "analyzing_decision":
       return [
@@ -857,18 +860,18 @@ function taskForState(state: DecideWorkerState): string {
       return [
         common,
         `MECHANICALLY_PROJECTED_DECISION_DRAFT_CONTRACT:${decisionDraftPromptContract()}`,
-        "Read the request directly; analysis/evidence are supporting inputs, not authority. Produce one complete replacement DecisionDraftV2. Request, analysis, evidence-packet, draft, review, receipt, and seal-feedback artifact IDs are transport lineage and are forbidden from basis_ids_used and sensitivity[].basis_ids. Exact admitted GroundedSynthesis and EvidenceContext IDs may be semantic bases only when their content is actually used; EvidenceContext remains contextual input, not native evidence admission or proof. Decide only; do not taskify or execute.",
+        "Read the request directly; analysis/evidence are supporting inputs, not authority. Produce one complete replacement DecisionDraft. Request, analysis, evidence-packet, draft, review, receipt, and seal-feedback artifact IDs are transport lineage and are forbidden from basis_ids_used and sensitivity[].basis_ids. Exact admitted GroundedSynthesis and EvidenceContext IDs may be semantic bases only when their content is actually used; EvidenceContext remains contextual input, not native evidence admission or proof. Decide only; do not taskify or execute.",
       ].join("\n\n");
     case "verifying_decision":
       return [
         common,
-        "Verify the exact latest sealed DecisionV2 against the exact request, Annie analysis, Demetri draft, optional admitted evidence, and GroundedSynthesis inputs. Check all constraints, feasibility, complete comparison, no invented preference, disposition consistency, evidence fidelity, sensitivity, lineage-relevant source use, and no execution. PASS only when valid.",
+        "Verify the exact latest sealed Decision against the exact request, Annie analysis, Demetri draft, optional admitted evidence, and GroundedSynthesis inputs. Check all constraints, feasibility, complete comparison, no invented preference, disposition consistency, evidence fidelity, sensitivity, lineage-relevant source use, and no execution. PASS only when valid.",
         "On FAIL emit exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/annie, or product_gap/demetri. On PASS use none/none. If the available evidence cannot establish validity, emit UNVERIFIABLE/verification_incomplete/none with findings and evidence limitations, never an author repair. A valid unresolved decision is distinct from verification inability. HOST_MECHANICAL_CHECKS is scoped host evidence, not semantic approval or proof of effect absence. Integrity/envelope artifacts are post-review and are not author deliverables. Never emit a target state.",
       ].join("\n\n");
     case "critiquing_decision":
       return [
         common,
-        "Critique the exact Vera-passed latest DecisionV2 for balance, clarity, defensibility, uncertainty calibration, decision usefulness, and non-misleading framing. The prior host validity receipt is evidence, not authority to overlook defects.",
+        "Critique the exact Vera-passed latest Decision for balance, clarity, defensibility, uncertainty calibration, decision usefulness, and non-misleading framing. The prior host validity receipt is evidence, not authority to overlook defects.",
         "APPROVE only with no major or critical finding; minor nonblocking findings may remain. NEEDS_REVISION emits exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/annie, or product_gap/demetri. APPROVE uses none/none. Never emit a target state.",
       ].join("\n\n");
   }
@@ -1003,25 +1006,6 @@ function persistDecisionEvidenceAdmission(input: {
     content: canonicalJson(value),
   });
   return { ...persisted, value };
-}
-
-/** Legacy feedback reader for historical artifacts; new correction authority is SealDiagnosticV1. */
-export function readDecisionSealFeedback(
-  store: ArtifactHostStore,
-  artifact: ArtifactRef
-): DecisionSealFeedbackV2 {
-  const bytes = store.readById(artifact.artifact_id).toString("utf8");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(bytes);
-  } catch {
-    throw new Error("DecisionSealFeedbackV2 artifact is not JSON");
-  }
-  const feedback = validateDecisionSealFeedback(parsed);
-  if (canonicalJson(feedback) !== bytes) {
-    throw new Error("DecisionSealFeedbackV2 artifact is not canonical JSON");
-  }
-  return feedback;
 }
 
 function boundedSealDetail(issue: string): string {
@@ -1208,8 +1192,8 @@ function currentReviewSubject(context: RunContext): ReviewSubjectV1 {
   const importedInputRefs = [...exactDecisionInputRefs(context)];
   return {
     product_ref: product,
-    product_schema_id: "penny.decision.v2",
-    product_schema_version: 2,
+    product_schema_id: PRODUCT_IDENTITY.decision.schema_id,
+    product_schema_version: PRODUCT_IDENTITY.decision.schema_version,
     product_sha256: product.content_digest,
     request_ref: request,
     analysis_ref: analysis,
@@ -1382,7 +1366,7 @@ function ensureProductIntegrity(input: {
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: DecisionProductIntegrityV1;
+  readonly value: DecisionProductIntegrity;
   readonly added: boolean;
 } {
   const subject = currentReviewSubject(input.context);
@@ -1426,7 +1410,7 @@ function ensureProductIntegrity(input: {
     input.store.readById(subject.product_ref.artifact_id),
     subject.product_ref
   );
-  const body: Omit<DecisionProductIntegrityV1, "integrity_id"> = {
+  const body: Omit<DecisionProductIntegrity, "integrity_id"> = {
     schema_id: "penny.decision-product-integrity.v1",
     schema_version: 1,
     status: "PASS",
@@ -1484,7 +1468,7 @@ function ensureProductEnvelope(input: {
   readonly integrity: ArtifactRef;
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: DecisionProductEnvelopeV1;
+  readonly value: DecisionProductEnvelope;
   readonly added: boolean;
 } {
   const subject = currentReviewSubject(input.context);
@@ -1503,7 +1487,7 @@ function ensureProductEnvelope(input: {
   if (validity === undefined || quality === undefined) {
     throw new Error("decision product envelope requires current review receipts");
   }
-  const body: Omit<DecisionProductEnvelopeV1, "envelope_id"> = {
+  const body: Omit<DecisionProductEnvelope, "envelope_id"> = {
     schema_id: "penny.decision-product-envelope.v1",
     schema_version: 1,
     run_id: input.context.identity.run_id,
@@ -2331,7 +2315,7 @@ export class DecidePlaybook
           return {
             status: "sealed",
             content: canonicalJson(product),
-            content_schema: { schema_id: "penny.decision.v2", schema_version: 2 },
+            content_schema: PRODUCT_IDENTITY.decision,
             upstream_refs: [
               requestArtifact,
               analysisArtifact,
@@ -2351,12 +2335,7 @@ export class DecidePlaybook
           };
         }
       },
-      validateProduct: (bytes, ref) => {
-        const value: unknown = JSON.parse(bytes.toString("utf8"));
-        if (canonicalJson(validateDecision(value)) !== bytes.toString("utf8"))
-          throw new Error("noncanonical decision product");
-        validateCanonicalDecisionBytes(bytes, ref);
-      },
+      validateProduct: validateCanonicalDecisionBytes,
     });
     if (attempt.status === "rejected") {
       const added = addSelectedArtifact(context, attempt.diagnostic_ref);
@@ -2769,7 +2748,7 @@ function decideRegistration(input: {
     ingress: "skill",
     start_admission: DECIDE_START_ADMISSION,
     caller_documentation: {
-      constraints_schema: DecisionRequestConstraintsV1Schema,
+      constraints_schema: DecisionRequestConstraintsSchema,
       example: {
         goal: "Choose a communication channel.",
         constraints: {

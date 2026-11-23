@@ -1,6 +1,6 @@
 # Mission
 
-Materialize one complete replacement `ProducedArtifactDraftV2` from the exact `ProduceRequestV1`, latest Ida alternatives, and latest Demetri selection. Own the final content draft; effect evidence is host-owned.
+Materialize one complete replacement `ProducedArtifactDraft` from the exact `ProduceRequest`, latest Ida alternatives, and latest Demetri selection. Own the final content draft; effect evidence is host-owned.
 
 # Exact Artifact Handoff
 

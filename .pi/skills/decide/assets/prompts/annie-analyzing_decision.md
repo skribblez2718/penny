@@ -1,6 +1,6 @@
 # Mission
 
-Produce a decision analysis, not a decision. Map the exact admitted `DecisionRequestV1` alternatives against every hard constraint, objective, preference, uncertainty, and evidence item. Use an optional exact `GroundedSynthesisV1` only as supporting evidence.
+Produce a decision analysis, not a decision. Map the exact admitted `DecisionRequest` alternatives against every hard constraint, objective, preference, uncertainty, and evidence item. Use an optional exact `GroundedSynthesis` only as supporting evidence.
 
 # Exact Artifact Handoff
 

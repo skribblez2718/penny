@@ -1,3 +1,4 @@
+import { ChildSpecificationPolicySchema } from "../child-workflows/contracts.js";
 import type { InformationChildAuthorityV1 } from "../playbooks/registry.js";
 import { VIDEOGEN_OPTIONAL_CHILD_PARENTS } from "./matrix.js";
 import type { ImagegenChildPolicyV1 } from "../child-workflows/imagegen-policy.js";
@@ -193,30 +194,41 @@ export interface VideogenEffectProviderV1 {
     };
   }) => HostOperationAdapterV1;
 }
-export const VideogenInformationTriggerV1Schema = Type.Object(
-  {
-    trigger_state: Type.Unsafe<
-      | "brief_analysis"
-      | "story_plan"
-      | "story_check"
-      | "route_choice"
-      | "draft_verify"
-      | "master_verify"
-    >(Type.Union(VIDEOGEN_OPTIONAL_CHILD_PARENTS.map((state) => Type.Literal(state)))),
-    child_name: Type.Union([
-      Type.Literal("assess"),
-      Type.Literal("decide"),
-      Type.Literal("define"),
-      Type.Literal("diagnose"),
-      Type.Literal("plan"),
-      Type.Literal("produce"),
-      Type.Literal("research"),
-    ]),
-    request: JsonValueSchema,
-    input_slots: Type.Array(Id, { maxItems: 32, uniqueItems: true }),
-  },
-  closed
-);
+const triggerFields = {
+  trigger_state: Type.Unsafe<
+    | "brief_analysis"
+    | "story_plan"
+    | "story_check"
+    | "route_choice"
+    | "draft_verify"
+    | "master_verify"
+  >(Type.Union(VIDEOGEN_OPTIONAL_CHILD_PARENTS.map((state) => Type.Literal(state)))),
+  request: JsonValueSchema,
+  input_slots: Type.Array(Id, { maxItems: 32, uniqueItems: true }),
+};
+export const VideogenInformationTriggerV1Schema = Type.Union([
+  Type.Object(
+    {
+      ...triggerFields,
+      child_name: Type.Union([Type.Literal("define"), Type.Literal("plan")]),
+      invocation_policy: ChildSpecificationPolicySchema,
+    },
+    closed
+  ),
+  Type.Object(
+    {
+      ...triggerFields,
+      child_name: Type.Union([
+        Type.Literal("assess"),
+        Type.Literal("decide"),
+        Type.Literal("diagnose"),
+        Type.Literal("produce"),
+        Type.Literal("research"),
+      ]),
+    },
+    closed
+  ),
+]);
 export type VideogenInformationTriggerV1 = Static<typeof VideogenInformationTriggerV1Schema>;
 export interface VideogenRuntimeProvidersV1 {
   readonly information_child?: InformationChildAuthorityV1;

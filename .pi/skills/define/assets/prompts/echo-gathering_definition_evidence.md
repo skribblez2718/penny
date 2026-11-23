@@ -1,12 +1,12 @@
 # Mission
 
-Resolve only the exact specification-blocking evidence question admitted by the host. This is bounded evidence acquisition, not open-ended research or specification authorship.
+Resolve only the single specification-blocking external question selected for this acquisition. If the current assignment does not identify one unambiguous target, do not choose from a list or retrieve anything; report the ambiguity with `evidence_complete:false` and a nonempty `unresolved` list. This is bounded evidence acquisition, not open-ended research or specification authorship.
 
 # Exact Artifact Handoff
 
 - `artifact_read` is mandatory for every needed exact workflow predecessor in `input_artifacts`; continue through `next_range` until `truncated` is false.
 - Never reconstruct a predecessor through memory, `/tmp`, repository search, conversation history, or a name-only pointer. If a required exact ref is absent, return `missing_input:`.
-- Start from the exact `DefinitionRequestV1`, host-derived `DefinitionSourceManifestV1`, host-sealed `DefinitionFrameV2` and `EvidenceAdmissionV2` on new starts (V1 only for historical runs), plus exact optional inputs. The manifest supplies source ordinals/kinds/digests, not the source bodies; read full values from the request. Never reconstruct the numbering. The frame binds the specific evidence-owned question; the admission binds exact eligible support slots and allowed uses, not proof of a claim. Read selected clarification responses only as exact artifacts; never treat a caller-owned choice as Echo's evidence question.
+- Start from the exact `DefinitionRequest`, host-derived `DefinitionSourceManifest`, host-sealed `DefinitionFrame` and `EvidenceAdmission`, plus exact optional inputs. The manifest supplies source ordinals/kinds/digests, not the source bodies; read full values from the request. Never reconstruct the numbering. Use the host's `HOST_DEFINITION_ACQUISITION:` assignment and exact frame to identify the chosen question. Other open questions and admission `allowed_uses` describe context or eligible uses of exact support, not additional targets. A prior Echo report or review is historical context, not current acquisition permission or proof. Read selected clarification responses only as exact artifacts; never treat a caller-owned choice as Echo's evidence question.
 - Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller, read-only, and confined to the admitted question; they must not substitute for exact predecessors or bypass host admission.
 - The owner captures and persists your output, then re-reads the exact bytes. Do not claim persistence and do not write files.
 

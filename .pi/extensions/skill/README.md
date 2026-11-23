@@ -100,8 +100,6 @@ Redundant `false` and other flag values are invalid. No additional resource hook
 manifest; normal parent-model dispatch to its registered entrypoint remains required. Neither
 command loading nor visibility grants private activation, start admission or gate approval.
 
-The SCA package is active, model-visible, and bound to its registered playbook. Generic invocation refuses an unregistered package regardless of visibility, and dedicated-tool registrations retain their separate entrypoint. Typed refusals are `SKILL_NOT_REGISTERED`, `SKILL_ENTRYPOINT_MISMATCH`, and `SKILL_PACKAGE_INVALID`.
-
 ## Model policy
 
 Production worker models come from `.pi/agents/<agent>.md` frontmatter. `model` is an
@@ -131,7 +129,7 @@ to that step.
   addition, or replacement fails equality before the model prompt. Task, trust profile, input, runtime condition,
   model/liveness policy, and optional-service state cannot select tools.
 - Ordinary phases inherit exact YAML except where a registration binds a subset. Registered
-  Echo phases use a fixed 49-tool subset that omits both SCA query tools and the direct-only
+  Echo phases use a fixed 49-tool subset that omits the catalog's
   documentation reader.
   New runs use renewable progress/inactivity leases, not invented step, model-turn, call,
   repair-session or correction-count allowances. Explicit operator policy still applies;
@@ -169,21 +167,40 @@ Existing runs remain owner-sticky by `run_id`; retired Python checkpoints are ar
 outside the runtime and are never a fallback. Chain checkpoints use the same project
 partition and include its opaque project ID.
 
+## New Define revisions across registrations
+
+A new **single** Define `revise` with V2 `reviewed_definition` can ask for consent in a trusted Pi
+terminal if the exact prior Specification was reviewed under a different runtime registration.
+Penny first rechecks the supported Define contract, completed trace, signed review evidence, and
+immediate revision lineage under the producer's original binding. A difference in registration
+digests does not tell Penny which sources or policies changed. Missing or incompatible proof refuses
+without asking.
+
+Choose **Continue for this exact new revision** to start it under the current registration with fresh
+reviews. **Stop** is the default. Escape, noninteractive/RPC operation, and typed responses (including
+`Continue`) do not start a run. Use **Type something** to ask for details. The selection is consumed
+inside the same invocation after a fresh check of the prior, registrations, run, request, model, and
+exact input selections. There is no approval token or follow-up tool argument. If the request changes
+or the call is interrupted before admission, no permission survives.
+
+This does not change Plan, context-only admission, parallel or chain calls, or resume/restart of an
+existing run. Do not retry a strict refusal with `semantic_only`.
+
 ## Parameters
 
-| Parameter            | Scope       | Description                                                                                                                                                                                                                           |
-| -------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `skill_name`, `goal` | single      | Registered skill and objective                                                                                                                                                                                                        |
-| `session_id`         | single      | Optional stable run identity                                                                                                                                                                                                          |
-| `constraints`        | all         | Registered invocation; Define/Plan V2 requires explicit `specification_assurance` in `{schema_version:2,request:<native V1 constraints>,specification_assurance:"reviewed_definition"\|"semantic_only"}`. Legacy V1 is semantic-only. |
-| `input_artifacts`    | single/step | Unique exact IDs from any run; verified before start                                                                                                                                                                                  |
-| `model`              | single/step | Test/caller worker-model override                                                                                                                                                                                                     |
-| `skills`             | parallel    | Up to three independent skill steps                                                                                                                                                                                                   |
-| `chain`              | chain       | Up to ten sequential steps                                                                                                                                                                                                            |
-| `resume_chain`       | resume      | Durable chain checkpoint ID                                                                                                                                                                                                           |
-| `step_overrides`     | resume      | Goal/constraint changes for the failed step only; V2 policy is retained unless explicitly changed, in which case a started run refuses changed operands.                                                                              |
+| Parameter            | Scope       | Description                                                                                                                                                                  |
+| -------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `skill_name`, `goal` | single      | Registered skill and objective                                                                                                                                               |
+| `session_id`         | single      | Optional stable run identity                                                                                                                                                 |
+| `constraints`        | all         | Registered invocation; Define and Plan accept only `{schema_version:2,request:<native constraints>,specification_assurance:"reviewed_definition"\|"semantic_only"}`.         |
+| `input_artifacts`    | single/step | Unique exact IDs from any run; verified before start                                                                                                                         |
+| `model`              | single/step | Test/caller worker-model override                                                                                                                                            |
+| `skills`             | parallel    | Up to three independent skill steps                                                                                                                                          |
+| `chain`              | chain       | Up to ten sequential steps                                                                                                                                                   |
+| `resume_chain`       | resume      | Durable chain checkpoint ID                                                                                                                                                  |
+| `step_overrides`     | resume      | Goal/constraint changes for the failed step only. An existing Define or Plan run requires the original invocation; clarification replies are separate from its bound policy. |
 
-A Plan step can consume `{previous}` only as the prior terminal's exact `SpecificationV1` artifact ID. Explicit `input_artifacts` can add other exact inputs. Neither the slot name, chain order, nor producer string upgrades V1 to reviewed assurance. A strict V2 invocation verifies the Define producer's completed review graph before a consumer run; refusal cannot retry as semantic-only. Results show the _input_ assurance mode and its exact record ID, not certification of the strategy, revised specification, or any ancestor beyond the verified immediate revision closure.
+When Plan takes its `Specification` from a chain predecessor, the handoff is the predecessor's exact `Specification` artifact ID, not payload text. Explicit `input_artifacts` can add other exact inputs. The slot name, chain order, and producer string do not select assurance. Define and Plan require an explicit policy even without a Specification input, when the host records `not_applicable`. Strict admission verifies the Define producer's completed review graph before a consumer run; refusal never downgrades to semantic-only. Results show the _input_ assurance mode and its exact record ID, not certification of the strategy, revised specification, or any ancestor beyond the verified immediate revision closure.
 
 ## Testing
 
@@ -234,7 +251,15 @@ skill({
 
 skill({
   chain: [
-    { skill_name: "plan", goal: "Develop the strategy.", constraints: planConstraints },
+    {
+      skill_name: "plan",
+      goal: "Develop the strategy.",
+      constraints: {
+        schema_version: 2,
+        request: planConstraints,
+        specification_assurance: "semantic_only",
+      },
+    },
     {
       skill_name: "produce",
       goal: "Consider {previous} while fulfilling this independent artifact brief.",

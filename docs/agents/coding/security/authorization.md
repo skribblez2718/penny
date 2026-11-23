@@ -2,7 +2,10 @@
 
 ## Applies when
 
-Code decides whether a subject may perform an action or access an object, field, relationship, tenant, or administrative capability.
+Designing, building, or reviewing an application's permission model: who may perform an action or access an object, field, relationship, tenant, or administrative capability. This applies before implementation as well as in code review.
+
+- [Security invariants](security-invariants.md): MUST READ FOR permission model reviews — apply the shared authority and evidence requirements alongside this guide.
+- [Authentication](authentication.md): CONSULT WHEN the boundary between identity proof and permission is unclear — distinguish establishing the subject from authorizing its action.
 
 ## Security properties
 
@@ -306,13 +309,12 @@ and completion limits.
 
 ## Related guidance
 
-- [Authentication](authentication.md) establishes identity.
 - [API security](api-security.md) owns interface composition; [session security](session-security.md) owns state lifecycle.
 - [CSRF](csrf.md) owns browser-origin and replay controls; [input validation](input-validation.md) owns representation checks, not entitlement.
 
 ## References
 
-- Dafydd Stuttard and Marcus Pinto, *The Web Application Hacker's Handbook*, second edition (2011): historical investigative framing, not current platform defaults or prevalence.
+- Dafydd Stuttard and Marcus Pinto, _The Web Application Hacker's Handbook_, second edition (2011): historical investigative framing, not current platform defaults or prevalence.
 - [OWASP Authorization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html): least privilege, default-deny, per-request checks, contextual models, and static resources.
 - [OWASP API3:2023](https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/): property read/write boundaries.
 - [OWASP Transaction Authorization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html): significant-detail binding, state transitions, and final execution checks; apply within the transaction's actual risk and policy.

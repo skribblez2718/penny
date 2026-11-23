@@ -1,3 +1,4 @@
+import { SCA_PLAYBOOK_REGISTRATION } from "../dist/playbooks/sca.js";
 /** Scripted cognition and process/VM observations; NOT native isolation/provider evidence. */
 import { readdirSync, rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
@@ -36,7 +37,7 @@ function harness(
     client = new AdvancedScriptedClient();
   const options = {
     projectRoot: PROJECT_ROOT,
-    playbookName: "sca",
+    playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
     env,
     modelClient: client,
     hostOperationAdapters: fixtureAdapters("noalert"),

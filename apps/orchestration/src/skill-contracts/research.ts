@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "./product-identities.js";
 import { TextDecoder } from "node:util";
 
 import { Type, type Static } from "typebox";
@@ -5,8 +6,6 @@ import { Type, type Static } from "typebox";
 import { canonicalJson, sha256 } from "../checkpointer.js";
 import {
   ArtifactRefSchema,
-  LivenessPolicyV2Schema,
-  LivenessPolicySchema,
   type ArtifactRef,
   type InputArtifacts,
   type JsonValue,
@@ -39,7 +38,7 @@ const MAX_EVIDENCE = 2_048;
 const MAX_FINDINGS = 128;
 /** Mirrors CatalogWorkerContinuityMetadataV1Schema.input_artifacts; contract-tested. */
 export const RESEARCH_HISTORY_HANDOFF_MAX_ARTIFACTS = 256;
-/** Unchanged GroundedSynthesisV1 active-provenance capacity, not a history window. */
+/** Unchanged GroundedSynthesis active-provenance capacity, not a history window. */
 export const RESEARCH_CORE_MAX_EVIDENCE_ARTIFACTS = 64;
 
 export class ResearchEvidenceCapacityError extends SkillSchemaValidationError {
@@ -65,23 +64,6 @@ const HOST_LIVENESS_FIELDS = new Set([
   "protocol_errors_per_worker",
   "identical_protocol_digest_limit",
 ]);
-const LEGACY_CONSTRAINT_FIELDS = new Set([
-  "mode",
-  "scope",
-  "verification_model_override",
-  "validate_model",
-  "budget_overrides",
-  "max_sub_queries",
-  "max_fan_width",
-  "total_research_rounds",
-  "max_research_rounds",
-  "max_evaluator_attempts_per_loop",
-  "max_iterations",
-  "critique_passes",
-  "context_bindings",
-  "report_format",
-]);
-
 const ScopeSchema = Type.Object(
   {
     include: Type.Array(TextSchema({ maxBytes: QUESTION_BYTES }), {
@@ -116,7 +98,7 @@ const ContextSlotSchema = Type.Union([
   Type.Literal("standard_guidance"),
   Type.Literal("output_shape_guidance"),
 ]);
-export type ResearchContextSlotV1 = Static<typeof ContextSlotSchema>;
+export type ResearchContextSlot = Static<typeof ContextSlotSchema>;
 
 const VersionedDocumentBindingSchema = Type.Object(
   {
@@ -155,14 +137,14 @@ const CallerInputBindingSchema = Type.Object(
   { additionalProperties: false }
 );
 
-export const ResearchContextBindingRequestV1Schema = Type.Union([
+export const ResearchContextBindingRequestSchema = Type.Union([
   VersionedDocumentBindingSchema,
   ApprovedKbResultBindingSchema,
   CallerInputBindingSchema,
 ]);
-export type ResearchContextBindingRequestV1 = Static<typeof ResearchContextBindingRequestV1Schema>;
+export type ResearchContextBindingRequest = Static<typeof ResearchContextBindingRequestSchema>;
 
-const ResearchInputProductV1Schema = Type.Object(
+const ResearchInputProductSchema = Type.Object(
   {
     port_name: Type.Literal("prior_grounded_synthesis"),
     artifact_ref: ArtifactRefSchema,
@@ -170,7 +152,7 @@ const ResearchInputProductV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-export const ResearchRequestV1Schema = Type.Object(
+export const ResearchRequestSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.research-request.v1"),
     schema_version: Type.Literal(1),
@@ -184,100 +166,38 @@ export const ResearchRequestV1Schema = Type.Object(
     ]),
     verification_model_override: Type.Union([OpaqueIdSchema, Type.Null()]),
     budget_overrides: BudgetOverridesSchema,
-    context_bindings: Type.Array(ResearchContextBindingRequestV1Schema, {
+    context_bindings: Type.Array(ResearchContextBindingRequestSchema, {
       maxItems: MAX_CONTEXT_BINDINGS,
     }),
-    input_products: Type.Array(ResearchInputProductV1Schema, {
+    input_products: Type.Array(ResearchInputProductSchema, {
       maxItems: MAX_INPUT_PRODUCTS,
     }),
   },
   { additionalProperties: false }
 );
-export type ResearchRequestV1 = Static<typeof ResearchRequestV1Schema>;
+export type ResearchRequest = Static<typeof ResearchRequestSchema>;
 
-/** Structural caller constraints consumed by canonicalizeResearchRequest; not a second validator. */
-export const ResearchCallerConstraintsV1Schema = Type.Object(
+/** Closed caller constraints shared by start admission and generated invocation docs. */
+export const ResearchCallerConstraintsSchema = Type.Object(
   {
-    mode: Type.Optional(ResearchRequestV1Schema.properties.mode),
-    scope: Type.Optional(ScopeSchema),
-    verification_model_override: Type.Optional(TextSchema({ minBytes: 1, maxBytes: 256 })),
-    validate_model: Type.Optional(TextSchema({ minBytes: 1, maxBytes: 256 })),
+    mode: Type.Optional(ResearchRequestSchema.properties.mode),
+    scope: Type.Optional(Type.Partial(ScopeSchema)),
+    verification_model_override: Type.Optional(
+      ResearchRequestSchema.properties.verification_model_override
+    ),
     budget_overrides: Type.Optional(BudgetOverridesSchema),
-    max_sub_queries: Type.Optional(Type.Integer({ minimum: 1, maximum: 64 })),
-    max_fan_width: Type.Optional(Type.Integer({ minimum: 1, maximum: 64 })),
-    total_research_rounds: Type.Optional(
-      Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
-    ),
-    max_research_rounds: Type.Optional(
-      Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
-    ),
-    max_evaluator_attempts_per_loop: Type.Optional(
-      Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
-    ),
-    max_iterations: Type.Optional(Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
-    critique_passes: Type.Optional(Type.Integer({ minimum: 0, maximum: 2 })),
-    context_bindings: Type.Optional(
-      Type.Array(ResearchContextBindingRequestV1Schema, { maxItems: MAX_CONTEXT_BINDINGS })
-    ),
-    report_format: Type.Optional(
-      TextSchema({ minBytes: 1, maxBytes: QUESTION_BYTES, multiline: true })
-    ),
+    max_sub_queries: BudgetOverridesSchema.properties.max_sub_queries,
+    max_fan_width: BudgetOverridesSchema.properties.max_fan_width,
+    total_research_rounds: BudgetOverridesSchema.properties.total_research_rounds,
+    max_evaluator_attempts_per_loop:
+      BudgetOverridesSchema.properties.max_evaluator_attempts_per_loop,
+    critique_passes: BudgetOverridesSchema.properties.critique_passes,
+    context_bindings: Type.Optional(ResearchRequestSchema.properties.context_bindings),
   },
   { additionalProperties: false }
 );
 
-function record(value: JsonValue | undefined, label: string): Record<string, JsonValue> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new SkillSchemaValidationError(label, ["value must be an object"]);
-  }
-  return value;
-}
-
-function optionalInteger(
-  value: JsonValue | undefined,
-  label: string,
-  minimum: number,
-  maximum: number
-): number | undefined {
-  if (value === undefined) return undefined;
-  if (
-    typeof value !== "number" ||
-    !Number.isSafeInteger(value) ||
-    value < minimum ||
-    value > maximum
-  ) {
-    throw new SkillSchemaValidationError(label, [
-      `value must be an integer from ${minimum} through ${maximum}`,
-    ]);
-  }
-  return value;
-}
-
-function optionalString(value: JsonValue | undefined, label: string): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "string") {
-    throw new SkillSchemaValidationError(label, ["value must be a string"]);
-  }
-  return value;
-}
-
-function stringList(value: JsonValue | undefined, label: string): string[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    throw new SkillSchemaValidationError(label, ["value must be a string array"]);
-  }
-  const output = value.map((item) => String(item).normalize("NFC"));
-  for (const [index, item] of output.entries()) {
-    assertText(item, `${label}[${index}]`, {
-      maxBytes: QUESTION_BYTES,
-      multiline: true,
-    });
-  }
-  assertUnique(output, label);
-  return output;
-}
-
-function assertContextBinding(binding: ResearchContextBindingRequestV1, index: number): void {
+function assertContextBinding(binding: ResearchContextBindingRequest, index: number): void {
   assertOpaqueId(binding.source_id, `research request context_bindings[${index}].source_id`);
   if (binding.binding_kind === "versioned_document") {
     assertOpaqueId(binding.document_id, `research request context_bindings[${index}].document_id`);
@@ -298,9 +218,9 @@ function assertContextBinding(binding: ResearchContextBindingRequestV1, index: n
   }
 }
 
-export function validateResearchRequest(value: unknown): ResearchRequestV1 {
-  const request = validateSkillSchema(ResearchRequestV1Schema, value, "ResearchRequestV1");
-  assertText(request.question, "ResearchRequestV1.question", {
+export function validateResearchRequest(value: unknown): ResearchRequest {
+  const request = validateSkillSchema(ResearchRequestSchema, value, "ResearchRequest");
+  assertText(request.question, "ResearchRequest.question", {
     minBytes: 1,
     maxBytes: QUESTION_BYTES,
     multiline: true,
@@ -311,21 +231,21 @@ export function validateResearchRequest(value: unknown): ResearchRequestV1 {
     ["exclude", request.scope.exclude],
   ] as const) {
     for (const [index, item] of values.entries()) {
-      assertText(item, `ResearchRequestV1.scope.${listName}[${index}]`, {
+      assertText(item, `ResearchRequest.scope.${listName}[${index}]`, {
         maxBytes: QUESTION_BYTES,
         multiline: true,
       });
     }
-    assertUnique(values, `ResearchRequestV1.scope.${listName}`);
+    assertUnique(values, `ResearchRequest.scope.${listName}`);
   }
   const include = new Set(request.scope.include);
   const overlap = request.scope.exclude.find((item) => include.has(item));
   if (overlap !== undefined) {
-    throw new SkillSchemaValidationError("ResearchRequestV1.scope", [
+    throw new SkillSchemaValidationError("ResearchRequest.scope", [
       `include and exclude overlap at '${overlap}'`,
     ]);
   }
-  const counts: Record<ResearchContextSlotV1, number> = {
+  const counts: Record<ResearchContextSlot, number> = {
     domain_guidance: 0,
     standard_guidance: 0,
     output_shape_guidance: 0,
@@ -341,205 +261,47 @@ export function validateResearchRequest(value: unknown): ResearchRequestV1 {
     counts.standard_guidance > 4 ||
     counts.output_shape_guidance > 1
   ) {
-    throw new SkillSchemaValidationError("ResearchRequestV1.context_bindings", [
+    throw new SkillSchemaValidationError("ResearchRequest.context_bindings", [
       "slot limits are domain<=4, standard<=4, output-shape<=1",
     ]);
   }
-  assertUnique(sources, "ResearchRequestV1.context_bindings source IDs");
+  assertUnique(sources, "ResearchRequest.context_bindings source IDs");
   const productIds = request.input_products.map((product) => product.artifact_ref.artifact_id);
-  assertUnique(productIds, "ResearchRequestV1.input_products artifact refs");
+  assertUnique(productIds, "ResearchRequest.input_products artifact refs");
   if (request.verification_model_override !== null) {
-    assertOpaqueId(request.verification_model_override, "ResearchRequestV1 verification model");
+    assertOpaqueId(request.verification_model_override, "ResearchRequest verification model");
   }
   return request;
 }
 
-function parseScope(value: JsonValue | undefined): ResearchRequestV1["scope"] {
-  if (value === undefined) return { include: [], exclude: [] };
-  const input = record(value, "research scope");
-  const unknown = Object.keys(input).filter((key) => key !== "include" && key !== "exclude");
-  if (unknown.length > 0) {
-    throw new SkillSchemaValidationError("research scope", [
-      `unknown field(s): ${unknown.sort().join(", ")}`,
-    ]);
-  }
-  return {
-    include: stringList(input.include, "research scope.include"),
-    exclude: stringList(input.exclude, "research scope.exclude"),
-  };
-}
-
-function aliasInteger(
-  constraints: Readonly<Record<string, JsonValue>>,
-  canonicalName: string,
-  legacyName: string,
-  minimum: number,
-  maximum: number
-): number | undefined {
-  const canonical = optionalInteger(
-    constraints[canonicalName],
-    `constraints.${canonicalName}`,
-    minimum,
-    maximum
-  );
-  const legacy = optionalInteger(
-    constraints[legacyName],
-    `constraints.${legacyName}`,
-    minimum,
-    maximum
-  );
-  if (canonical !== undefined && legacy !== undefined && canonical !== legacy) {
-    throw new SkillSchemaValidationError("research budget aliases", [
-      `${canonicalName} and ${legacyName} disagree`,
-    ]);
-  }
-  return canonical ?? legacy;
-}
-
 function parseBudgetOverrides(
-  constraints: Readonly<Record<string, JsonValue>>
-): ResearchRequestV1["budget_overrides"] {
-  const nestedValue = constraints.budget_overrides;
-  const nested =
-    nestedValue === undefined ? {} : record(nestedValue, "constraints.budget_overrides");
-  const unknown = Object.keys(nested).filter(
-    (key) =>
-      ![
-        "max_sub_queries",
-        "max_fan_width",
-        "total_research_rounds",
-        "max_evaluator_attempts_per_loop",
-        "critique_passes",
-      ].includes(key)
-  );
-  if (unknown.length > 0) {
-    throw new SkillSchemaValidationError("constraints.budget_overrides", [
-      `unknown field(s): ${unknown.sort().join(", ")}`,
-    ]);
-  }
-  const direct = (name: string, minimum: number, maximum: number): number | undefined => {
-    const outer = optionalInteger(constraints[name], `constraints.${name}`, minimum, maximum);
-    const inner = optionalInteger(
-      nested[name],
-      `constraints.budget_overrides.${name}`,
-      minimum,
-      maximum
-    );
-    if (outer !== undefined && inner !== undefined && outer !== inner) {
+  constraints: Static<typeof ResearchCallerConstraintsSchema>
+): ResearchRequest["budget_overrides"] {
+  const overrides: ResearchRequest["budget_overrides"] = { ...constraints.budget_overrides };
+  for (const key of [
+    "max_sub_queries",
+    "max_fan_width",
+    "total_research_rounds",
+    "max_evaluator_attempts_per_loop",
+    "critique_passes",
+  ] as const) {
+    const supplied = constraints[key];
+    if (supplied === undefined) continue;
+    if (overrides[key] !== undefined && overrides[key] !== supplied) {
       throw new SkillSchemaValidationError("research budget overrides", [
-        `${name} is supplied with conflicting values`,
+        `${key} is supplied with conflicting values`,
       ]);
     }
-    return inner ?? outer;
-  };
-  const maxSubQueries = direct("max_sub_queries", 1, 64);
-  const maxFanWidth = direct("max_fan_width", 1, 64);
-  const roundsNested = optionalInteger(
-    nested.total_research_rounds,
-    "constraints.budget_overrides.total_research_rounds",
-    1,
-    Number.MAX_SAFE_INTEGER
-  );
-  const roundsAlias = aliasInteger(
-    constraints,
-    "total_research_rounds",
-    "max_research_rounds",
-    1,
-    Number.MAX_SAFE_INTEGER
-  );
-  if (roundsNested !== undefined && roundsAlias !== undefined && roundsNested !== roundsAlias) {
-    throw new SkillSchemaValidationError("research budget overrides", [
-      "total_research_rounds is supplied with conflicting values",
-    ]);
+    overrides[key] = supplied;
   }
-  const attemptsNested = optionalInteger(
-    nested.max_evaluator_attempts_per_loop,
-    "constraints.budget_overrides.max_evaluator_attempts_per_loop",
-    1,
-    Number.MAX_SAFE_INTEGER
-  );
-  const attemptsAlias = aliasInteger(
-    constraints,
-    "max_evaluator_attempts_per_loop",
-    "max_iterations",
-    1,
-    Number.MAX_SAFE_INTEGER
-  );
-  if (
-    attemptsNested !== undefined &&
-    attemptsAlias !== undefined &&
-    attemptsNested !== attemptsAlias
-  ) {
-    throw new SkillSchemaValidationError("research budget overrides", [
-      "max_evaluator_attempts_per_loop is supplied with conflicting values",
-    ]);
-  }
-  const critique = direct("critique_passes", 0, 2);
-  const rounds = roundsNested ?? roundsAlias;
-  const attempts = attemptsNested ?? attemptsAlias;
-  return {
-    ...(maxSubQueries === undefined ? {} : { max_sub_queries: maxSubQueries }),
-    ...(maxFanWidth === undefined ? {} : { max_fan_width: maxFanWidth }),
-    ...(rounds === undefined ? {} : { total_research_rounds: rounds }),
-    ...(attempts === undefined ? {} : { max_evaluator_attempts_per_loop: attempts }),
-    ...(critique === undefined ? {} : { critique_passes: critique }),
-  };
-}
-
-function parseContextBindings(
-  constraints: Readonly<Record<string, JsonValue>>
-): ResearchContextBindingRequestV1[] {
-  const raw = constraints.context_bindings;
-  const parsed =
-    raw === undefined
-      ? []
-      : validateSkillSchema(
-          Type.Array(ResearchContextBindingRequestV1Schema, { maxItems: MAX_CONTEXT_BINDINGS }),
-          raw,
-          "constraints.context_bindings"
-        );
-  const reportFormat = optionalString(constraints.report_format, "constraints.report_format");
-  if (reportFormat === undefined) return parsed;
-  const content = reportFormat.normalize("NFC");
-  assertText(content, "constraints.report_format", {
-    minBytes: 1,
-    maxBytes: QUESTION_BYTES,
-    multiline: true,
-    trimmedNonEmpty: true,
-  });
-  return [
-    ...parsed,
-    {
-      slot: "output_shape_guidance",
-      binding_kind: "caller_input",
-      selected_by: "caller",
-      source_id: `caller-output-shape-${sha256(content).slice(0, 32)}`,
-      content,
-    },
-  ];
-}
-
-function canonicalVerificationModelOverride(
-  canonical: string | undefined,
-  legacy: string | undefined
-): string | null {
-  const selected = canonical ?? legacy;
-  if (selected === undefined) return null;
-  if (canonical !== undefined || !selected.includes("/")) return selected;
-  const encoded = `legacy-model-${Buffer.from(selected, "utf8").toString("base64url")}`;
-  if (encoded.length > 128) {
-    throw new SkillSchemaValidationError("constraints.validate_model", [
-      "legacy provider/model override is too long for canonical identity",
-    ]);
-  }
-  return encoded;
+  return overrides;
 }
 
 function isTypedGroundedSynthesisRef(binding: InputArtifacts["artifacts"][number]): boolean {
   return (
     binding.ref.kind === "semantic-core" &&
-    binding.ref.content_schema?.schema_id === "penny.grounded-synthesis.v1" &&
-    binding.ref.content_schema.schema_version === 1
+    binding.ref.content_schema?.schema_id === PRODUCT_IDENTITY.groundedSynthesis.schema_id &&
+    binding.ref.content_schema.schema_version === PRODUCT_IDENTITY.groundedSynthesis.schema_version
   );
 }
 
@@ -547,7 +309,7 @@ export function canonicalizeResearchRequest(input: {
   readonly question: string;
   readonly constraints: Readonly<Record<string, JsonValue>>;
   readonly inputArtifacts?: InputArtifacts;
-}): ResearchRequestV1 {
+}): ResearchRequest {
   if (Object.hasOwn(input.constraints, "rigor_escalation")) {
     throw new SkillSchemaValidationError("research constraints", [
       "rigor_escalation is not a supported request field",
@@ -561,41 +323,17 @@ export function canonicalizeResearchRequest(input: {
       `host liveness fields are not caller-supplied: ${forbiddenHost.sort().join(", ")}`,
     ]);
   }
-  const unknown = Object.keys(input.constraints).filter(
-    (key) => !LEGACY_CONSTRAINT_FIELDS.has(key) && !HOST_LIVENESS_FIELDS.has(key)
+  const constraints = validateSkillSchema(
+    ResearchCallerConstraintsSchema,
+    input.constraints,
+    "research constraints"
   );
-  if (unknown.length > 0) {
-    throw new SkillSchemaValidationError("research constraints", [
-      `unknown field(s): ${unknown.sort().join(", ")}`,
-    ]);
-  }
-  const modeValue = input.constraints.mode;
-  const mode =
-    modeValue === undefined || modeValue === null
-      ? null
-      : validateSkillSchema(
-          Type.Union([Type.Literal("quick"), Type.Literal("standard"), Type.Literal("deep")]),
-          modeValue,
-          "constraints.mode"
-        );
-  const verificationCanonical = optionalString(
-    input.constraints.verification_model_override,
-    "constraints.verification_model_override"
-  );
-  const verificationLegacy = optionalString(
-    input.constraints.validate_model,
-    "constraints.validate_model"
-  );
-  if (
-    verificationCanonical !== undefined &&
-    verificationLegacy !== undefined &&
-    verificationCanonical !== verificationLegacy
-  ) {
-    throw new SkillSchemaValidationError("research verification model aliases", [
-      "verification_model_override and validate_model disagree",
-    ]);
-  }
   const bindings = input.inputArtifacts?.artifacts ?? [];
+  if (bindings.some(({ ref }) => ref.kind === "agent-output" && ref.content_schema === undefined)) {
+    throw new SkillSchemaValidationError("research input artifacts", [
+      "untyped agent-output is not accepted; the context port requires an exact schema identity",
+    ]);
+  }
   const slots = bindings.map((binding) => binding.slot);
   const refIds = bindings.map((binding) => binding.ref.artifact_id);
   assertUnique(slots, "research input artifact slots");
@@ -612,31 +350,29 @@ export function canonicalizeResearchRequest(input: {
     schema_id: "penny.research-request.v1",
     schema_version: 1,
     question,
-    scope: parseScope(input.constraints.scope),
-    mode,
-    verification_model_override: canonicalVerificationModelOverride(
-      verificationCanonical,
-      verificationLegacy
-    ),
-    budget_overrides: parseBudgetOverrides(input.constraints),
-    context_bindings: parseContextBindings(input.constraints),
+    scope: {
+      include: (constraints.scope?.include ?? []).map((item) => item.normalize("NFC")),
+      exclude: (constraints.scope?.exclude ?? []).map((item) => item.normalize("NFC")),
+    },
+    mode: constraints.mode ?? null,
+    verification_model_override: constraints.verification_model_override ?? null,
+    budget_overrides: parseBudgetOverrides(constraints),
+    context_bindings: constraints.context_bindings ?? [],
     input_products: products,
   });
   return request;
 }
 
-export function researchRequestSha256(request: ResearchRequestV1): string {
+export function researchRequestSha256(request: ResearchRequest): string {
   return sha256(canonicalJson(validateResearchRequest(request)));
 }
 
-/** Value-preserving compatibility projection consumed by the unchanged P1 playbook. */
+/** Project canonical request values onto existing checkpoint fields, not caller aliases. */
 export function researchRuntimeConstraints(
-  requestValue: ResearchRequestV1,
-  compatibility: { readonly legacyVerificationModelOverride?: string } = {}
+  requestValue: ResearchRequest
 ): Record<string, JsonValue> {
   const request = validateResearchRequest(requestValue);
-  const verificationModel =
-    compatibility.legacyVerificationModelOverride ?? request.verification_model_override;
+  const verificationModel = request.verification_model_override;
   return {
     ...(request.mode === null ? {} : { mode: request.mode }),
     ...(verificationModel === null ? {} : { validate_model: verificationModel }),
@@ -672,7 +408,7 @@ const ResearchStateSchema = Type.Union([
   Type.Literal("critiquing_report"),
   Type.Literal("validating"),
 ]);
-export type ResearchContextConsumerStateV1 = Static<typeof ResearchStateSchema>;
+export type ResearchContextConsumerState = Static<typeof ResearchStateSchema>;
 
 const DocumentRevisionSchema = Type.Object(
   {
@@ -738,7 +474,7 @@ const ConflictSchema = Type.Union([
   ),
 ]);
 
-export const ContextEligibilityV2Schema = Type.Union([
+export const ContextEligibilitySchema = Type.Union([
   Type.Object(
     {
       status: Type.Literal("eligible"),
@@ -757,9 +493,9 @@ export const ContextEligibilityV2Schema = Type.Union([
     { additionalProperties: false }
   ),
 ]);
-export type ContextEligibilityV2 = Static<typeof ContextEligibilityV2Schema>;
+export type ContextEligibility = Static<typeof ContextEligibilitySchema>;
 
-export const ContextApprovalV2Schema = Type.Union([
+export const ContextApprovalSchema = Type.Union([
   Type.Object({ status: Type.Literal("not_required") }, { additionalProperties: false }),
   Type.Object(
     {
@@ -779,15 +515,15 @@ export const ContextApprovalV2Schema = Type.Union([
     { additionalProperties: false }
   ),
 ]);
-export type ContextApprovalV2 = Static<typeof ContextApprovalV2Schema>;
+export type ContextApproval = Static<typeof ContextApprovalSchema>;
 
-const ResolverV2AdmissionSchema = Type.Object(
+const ResolverAdmissionSchema = Type.Object(
   {
     authority_kind: Type.Literal("resolver_v2"),
     resolver_schema_id: Type.Literal("penny.research-context-resolution.v2"),
     resolver_schema_version: Type.Literal(2),
-    eligibility: ContextEligibilityV2Schema,
-    approval: ContextApprovalV2Schema,
+    eligibility: ContextEligibilitySchema,
+    approval: ContextApprovalSchema,
   },
   { additionalProperties: false }
 );
@@ -796,103 +532,96 @@ const CallerFixedAdmissionSchema = Type.Object(
   { additionalProperties: false }
 );
 
-export const ContextSourceRefV1Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.context-source-ref.v1"),
-    schema_version: Type.Literal(1),
-    source_kind: Type.Union([
-      Type.Literal("versioned_document"),
-      Type.Literal("approved_kb_result"),
-      Type.Literal("caller_input"),
-    ]),
-    source_id: OpaqueIdSchema,
-    slot: ContextSlotSchema,
-    role: Type.Union([
-      Type.Literal("normative"),
-      Type.Literal("advisory"),
-      Type.Literal("evidentiary"),
-      Type.Literal("caller_constraint"),
-    ]),
-    scope_id: OpaqueIdSchema,
-    content: Type.Object(
+const ContextSourceRefProperties = {
+  source_kind: Type.Union([
+    Type.Literal("versioned_document"),
+    Type.Literal("approved_kb_result"),
+    Type.Literal("caller_input"),
+  ]),
+  source_id: OpaqueIdSchema,
+  slot: ContextSlotSchema,
+  role: Type.Union([
+    Type.Literal("normative"),
+    Type.Literal("advisory"),
+    Type.Literal("evidentiary"),
+    Type.Literal("caller_constraint"),
+  ]),
+  scope_id: OpaqueIdSchema,
+  content: Type.Object(
+    {
+      sha256: Sha256Schema,
+      utf8_bytes: Type.Integer({ minimum: 1, maximum: CONTEXT_SOURCE_BYTES }),
+      media_type: Type.Union([
+        Type.Literal("text/plain"),
+        Type.Literal("text/markdown"),
+        Type.Literal("application/json"),
+      ]),
+    },
+    { additionalProperties: false }
+  ),
+  revision: Type.Union([DocumentRevisionSchema, ApprovedKbRevisionSchema, CallerRevisionSchema]),
+  freshness: FreshnessSchema,
+  upstream_locators: Type.Array(
+    Type.Object(
       {
-        sha256: Sha256Schema,
-        utf8_bytes: Type.Integer({ minimum: 1, maximum: CONTEXT_SOURCE_BYTES }),
-        media_type: Type.Union([
-          Type.Literal("text/plain"),
-          Type.Literal("text/markdown"),
-          Type.Literal("application/json"),
-        ]),
+        source_id: OpaqueIdSchema,
+        locator: TextSchema({ minBytes: 1, maxBytes: 2_048, multiline: false }),
       },
       { additionalProperties: false }
     ),
-    revision: Type.Union([DocumentRevisionSchema, ApprovedKbRevisionSchema, CallerRevisionSchema]),
-    freshness: FreshnessSchema,
-    upstream_locators: Type.Array(
-      Type.Object(
-        {
-          source_id: OpaqueIdSchema,
-          locator: TextSchema({ minBytes: 1, maxBytes: 2_048, multiline: false }),
-        },
-        { additionalProperties: false }
-      ),
-      { maxItems: 64 }
-    ),
-    provider: Type.Object(
-      {
-        provider_id: OpaqueIdSchema,
-        configuration_sha256: Sha256Schema,
-        eligibility_record_id: OpaqueIdSchema,
-        eligibility_sha256: Sha256Schema,
-      },
-      { additionalProperties: false }
-    ),
-    verification_disposition: Type.Union([
-      Type.Literal("accepted_for_scope"),
-      Type.Literal("advisory_only"),
-      Type.Literal("requires_independent_verification"),
-      Type.Literal("caller_constraint"),
-    ]),
-    conflict: ConflictSchema,
-    consumer_states: Type.Array(ResearchStateSchema, {
-      minItems: 1,
-      maxItems: 6,
-      uniqueItems: true,
-    }),
-  },
-  { additionalProperties: false }
-);
-export type ContextSourceRefV1 = Static<typeof ContextSourceRefV1Schema>;
+    { maxItems: 64 }
+  ),
+  provider: Type.Object(
+    {
+      provider_id: OpaqueIdSchema,
+      configuration_sha256: Sha256Schema,
+      eligibility_record_id: OpaqueIdSchema,
+      eligibility_sha256: Sha256Schema,
+    },
+    { additionalProperties: false }
+  ),
+  verification_disposition: Type.Union([
+    Type.Literal("accepted_for_scope"),
+    Type.Literal("advisory_only"),
+    Type.Literal("requires_independent_verification"),
+    Type.Literal("caller_constraint"),
+  ]),
+  conflict: ConflictSchema,
+  consumer_states: Type.Array(ResearchStateSchema, {
+    minItems: 1,
+    maxItems: 6,
+    uniqueItems: true,
+  }),
+};
 
-export const ContextSourceRefV2Schema = Type.Object(
+export const AdmittedContextSourceRefSchema = Type.Object(
   {
-    ...ContextSourceRefV1Schema.properties,
     schema_id: Type.Literal("penny.context-source-ref.v2"),
     schema_version: Type.Literal(2),
-    admission: Type.Union([ResolverV2AdmissionSchema, CallerFixedAdmissionSchema]),
+    ...ContextSourceRefProperties,
+    admission: Type.Union([ResolverAdmissionSchema, CallerFixedAdmissionSchema]),
   },
   { additionalProperties: false }
 );
-export type ContextSourceRefV2 = Static<typeof ContextSourceRefV2Schema>;
-export type ContextSourceRef = ContextSourceRefV1 | ContextSourceRefV2;
+export type AdmittedContextSourceRef = Static<typeof AdmittedContextSourceRefSchema>;
 
 const CurrentResolutionCommonProperties = {
   schema_id: Type.Literal("penny.research-context-resolution.v2"),
   schema_version: Type.Literal(2),
   source_id: OpaqueIdSchema,
   content: Type.Unknown(),
-  media_type: ContextSourceRefV1Schema.properties.content.properties.media_type,
-  role: ContextSourceRefV1Schema.properties.role,
+  media_type: ContextSourceRefProperties.content.properties.media_type,
+  role: ContextSourceRefProperties.role,
   scope_id: OpaqueIdSchema,
   freshness: FreshnessSchema,
-  upstream_locators: ContextSourceRefV1Schema.properties.upstream_locators,
-  provider: ContextSourceRefV1Schema.properties.provider,
-  verification_disposition: ContextSourceRefV1Schema.properties.verification_disposition,
+  upstream_locators: ContextSourceRefProperties.upstream_locators,
+  provider: ContextSourceRefProperties.provider,
+  verification_disposition: ContextSourceRefProperties.verification_disposition,
   conflict: ConflictSchema,
-  eligibility: ContextEligibilityV2Schema,
+  eligibility: ContextEligibilitySchema,
 };
 
-export const ResolvedVersionedDocumentV2Schema = Type.Object(
+export const ResolvedVersionedDocumentSchema = Type.Object(
   {
     ...CurrentResolutionCommonProperties,
     source_kind: Type.Literal("versioned_document"),
@@ -904,7 +633,7 @@ export const ResolvedVersionedDocumentV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export const ResolvedApprovedKbResultV2Schema = Type.Object(
+export const ResolvedApprovedKbResultSchema = Type.Object(
   {
     ...CurrentResolutionCommonProperties,
     source_kind: Type.Literal("approved_kb_result"),
@@ -931,30 +660,30 @@ export const ResolvedApprovedKbResultV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export const ResolvedContextV2Schema = Type.Union([
-  ResolvedVersionedDocumentV2Schema,
-  ResolvedApprovedKbResultV2Schema,
+export const ResolvedContextSchema = Type.Union([
+  ResolvedVersionedDocumentSchema,
+  ResolvedApprovedKbResultSchema,
 ]);
-type ResolvedVersionedDocumentV2Wire = Static<typeof ResolvedVersionedDocumentV2Schema>;
-type ResolvedApprovedKbResultV2Wire = Static<typeof ResolvedApprovedKbResultV2Schema>;
-export type ResolvedVersionedDocumentV2 = Omit<ResolvedVersionedDocumentV2Wire, "content"> & {
+type ResolvedVersionedDocumentWire = Static<typeof ResolvedVersionedDocumentSchema>;
+type ResolvedApprovedKbResultWire = Static<typeof ResolvedApprovedKbResultSchema>;
+export type ResolvedVersionedDocument = Omit<ResolvedVersionedDocumentWire, "content"> & {
   readonly content: string | Uint8Array;
 };
-export type ResolvedApprovedKbResultV2 = Omit<ResolvedApprovedKbResultV2Wire, "content"> & {
+export type ResolvedApprovedKbResult = Omit<ResolvedApprovedKbResultWire, "content"> & {
   readonly content: string | Uint8Array;
 };
-export type ResolvedContextV2 = ResolvedVersionedDocumentV2 | ResolvedApprovedKbResultV2;
+export type ResolvedContext = ResolvedVersionedDocument | ResolvedApprovedKbResult;
 type WithoutContent<T> = T extends { readonly content: unknown } ? Omit<T, "content"> : never;
-export type ResolvedContextMetadataV2 = WithoutContent<ResolvedContextV2>;
+export type ResolvedContextMetadata = WithoutContent<ResolvedContext>;
 
-export interface ValidatedContextUseV2 {
+export interface ValidatedContextUse {
   readonly content: string;
-  readonly current: ResolvedContextMetadataV2;
+  readonly current: ResolvedContextMetadata;
   readonly validated_at: string;
 }
 
 export const CONTEXT_CONSUMER_STATES: Readonly<
-  Record<ResearchContextSlotV1, readonly ResearchContextConsumerStateV1[]>
+  Record<ResearchContextSlot, readonly ResearchContextConsumerState[]>
 > = {
   domain_guidance: [
     "planning",
@@ -975,21 +704,18 @@ export const CONTEXT_CONSUMER_STATES: Readonly<
   output_shape_guidance: ["synthesizing", "critiquing_report", "validating"],
 };
 
-export function validateContextSourceRef(
-  value: unknown,
-  boundSourceIds: readonly string[] = []
-): ContextSourceRefV1 {
-  const source = validateSkillSchema(ContextSourceRefV1Schema, value, "ContextSourceRefV1");
-  assertOpaqueId(source.source_id, "ContextSourceRefV1.source_id");
-  assertOpaqueId(source.scope_id, "ContextSourceRefV1.scope_id");
-  assertOpaqueId(source.provider.provider_id, "ContextSourceRefV1.provider.provider_id");
-  assertOpaqueId(
-    source.provider.eligibility_record_id,
-    "ContextSourceRefV1.provider.eligibility_record_id"
-  );
+function assertContextSourceRefMetadata(
+  source: StoredContextSourceRef,
+  boundSourceIds: readonly string[],
+  label: string
+): void {
+  assertOpaqueId(source.source_id, `${label}.source_id`);
+  assertOpaqueId(source.scope_id, `${label}.scope_id`);
+  assertOpaqueId(source.provider.provider_id, `${label}.provider.provider_id`);
+  assertOpaqueId(source.provider.eligibility_record_id, `${label}.provider.eligibility_record_id`);
   for (const [index, upstream] of source.upstream_locators.entries()) {
-    assertOpaqueId(upstream.source_id, `ContextSourceRefV1.upstream_locators[${index}].source_id`);
-    assertText(upstream.locator, `ContextSourceRefV1.upstream_locators[${index}].locator`, {
+    assertOpaqueId(upstream.source_id, `${label}.upstream_locators[${index}].source_id`);
+    assertText(upstream.locator, `${label}.upstream_locators[${index}].locator`, {
       minBytes: 1,
       maxBytes: 2_048,
       multiline: false,
@@ -997,26 +723,26 @@ export function validateContextSourceRef(
     });
   }
   if (source.freshness.status === "current") {
-    assertRfc3339Utc(source.freshness.observed_at, "ContextSourceRefV1 freshness observed_at");
-    assertRfc3339Utc(source.freshness.valid_through, "ContextSourceRefV1 freshness valid_through");
+    assertRfc3339Utc(source.freshness.observed_at, `${label} freshness observed_at`);
+    assertRfc3339Utc(source.freshness.valid_through, `${label} freshness valid_through`);
     if (Date.parse(source.freshness.valid_through) < Date.parse(source.freshness.observed_at)) {
-      throw new SkillSchemaValidationError("ContextSourceRefV1 freshness", [
+      throw new SkillSchemaValidationError(`${label} freshness`, [
         "valid_through precedes observed_at",
       ]);
     }
   }
   if (source.freshness.status === "stale") {
-    throw new SkillSchemaValidationError("ContextSourceRefV1 freshness", [
+    throw new SkillSchemaValidationError(`${label} freshness`, [
       "stale context is not admitted to a worker",
     ]);
   }
   if (source.conflict.status === "unresolved") {
-    throw new SkillSchemaValidationError("ContextSourceRefV1 conflict", [
+    throw new SkillSchemaValidationError(`${label} conflict`, [
       "unresolved conflicts are not admitted to a worker",
     ]);
   }
   if (source.conflict.status === "resolved") {
-    assertUnique(source.conflict.source_ids, "ContextSourceRefV1 conflict sources");
+    assertUnique(source.conflict.source_ids, `${label} conflict sources`);
     const allowed = new Set(
       boundSourceIds.length === 0 ? source.conflict.source_ids : boundSourceIds
     );
@@ -1025,7 +751,7 @@ export function validateContextSourceRef(
       !source.conflict.source_ids.includes(source.conflict.winner_source_id) ||
       !allowed.has(source.conflict.winner_source_id)
     ) {
-      throw new SkillSchemaValidationError("ContextSourceRefV1 conflict", [
+      throw new SkillSchemaValidationError(`${label} conflict`, [
         "resolved conflicts may name only bound sources and one bound winner",
       ]);
     }
@@ -1039,7 +765,7 @@ export function validateContextSourceRef(
         source.verification_disposition
       )
     ) {
-      throw new SkillSchemaValidationError("ContextSourceRefV1 approved KB source", [
+      throw new SkillSchemaValidationError(`${label} approved KB source`, [
         "approved KB context must remain advisory, approved, located, and independently bounded",
       ]);
     }
@@ -1049,7 +775,7 @@ export function validateContextSourceRef(
       source.role === "caller_constraint" ||
       source.verification_disposition === "caller_constraint"
     ) {
-      throw new SkillSchemaValidationError("ContextSourceRefV1 document source", [
+      throw new SkillSchemaValidationError(`${label} document source`, [
         "document revision, role, and disposition disagree",
       ]);
     }
@@ -1059,17 +785,16 @@ export function validateContextSourceRef(
     source.slot !== "output_shape_guidance" ||
     source.verification_disposition !== "caller_constraint"
   ) {
-    throw new SkillSchemaValidationError("ContextSourceRefV1 caller source", [
+    throw new SkillSchemaValidationError(`${label} caller source`, [
       "caller input must be an output-shape caller constraint",
     ]);
   }
   const expectedConsumers = CONTEXT_CONSUMER_STATES[source.slot];
   if (canonicalJson(source.consumer_states) !== canonicalJson(expectedConsumers)) {
-    throw new SkillSchemaValidationError("ContextSourceRefV1 consumer_states", [
+    throw new SkillSchemaValidationError(`${label} consumer_states`, [
       "consumer states do not equal the frozen slot projection",
     ]);
   }
-  return source;
 }
 
 function assertIntervalStructure(
@@ -1093,7 +818,7 @@ function assertIntervalStructure(
   }
 }
 
-function assertEligibilityStructure(value: ContextEligibilityV2, label: string): void {
+function assertEligibilityStructure(value: ContextEligibility, label: string): void {
   assertRfc3339Utc(value.checked_at, `${label}.checked_at`);
   if (value.status === "eligible") {
     assertIntervalStructure(value, label);
@@ -1102,7 +827,7 @@ function assertEligibilityStructure(value: ContextEligibilityV2, label: string):
   }
 }
 
-function assertApprovalStructure(value: ContextApprovalV2, label: string): void {
+function assertApprovalStructure(value: ContextApproval, label: string): void {
   if (value.status === "not_required") return;
   assertRfc3339Utc(value.checked_at, `${label}.checked_at`);
   if (value.status === "approved") {
@@ -1112,37 +837,37 @@ function assertApprovalStructure(value: ContextApprovalV2, label: string): void 
   }
 }
 
-export function validateContextSourceRefV2(
+export function validateAdmittedContextSourceRef(
   value: unknown,
   boundSourceIds: readonly string[] = []
-): ContextSourceRefV2 {
-  const source = validateSkillSchema(ContextSourceRefV2Schema, value, "ContextSourceRefV2");
-  const { admission, ...shared } = source;
-  validateContextSourceRef(
-    {
-      ...shared,
-      schema_id: "penny.context-source-ref.v1",
-      schema_version: 1,
-    },
-    boundSourceIds
+): AdmittedContextSourceRef {
+  const source = validateSkillSchema(
+    AdmittedContextSourceRefSchema,
+    value,
+    "AdmittedContextSourceRef"
   );
+  assertContextSourceRefMetadata(source, boundSourceIds, "AdmittedContextSourceRef");
+  const { admission } = source;
   if (source.source_kind === "caller_input") {
     if (admission.authority_kind !== "caller_fixed") {
-      throw new SkillSchemaValidationError("ContextSourceRefV2 admission", [
+      throw new SkillSchemaValidationError("AdmittedContextSourceRef admission", [
         "caller input must remain fixed caller-owned context without external approval",
       ]);
     }
     return source;
   }
   if (admission.authority_kind !== "resolver_v2") {
-    throw new SkillSchemaValidationError("ContextSourceRefV2 admission", [
+    throw new SkillSchemaValidationError("AdmittedContextSourceRef admission", [
       "external context requires resolver-v2 admission metadata",
     ]);
   }
-  assertEligibilityStructure(admission.eligibility, "ContextSourceRefV2 admission eligibility");
-  assertApprovalStructure(admission.approval, "ContextSourceRefV2 admission approval");
+  assertEligibilityStructure(
+    admission.eligibility,
+    "AdmittedContextSourceRef admission eligibility"
+  );
+  assertApprovalStructure(admission.approval, "AdmittedContextSourceRef admission approval");
   if (admission.eligibility.status !== "eligible") {
-    throw new SkillSchemaValidationError("ContextSourceRefV2 admission", [
+    throw new SkillSchemaValidationError("AdmittedContextSourceRef admission", [
       "provider marked the source ineligible",
     ]);
   }
@@ -1150,39 +875,50 @@ export function validateContextSourceRefV2(
     (source.source_kind === "approved_kb_result" && admission.approval.status !== "approved") ||
     (source.source_kind === "versioned_document" && admission.approval.status !== "not_required")
   ) {
-    throw new SkillSchemaValidationError("ContextSourceRefV2 admission", [
+    throw new SkillSchemaValidationError("AdmittedContextSourceRef admission", [
       "approval state does not match the source kind",
     ]);
   }
   return source;
 }
 
-export const ContextSourceRefSchema = Type.Union([
-  ContextSourceRefV1Schema,
-  ContextSourceRefV2Schema,
-]);
+// Replay only: old selections pin these exact metadata bytes. Never use this schema
+// for new bindings or treat historical metadata as a current eligibility decision.
+const HistoricalContextSourceRefSchema = Type.Object(
+  {
+    schema_id: Type.Literal("penny.context-source-ref.v1"),
+    schema_version: Type.Literal(1),
+    ...ContextSourceRefProperties,
+  },
+  { additionalProperties: false }
+);
+export type StoredContextSourceRef =
+  | Static<typeof HistoricalContextSourceRefSchema>
+  | AdmittedContextSourceRef;
 
-export function validateVersionedContextSourceRef(
+/** Decode an existing owner-stored envelope using its exact manifest version. */
+export function decodeStoredContextSourceRef(
   value: unknown,
-  boundSourceIds: readonly string[] = []
-): ContextSourceRef {
-  const source = validateSkillSchema(ContextSourceRefSchema, value, "ContextSourceRef");
-  return source.schema_version === 1
-    ? validateContextSourceRef(source, boundSourceIds)
-    : validateContextSourceRefV2(source, boundSourceIds);
+  schemaVersion: 1 | 2
+): StoredContextSourceRef {
+  if (schemaVersion === 2) return validateAdmittedContextSourceRef(value);
+  const label = "historical ContextSourceRefV1";
+  const source = validateSkillSchema(HistoricalContextSourceRefSchema, value, label);
+  assertContextSourceRefMetadata(source, [], label);
+  return source;
 }
 
-function assertResolutionMetadata(resolution: ResolvedContextV2): void {
-  assertOpaqueId(resolution.source_id, "ResolvedContextV2.source_id");
-  assertOpaqueId(resolution.scope_id, "ResolvedContextV2.scope_id");
-  assertOpaqueId(resolution.provider.provider_id, "ResolvedContextV2.provider.provider_id");
+function assertResolutionMetadata(resolution: ResolvedContext): void {
+  assertOpaqueId(resolution.source_id, "ResolvedContext.source_id");
+  assertOpaqueId(resolution.scope_id, "ResolvedContext.scope_id");
+  assertOpaqueId(resolution.provider.provider_id, "ResolvedContext.provider.provider_id");
   assertOpaqueId(
     resolution.provider.eligibility_record_id,
-    "ResolvedContextV2.provider.eligibility_record_id"
+    "ResolvedContext.provider.eligibility_record_id"
   );
   for (const [index, upstream] of resolution.upstream_locators.entries()) {
-    assertOpaqueId(upstream.source_id, `ResolvedContextV2.upstream_locators[${index}].source_id`);
-    assertText(upstream.locator, `ResolvedContextV2.upstream_locators[${index}].locator`, {
+    assertOpaqueId(upstream.source_id, `ResolvedContext.upstream_locators[${index}].source_id`);
+    assertText(upstream.locator, `ResolvedContext.upstream_locators[${index}].locator`, {
       minBytes: 1,
       maxBytes: 2_048,
       multiline: false,
@@ -1190,31 +926,28 @@ function assertResolutionMetadata(resolution: ResolvedContextV2): void {
     });
   }
   if (resolution.freshness.status === "current") {
-    assertRfc3339Utc(resolution.freshness.observed_at, "ResolvedContextV2 freshness observed_at");
-    assertRfc3339Utc(
-      resolution.freshness.valid_through,
-      "ResolvedContextV2 freshness valid_through"
-    );
+    assertRfc3339Utc(resolution.freshness.observed_at, "ResolvedContext freshness observed_at");
+    assertRfc3339Utc(resolution.freshness.valid_through, "ResolvedContext freshness valid_through");
     if (
       Date.parse(resolution.freshness.valid_through) <= Date.parse(resolution.freshness.observed_at)
     ) {
-      throw new SkillSchemaValidationError("ResolvedContextV2 freshness", [
+      throw new SkillSchemaValidationError("ResolvedContext freshness", [
         "valid_through must follow observed_at",
       ]);
     }
   } else if (resolution.freshness.status === "stale") {
-    assertRfc3339Utc(resolution.freshness.observed_at, "ResolvedContextV2 freshness observed_at");
-    assertRfc3339Utc(resolution.freshness.stale_at, "ResolvedContextV2 freshness stale_at");
+    assertRfc3339Utc(resolution.freshness.observed_at, "ResolvedContext freshness observed_at");
+    assertRfc3339Utc(resolution.freshness.stale_at, "ResolvedContext freshness stale_at");
     if (Date.parse(resolution.freshness.stale_at) < Date.parse(resolution.freshness.observed_at)) {
-      throw new SkillSchemaValidationError("ResolvedContextV2 freshness", [
+      throw new SkillSchemaValidationError("ResolvedContext freshness", [
         "stale_at precedes observed_at",
       ]);
     }
   }
-  assertEligibilityStructure(resolution.eligibility, "ResolvedContextV2 eligibility");
-  assertApprovalStructure(resolution.approval, "ResolvedContextV2 approval");
+  assertEligibilityStructure(resolution.eligibility, "ResolvedContext eligibility");
+  assertApprovalStructure(resolution.approval, "ResolvedContext approval");
   if (resolution.conflict.status !== "none") {
-    assertUnique(resolution.conflict.source_ids, "ResolvedContextV2 conflict sources");
+    assertUnique(resolution.conflict.source_ids, "ResolvedContext conflict sources");
   }
   if (resolution.source_kind === "versioned_document") {
     if (
@@ -1222,7 +955,7 @@ function assertResolutionMetadata(resolution: ResolvedContextV2): void {
       resolution.verification_disposition === "caller_constraint" ||
       resolution.approval.status !== "not_required"
     ) {
-      throw new SkillSchemaValidationError("ResolvedContextV2 document source", [
+      throw new SkillSchemaValidationError("ResolvedContext document source", [
         "document role, disposition, or approval state disagrees",
       ]);
     }
@@ -1233,17 +966,17 @@ function assertResolutionMetadata(resolution: ResolvedContextV2): void {
       resolution.verification_disposition
     )
   ) {
-    throw new SkillSchemaValidationError("ResolvedContextV2 approved KB source", [
+    throw new SkillSchemaValidationError("ResolvedContext approved KB source", [
       "approved KB context must remain advisory, located, and carry current approval state",
     ]);
   }
 }
 
-export function validateResolvedContextV2(value: unknown): ResolvedContextV2 {
-  const resolution = validateSkillSchema(ResolvedContextV2Schema, value, "ResolvedContextV2");
+export function validateResolvedContext(value: unknown): ResolvedContext {
+  const resolution = validateSkillSchema(ResolvedContextSchema, value, "ResolvedContext");
   const content = resolution.content;
   if (typeof content !== "string" && !(content instanceof Uint8Array)) {
-    throw new SkillSchemaValidationError("ResolvedContextV2.content", [
+    throw new SkillSchemaValidationError("ResolvedContext.content", [
       "content must be a string or Uint8Array",
     ]);
   }
@@ -1277,7 +1010,7 @@ function assertActiveInterval(
   }
 }
 
-function assertFreshAtUse(freshness: ResolvedContextV2["freshness"], now: number): void {
+function assertFreshAtUse(freshness: ResolvedContext["freshness"], now: number): void {
   if (freshness.status === "not_time_sensitive") return;
   if (freshness.status === "stale") {
     throw new SkillSchemaValidationError("resolved research context freshness", [
@@ -1299,7 +1032,7 @@ function assertFreshAtUse(freshness: ResolvedContextV2["freshness"], now: number
 }
 
 function assertConflictEligibleAtUse(
-  conflict: ResolvedContextV2["conflict"],
+  conflict: ResolvedContext["conflict"],
   sourceId: string,
   boundSourceIds: readonly string[]
 ): void {
@@ -1325,13 +1058,20 @@ function assertConflictEligibleAtUse(
  * The single pure use-time check for externally revocable context. `now` is
  * injected, valid_from is inclusive, and valid_through is exclusive.
  */
-export function validateContextSourceUseV2(input: {
-  readonly source: ContextSourceRef;
+export function validateContextSourceUse(input: {
+  readonly source: StoredContextSourceRef;
   readonly resolution: unknown;
   readonly now: number;
   readonly boundSourceIds: readonly string[];
-}): ValidatedContextUseV2 {
-  const source = validateVersionedContextSourceRef(input.source, input.boundSourceIds);
+}): ValidatedContextUse {
+  // Admission and exact stored-envelope decoding validate shape and admission metadata.
+  // Recheck the semantic metadata against the sources actually bound for this use.
+  const { source } = input;
+  assertContextSourceRefMetadata(
+    source,
+    input.boundSourceIds,
+    `ContextSourceRefV${source.schema_version}`
+  );
   if (source.source_kind === "caller_input") {
     throw new SkillSchemaValidationError("resolved research context", [
       "fixed caller context does not use an external resolver approval",
@@ -1342,7 +1082,7 @@ export function validateContextSourceUseV2(input: {
       "now must be a non-negative integer Unix millisecond instant",
     ]);
   }
-  const resolution = validateResolvedContextV2(input.resolution);
+  const resolution = validateResolvedContext(input.resolution);
   const admittedIdentity = canonicalJson({
     source_kind: source.source_kind,
     source_id: source.source_id,
@@ -1404,7 +1144,7 @@ export function validateContextSourceUseV2(input: {
 }
 
 export function assertResolvedContextContent(
-  source: ContextSourceRef,
+  source: StoredContextSourceRef,
   content: string | Uint8Array
 ): Buffer {
   const bytes = typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
@@ -1420,7 +1160,7 @@ export function assertResolvedContextContent(
   return bytes;
 }
 
-export function assertContextOverlayBudget(sources: readonly ContextSourceRef[]): void {
+export function assertContextOverlayBudget(sources: readonly StoredContextSourceRef[]): void {
   const total = sources.reduce((sum, source) => sum + source.content.utf8_bytes, 0);
   if (total > CONTEXT_TOTAL_BYTES) {
     throw new SkillSchemaValidationError("research context overlay", [
@@ -1432,7 +1172,7 @@ export function assertContextOverlayBudget(sources: readonly ContextSourceRef[])
 const StableId = (prefix: string) => Type.String({ pattern: `^${prefix}-[0-9]{4}$` });
 const ConfidenceValueSchema = Type.Number({ minimum: 0, maximum: 1 });
 
-const ClaimV1Schema = Type.Object(
+const ClaimSchema = Type.Object(
   {
     claim_id: StableId("claim"),
     statement: TextSchema({ minBytes: 1, maxBytes: QUESTION_BYTES, multiline: true }),
@@ -1455,7 +1195,7 @@ const ClaimV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const SourceV1Schema = Type.Object(
+const SourceSchema = Type.Object(
   {
     source_id: StableId("source"),
     source_kind: Type.Union([
@@ -1476,7 +1216,7 @@ const SourceV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const EvidenceV1Schema = Type.Object(
+const EvidenceSchema = Type.Object(
   {
     evidence_id: StableId("evidence"),
     source_id: StableId("source"),
@@ -1491,7 +1231,7 @@ const EvidenceV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const ContradictionV1Schema = Type.Object(
+const ContradictionSchema = Type.Object(
   {
     contradiction_id: StableId("contradiction"),
     claim_ids: Type.Array(StableId("claim"), { minItems: 1, maxItems: 32, uniqueItems: true }),
@@ -1508,7 +1248,7 @@ const ContradictionV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const GapV1Schema = Type.Object(
+const GapSchema = Type.Object(
   {
     gap_id: StableId("gap"),
     statement: TextSchema({ minBytes: 1, maxBytes: QUESTION_BYTES, multiline: true }),
@@ -1522,7 +1262,7 @@ const GapV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const UncertaintyV1Schema = Type.Object(
+const UncertaintySchema = Type.Object(
   {
     uncertainty_id: StableId("uncertainty"),
     statement: TextSchema({ minBytes: 1, maxBytes: QUESTION_BYTES, multiline: true }),
@@ -1531,7 +1271,7 @@ const UncertaintyV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const NarrativeSectionV1Schema = Type.Object(
+const NarrativeSectionSchema = Type.Object(
   {
     section_id: StableId("section"),
     heading: TextSchema({ minBytes: 1, maxBytes: 512, multiline: false }),
@@ -1545,46 +1285,46 @@ const NarrativeSectionV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-const ResearchSemanticDraftSourceV1Schema = Type.Object(
+const ResearchSemanticDraftSourceSchema = Type.Object(
   {
-    source_kind: SourceV1Schema.properties.source_kind,
-    role: SourceV1Schema.properties.role,
-    tier: SourceV1Schema.properties.tier,
-    title: SourceV1Schema.properties.title,
-    locator: SourceV1Schema.properties.locator,
-    published_at: SourceV1Schema.properties.published_at,
-    observed_at: SourceV1Schema.properties.observed_at,
+    source_kind: SourceSchema.properties.source_kind,
+    role: SourceSchema.properties.role,
+    tier: SourceSchema.properties.tier,
+    title: SourceSchema.properties.title,
+    locator: SourceSchema.properties.locator,
+    published_at: SourceSchema.properties.published_at,
+    observed_at: SourceSchema.properties.observed_at,
   },
   { additionalProperties: false }
 );
-const ResearchSemanticDraftEvidenceV1Schema = Type.Object(
+const ResearchSemanticDraftEvidenceSchema = Type.Object(
   {
     source_index: Type.Integer({ minimum: 0, maximum: MAX_SOURCES - 1 }),
     evidence_artifact_slot: Type.Integer({
       minimum: 0,
       maximum: RESEARCH_HISTORY_HANDOFF_MAX_ARTIFACTS - 1,
     }),
-    locator: EvidenceV1Schema.properties.locator,
+    locator: EvidenceSchema.properties.locator,
     excerpt: TextSchema({ minBytes: 1, maxBytes: QUESTION_BYTES, multiline: true }),
-    relation: EvidenceV1Schema.properties.relation,
+    relation: EvidenceSchema.properties.relation,
   },
   { additionalProperties: false }
 );
-const ResearchSemanticDraftClaimV1Schema = Type.Object(
+const ResearchSemanticDraftClaimSchema = Type.Object(
   {
-    statement: ClaimV1Schema.properties.statement,
-    claim_kind: ClaimV1Schema.properties.claim_kind,
-    support_status: ClaimV1Schema.properties.support_status,
-    confidence: ClaimV1Schema.properties.confidence,
+    statement: ClaimSchema.properties.statement,
+    claim_kind: ClaimSchema.properties.claim_kind,
+    support_status: ClaimSchema.properties.support_status,
+    confidence: ClaimSchema.properties.confidence,
     evidence_indexes: Type.Array(Type.Integer({ minimum: 0, maximum: MAX_EVIDENCE - 1 }), {
       maxItems: 128,
       uniqueItems: true,
     }),
-    qualifications: ClaimV1Schema.properties.qualifications,
+    qualifications: ClaimSchema.properties.qualifications,
   },
   { additionalProperties: false }
 );
-const ResearchSemanticDraftContradictionV1Schema = Type.Object(
+const ResearchSemanticDraftContradictionSchema = Type.Object(
   {
     claim_indexes: Type.Array(Type.Integer({ minimum: 0, maximum: MAX_CLAIMS - 1 }), {
       minItems: 1,
@@ -1596,37 +1336,37 @@ const ResearchSemanticDraftContradictionV1Schema = Type.Object(
       maxItems: 32,
       uniqueItems: true,
     }),
-    status: ContradictionV1Schema.properties.status,
+    status: ContradictionSchema.properties.status,
   },
   { additionalProperties: false }
 );
-const ResearchSemanticDraftGapV1Schema = Type.Object(
+const ResearchSemanticDraftGapSchema = Type.Object(
   {
-    statement: GapV1Schema.properties.statement,
+    statement: GapSchema.properties.statement,
     affected_claim_indexes: Type.Array(Type.Integer({ minimum: 0, maximum: MAX_CLAIMS - 1 }), {
       maxItems: 128,
       uniqueItems: true,
     }),
-    gap_kind: GapV1Schema.properties.gap_kind,
-    blocking: GapV1Schema.properties.blocking,
+    gap_kind: GapSchema.properties.gap_kind,
+    blocking: GapSchema.properties.blocking,
   },
   { additionalProperties: false }
 );
-const ResearchSemanticDraftUncertaintyV1Schema = Type.Object(
+const ResearchSemanticDraftUncertaintySchema = Type.Object(
   {
-    statement: UncertaintyV1Schema.properties.statement,
+    statement: UncertaintySchema.properties.statement,
     affected_claim_indexes: Type.Array(Type.Integer({ minimum: 0, maximum: MAX_CLAIMS - 1 }), {
       maxItems: 128,
       uniqueItems: true,
     }),
-    disposition: UncertaintyV1Schema.properties.disposition,
+    disposition: UncertaintySchema.properties.disposition,
   },
   { additionalProperties: false }
 );
-const ResearchSemanticDraftSectionV1Schema = Type.Object(
+const ResearchSemanticDraftSectionSchema = Type.Object(
   {
-    heading: NarrativeSectionV1Schema.properties.heading,
-    body: NarrativeSectionV1Schema.properties.body,
+    heading: NarrativeSectionSchema.properties.heading,
+    body: NarrativeSectionSchema.properties.body,
     claim_indexes: Type.Array(Type.Integer({ minimum: 0, maximum: MAX_CLAIMS - 1 }), {
       maxItems: MAX_CLAIMS,
       uniqueItems: true,
@@ -1639,7 +1379,7 @@ const ResearchSemanticDraftSectionV1Schema = Type.Object(
   { additionalProperties: false }
 );
 
-export const ResearchSemanticDraftV1Schema = Type.Object(
+export const ResearchSemanticDraftSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.research-semantic-draft.v1"),
     schema_version: Type.Literal(1),
@@ -1649,28 +1389,28 @@ export const ResearchSemanticDraftV1Schema = Type.Object(
       maxBytes: QUESTION_BYTES,
       multiline: true,
     }),
-    sources: Type.Array(ResearchSemanticDraftSourceV1Schema, {
+    sources: Type.Array(ResearchSemanticDraftSourceSchema, {
       minItems: 1,
       maxItems: MAX_SOURCES,
     }),
-    evidence: Type.Array(ResearchSemanticDraftEvidenceV1Schema, {
+    evidence: Type.Array(ResearchSemanticDraftEvidenceSchema, {
       minItems: 1,
       maxItems: MAX_EVIDENCE,
     }),
-    claims: Type.Array(ResearchSemanticDraftClaimV1Schema, {
+    claims: Type.Array(ResearchSemanticDraftClaimSchema, {
       minItems: 1,
       maxItems: MAX_CLAIMS,
     }),
-    contradictions: Type.Array(ResearchSemanticDraftContradictionV1Schema, { maxItems: 256 }),
-    unresolved_gaps: Type.Array(ResearchSemanticDraftGapV1Schema, { maxItems: 256 }),
-    irreducible_uncertainties: Type.Array(ResearchSemanticDraftUncertaintyV1Schema, {
+    contradictions: Type.Array(ResearchSemanticDraftContradictionSchema, { maxItems: 256 }),
+    unresolved_gaps: Type.Array(ResearchSemanticDraftGapSchema, { maxItems: 256 }),
+    irreducible_uncertainties: Type.Array(ResearchSemanticDraftUncertaintySchema, {
       maxItems: 256,
     }),
-    sections: Type.Array(ResearchSemanticDraftSectionV1Schema, { minItems: 1, maxItems: 64 }),
+    sections: Type.Array(ResearchSemanticDraftSectionSchema, { minItems: 1, maxItems: 64 }),
   },
   { additionalProperties: false }
 );
-export type ResearchSemanticDraftV1 = Static<typeof ResearchSemanticDraftV1Schema>;
+export type ResearchSemanticDraft = Static<typeof ResearchSemanticDraftSchema>;
 
 function assertDraftIndexes(
   values: readonly number[],
@@ -1688,12 +1428,8 @@ function assertDraftIndexes(
 export function validateResearchSemanticDraft(
   value: unknown,
   encodedByteLength?: number
-): ResearchSemanticDraftV1 {
-  const draft = validateSkillSchema(
-    ResearchSemanticDraftV1Schema,
-    value,
-    "ResearchSemanticDraftV1"
-  );
+): ResearchSemanticDraft {
+  const draft = validateSkillSchema(ResearchSemanticDraftSchema, value, "ResearchSemanticDraft");
   const canonicalByteLength = Buffer.byteLength(canonicalJson(draft), "utf8");
   const measuredByteLength = encodedByteLength ?? canonicalByteLength;
   if (
@@ -1702,58 +1438,55 @@ export function validateResearchSemanticDraft(
     measuredByteLength > MAX_RESEARCH_SEMANTIC_DRAFT_BYTES ||
     canonicalByteLength > MAX_RESEARCH_SEMANTIC_DRAFT_BYTES
   ) {
-    throw new SkillSchemaValidationError("ResearchSemanticDraftV1 bytes", [
+    throw new SkillSchemaValidationError("ResearchSemanticDraft bytes", [
       `draft exceeds the ${MAX_RESEARCH_SEMANTIC_DRAFT_BYTES} byte limit`,
     ]);
   }
-  assertText(draft.title, "ResearchSemanticDraftV1.title", {
+  assertText(draft.title, "ResearchSemanticDraft.title", {
     minBytes: 1,
     maxBytes: 512,
     multiline: false,
     trimmedNonEmpty: true,
   });
-  assertText(draft.executive_summary, "ResearchSemanticDraftV1.executive_summary", {
+  assertText(draft.executive_summary, "ResearchSemanticDraft.executive_summary", {
     minBytes: 1,
     maxBytes: QUESTION_BYTES,
     multiline: true,
     trimmedNonEmpty: true,
   });
   for (const [index, source] of draft.sources.entries()) {
-    assertText(source.title, `ResearchSemanticDraftV1.sources[${index}].title`, {
+    assertText(source.title, `ResearchSemanticDraft.sources[${index}].title`, {
       minBytes: 1,
       maxBytes: 2_048,
       multiline: false,
       trimmedNonEmpty: true,
     });
-    assertText(source.locator, `ResearchSemanticDraftV1.sources[${index}].locator`, {
+    assertText(source.locator, `ResearchSemanticDraft.sources[${index}].locator`, {
       minBytes: 1,
       maxBytes: 4_096,
       multiline: false,
       trimmedNonEmpty: true,
     });
     if (source.published_at !== undefined) {
-      assertRfc3339Utc(
-        source.published_at,
-        `ResearchSemanticDraftV1.sources[${index}].published_at`
-      );
+      assertRfc3339Utc(source.published_at, `ResearchSemanticDraft.sources[${index}].published_at`);
     }
     if (source.observed_at !== undefined) {
-      assertRfc3339Utc(source.observed_at, `ResearchSemanticDraftV1.sources[${index}].observed_at`);
+      assertRfc3339Utc(source.observed_at, `ResearchSemanticDraft.sources[${index}].observed_at`);
     }
   }
   for (const [index, evidence] of draft.evidence.entries()) {
     assertDraftIndexes(
       [evidence.source_index],
       draft.sources.length,
-      `ResearchSemanticDraftV1.evidence[${index}].source_index`
+      `ResearchSemanticDraft.evidence[${index}].source_index`
     );
-    assertText(evidence.locator, `ResearchSemanticDraftV1.evidence[${index}].locator`, {
+    assertText(evidence.locator, `ResearchSemanticDraft.evidence[${index}].locator`, {
       minBytes: 1,
       maxBytes: 4_096,
       multiline: false,
       trimmedNonEmpty: true,
     });
-    assertText(evidence.excerpt, `ResearchSemanticDraftV1.evidence[${index}].excerpt`, {
+    assertText(evidence.excerpt, `ResearchSemanticDraft.evidence[${index}].excerpt`, {
       minBytes: 1,
       maxBytes: QUESTION_BYTES,
       multiline: true,
@@ -1764,9 +1497,9 @@ export function validateResearchSemanticDraft(
     assertDraftIndexes(
       claim.evidence_indexes,
       draft.evidence.length,
-      `ResearchSemanticDraftV1.claims[${index}].evidence_indexes`
+      `ResearchSemanticDraft.claims[${index}].evidence_indexes`
     );
-    assertText(claim.statement, `ResearchSemanticDraftV1.claims[${index}].statement`, {
+    assertText(claim.statement, `ResearchSemanticDraft.claims[${index}].statement`, {
       minBytes: 1,
       maxBytes: QUESTION_BYTES,
       multiline: true,
@@ -1775,7 +1508,7 @@ export function validateResearchSemanticDraft(
     for (const [qualificationIndex, qualification] of claim.qualifications.entries()) {
       assertText(
         qualification,
-        `ResearchSemanticDraftV1.claims[${index}].qualifications[${qualificationIndex}]`,
+        `ResearchSemanticDraft.claims[${index}].qualifications[${qualificationIndex}]`,
         { minBytes: 1, maxBytes: 4_096, multiline: true, trimmedNonEmpty: true }
       );
     }
@@ -1785,12 +1518,12 @@ export function validateResearchSemanticDraft(
         (evidenceIndex) => draft.evidence[evidenceIndex]?.relation === "supports"
       )
     ) {
-      throw new SkillSchemaValidationError(`ResearchSemanticDraftV1.claims[${index}]`, [
+      throw new SkillSchemaValidationError(`ResearchSemanticDraft.claims[${index}]`, [
         "supported claims require supporting evidence",
       ]);
     }
     if (claim.support_status === "qualified" && claim.qualifications.length === 0) {
-      throw new SkillSchemaValidationError(`ResearchSemanticDraftV1.claims[${index}]`, [
+      throw new SkillSchemaValidationError(`ResearchSemanticDraft.claims[${index}]`, [
         "qualified claims require an explicit qualification",
       ]);
     }
@@ -1799,21 +1532,21 @@ export function validateResearchSemanticDraft(
     assertDraftIndexes(
       contradiction.claim_indexes,
       draft.claims.length,
-      `ResearchSemanticDraftV1.contradictions[${index}].claim_indexes`
+      `ResearchSemanticDraft.contradictions[${index}].claim_indexes`
     );
     assertDraftIndexes(
       contradiction.evidence_indexes,
       draft.evidence.length,
-      `ResearchSemanticDraftV1.contradictions[${index}].evidence_indexes`
+      `ResearchSemanticDraft.contradictions[${index}].evidence_indexes`
     );
   }
   for (const [index, gap] of draft.unresolved_gaps.entries()) {
     assertDraftIndexes(
       gap.affected_claim_indexes,
       draft.claims.length,
-      `ResearchSemanticDraftV1.unresolved_gaps[${index}].affected_claim_indexes`
+      `ResearchSemanticDraft.unresolved_gaps[${index}].affected_claim_indexes`
     );
-    assertText(gap.statement, `ResearchSemanticDraftV1.unresolved_gaps[${index}].statement`, {
+    assertText(gap.statement, `ResearchSemanticDraft.unresolved_gaps[${index}].statement`, {
       minBytes: 1,
       maxBytes: QUESTION_BYTES,
       multiline: true,
@@ -1824,11 +1557,11 @@ export function validateResearchSemanticDraft(
     assertDraftIndexes(
       uncertainty.affected_claim_indexes,
       draft.claims.length,
-      `ResearchSemanticDraftV1.irreducible_uncertainties[${index}].affected_claim_indexes`
+      `ResearchSemanticDraft.irreducible_uncertainties[${index}].affected_claim_indexes`
     );
     assertText(
       uncertainty.statement,
-      `ResearchSemanticDraftV1.irreducible_uncertainties[${index}].statement`,
+      `ResearchSemanticDraft.irreducible_uncertainties[${index}].statement`,
       { minBytes: 1, maxBytes: QUESTION_BYTES, multiline: true, trimmedNonEmpty: true }
     );
   }
@@ -1836,20 +1569,20 @@ export function validateResearchSemanticDraft(
     assertDraftIndexes(
       section.claim_indexes,
       draft.claims.length,
-      `ResearchSemanticDraftV1.sections[${index}].claim_indexes`
+      `ResearchSemanticDraft.sections[${index}].claim_indexes`
     );
     assertDraftIndexes(
       section.evidence_indexes,
       draft.evidence.length,
-      `ResearchSemanticDraftV1.sections[${index}].evidence_indexes`
+      `ResearchSemanticDraft.sections[${index}].evidence_indexes`
     );
-    assertText(section.heading, `ResearchSemanticDraftV1.sections[${index}].heading`, {
+    assertText(section.heading, `ResearchSemanticDraft.sections[${index}].heading`, {
       minBytes: 1,
       maxBytes: 512,
       multiline: false,
       trimmedNonEmpty: true,
     });
-    assertText(section.body, `ResearchSemanticDraftV1.sections[${index}].body`, {
+    assertText(section.body, `ResearchSemanticDraft.sections[${index}].body`, {
       minBytes: 1,
       maxBytes: 65_536,
       multiline: true,
@@ -1861,7 +1594,7 @@ export function validateResearchSemanticDraft(
 
 export function researchSemanticDraftPromptContract(): string {
   return canonicalJson({
-    schema: ResearchSemanticDraftV1Schema,
+    schema: ResearchSemanticDraftSchema,
     draft_bytes: {
       encoding: "UTF-8 JSON",
       maximum: MAX_RESEARCH_SEMANTIC_DRAFT_BYTES,
@@ -1894,10 +1627,10 @@ export function researchSemanticDraftPromptContract(): string {
   });
 }
 
-export const GroundedSynthesisV1Schema = Type.Object(
+export const GroundedSynthesisSchema = Type.Object(
   {
-    schema_id: Type.Literal("penny.grounded-synthesis.v1"),
-    schema_version: Type.Literal(1),
+    schema_id: Type.Literal(PRODUCT_IDENTITY.groundedSynthesis.schema_id),
+    schema_version: Type.Literal(PRODUCT_IDENTITY.groundedSynthesis.schema_version),
     request: Type.Object(
       {
         request_sha256: Sha256Schema,
@@ -1912,15 +1645,15 @@ export const GroundedSynthesisV1Schema = Type.Object(
     ),
     title: TextSchema({ minBytes: 1, maxBytes: 512, multiline: false }),
     executive_summary: TextSchema({ minBytes: 1, maxBytes: QUESTION_BYTES, multiline: true }),
-    claims: Type.Array(ClaimV1Schema, { minItems: 1, maxItems: MAX_CLAIMS }),
-    sources: Type.Array(SourceV1Schema, { minItems: 1, maxItems: MAX_SOURCES }),
-    evidence: Type.Array(EvidenceV1Schema, { minItems: 1, maxItems: MAX_EVIDENCE }),
-    contradictions: Type.Array(ContradictionV1Schema, { maxItems: 256 }),
-    unresolved_gaps: Type.Array(GapV1Schema, { maxItems: 256 }),
-    irreducible_uncertainties: Type.Array(UncertaintyV1Schema, { maxItems: 256 }),
+    claims: Type.Array(ClaimSchema, { minItems: 1, maxItems: MAX_CLAIMS }),
+    sources: Type.Array(SourceSchema, { minItems: 1, maxItems: MAX_SOURCES }),
+    evidence: Type.Array(EvidenceSchema, { minItems: 1, maxItems: MAX_EVIDENCE }),
+    contradictions: Type.Array(ContradictionSchema, { maxItems: 256 }),
+    unresolved_gaps: Type.Array(GapSchema, { maxItems: 256 }),
+    irreducible_uncertainties: Type.Array(UncertaintySchema, { maxItems: 256 }),
     narrative: Type.Object(
       {
-        sections: Type.Array(NarrativeSectionV1Schema, { minItems: 1, maxItems: 64 }),
+        sections: Type.Array(NarrativeSectionSchema, { minItems: 1, maxItems: 64 }),
       },
       { additionalProperties: false }
     ),
@@ -1938,7 +1671,7 @@ export const GroundedSynthesisV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type GroundedSynthesisV1 = Static<typeof GroundedSynthesisV1Schema>;
+export type GroundedSynthesis = Static<typeof GroundedSynthesisSchema>;
 
 function assertNoProductGraphKey(value: unknown, path = "$"): void {
   if (Array.isArray(value)) {
@@ -1948,7 +1681,7 @@ function assertNoProductGraphKey(value: unknown, path = "$"): void {
   if (value === null || typeof value !== "object") return;
   for (const [key, child] of Object.entries(value)) {
     if (/(?:receipt|render|terminal_envelope|completion_admission|w7)/iu.test(key)) {
-      throw new SkillSchemaValidationError("GroundedSynthesisV1", [
+      throw new SkillSchemaValidationError("GroundedSynthesis", [
         `product/completion graph field '${path}.${key}' is forbidden`,
       ]);
     }
@@ -1967,10 +1700,10 @@ function assertReferences(
   }
 }
 
-export function validateGroundedSynthesis(value: unknown): GroundedSynthesisV1 {
-  const core = validateSkillSchema(GroundedSynthesisV1Schema, value, "GroundedSynthesisV1");
+export function validateGroundedSynthesis(value: unknown): GroundedSynthesis {
+  const core = validateSkillSchema(GroundedSynthesisSchema, value, "GroundedSynthesis");
   assertNoProductGraphKey(core);
-  assertText(core.request.normalized_question, "GroundedSynthesisV1 normalized question", {
+  assertText(core.request.normalized_question, "GroundedSynthesis normalized question", {
     minBytes: 1,
     maxBytes: QUESTION_BYTES,
     multiline: true,
@@ -1980,10 +1713,10 @@ export function validateGroundedSynthesis(value: unknown): GroundedSynthesisV1 {
   const sourceIds = core.sources.map((source) => source.source_id);
   const evidenceIds = core.evidence.map((evidence) => evidence.evidence_id);
   const sectionIds = core.narrative.sections.map((section) => section.section_id);
-  assertUnique(claimIds, "GroundedSynthesisV1 claim IDs");
-  assertUnique(sourceIds, "GroundedSynthesisV1 source IDs");
-  assertUnique(evidenceIds, "GroundedSynthesisV1 evidence IDs");
-  assertUnique(sectionIds, "GroundedSynthesisV1 section IDs");
+  assertUnique(claimIds, "GroundedSynthesis claim IDs");
+  assertUnique(sourceIds, "GroundedSynthesis source IDs");
+  assertUnique(evidenceIds, "GroundedSynthesis evidence IDs");
+  assertUnique(sectionIds, "GroundedSynthesis section IDs");
   const claims = new Set(claimIds);
   const sources = new Set(sourceIds);
   const evidence = new Set(evidenceIds);
@@ -2045,7 +1778,7 @@ export function validateGroundedSynthesis(value: unknown): GroundedSynthesisV1 {
   );
   const absent = core.evidence.find((item) => !provenanceIds.has(item.evidence_artifact_id));
   if (absent !== undefined) {
-    throw new SkillSchemaValidationError("GroundedSynthesisV1 provenance", [
+    throw new SkillSchemaValidationError("GroundedSynthesis provenance", [
       `evidence artifact '${absent.evidence_artifact_id}' is absent`,
     ]);
   }
@@ -2058,21 +1791,21 @@ function stableResearchId(prefix: string, index: number): string {
 
 export function projectResearchSemanticDraft(input: {
   readonly draft: unknown;
-  readonly request: ResearchRequestV1;
+  readonly request: ResearchRequest;
   readonly contextTraceSha256: string;
   readonly evidenceArtifacts: readonly ArtifactRef[];
   readonly synthesisSourceArtifact: ArtifactRef;
   readonly readEvidenceArtifact: (artifact: ArtifactRef) => Uint8Array;
-}): GroundedSynthesisV1 {
+}): GroundedSynthesis {
   const draft = validateResearchSemanticDraft(input.draft);
   const request = validateResearchRequest(input.request);
   if (!/^[a-f0-9]{64}$/u.test(input.contextTraceSha256)) {
-    throw new SkillSchemaValidationError("ResearchSemanticDraftV1 context trace", [
+    throw new SkillSchemaValidationError("ResearchSemanticDraft context trace", [
       "context trace must be a SHA-256 digest",
     ]);
   }
   if (input.evidenceArtifacts.length < 1) {
-    throw new SkillSchemaValidationError("ResearchSemanticDraftV1 evidence artifacts", [
+    throw new SkillSchemaValidationError("ResearchSemanticDraft evidence artifacts", [
       "considered Echo history must not be empty",
     ]);
   }
@@ -2083,7 +1816,7 @@ export function projectResearchSemanticDraft(input: {
   }
   assertUnique(
     input.evidenceArtifacts.map((artifact) => artifact.artifact_id),
-    "ResearchSemanticDraftV1 evidence artifact IDs"
+    "ResearchSemanticDraft evidence artifact IDs"
   );
   for (const artifact of input.evidenceArtifacts) {
     if (
@@ -2091,7 +1824,7 @@ export function projectResearchSemanticDraft(input: {
       artifact.phase !== "researching" ||
       artifact.producer !== "agent:echo"
     ) {
-      throw new SkillSchemaValidationError("ResearchSemanticDraftV1 evidence artifacts", [
+      throw new SkillSchemaValidationError("ResearchSemanticDraft evidence artifacts", [
         "evidence slots may bind only owner-selected Echo researching artifacts",
       ]);
     }
@@ -2101,7 +1834,7 @@ export function projectResearchSemanticDraft(input: {
     input.synthesisSourceArtifact.phase !== "synthesizing" ||
     input.synthesisSourceArtifact.producer !== "agent:synthia"
   ) {
-    throw new SkillSchemaValidationError("ResearchSemanticDraftV1 Synthia lineage", [
+    throw new SkillSchemaValidationError("ResearchSemanticDraft Synthia lineage", [
       "synthesis source must be the exact Synthia synthesizing artifact",
     ]);
   }
@@ -2111,7 +1844,7 @@ export function projectResearchSemanticDraft(input: {
   for (const [index, item] of draft.evidence.entries()) {
     if (input.evidenceArtifacts[item.evidence_artifact_slot] === undefined) {
       throw new SkillSchemaValidationError(
-        `ResearchSemanticDraftV1.evidence[${index}].evidence_artifact_slot`,
+        `ResearchSemanticDraft.evidence[${index}].evidence_artifact_slot`,
         ["slot does not resolve to an owner-selected Echo artifact"]
       );
     }
@@ -2128,7 +1861,7 @@ export function projectResearchSemanticDraft(input: {
     const artifact = input.evidenceArtifacts[item.evidence_artifact_slot];
     if (artifact === undefined) {
       throw new SkillSchemaValidationError(
-        `ResearchSemanticDraftV1.evidence[${index}].evidence_artifact_slot`,
+        `ResearchSemanticDraft.evidence[${index}].evidence_artifact_slot`,
         ["slot does not resolve to an owner-selected Echo artifact"]
       );
     }
@@ -2139,7 +1872,7 @@ export function projectResearchSemanticDraft(input: {
     }
     const excerptBytes = Buffer.from(item.excerpt, "utf8");
     if (!bytes.includes(excerptBytes)) {
-      throw new SkillSchemaValidationError(`ResearchSemanticDraftV1.evidence[${index}].excerpt`, [
+      throw new SkillSchemaValidationError(`ResearchSemanticDraft.evidence[${index}].excerpt`, [
         `excerpt is absent from owner-selected evidence slot ${item.evidence_artifact_slot}`,
       ]);
     }
@@ -2153,8 +1886,7 @@ export function projectResearchSemanticDraft(input: {
     };
   });
   return validateGroundedSynthesis({
-    schema_id: "penny.grounded-synthesis.v1",
-    schema_version: 1,
+    ...PRODUCT_IDENTITY.groundedSynthesis,
     request: {
       request_sha256: researchRequestSha256(request),
       normalized_question: request.question,
@@ -2233,10 +1965,10 @@ export function projectResearchSemanticDraft(input: {
 export function validateCanonicalGroundedSynthesisBytes(
   bytes: Uint8Array,
   expected?: ArtifactRef
-): GroundedSynthesisV1 {
+): GroundedSynthesis {
   const buffer = Buffer.from(bytes);
   if (buffer.length === 0 || buffer[0] === 0xef || buffer.at(-1) === 0x0a) {
-    throw new SkillSchemaValidationError("GroundedSynthesisV1 canonical bytes", [
+    throw new SkillSchemaValidationError("GroundedSynthesis canonical bytes", [
       "BOM, empty input, and trailing newline are forbidden",
     ]);
   }
@@ -2244,14 +1976,14 @@ export function validateCanonicalGroundedSynthesisBytes(
   try {
     parsed = JSON.parse(buffer.toString("utf8"));
   } catch {
-    throw new SkillSchemaValidationError("GroundedSynthesisV1 canonical bytes", [
+    throw new SkillSchemaValidationError("GroundedSynthesis canonical bytes", [
       "content is not JSON",
     ]);
   }
   const core = validateGroundedSynthesis(parsed);
   const canonical = Buffer.from(canonicalJson(core), "utf8");
   if (!canonical.equals(buffer)) {
-    throw new SkillSchemaValidationError("GroundedSynthesisV1 canonical bytes", [
+    throw new SkillSchemaValidationError("GroundedSynthesis canonical bytes", [
       "bytes do not equal canonical JSON",
     ]);
   }
@@ -2259,12 +1991,13 @@ export function validateCanonicalGroundedSynthesisBytes(
     if (
       expected.kind !== "semantic-core" ||
       expected.media_type !== "application/json" ||
-      expected.content_schema?.schema_id !== "penny.grounded-synthesis.v1" ||
-      expected.content_schema.schema_version !== 1 ||
+      expected.content_schema?.schema_id !== PRODUCT_IDENTITY.groundedSynthesis.schema_id ||
+      expected.content_schema.schema_version !==
+        PRODUCT_IDENTITY.groundedSynthesis.schema_version ||
       expected.content_digest !== sha256(buffer) ||
       expected.byte_length !== buffer.length
     ) {
-      throw new SkillSchemaValidationError("GroundedSynthesisV1 artifact binding", [
+      throw new SkillSchemaValidationError("GroundedSynthesis artifact binding", [
         "kind, media type, content schema, digest, or byte length mismatch",
       ]);
     }
@@ -2272,20 +2005,20 @@ export function validateCanonicalGroundedSynthesisBytes(
   return core;
 }
 
-export const SemanticCoreRefV1Schema = Type.Object(
+export const SemanticCoreRefSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
-    schema_id: Type.Literal("penny.grounded-synthesis.v1"),
+    schema_id: Type.Literal(PRODUCT_IDENTITY.groundedSynthesis.schema_id),
     product_schema_version: Type.Literal(1),
     artifact_ref: ArtifactRefSchema,
     sha256: Sha256Schema,
   },
   { additionalProperties: false }
 );
-export type SemanticCoreRefV1 = Static<typeof SemanticCoreRefV1Schema>;
+export type SemanticCoreRef = Static<typeof SemanticCoreRefSchema>;
 
-export function validateSemanticCoreRef(value: unknown): SemanticCoreRefV1 {
-  const ref = validateSkillSchema(SemanticCoreRefV1Schema, value, "SemanticCoreRefV1");
+export function validateSemanticCoreRef(value: unknown): SemanticCoreRef {
+  const ref = validateSkillSchema(SemanticCoreRefSchema, value, "SemanticCoreRef");
   if (
     ref.artifact_ref.kind !== "semantic-core" ||
     ref.artifact_ref.media_type !== "application/json" ||
@@ -2293,14 +2026,14 @@ export function validateSemanticCoreRef(value: unknown): SemanticCoreRefV1 {
     ref.artifact_ref.content_schema.schema_version !== ref.product_schema_version ||
     ref.artifact_ref.content_digest !== ref.sha256
   ) {
-    throw new SkillSchemaValidationError("SemanticCoreRefV1", [
+    throw new SkillSchemaValidationError("SemanticCoreRef", [
       "artifact kind, media type, content schema, or digest does not bind the core",
     ]);
   }
   return ref;
 }
 
-export const ProductReceiptV1Schema = Type.Object(
+export const ProductReceiptSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.product-receipt.v1"),
     schema_version: Type.Literal(1),
@@ -2315,7 +2048,7 @@ export const ProductReceiptV1Schema = Type.Object(
       Type.Literal("agent:carren"),
       Type.Literal("host:product-validator"),
     ]),
-    attested_core: SemanticCoreRefV1Schema,
+    attested_core: SemanticCoreRefSchema,
     verdict: Type.Union([Type.Literal("PASS"), Type.Literal("FAIL")]),
     findings: Type.Array(TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }), {
       maxItems: MAX_FINDINGS,
@@ -2325,37 +2058,35 @@ export const ProductReceiptV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type ProductReceiptV1 = Static<typeof ProductReceiptV1Schema>;
+export type ProductReceipt = Static<typeof ProductReceiptSchema>;
 
-export function productReceiptId(body: Omit<ProductReceiptV1, "receipt_id">): `prc_${string}` {
+export function productReceiptId(body: Omit<ProductReceipt, "receipt_id">): `prc_${string}` {
   return `prc_${sha256(canonicalJson(body))}`;
 }
 
-export function validateProductReceipt(value: unknown): ProductReceiptV1 {
-  const receipt = validateSkillSchema(ProductReceiptV1Schema, value, "ProductReceiptV1");
+export function validateProductReceipt(value: unknown): ProductReceipt {
+  const receipt = validateSkillSchema(ProductReceiptSchema, value, "ProductReceipt");
   validateSemanticCoreRef(receipt.attested_core);
-  assertRfc3339Utc(receipt.created_at, "ProductReceiptV1.created_at");
+  assertRfc3339Utc(receipt.created_at, "ProductReceipt.created_at");
   const expectedProducer = {
     grounding_verification: "agent:vera",
     quality_critique: "agent:carren",
     deterministic_product_validation: "host:product-validator",
   } as const;
   if (receipt.producer !== expectedProducer[receipt.receipt_kind]) {
-    throw new SkillSchemaValidationError("ProductReceiptV1", [
-      "producer and receipt kind disagree",
-    ]);
+    throw new SkillSchemaValidationError("ProductReceipt", ["producer and receipt kind disagree"]);
   }
   if (receipt.verdict === "PASS" && receipt.evidence_refs.length === 0) {
-    throw new SkillSchemaValidationError("ProductReceiptV1", [
+    throw new SkillSchemaValidationError("ProductReceipt", [
       "PASS requires non-empty evidence refs",
     ]);
   }
   const { receipt_id: receiptId, ...body } = receipt;
-  assertDerivedId(receiptId, "prc_", sha256(canonicalJson(body)), "ProductReceiptV1");
+  assertDerivedId(receiptId, "prc_", sha256(canonicalJson(body)), "ProductReceipt");
   return receipt;
 }
 
-export const DeterministicRenderRefV1Schema = Type.Object(
+export const DeterministicRenderRefSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.deterministic-render-ref.v1"),
     schema_version: Type.Literal(1),
@@ -2370,21 +2101,17 @@ export const DeterministicRenderRefV1Schema = Type.Object(
       Type.Literal("sources.md"),
       Type.Literal("README.md"),
     ]),
-    semantic_core: SemanticCoreRefV1Schema,
+    semantic_core: SemanticCoreRefSchema,
     artifact_ref: ArtifactRefSchema,
     content_sha256: Sha256Schema,
     byte_length: Type.Integer({ minimum: 0 }),
   },
   { additionalProperties: false }
 );
-export type DeterministicRenderRefV1 = Static<typeof DeterministicRenderRefV1Schema>;
+export type DeterministicRenderRef = Static<typeof DeterministicRenderRefSchema>;
 
-export function validateDeterministicRenderRef(value: unknown): DeterministicRenderRefV1 {
-  const render = validateSkillSchema(
-    DeterministicRenderRefV1Schema,
-    value,
-    "DeterministicRenderRefV1"
-  );
+export function validateDeterministicRenderRef(value: unknown): DeterministicRenderRef {
+  const render = validateSkillSchema(DeterministicRenderRefSchema, value, "DeterministicRenderRef");
   validateSemanticCoreRef(render.semantic_core);
   const expectedPath = {
     report: "report.md",
@@ -2398,87 +2125,87 @@ export function validateDeterministicRenderRef(value: unknown): DeterministicRen
     render.artifact_ref.content_digest !== render.content_sha256 ||
     render.artifact_ref.byte_length !== render.byte_length
   ) {
-    throw new SkillSchemaValidationError("DeterministicRenderRefV1", [
+    throw new SkillSchemaValidationError("DeterministicRenderRef", [
       "name/path, kind, media type, digest, or byte length disagree",
     ]);
   }
   return render;
 }
 
-const ReceiptEnvelopeBindingV1Schema = Type.Object(
+const ReceiptEnvelopeBindingSchema = Type.Object(
   {
-    receipt_kind: ProductReceiptV1Schema.properties.receipt_kind,
-    receipt_id: ProductReceiptV1Schema.properties.receipt_id,
+    receipt_kind: ProductReceiptSchema.properties.receipt_kind,
+    receipt_id: ProductReceiptSchema.properties.receipt_id,
     artifact_ref: ArtifactRefSchema,
   },
   { additionalProperties: false }
 );
 
-export const ResearchProductEnvelopeV1Schema = Type.Object(
+export const ResearchProductEnvelopeSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.research-product-envelope.v1"),
     schema_version: Type.Literal(1),
     envelope_id: Type.String({ pattern: "^penv_[a-f0-9]{64}$" }),
     run_id: OpaqueIdSchema,
     status: Type.Literal("complete"),
-    semantic_core: SemanticCoreRefV1Schema,
-    receipts: Type.Array(ReceiptEnvelopeBindingV1Schema, { minItems: 2, maxItems: 3 }),
-    renders: Type.Array(DeterministicRenderRefV1Schema, { minItems: 3, maxItems: 3 }),
+    semantic_core: SemanticCoreRefSchema,
+    receipts: Type.Array(ReceiptEnvelopeBindingSchema, { minItems: 2, maxItems: 3 }),
+    renders: Type.Array(DeterministicRenderRefSchema, { minItems: 3, maxItems: 3 }),
   },
   { additionalProperties: false }
 );
-export type ResearchProductEnvelopeV1 = Static<typeof ResearchProductEnvelopeV1Schema>;
+export type ResearchProductEnvelope = Static<typeof ResearchProductEnvelopeSchema>;
 
 export function researchProductEnvelopeId(
-  body: Omit<ResearchProductEnvelopeV1, "envelope_id">
+  body: Omit<ResearchProductEnvelope, "envelope_id">
 ): `penv_${string}` {
   return `penv_${sha256(canonicalJson(body))}`;
 }
 
-function sameCore(left: SemanticCoreRefV1, right: SemanticCoreRefV1): boolean {
+function sameCore(left: SemanticCoreRef, right: SemanticCoreRef): boolean {
   return (
     left.artifact_ref.artifact_id === right.artifact_ref.artifact_id && left.sha256 === right.sha256
   );
 }
 
-export function validateResearchProductEnvelope(value: unknown): ResearchProductEnvelopeV1 {
+export function validateResearchProductEnvelope(value: unknown): ResearchProductEnvelope {
   const envelope = validateSkillSchema(
-    ResearchProductEnvelopeV1Schema,
+    ResearchProductEnvelopeSchema,
     value,
-    "ResearchProductEnvelopeV1"
+    "ResearchProductEnvelope"
   );
   validateSemanticCoreRef(envelope.semantic_core);
-  assertOpaqueId(envelope.run_id, "ResearchProductEnvelopeV1.run_id");
+  assertOpaqueId(envelope.run_id, "ResearchProductEnvelope.run_id");
   const receiptKinds = envelope.receipts.map((receipt) => receipt.receipt_kind);
   if (
     receiptKinds.filter((kind) => kind === "grounding_verification").length !== 1 ||
     receiptKinds.filter((kind) => kind === "deterministic_product_validation").length !== 1 ||
     receiptKinds.filter((kind) => kind === "quality_critique").length > 1
   ) {
-    throw new SkillSchemaValidationError("ResearchProductEnvelopeV1 receipts", [
+    throw new SkillSchemaValidationError("ResearchProductEnvelope receipts", [
       "requires one grounding, one deterministic-validation, and at most one quality receipt",
     ]);
   }
   assertUnique(
     envelope.receipts.map((receipt) => receipt.receipt_id),
-    "ResearchProductEnvelopeV1 receipt IDs"
+    "ResearchProductEnvelope receipt IDs"
   );
   const renderNames = envelope.renders.map((render) => render.render_name);
   if (canonicalJson([...renderNames].sort()) !== canonicalJson(["readme", "report", "sources"])) {
-    throw new SkillSchemaValidationError("ResearchProductEnvelopeV1 renders", [
+    throw new SkillSchemaValidationError("ResearchProductEnvelope renders", [
       "requires exactly report, sources, and readme",
     ]);
   }
   for (const render of envelope.renders) {
     validateDeterministicRenderRef(render);
     if (!sameCore(render.semantic_core, envelope.semantic_core)) {
-      throw new SkillSchemaValidationError("ResearchProductEnvelopeV1", [
+      throw new SkillSchemaValidationError("ResearchProductEnvelope", [
         "render core binding mismatch",
       ]);
     }
   }
   const { envelope_id: envelopeId, ...body } = envelope;
-  assertDerivedId(envelopeId, "penv_", sha256(canonicalJson(body)), "ResearchProductEnvelopeV1");
+  assertDerivedId(envelopeId, "penv_", sha256(canonicalJson(body)), "ResearchProductEnvelope");
   return envelope;
 }
 
@@ -2487,7 +2214,7 @@ export function validateResearchProductGraph(input: {
   readonly envelope: unknown;
   readonly receipts: readonly unknown[];
   readonly renders: readonly unknown[];
-}): ResearchProductEnvelopeV1 {
+}): ResearchProductEnvelope {
   const core = validateGroundedSynthesis(input.core);
   const envelope = validateResearchProductEnvelope(input.envelope);
   if (
@@ -2531,7 +2258,7 @@ export function validateResearchProductGraph(input: {
   return envelope;
 }
 
-export const SkillPortV1Schema = Type.Object(
+export const SkillPortSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
     name: OpaqueIdSchema,
@@ -2552,23 +2279,21 @@ export const SkillPortV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type SkillPortV1 = Static<typeof SkillPortV1Schema>;
+export type SkillPort = Static<typeof SkillPortSchema>;
 
-export function validateSkillPort(value: unknown): SkillPortV1 {
-  const port = validateSkillSchema(SkillPortV1Schema, value, "SkillPortV1");
-  assertOpaqueId(port.name, "SkillPortV1.name");
+export function validateSkillPort(value: unknown): SkillPort {
+  const port = validateSkillSchema(SkillPortSchema, value, "SkillPort");
+  assertOpaqueId(port.name, "SkillPort.name");
   if (port.min_items > port.max_items) {
-    throw new SkillSchemaValidationError("SkillPortV1", ["min_items exceeds max_items"]);
+    throw new SkillSchemaValidationError("SkillPort", ["min_items exceeds max_items"]);
   }
   if (port.transport === "inline_request" && port.artifact_kind !== null) {
-    throw new SkillSchemaValidationError("SkillPortV1", [
+    throw new SkillSchemaValidationError("SkillPort", [
       "inline request ports cannot declare an artifact kind",
     ]);
   }
   if (port.transport === "artifact" && port.artifact_kind === null) {
-    throw new SkillSchemaValidationError("SkillPortV1", [
-      "artifact ports require an artifact kind",
-    ]);
+    throw new SkillSchemaValidationError("SkillPort", ["artifact ports require an artifact kind"]);
   }
   return port;
 }
@@ -2592,8 +2317,8 @@ export const RESEARCH_PORTS = {
     name: "prior_grounded_synthesis",
     direction: "input",
     transport: "artifact",
-    schema_id: "penny.grounded-synthesis.v1",
-    schema_version_required: 1,
+    schema_id: PRODUCT_IDENTITY.groundedSynthesis.schema_id,
+    schema_version_required: PRODUCT_IDENTITY.groundedSynthesis.schema_version,
     artifact_kind: "semantic-core",
     source: "either",
     min_items: 0,
@@ -2644,284 +2369,12 @@ export const RESEARCH_PORTS = {
     name: "grounded_synthesis",
     direction: "output",
     transport: "artifact",
-    schema_id: "penny.grounded-synthesis.v1",
-    schema_version_required: 1,
+    schema_id: PRODUCT_IDENTITY.groundedSynthesis.schema_id,
+    schema_version_required: PRODUCT_IDENTITY.groundedSynthesis.schema_version,
     artifact_kind: "semantic-core",
     source: "skill",
     min_items: 1,
     max_items: 1,
     semantic_product: true,
   },
-} as const satisfies Readonly<Record<string, SkillPortV1>>;
-
-const ResearchBudgetPresetV2Schema = Type.Object(
-  {
-    plan_critique: Type.Boolean(),
-    quality_critique: Type.Boolean(),
-    total_research_rounds: Type.Integer({ minimum: 1, maximum: 16 }),
-    default_max_evaluator_attempts: Type.Integer({ minimum: 1, maximum: 16 }),
-    liveness: LivenessPolicyV2Schema,
-  },
-  { additionalProperties: false }
-);
-
-export const ResearchBudgetPolicyV2Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.research-budget-policy.v2"),
-    schema_version: Type.Literal(2),
-    presets: Type.Object(
-      {
-        quick: ResearchBudgetPresetV2Schema,
-        standard: ResearchBudgetPresetV2Schema,
-        deep: ResearchBudgetPresetV2Schema,
-      },
-      { additionalProperties: false }
-    ),
-    aliases: Type.Object(
-      {
-        max_research_rounds: Type.Literal("total_research_rounds"),
-        research_round_minus_one: Type.Literal("additional_research_rounds_spent"),
-        max_iterations: Type.Literal("max_evaluator_attempts_per_loop"),
-        max_iterations_minus_one: Type.Literal("max_semantic_repairs_per_loop"),
-        critique_passes: Type.Literal("evaluator_activation_policy"),
-        validate_model: Type.Literal("verification_model_policy"),
-        max_steps: Type.Literal("host_final_safety_ceiling"),
-      },
-      { additionalProperties: false }
-    ),
-    caller_override_fields: Type.Array(
-      Type.Union([
-        Type.Literal("max_sub_queries"),
-        Type.Literal("max_fan_width"),
-        Type.Literal("total_research_rounds"),
-        Type.Literal("max_evaluator_attempts_per_loop"),
-        Type.Literal("critique_passes"),
-      ]),
-      { minItems: 5, maxItems: 5, uniqueItems: true }
-    ),
-    host_ceiling_fields: Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
-      minItems: 7,
-      maxItems: 7,
-      uniqueItems: true,
-    }),
-  },
-  { additionalProperties: false }
-);
-export type ResearchBudgetPolicyV2 = Static<typeof ResearchBudgetPolicyV2Schema>;
-
-export const ResearchBudgetAdmissionV2Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.research-budget-admission.v2"),
-    schema_version: Type.Literal(2),
-    mode: Type.Union([Type.Literal("quick"), Type.Literal("standard"), Type.Literal("deep")]),
-    max_sub_queries: Type.Integer({ minimum: 1, maximum: 64 }),
-    max_fan_width: Type.Integer({ minimum: 1, maximum: 64 }),
-    effective_decomposition_width: Type.Integer({ minimum: 1, maximum: 64 }),
-    total_research_rounds: Type.Integer({ minimum: 1, maximum: 16 }),
-    max_evaluator_attempts_per_loop: Type.Integer({ minimum: 1, maximum: 16 }),
-    max_semantic_repairs_per_loop: Type.Integer({ minimum: 0, maximum: 15 }),
-    critique_passes: Type.Integer({ minimum: 0, maximum: 2 }),
-    liveness: LivenessPolicyV2Schema,
-  },
-  { additionalProperties: false }
-);
-export type ResearchBudgetAdmissionV2 = Static<typeof ResearchBudgetAdmissionV2Schema>;
-
-export const ResearchBudgetSnapshotV2Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.research-budget-snapshot.v2"),
-    schema_version: Type.Literal(2),
-    admission: ResearchBudgetAdmissionV2Schema,
-    liveness_snapshot_sha256: Sha256Schema,
-    phase_attempts_by_state_branch: Type.Record(
-      Type.String({ minLength: 1, maxLength: 260 }),
-      Type.Integer({ minimum: 0 })
-    ),
-  },
-  { additionalProperties: false }
-);
-export type ResearchBudgetSnapshotV2 = Static<typeof ResearchBudgetSnapshotV2Schema>;
-
-const ResearchBudgetPresetV3Schema = Type.Object(
-  {
-    plan_critique: Type.Boolean(),
-    quality_critique: Type.Boolean(),
-    total_research_rounds: Type.Union([
-      Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
-      Type.Null(),
-    ]),
-    default_max_evaluator_attempts: Type.Union([
-      Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
-      Type.Null(),
-    ]),
-    liveness: LivenessPolicySchema,
-  },
-  { additionalProperties: false }
-);
-
-export const ResearchBudgetPolicyV3Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.research-budget-policy.v3"),
-    schema_version: Type.Literal(3),
-    presets: Type.Object(
-      {
-        quick: ResearchBudgetPresetV3Schema,
-        standard: ResearchBudgetPresetV3Schema,
-        deep: ResearchBudgetPresetV3Schema,
-      },
-      { additionalProperties: false }
-    ),
-    aliases: ResearchBudgetPolicyV2Schema.properties.aliases,
-    caller_override_fields: ResearchBudgetPolicyV2Schema.properties.caller_override_fields,
-    host_ceiling_fields: Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
-      minItems: 12,
-      maxItems: 12,
-      uniqueItems: true,
-    }),
-  },
-  { additionalProperties: false }
-);
-export type ResearchBudgetPolicyV3 = Static<typeof ResearchBudgetPolicyV3Schema>;
-
-export const ResearchBudgetAdmissionV3Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.research-budget-admission.v3"),
-    schema_version: Type.Literal(3),
-    mode: Type.Union([Type.Literal("quick"), Type.Literal("standard"), Type.Literal("deep")]),
-    max_sub_queries: Type.Integer({ minimum: 1, maximum: 64 }),
-    max_fan_width: Type.Integer({ minimum: 1, maximum: 64 }),
-    effective_decomposition_width: Type.Integer({ minimum: 1, maximum: 64 }),
-    total_research_rounds: Type.Union([
-      Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
-      Type.Null(),
-    ]),
-    max_evaluator_attempts_per_loop: Type.Union([
-      Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
-      Type.Null(),
-    ]),
-    max_semantic_repairs_per_loop: Type.Union([
-      Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER - 1 }),
-      Type.Null(),
-    ]),
-    critique_passes: Type.Integer({ minimum: 0, maximum: 2 }),
-    liveness: LivenessPolicySchema,
-  },
-  { additionalProperties: false }
-);
-export type ResearchBudgetAdmissionV3 = Static<typeof ResearchBudgetAdmissionV3Schema>;
-
-export const ResearchBudgetSnapshotV3Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.research-budget-snapshot.v3"),
-    schema_version: Type.Literal(3),
-    admission: ResearchBudgetAdmissionV3Schema,
-    liveness_snapshot_sha256: Sha256Schema,
-    phase_attempts_by_state_branch: Type.Record(
-      Type.String({ minLength: 1, maxLength: 260 }),
-      Type.Integer({ minimum: 0 })
-    ),
-  },
-  { additionalProperties: false }
-);
-export type ResearchBudgetSnapshotV3 = Static<typeof ResearchBudgetSnapshotV3Schema>;
-
-export function makeResearchBudgetPolicy(input: {
-  readonly quick: Static<typeof LivenessPolicySchema>;
-  readonly standard: Static<typeof LivenessPolicySchema>;
-  readonly deep: Static<typeof LivenessPolicySchema>;
-}): ResearchBudgetPolicyV3 {
-  return validateSkillSchema(
-    ResearchBudgetPolicyV3Schema,
-    {
-      schema_id: "penny.research-budget-policy.v3",
-      schema_version: 3,
-      presets: {
-        quick: {
-          plan_critique: false,
-          quality_critique: false,
-          total_research_rounds: null,
-          default_max_evaluator_attempts: null,
-          liveness: input.quick,
-        },
-        standard: {
-          plan_critique: false,
-          quality_critique: false,
-          total_research_rounds: null,
-          default_max_evaluator_attempts: null,
-          liveness: input.standard,
-        },
-        deep: {
-          plan_critique: true,
-          quality_critique: true,
-          total_research_rounds: null,
-          default_max_evaluator_attempts: null,
-          liveness: input.deep,
-        },
-      },
-      aliases: {
-        max_research_rounds: "total_research_rounds",
-        research_round_minus_one: "additional_research_rounds_spent",
-        max_iterations: "max_evaluator_attempts_per_loop",
-        max_iterations_minus_one: "max_semantic_repairs_per_loop",
-        critique_passes: "evaluator_activation_policy",
-        validate_model: "verification_model_policy",
-        max_steps: "host_final_safety_ceiling",
-      },
-      caller_override_fields: [
-        "max_sub_queries",
-        "max_fan_width",
-        "total_research_rounds",
-        "max_evaluator_attempts_per_loop",
-        "critique_passes",
-      ],
-      host_ceiling_fields: [
-        "lease_registry_id",
-        "lease_registry_sha256",
-        "calibration_id",
-        "calibration_sha256",
-        "unknown_provider_phase_inactivity_ms",
-        "unknown_provider_routing_repair_inactivity_ms",
-        "renewal_policy",
-        "malformed_results_per_state_branch",
-        "identical_malformed_digest_limit",
-        "protocol_errors_per_worker",
-        "identical_protocol_digest_limit",
-        "routing_repair",
-      ],
-    },
-    "ResearchBudgetPolicyV3"
-  );
-}
-
-export function resolveResearchBudgetAdmission(
-  request: ResearchRequestV1,
-  policy: ResearchBudgetPolicyV3,
-  declaredMode: "quick" | "standard" | "deep" = "standard"
-): ResearchBudgetAdmissionV3 {
-  validateResearchRequest(request);
-  const mode = request.mode ?? declaredMode;
-  const preset = policy.presets[mode];
-  const maxSubQueries = request.budget_overrides.max_sub_queries ?? 4;
-  const maxFanWidth = request.budget_overrides.max_fan_width ?? 8;
-  const evaluatorAttempts =
-    request.budget_overrides.max_evaluator_attempts_per_loop ??
-    preset.default_max_evaluator_attempts;
-  return validateSkillSchema(
-    ResearchBudgetAdmissionV3Schema,
-    {
-      schema_id: "penny.research-budget-admission.v3",
-      schema_version: 3,
-      mode,
-      max_sub_queries: maxSubQueries,
-      max_fan_width: maxFanWidth,
-      effective_decomposition_width: Math.min(maxSubQueries, maxFanWidth),
-      total_research_rounds:
-        request.budget_overrides.total_research_rounds ?? preset.total_research_rounds,
-      max_evaluator_attempts_per_loop: evaluatorAttempts,
-      max_semantic_repairs_per_loop: evaluatorAttempts === null ? null : evaluatorAttempts - 1,
-      critique_passes: request.budget_overrides.critique_passes ?? (preset.plan_critique ? 2 : 0),
-      liveness: preset.liveness,
-    },
-    "ResearchBudgetAdmissionV3"
-  );
-}
+} as const satisfies Readonly<Record<string, SkillPort>>;

@@ -8,7 +8,6 @@ import {
   SCA_BROKER_SCHEMA_DIGEST_MANIFEST_V2,
   SCA_BROKER_SCHEMA_MANIFEST_SHA256,
   SCA_BROKER_SCHEMA_MANIFEST_SHA256_V1,
-  SCA_MODEL_TOOL_ROSTER,
   SCA_TOOL_OPERATION_MAP,
   ScaBrokerExecuteRequestV1Schema,
   classifyScaBrokerIdempotency,
@@ -359,18 +358,12 @@ function expectTerminalRoutesToReject(
 }
 
 describe("S-03-T1 SCA broker TypeBox v1 contract", () => {
-  it("freezes exactly three model-facing tools and their operation mapping", () => {
-    expect(SCA_MODEL_TOOL_ROSTER).toEqual([
-      "sca_source_query",
-      "sca_graph_query",
-      "sca_application_test",
-    ]);
+  it("preserves the three legacy broker wire identifiers and their operation mapping", () => {
     expect(SCA_TOOL_OPERATION_MAP).toEqual({
       sca_source_query: "source_query",
       sca_graph_query: "graph_query",
       sca_application_test: "application_test",
     });
-    expect(Object.isFrozen(SCA_MODEL_TOOL_ROSTER)).toBe(true);
     expect(Object.isFrozen(SCA_TOOL_OPERATION_MAP)).toBe(true);
   });
 

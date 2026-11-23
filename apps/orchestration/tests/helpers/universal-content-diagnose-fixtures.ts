@@ -8,22 +8,22 @@ import {
   canonicalJson,
   diagnosisRequestConstraints,
   sha256,
-  validateAssessmentV2,
+  validateAssessment,
   validateCanonicalDiagnosisBytes,
   validateContract,
   validateDecision,
   validateDiagnosis,
   validateDiagnosisDraft,
   validateDiagnosisRequest,
-  validateProducedArtifactV2,
+  validateProducedArtifact,
   validateSpecification,
-  validateStrategyV2,
+  validateStrategy,
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
   type ArtifactStore,
-  type DiagnosisDraftV1,
-  type DiagnosisRequestV1,
+  type DiagnosisDraft,
+  type DiagnosisRequest,
   type ModelClient,
 } from "../../dist/index.js";
 import { validateGroundedSynthesis } from "../../dist/skill-contracts/research.js";
@@ -54,7 +54,7 @@ export interface DiagnoseScript {
 }
 
 /** Complete caller facts, independent of all seven examples and their distinguishing answers. */
-export function contentDiagnoseRequest(arithmetic = false): DiagnosisRequestV1 {
+export function contentDiagnoseRequest(arithmetic = false): DiagnosisRequest {
   return validateDiagnosisRequest({
     schema_version: 1,
     problem_statement: arithmetic
@@ -144,7 +144,7 @@ interface Illustration {
 function readIllustration(producer: ContentProducer, value: unknown): Illustration {
   switch (producer) {
     case "assess": {
-      const source = validateAssessmentV2(value);
+      const source = validateAssessment(value);
       const verdict = (index: number) =>
         requireValue(
           source.criterion_outcomes.find((item) => item.criterion_index === index),
@@ -207,7 +207,7 @@ function readIllustration(producer: ContentProducer, value: unknown): Illustrati
       };
     }
     case "plan": {
-      const source = validateStrategyV2(value);
+      const source = validateStrategy(value);
       return {
         result: `${source.disposition}; outcomes: ${source.outcomes
           .map((item) => item.statement)
@@ -220,7 +220,7 @@ function readIllustration(producer: ContentProducer, value: unknown): Illustrati
       };
     }
     case "produce": {
-      const source = validateProducedArtifactV2(value);
+      const source = validateProducedArtifact(value);
       const paragraphs = source.content.split("\n\n");
       return {
         result: `${source.artifact_kind}; greeting: ${requireArrayItem(paragraphs, 1, "greeting")}; media_type: ${source.media_type}`,
@@ -266,10 +266,10 @@ function mechanismReason(arithmetic: boolean, wording: BriefWording): string {
 }
 
 function draftDiagnosis(
-  request: DiagnosisRequestV1,
+  request: DiagnosisRequest,
   script: DiagnoseScript | undefined,
   illustration: Illustration | undefined
-): DiagnosisDraftV1 {
+): DiagnosisDraft {
   const arithmetic = script?.irrelevant === true;
   const wording = script?.wording ?? "direct";
   const example =
@@ -288,7 +288,7 @@ function draftDiagnosis(
         ]),
   ];
   const reason = mechanismReason(arithmetic, wording);
-  const draft: DiagnosisDraftV1 = {
+  const draft: DiagnosisDraft = {
     schema_version: 1,
     disposition: "supported",
     applicability_reason:
@@ -349,10 +349,10 @@ function draftDiagnosis(
 }
 
 function mutateDiagnosis(
-  draft: DiagnosisDraftV1,
+  draft: DiagnosisDraft,
   script: DiagnoseScript | undefined,
   illustration: Illustration | undefined
-): DiagnosisDraftV1 {
+): DiagnosisDraft {
   const mutation = script?.mutation;
   if (mutation === undefined) return draft;
   const first = requireArrayItem(draft.hypotheses, 0, "formatter hypothesis");
@@ -472,7 +472,7 @@ export class ContentDiagnoseClient implements ModelClient {
   readonly reviewedProducts: ArtifactRef[] = [];
   constructor(
     private readonly artifacts: ArtifactStore,
-    private readonly request: DiagnosisRequestV1,
+    private readonly request: DiagnosisRequest,
     private readonly script: DiagnoseScript | undefined
   ) {}
   async runAgent(invocation: AgentInvocation): Promise<AgentCompletion> {

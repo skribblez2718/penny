@@ -108,19 +108,23 @@ function fixtureObject(name: string): Record<string, unknown> {
   return requiredRecord(JSON.parse(fixture(name)), name);
 }
 
-function withCurrentResearchRegistrationBinding(serialized: string): string {
-  const value = requiredRecord(JSON.parse(serialized), "legacy durable-state fixture");
+function currentResearchRegistrationBinding() {
   const registration = resolvePlaybook("research");
   if (registration === undefined) throw new Error("research registration is unavailable");
+  return {
+    contract_sha256: skillContractSha256(registration.contract),
+    registration_name: registration.name,
+    registration_sha256: runtimeRegistrationSha256(registration),
+    schema_version: 1,
+  } as const;
+}
+
+function withCurrentResearchRegistrationBinding(serialized: string): string {
+  const value = requiredRecord(JSON.parse(serialized), "legacy durable-state fixture");
   return canonicalJson({
     ...value,
     completion_protocol_version: 1,
-    registration_contract_binding: {
-      schema_version: 1,
-      registration_name: registration.name,
-      contract_sha256: skillContractSha256(registration.contract),
-      registration_sha256: runtimeRegistrationSha256(registration),
-    },
+    registration_contract_binding: currentResearchRegistrationBinding(),
   });
 }
 
@@ -176,7 +180,7 @@ function startResearch(
       action: "start",
       identity,
       goal: "Characterize durable orchestration state.",
-      constraints: { mode: "standard", max_iterations: 3 },
+      constraints: { mode: "standard", max_evaluator_attempts_per_loop: 3 },
       project_root: PROJECT_ROOT,
       trust_profile: "hardened-untrusted",
     })
@@ -448,13 +452,13 @@ function createBareResearchRun(identity: RunIdentity): RunContext {
 
 describe("TS-200 RP-0 serialized checkpoint compatibility", () => {
   it("locks current research pending writer bytes against independent F02 scope operands", () => {
-    const expectedBytes = withCurrentResearchRegistrationBinding(
-      fixture("research-pending.current.context.v2.json")
+    const writerFixture = "research-pending.current.context.v2.json";
+    // Fill only the checkout-dependent binding. Keep the pinned bytes out of the writer's encoder.
+    const expectedBytes = fixture(writerFixture).replace(
+      ',"research":',
+      `,"registration_contract_binding":${JSON.stringify(currentResearchRegistrationBinding())},"research":`
     );
-    const expectedDirective = fixtureDirective(
-      "research-pending.current.context.v2.json",
-      "pending_directive"
-    );
+    const expectedDirective = fixtureDirective(writerFixture, "pending_directive");
     const writerRoot = temporaryDirectory("research-pending-writer");
     const writerDb = path.join(writerRoot, "orchestration.db");
     const writer = new Checkpointer(writerDb);
@@ -488,6 +492,7 @@ describe("TS-200 RP-0 serialized checkpoint compatibility", () => {
       })
     ).toEqual(legacyUnmeteredPause(RESEARCH_PENDING_IDENTITY, "planning"));
     expect(canonicalJson(reader.loadRun(RESEARCH_PENDING_IDENTITY).snapshot())).toBe(legacyBytes);
+    expect(contextJson(readerDb, RESEARCH_PENDING_IDENTITY.run_id)).toBe(legacyBytes);
     reader.close();
   });
 
@@ -541,6 +546,7 @@ describe("TS-200 RP-0 serialized checkpoint compatibility", () => {
         identity: RESEARCH_TERMINAL_IDENTITY,
       })
     ).toEqual(expectedDirective);
+    expect(contextJson(readerDb, RESEARCH_TERMINAL_IDENTITY.run_id)).toBe(legacyBytes);
     reader.close();
   });
 
@@ -778,6 +784,8 @@ describe("TS-200 result/details envelopes", () => {
       },
       receiptId: "receipt_ts200_valid",
     });
+    // Known answer derived separately: hash the exact current task with the fixed invocation
+    // operands for this run ID, then HMAC the canonical unsigned receipt with the fixture key.
     const expectedBytes = fixture("research-planning-result.current.v2.json");
     expect(canonicalJson(result)).toBe(expectedBytes);
     const next = orchestration.handle({

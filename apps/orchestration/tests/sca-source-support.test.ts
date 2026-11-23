@@ -1,3 +1,4 @@
+import { SCA_PLAYBOOK_REGISTRATION } from "../dist/playbooks/sca.js";
 /** Current-bundle regression: scripted cognition, real engine/owner; no target execution. */
 import { rmSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
@@ -82,7 +83,7 @@ it("revises only source support after first rejection and retains the real faile
   });
   using service = new OrchestrationService({
     projectRoot: PROJECT_ROOT,
-    playbookName: "sca",
+    playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
     env,
     modelClient: client,
     hostOperationAdapters: adapters,

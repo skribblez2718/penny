@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "./product-identities.js";
 import { Type, type Static } from "typebox";
 
 import { canonicalJson, sha256 } from "../checkpointer.js";
@@ -15,20 +16,20 @@ import {
   SkillSchemaValidationError,
 } from "./common.js";
 
-const DecisionOutcomeV2Schema = Type.Union([
+const DecisionOutcomeSchema = Type.Union([
   Type.Literal("selected"),
   Type.Literal("ranked"),
   Type.Literal("no_feasible_option"),
   Type.Literal("unresolved"),
   Type.Literal("not_applicable"),
 ]);
-const FeasibilityStatusV2Schema = Type.Union([
+const FeasibilityStatusSchema = Type.Union([
   Type.Literal("feasible"),
   Type.Literal("infeasible"),
   Type.Literal("undetermined"),
 ]);
 
-const AlternativeV1Schema = Type.Object(
+const AlternativeSchema = Type.Object(
   {
     alternative_id: OpaqueIdSchema,
     label: TextSchema({ minBytes: 1, maxBytes: 512 }),
@@ -36,35 +37,35 @@ const AlternativeV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const ConstraintV1Schema = Type.Object(
+const ConstraintSchema = Type.Object(
   {
     constraint_id: OpaqueIdSchema,
     statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
   },
   { additionalProperties: false }
 );
-const ObjectiveV1Schema = Type.Object(
+const ObjectiveSchema = Type.Object(
   {
     objective_id: OpaqueIdSchema,
     statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
   },
   { additionalProperties: false }
 );
-const PreferenceV1Schema = Type.Object(
+const PreferenceSchema = Type.Object(
   {
     preference_id: OpaqueIdSchema,
     statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
   },
   { additionalProperties: false }
 );
-const UncertaintyV1Schema = Type.Object(
+const UncertaintySchema = Type.Object(
   {
     uncertainty_id: OpaqueIdSchema,
     statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
   },
   { additionalProperties: false }
 );
-const EvidenceV1Schema = Type.Object(
+const EvidenceSchema = Type.Object(
   {
     evidence_id: OpaqueIdSchema,
     statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
@@ -75,43 +76,41 @@ const EvidenceV1Schema = Type.Object(
 const DecisionRequestProperties = {
   schema_version: Type.Literal(1),
   decision_question: TextSchema({ minBytes: 1, maxBytes: 16_384, multiline: true }),
-  alternatives: Type.Array(AlternativeV1Schema, { maxItems: 24 }),
-  hard_constraints: Type.Array(ConstraintV1Schema, { maxItems: 32 }),
-  objectives: Type.Array(ObjectiveV1Schema, { maxItems: 32 }),
-  preferences: Type.Array(PreferenceV1Schema, { maxItems: 32 }),
-  uncertainties: Type.Array(UncertaintyV1Schema, { maxItems: 32 }),
-  evidence: Type.Array(EvidenceV1Schema, { maxItems: 64 }),
+  alternatives: Type.Array(AlternativeSchema, { maxItems: 24 }),
+  hard_constraints: Type.Array(ConstraintSchema, { maxItems: 32 }),
+  objectives: Type.Array(ObjectiveSchema, { maxItems: 32 }),
+  preferences: Type.Array(PreferenceSchema, { maxItems: 32 }),
+  uncertainties: Type.Array(UncertaintySchema, { maxItems: 32 }),
+  evidence: Type.Array(EvidenceSchema, { maxItems: 64 }),
 };
 
-export const DecisionRequestV1Schema = Type.Object(DecisionRequestProperties, {
+export const DecisionRequestSchema = Type.Object(DecisionRequestProperties, {
   additionalProperties: false,
 });
-export type DecisionRequestV1 = Readonly<Static<typeof DecisionRequestV1Schema>>;
+export type DecisionRequest = Readonly<Static<typeof DecisionRequestSchema>>;
 
-export const DecisionRequestConstraintsV1Schema = Type.Object(
+export const DecisionRequestConstraintsSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
-    alternatives: DecisionRequestV1Schema.properties.alternatives,
-    hard_constraints: DecisionRequestV1Schema.properties.hard_constraints,
-    objectives: DecisionRequestV1Schema.properties.objectives,
-    preferences: DecisionRequestV1Schema.properties.preferences,
-    uncertainties: DecisionRequestV1Schema.properties.uncertainties,
-    evidence: DecisionRequestV1Schema.properties.evidence,
+    alternatives: DecisionRequestSchema.properties.alternatives,
+    hard_constraints: DecisionRequestSchema.properties.hard_constraints,
+    objectives: DecisionRequestSchema.properties.objectives,
+    preferences: DecisionRequestSchema.properties.preferences,
+    uncertainties: DecisionRequestSchema.properties.uncertainties,
+    evidence: DecisionRequestSchema.properties.evidence,
   },
   { additionalProperties: false }
 );
-export type DecisionRequestConstraintsV1 = Readonly<
-  Static<typeof DecisionRequestConstraintsV1Schema>
->;
+export type DecisionRequestConstraints = Readonly<Static<typeof DecisionRequestConstraintsSchema>>;
 
-const FeasibilityEntryV2Schema = Type.Object(
+const FeasibilityEntrySchema = Type.Object(
   {
     alternative_id: OpaqueIdSchema,
-    status: FeasibilityStatusV2Schema,
+    status: FeasibilityStatusSchema,
   },
   { additionalProperties: false }
 );
-const RecommendationV2Schema = Type.Object(
+const RecommendationSchema = Type.Object(
   {
     kind: Type.Union([Type.Literal("selection"), Type.Literal("ranking"), Type.Literal("none")]),
     alternative_ids: Type.Array(OpaqueIdSchema, {
@@ -121,7 +120,7 @@ const RecommendationV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-const SensitivityV2Schema = Type.Object(
+const SensitivitySchema = Type.Object(
   {
     basis_ids: Type.Array(Type.Union([OpaqueIdSchema, ArtifactIdSchema]), {
       minItems: 1,
@@ -139,10 +138,10 @@ const SensitivityV2Schema = Type.Object(
 
 const DecisionCoreProperties = {
   schema_version: Type.Literal(2),
-  outcome: DecisionOutcomeV2Schema,
+  outcome: DecisionOutcomeSchema,
   applicability_reason: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
-  feasibility: Type.Array(FeasibilityEntryV2Schema, { maxItems: 24 }),
-  recommendation: RecommendationV2Schema,
+  feasibility: Type.Array(FeasibilityEntrySchema, { maxItems: 24 }),
+  recommendation: RecommendationSchema,
   comparison_dimension_ids: Type.Array(OpaqueIdSchema, {
     maxItems: 32,
     uniqueItems: true,
@@ -151,7 +150,7 @@ const DecisionCoreProperties = {
     maxItems: 256,
     uniqueItems: true,
   }),
-  sensitivity: Type.Array(SensitivityV2Schema, { maxItems: 32 }),
+  sensitivity: Type.Array(SensitivitySchema, { maxItems: 32 }),
   has_blocking_unresolved: Type.Boolean(),
   blocking_questions: Type.Optional(
     Type.Array(TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }), {
@@ -163,15 +162,15 @@ const DecisionCoreProperties = {
   confidence: ConfidenceSchema,
 };
 
-export const DecisionCoreV2Schema = Type.Object(DecisionCoreProperties, {
+export const DecisionCoreSchema = Type.Object(DecisionCoreProperties, {
   additionalProperties: false,
 });
-export type DecisionCoreV2 = Readonly<Static<typeof DecisionCoreV2Schema>>;
+export type DecisionCore = Readonly<Static<typeof DecisionCoreSchema>>;
 
 export const MAX_DECISION_RATIONALE_REPORT_BYTES = 65_536;
 export const MAX_PERSISTED_DECISION_DRAFT_BYTES = 131_072;
 
-export const DecisionDraftV2Schema = Type.Object(
+export const DecisionDraftSchema = Type.Object(
   {
     rationale_report: TextSchema({
       minBytes: 1,
@@ -182,9 +181,9 @@ export const DecisionDraftV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type DecisionDraftV2 = Readonly<Static<typeof DecisionDraftV2Schema>>;
+export type DecisionDraft = Readonly<Static<typeof DecisionDraftSchema>>;
 
-export type DecisionDraftFailureClassV2 =
+export type DecisionDraftFailureClass =
   | "FRAMING_INVALID"
   | "JSON_INVALID"
   | "SCHEMA_INVALID"
@@ -193,7 +192,7 @@ export type DecisionDraftFailureClassV2 =
 
 export class DecisionDraftValidationError extends Error {
   constructor(
-    readonly failureClass: DecisionDraftFailureClassV2,
+    readonly failureClass: DecisionDraftFailureClass,
     readonly issues: readonly string[]
   ) {
     super(`${failureClass}: ${issues.join("; ")}`);
@@ -201,51 +200,18 @@ export class DecisionDraftValidationError extends Error {
   }
 }
 
-export const DecisionSealFeedbackV2Schema = Type.Object(
-  {
-    schema_id: Type.Literal("penny.decision-seal-feedback.v2"),
-    schema_version: Type.Literal(2),
-    attempt: Type.Literal(1),
-    rejected_draft_artifact_id: ArtifactIdSchema,
-    failure_class: Type.Union([
-      Type.Literal("FRAMING_INVALID"),
-      Type.Literal("JSON_INVALID"),
-      Type.Literal("SCHEMA_INVALID"),
-      Type.Literal("SEMANTIC_INVALID"),
-    ]),
-    issues: Type.Array(TextSchema({ minBytes: 1, maxBytes: 512 }), {
-      minItems: 1,
-      maxItems: 1_024,
-    }),
-  },
-  { additionalProperties: false }
-);
-export type DecisionSealFeedbackV2 = Readonly<Static<typeof DecisionSealFeedbackV2Schema>>;
-
-export function validateDecisionSealFeedback(value: unknown): DecisionSealFeedbackV2 {
-  const feedback = validateSkillSchema(
-    DecisionSealFeedbackV2Schema,
-    value,
-    "DecisionSealFeedbackV2"
-  );
-  for (const issue of feedback.issues) {
-    validateText(issue, "DecisionSealFeedbackV2 issue", 512, false);
-  }
-  return feedback;
-}
-
-const DecisionRoutingSummaryV2Schema = Type.Object(
+const DecisionRoutingSummarySchema = Type.Object(
   {
     confidence: ConfidenceSchema,
     complete: Type.Literal(true),
   },
   { additionalProperties: false }
 );
-export type DecisionRoutingSummaryV2 = Readonly<Static<typeof DecisionRoutingSummaryV2Schema>>;
+export type DecisionRoutingSummary = Readonly<Static<typeof DecisionRoutingSummarySchema>>;
 
 export function decisionDraftPromptContract(): string {
   return canonicalJson({
-    schema: DecisionCoreV2Schema,
+    schema: DecisionCoreSchema,
     transport: {
       encoding: "strict UTF-8",
       maximum_output_bytes: MAX_PERSISTED_DECISION_DRAFT_BYTES,
@@ -282,13 +248,13 @@ export function decisionDraftPromptContract(): string {
     },
     allowed_basis_artifact_roles: [
       "exact admitted prior grounded-synthesis semantic-core artifacts",
-      "exact admitted EvidenceContextV1 contextual-input artifacts when their content is actually used",
+      "exact admitted EvidenceContext contextual-input artifacts when their content is actually used",
     ],
     forbidden_basis_artifact_roles: [
       "the host-admitted decision-request transport artifact",
       "prior decision drafts",
-      "decision seal feedback",
-      "host-minted EvidenceAdmissionV1, gathered-evidence, review-report, or review-receipt transport artifacts",
+      "decision seal diagnostics",
+      "host-minted EvidenceAdmission, gathered-evidence, review-report, or review-receipt transport artifacts",
       "random, stale, wrong-run, or otherwise unadmitted artifacts",
     ],
     outcome_rules: {
@@ -306,18 +272,18 @@ export function decisionDraftPromptContract(): string {
     summary: {
       framing:
         "immediately after DECISION_CORE with one LF, exactly one compact final SUMMARY object",
-      schema: DecisionRoutingSummaryV2Schema,
+      schema: DecisionRoutingSummarySchema,
       confidence_must_equal_core: true,
     },
     aliases_or_coercions: false,
     terminal_semantics:
-      "every semantically valid outcome, including unresolved, is sealed as a complete DecisionV2 assessment; callers may rerun with updated facts",
+      "every semantically valid outcome, including unresolved, is sealed as a complete Decision assessment; callers may rerun with updated facts",
     execution: "forbidden; host product always sets execution_started:false",
     host_semantic_validator: "validateDecisionDraft",
   });
 }
 
-const DecisionSourceLineagePreimageV2Schema = Type.Object(
+const DecisionSourceLineagePreimageSchema = Type.Object(
   {
     request_artifact_id: ArtifactIdSchema,
     draft_artifact_id: ArtifactIdSchema,
@@ -329,38 +295,38 @@ const DecisionSourceLineagePreimageV2Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type DecisionSourceLineagePreimageV2 = Readonly<
-  Static<typeof DecisionSourceLineagePreimageV2Schema>
+export type DecisionSourceLineagePreimage = Readonly<
+  Static<typeof DecisionSourceLineagePreimageSchema>
 >;
 
-export const DecisionSourceLineageV2Schema = Type.Object(
+export const DecisionSourceLineageSchema = Type.Object(
   {
-    ...DecisionSourceLineagePreimageV2Schema.properties,
+    ...DecisionSourceLineagePreimageSchema.properties,
     lineage_sha256: Sha256Schema,
   },
   { additionalProperties: false }
 );
-export type DecisionSourceLineageV2 = Readonly<Static<typeof DecisionSourceLineageV2Schema>>;
+export type DecisionSourceLineage = Readonly<Static<typeof DecisionSourceLineageSchema>>;
 
-export const DecisionV2Schema = Type.Object(
+export const DecisionSchema = Type.Object(
   {
-    ...DecisionDraftV2Schema.properties,
-    request: DecisionRequestV1Schema,
+    ...DecisionDraftSchema.properties,
+    request: DecisionRequestSchema,
     request_sha256: Sha256Schema,
-    source_lineage: DecisionSourceLineageV2Schema,
+    source_lineage: DecisionSourceLineageSchema,
     execution_started: Type.Literal(false),
   },
   { additionalProperties: false }
 );
-export type DecisionV2 = Readonly<Static<typeof DecisionV2Schema>>;
+export type Decision = Readonly<Static<typeof DecisionSchema>>;
 
 export function decisionSourceLineageSha256(value: unknown): string {
   return sha256(
     canonicalJson(
       validateSkillSchema(
-        DecisionSourceLineagePreimageV2Schema,
+        DecisionSourceLineagePreimageSchema,
         value,
-        "DecisionV2 source lineage preimage"
+        "Decision source lineage preimage"
       )
     )
   );
@@ -375,7 +341,7 @@ function validateText(value: string, label: string, maxBytes: number, multiline 
   });
 }
 
-function requestIdGroups(request: DecisionRequestV1): readonly (readonly string[])[] {
+function requestIdGroups(request: DecisionRequest): readonly (readonly string[])[] {
   return [
     request.alternatives.map((item) => item.alternative_id),
     request.hard_constraints.map((item) => item.constraint_id),
@@ -386,12 +352,12 @@ function requestIdGroups(request: DecisionRequestV1): readonly (readonly string[
   ];
 }
 
-function validateRequestContent(request: DecisionRequestV1): void {
-  validateText(request.decision_question, "DecisionRequestV1.decision_question", 16_384);
+function validateRequestContent(request: DecisionRequest): void {
+  validateText(request.decision_question, "DecisionRequest.decision_question", 16_384);
   for (const alternative of request.alternatives) {
-    assertOpaqueId(alternative.alternative_id, "DecisionRequestV1.alternative_id");
-    validateText(alternative.label, "DecisionRequestV1.alternative.label", 512, false);
-    validateText(alternative.description, "DecisionRequestV1.alternative.description", 8_192);
+    assertOpaqueId(alternative.alternative_id, "DecisionRequest.alternative_id");
+    validateText(alternative.label, "DecisionRequest.alternative.label", 512, false);
+    validateText(alternative.description, "DecisionRequest.alternative.description", 8_192);
   }
   const statementGroups = [
     request.hard_constraints.map((item) => [item.constraint_id, item.statement] as const),
@@ -402,16 +368,16 @@ function validateRequestContent(request: DecisionRequestV1): void {
   ];
   for (const group of statementGroups) {
     for (const [id, statement] of group) {
-      assertOpaqueId(id, "DecisionRequestV1 item ID");
-      validateText(statement, "DecisionRequestV1 item statement", 8_192);
+      assertOpaqueId(id, "DecisionRequest item ID");
+      validateText(statement, "DecisionRequest item statement", 8_192);
     }
   }
   const allIds = requestIdGroups(request).flat();
-  assertUnique(allIds, "DecisionRequestV1 IDs");
+  assertUnique(allIds, "DecisionRequest IDs");
 }
 
-export function validateDecisionRequest(value: unknown): DecisionRequestV1 {
-  const request = validateSkillSchema(DecisionRequestV1Schema, value, "DecisionRequestV1");
+export function validateDecisionRequest(value: unknown): DecisionRequest {
+  const request = validateSkillSchema(DecisionRequestSchema, value, "DecisionRequest");
   validateRequestContent(request);
   return request;
 }
@@ -419,12 +385,12 @@ export function validateDecisionRequest(value: unknown): DecisionRequestV1 {
 export function canonicalizeDecisionRequest(input: {
   readonly goal: string;
   readonly constraints: unknown;
-}): DecisionRequestV1 {
-  validateText(input.goal, "DecisionRequestV1 goal", 16_384);
+}): DecisionRequest {
+  validateText(input.goal, "DecisionRequest goal", 16_384);
   const constraints = validateSkillSchema(
-    DecisionRequestConstraintsV1Schema,
+    DecisionRequestConstraintsSchema,
     input.constraints,
-    "DecisionRequestV1 start constraints"
+    "DecisionRequest start constraints"
   );
   return validateDecisionRequest({
     schema_version: 1,
@@ -438,7 +404,7 @@ export function canonicalizeDecisionRequest(input: {
   });
 }
 
-export function decisionRequestConstraints(requestValue: unknown): DecisionRequestConstraintsV1 {
+export function decisionRequestConstraints(requestValue: unknown): DecisionRequestConstraints {
   const request = validateDecisionRequest(requestValue);
   return {
     schema_version: 1,
@@ -483,25 +449,25 @@ function collectValidationIssue(issues: string[], action: () => void): void {
   }
 }
 
-function validateCoreShape(value: unknown): DecisionCoreV2 {
-  const core = validateSkillSchema(DecisionCoreV2Schema, value, "DecisionCoreV2");
+function validateCoreShape(value: unknown): DecisionCore {
+  const core = validateSkillSchema(DecisionCoreSchema, value, "DecisionCore");
   const issues: string[] = [];
   collectValidationIssue(issues, () =>
-    validateText(core.applicability_reason, "DecisionCoreV2.applicability_reason", 8_192)
+    validateText(core.applicability_reason, "DecisionCore.applicability_reason", 8_192)
   );
   for (const entry of core.feasibility) {
     collectValidationIssue(issues, () =>
-      assertOpaqueId(entry.alternative_id, "DecisionCoreV2 feasibility alternative_id")
+      assertOpaqueId(entry.alternative_id, "DecisionCore feasibility alternative_id")
     );
   }
   for (const alternativeId of core.recommendation.alternative_ids) {
     collectValidationIssue(issues, () =>
-      assertOpaqueId(alternativeId, "DecisionCoreV2 recommendation alternative_id")
+      assertOpaqueId(alternativeId, "DecisionCore recommendation alternative_id")
     );
   }
   for (const dimensionId of core.comparison_dimension_ids) {
     collectValidationIssue(issues, () =>
-      assertOpaqueId(dimensionId, "DecisionCoreV2 comparison_dimension_id")
+      assertOpaqueId(dimensionId, "DecisionCore comparison_dimension_id")
     );
   }
   for (const basisId of [
@@ -509,31 +475,31 @@ function validateCoreShape(value: unknown): DecisionCoreV2 {
     ...core.sensitivity.flatMap((item) => item.basis_ids),
   ]) {
     if (!basisId.startsWith("art_")) {
-      collectValidationIssue(issues, () => assertOpaqueId(basisId, "DecisionCoreV2 basis ID"));
+      collectValidationIssue(issues, () => assertOpaqueId(basisId, "DecisionCore basis ID"));
     }
   }
   for (const sensitivity of core.sensitivity) {
     collectValidationIssue(issues, () =>
       validateText(
         sensitivity.resulting_decision_change,
-        "DecisionCoreV2 resulting_decision_change",
+        "DecisionCore resulting_decision_change",
         8_192
       )
     );
   }
   for (const question of core.blocking_questions ?? []) {
     collectValidationIssue(issues, () =>
-      validateText(question, "DecisionCoreV2 blocking question", 4_096)
+      validateText(question, "DecisionCore blocking question", 4_096)
     );
   }
   const sanitized = sanitizeIssues(issues);
   if (sanitized.length > 0) {
-    throw new SkillSchemaValidationError("DecisionCoreV2", sanitized);
+    throw new SkillSchemaValidationError("DecisionCore", sanitized);
   }
   return core;
 }
 
-function coreFromDraft(draft: DecisionDraftV2): DecisionCoreV2 {
+function coreFromDraft(draft: DecisionDraft): DecisionCore {
   return {
     schema_version: draft.schema_version,
     outcome: draft.outcome,
@@ -551,20 +517,20 @@ function coreFromDraft(draft: DecisionDraftV2): DecisionCoreV2 {
   };
 }
 
-function validateDraftShape(value: unknown): DecisionDraftV2 {
-  const draft = validateSkillSchema(DecisionDraftV2Schema, value, "DecisionDraftV2");
+function validateDraftShape(value: unknown): DecisionDraft {
+  const draft = validateSkillSchema(DecisionDraftSchema, value, "DecisionDraft");
   const issues: string[] = [];
   collectValidationIssue(issues, () =>
     validateText(
       draft.rationale_report,
-      "DecisionDraftV2.rationale_report",
+      "DecisionDraft.rationale_report",
       MAX_DECISION_RATIONALE_REPORT_BYTES
     )
   );
   collectValidationIssue(issues, () => validateCoreShape(coreFromDraft(draft)));
   const sanitized = sanitizeIssues(issues);
   if (sanitized.length > 0) {
-    throw new SkillSchemaValidationError("DecisionDraftV2", sanitized);
+    throw new SkillSchemaValidationError("DecisionDraft", sanitized);
   }
   return draft;
 }
@@ -579,8 +545,8 @@ function issueWithIds(prefix: string, ids: readonly string[]): string {
 }
 
 function decisionSemanticIssues(
-  draft: DecisionDraftV2,
-  request: DecisionRequestV1,
+  draft: DecisionDraft,
+  request: DecisionRequest,
   exactInputArtifactIds: readonly string[],
   requestArtifactId?: string
 ): readonly string[] {
@@ -619,7 +585,7 @@ function decisionSemanticIssues(
   const selectedOrRanked = draft.outcome === "selected" || draft.outcome === "ranked";
 
   if (draft.outcome !== "not_applicable" && alternativeIds.length < 2) {
-    issues.push("applicable DecisionDraftV2 outcomes require at least two supplied alternatives");
+    issues.push("applicable DecisionDraft outcomes require at least two supplied alternatives");
   }
   if (draft.outcome === "not_applicable") {
     if (
@@ -631,7 +597,7 @@ function decisionSemanticIssues(
       questions.length !== 0
     ) {
       issues.push(
-        "not_applicable DecisionDraftV2 must have empty feasibility, recommendation IDs, dimensions, blockers, and blocking questions with recommendation kind none"
+        "not_applicable DecisionDraft must have empty feasibility, recommendation IDs, dimensions, blockers, and blocking questions with recommendation kind none"
       );
     }
   } else if (
@@ -640,7 +606,7 @@ function decisionSemanticIssues(
       alternativeIds
     )
   ) {
-    issues.push("applicable DecisionDraftV2 feasibility must cover every alternative exactly once");
+    issues.push("applicable DecisionDraft feasibility must cover every alternative exactly once");
   }
 
   const unknownFeasibility = unknownIds(
@@ -674,7 +640,7 @@ function decisionSemanticIssues(
       draft.recommendation.alternative_ids.length !== 1 ||
       !feasibleIds.includes(draft.recommendation.alternative_ids[0] ?? "")
     ) {
-      issues.push("selected DecisionDraftV2 must recommend exactly one feasible alternative");
+      issues.push("selected DecisionDraft must recommend exactly one feasible alternative");
     }
   } else if (draft.outcome === "ranked") {
     if (
@@ -682,15 +648,13 @@ function decisionSemanticIssues(
       feasibleIds.length === 0 ||
       !sameSet(draft.recommendation.alternative_ids, feasibleIds)
     ) {
-      issues.push("ranked DecisionDraftV2 must order the complete feasible set");
+      issues.push("ranked DecisionDraft must order the complete feasible set");
     }
   } else if (
     draft.recommendation.kind !== "none" ||
     draft.recommendation.alternative_ids.length !== 0
   ) {
-    issues.push(
-      "non-selection DecisionDraftV2 outcomes require recommendation kind none and no IDs"
-    );
+    issues.push("non-selection DecisionDraft outcomes require recommendation kind none and no IDs");
   }
 
   if (
@@ -698,35 +662,35 @@ function decisionSemanticIssues(
     (draft.feasibility.length === 0 ||
       draft.feasibility.some((entry) => entry.status !== "infeasible"))
   ) {
-    issues.push("no_feasible_option DecisionDraftV2 requires every alternative infeasible");
+    issues.push("no_feasible_option DecisionDraft requires every alternative infeasible");
   }
   if (draft.outcome === "unresolved") {
     if (!draft.has_blocking_unresolved) {
-      issues.push("unresolved DecisionDraftV2 requires has_blocking_unresolved true");
+      issues.push("unresolved DecisionDraft requires has_blocking_unresolved true");
     }
     if (questions.length === 0) {
-      issues.push("unresolved DecisionDraftV2 requires nonempty blocking_questions");
+      issues.push("unresolved DecisionDraft requires nonempty blocking_questions");
     }
   }
   if (
     ["selected", "ranked", "no_feasible_option"].includes(draft.outcome) &&
     draft.has_blocking_unresolved
   ) {
-    issues.push("dispositive DecisionDraftV2 outcomes cannot hide a blocking unresolved issue");
+    issues.push("dispositive DecisionDraft outcomes cannot hide a blocking unresolved issue");
   }
   if (
     ["selected", "ranked", "no_feasible_option"].includes(draft.outcome) &&
     questions.length > 0
   ) {
-    issues.push("dispositive DecisionDraftV2 outcomes cannot carry blocking_questions");
+    issues.push("dispositive DecisionDraft outcomes cannot carry blocking_questions");
   }
   if (selectedOrRanked && feasibleIds.length > 1 && draft.comparison_dimension_ids.length === 0) {
     issues.push(
-      "selected and ranked DecisionDraftV2 outcomes with multiple feasible alternatives require comparison dimensions"
+      "selected and ranked DecisionDraft outcomes with multiple feasible alternatives require comparison dimensions"
     );
   }
   if (selectedOrRanked && draft.sensitivity.length === 0) {
-    issues.push("selected and ranked DecisionDraftV2 outcomes require sensitivity");
+    issues.push("selected and ranked DecisionDraft outcomes require sensitivity");
   }
 
   const unknownDimensions = unknownIds(draft.comparison_dimension_ids, dimensionNamespace);
@@ -769,9 +733,9 @@ export function validateDecisionDraft(
     readonly exactInputArtifactIds: readonly string[];
     readonly requestArtifactId?: string;
   }
-): DecisionDraftV2 {
+): DecisionDraft {
   const request = validateDecisionRequest(input.request);
-  let draft: DecisionDraftV2;
+  let draft: DecisionDraft;
   try {
     draft = validateDraftShape(value);
   } catch (error) {
@@ -797,7 +761,7 @@ const DECISION_CORE_PREFIX = "DECISION_CORE:";
 const DECISION_SUMMARY_PREFIX = "SUMMARY:";
 
 function decisionDraftFailure(
-  failureClass: DecisionDraftFailureClassV2,
+  failureClass: DecisionDraftFailureClass,
   issue: string | readonly string[]
 ): DecisionDraftValidationError {
   return new DecisionDraftValidationError(
@@ -869,7 +833,7 @@ function rationaleBeforeMarker(lines: readonly string[], markerIndex: number): s
   return lines.slice(0, rationaleEnd).join("\n");
 }
 
-function parseExactDecisionSummary(value: string): DecisionRoutingSummaryV2 | undefined {
+function parseExactDecisionSummary(value: string): DecisionRoutingSummary | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);
@@ -878,9 +842,9 @@ function parseExactDecisionSummary(value: string): DecisionRoutingSummaryV2 | un
   }
   try {
     const summary = validateSkillSchema(
-      DecisionRoutingSummaryV2Schema,
+      DecisionRoutingSummarySchema,
       parsed,
-      "DecisionDraftV2 routing summary"
+      "DecisionDraft routing summary"
     );
     return `{"confidence":"${summary.confidence}","complete":true}` === value ? summary : undefined;
   } catch {
@@ -890,7 +854,7 @@ function parseExactDecisionSummary(value: string): DecisionRoutingSummaryV2 | un
 
 export function parsePersistedDecisionRoutingSummary(
   value: string
-): DecisionRoutingSummaryV2 | undefined {
+): DecisionRoutingSummary | undefined {
   const withoutTrailingLf = stripOneOptionalTrailingLf(value);
   if (
     withoutTrailingLf === undefined ||
@@ -920,48 +884,45 @@ export function parsePersistedDecisionRoutingSummary(
   );
 }
 
-export type DecisionCoreAdapterV2 = (value: unknown) => unknown;
-
 export function parsePersistedDecisionDraft(
   bytes: Uint8Array,
   input: {
     readonly request: unknown;
     readonly exactInputArtifactIds: readonly string[];
     readonly requestArtifactId?: string;
-  },
-  coreAdapter: DecisionCoreAdapterV2 = validateCoreShape
+  }
 ): {
-  readonly draft: DecisionDraftV2;
-  readonly summary: DecisionRoutingSummaryV2;
+  readonly draft: DecisionDraft;
+  readonly summary: DecisionRoutingSummary;
 } {
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_PERSISTED_DECISION_DRAFT_BYTES) {
     throw decisionDraftFailure(
       "FRAMING_INVALID",
-      `DecisionDraftV2 output must be 1..${MAX_PERSISTED_DECISION_DRAFT_BYTES} bytes`
+      `DecisionDraft output must be 1..${MAX_PERSISTED_DECISION_DRAFT_BYTES} bytes`
     );
   }
   const bodyBytes = Buffer.from(bytes);
   const framingIssues: string[] = [];
   if (bodyBytes[0] === 0xef && bodyBytes[1] === 0xbb && bodyBytes[2] === 0xbf) {
-    framingIssues.push("DecisionDraftV2 output forbids BOM");
+    framingIssues.push("DecisionDraft output forbids BOM");
   }
-  if (bodyBytes.includes(0)) framingIssues.push("DecisionDraftV2 output forbids NUL");
+  if (bodyBytes.includes(0)) framingIssues.push("DecisionDraft output forbids NUL");
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bodyBytes);
   } catch {
-    throw decisionDraftFailure("FRAMING_INVALID", "DecisionDraftV2 output is not strict UTF-8");
+    throw decisionDraftFailure("FRAMING_INVALID", "DecisionDraft output is not strict UTF-8");
   }
-  if (text.includes("\ufeff")) framingIssues.push("DecisionDraftV2 output forbids BOM");
-  if (text.includes("\r")) framingIssues.push("DecisionDraftV2 output forbids CR");
+  if (text.includes("\ufeff")) framingIssues.push("DecisionDraft output forbids BOM");
+  if (text.includes("\r")) framingIssues.push("DecisionDraft output forbids CR");
   const withoutTrailingLf = stripOneOptionalTrailingLf(text);
   if (withoutTrailingLf === undefined) {
-    framingIssues.push("DecisionDraftV2 output permits at most one trailing LF");
+    framingIssues.push("DecisionDraft output permits at most one trailing LF");
   }
   const framed = withoutTrailingLf ?? text;
   const lines = framed.split("\n");
   if (hasWhitespaceOnlyLine(lines)) {
-    framingIssues.push("DecisionDraftV2 output forbids whitespace-only lines");
+    framingIssues.push("DecisionDraft output forbids whitespace-only lines");
   }
   const summaryIndexes = markerLineIndexes(lines, DECISION_SUMMARY_PREFIX);
   const coreIndexes = markerLineIndexes(lines, DECISION_CORE_PREFIX);
@@ -969,32 +930,32 @@ export function parsePersistedDecisionDraft(
   const coreLookingIndexes = markerLookingLineIndexes(lines, DECISION_CORE_PREFIX);
   if (summaryIndexes.length !== 1 || summaryLookingIndexes.length !== 1) {
     framingIssues.push(
-      "DecisionDraftV2 output requires exactly one literal final SUMMARY line and forbids marker-looking duplicates"
+      "DecisionDraft output requires exactly one literal final SUMMARY line and forbids marker-looking duplicates"
     );
   }
   if (coreIndexes.length !== 1 || coreLookingIndexes.length !== 1) {
     framingIssues.push(
-      "DecisionDraftV2 output requires exactly one literal DECISION_CORE footer and forbids marker-looking duplicates"
+      "DecisionDraft output requires exactly one literal DECISION_CORE footer and forbids marker-looking duplicates"
     );
   }
   const summaryIndex = summaryIndexes[0] ?? -1;
   const coreIndex = coreIndexes[0] ?? -1;
-  let summary: DecisionRoutingSummaryV2 | undefined;
+  let summary: DecisionRoutingSummary | undefined;
   if (summaryIndex >= 0) {
     const summaryLine = lines[summaryIndex] ?? "";
     summary = parseExactDecisionSummary(summaryLine.slice(DECISION_SUMMARY_PREFIX.length));
     if (summary === undefined || summaryIndex !== lines.length - 1 || summaryLine.includes("`")) {
       framingIssues.push(
-        "DecisionDraftV2 output must end with the exact unwrapped compact closed SUMMARY"
+        "DecisionDraft output must end with the exact unwrapped compact closed SUMMARY"
       );
     }
   }
   if (coreIndex <= 0 || summaryIndex <= coreIndex) {
-    framingIssues.push("DecisionDraftV2 requires prose, DECISION_CORE, then SUMMARY in that order");
+    framingIssues.push("DecisionDraft requires prose, DECISION_CORE, then SUMMARY in that order");
   }
   if (coreIndex > 0 && endsInsideMarkdownFence(lines.slice(0, coreIndex))) {
     framingIssues.push(
-      "DecisionDraftV2 rationale fences must be closed before DECISION_CORE and SUMMARY"
+      "DecisionDraft rationale fences must be closed before DECISION_CORE and SUMMARY"
     );
   }
   if (
@@ -1003,7 +964,7 @@ export function parsePersistedDecisionDraft(
     lines.slice(coreIndex + 1, summaryIndex).some((line) => line !== "")
   ) {
     framingIssues.push(
-      "DecisionDraftV2 permits only truly empty separator lines between DECISION_CORE and SUMMARY"
+      "DecisionDraft permits only truly empty separator lines between DECISION_CORE and SUMMARY"
     );
   }
   const rationaleReport = coreIndex > 0 ? rationaleBeforeMarker(lines, coreIndex) : "";
@@ -1013,7 +974,7 @@ export function parsePersistedDecisionDraft(
     Buffer.byteLength(rationaleReport, "utf8") > MAX_DECISION_RATIONALE_REPORT_BYTES
   ) {
     framingIssues.push(
-      `DecisionDraftV2 rationale report must be exact bounded nonempty prose of at most ${MAX_DECISION_RATIONALE_REPORT_BYTES} bytes`
+      `DecisionDraft rationale report must be exact bounded nonempty prose of at most ${MAX_DECISION_RATIONALE_REPORT_BYTES} bytes`
     );
   }
   const coreLine = coreIndex >= 0 ? (lines[coreIndex] ?? "") : "";
@@ -1033,15 +994,12 @@ export function parsePersistedDecisionDraft(
   try {
     parsed = JSON.parse(coreText);
   } catch {
-    throw decisionDraftFailure("JSON_INVALID", "DecisionDraftV2 DECISION_CORE footer is not JSON");
+    throw decisionDraftFailure("JSON_INVALID", "DecisionDraft DECISION_CORE footer is not JSON");
   }
-  let draft: DecisionDraftV2;
+  let draft: DecisionDraft;
   try {
-    const adaptedCore = coreAdapter(parsed);
-    if (adaptedCore === null || typeof adaptedCore !== "object" || Array.isArray(adaptedCore)) {
-      throw new Error("DecisionDraftV2 core adapter must return one closed object");
-    }
-    draft = validateDraftShape({ rationale_report: rationaleReport, ...adaptedCore });
+    const core = validateCoreShape(parsed);
+    draft = validateDraftShape({ rationale_report: rationaleReport, ...core });
   } catch (error) {
     const issues =
       error instanceof SkillSchemaValidationError
@@ -1049,7 +1007,7 @@ export function parsePersistedDecisionDraft(
         : [
             error instanceof Error
               ? error.message
-              : "DecisionDraftV2 closed schema validation failed",
+              : "DecisionDraft closed schema validation failed",
           ];
     throw decisionDraftFailure("SCHEMA_INVALID", issues);
   }
@@ -1062,7 +1020,7 @@ export function parsePersistedDecisionDraft(
     ),
     ...(draft.confidence === summary.confidence
       ? []
-      : ["DecisionDraftV2 confidence must equal routing SUMMARY confidence"]),
+      : ["DecisionDraft confidence must equal routing SUMMARY confidence"]),
   ];
   if (semanticIssues.length > 0) {
     throw decisionDraftFailure("SEMANTIC_INVALID", semanticIssues);
@@ -1070,29 +1028,29 @@ export function parsePersistedDecisionDraft(
   return { draft, summary };
 }
 
-export function projectDecisionCore(value: unknown): DecisionCoreV2 {
+export function projectDecisionCore(value: unknown): DecisionCore {
   return coreFromDraft(projectDecisionDraft(value));
 }
 
-export function projectDecisionDraft(value: unknown): DecisionDraftV2 {
+export function projectDecisionDraft(value: unknown): DecisionDraft {
   return projectDecisionDraftUnchecked(validateDecision(value));
 }
 
-export function validateDecision(value: unknown): DecisionV2 {
-  const decision = validateSkillSchema(DecisionV2Schema, value, "DecisionV2");
+export function validateDecision(value: unknown): Decision {
+  const decision = validateSkillSchema(DecisionSchema, value, "Decision");
   const request = validateDecisionRequest(decision.request);
   const expectedRequestSha256 = decisionRequestSha256(request);
   if (decision.request_sha256 !== expectedRequestSha256) {
-    throw new Error("DecisionV2 request digest drifted from its canonical embedded request");
+    throw new Error("Decision request digest drifted from its canonical embedded request");
   }
-  const lineagePreimage: DecisionSourceLineagePreimageV2 = {
+  const lineagePreimage: DecisionSourceLineagePreimage = {
     request_artifact_id: decision.source_lineage.request_artifact_id,
     draft_artifact_id: decision.source_lineage.draft_artifact_id,
     draft_sha256: decision.source_lineage.draft_sha256,
     input_artifact_ids: decision.source_lineage.input_artifact_ids,
   };
   if (decision.source_lineage.lineage_sha256 !== decisionSourceLineageSha256(lineagePreimage)) {
-    throw new Error("DecisionV2 source lineage digest drifted");
+    throw new Error("Decision source lineage digest drifted");
   }
   assertUnique(
     [
@@ -1100,25 +1058,25 @@ export function validateDecision(value: unknown): DecisionV2 {
       lineagePreimage.draft_artifact_id,
       ...lineagePreimage.input_artifact_ids,
     ],
-    "DecisionV2 source lineage artifact IDs"
+    "Decision source lineage artifact IDs"
   );
   if (
     canonicalJson(lineagePreimage.input_artifact_ids) !==
     canonicalJson(sorted(lineagePreimage.input_artifact_ids))
   ) {
-    throw new Error("DecisionV2 source lineage input artifact IDs are not canonical");
+    throw new Error("Decision source lineage input artifact IDs are not canonical");
   }
   const draft = validateDecisionDraft(projectDecisionDraftUnchecked(decision), {
     request,
     exactInputArtifactIds: lineagePreimage.input_artifact_ids,
   });
   if (decision.source_lineage.draft_sha256 !== sha256(canonicalJson(draft))) {
-    throw new Error("DecisionV2 source draft lineage drifted from its canonical draft projection");
+    throw new Error("Decision source draft lineage drifted from its canonical draft projection");
   }
   return decision;
 }
 
-function projectDecisionDraftUnchecked(decision: DecisionV2): DecisionDraftV2 {
+function projectDecisionDraftUnchecked(decision: Decision): DecisionDraft {
   return {
     rationale_report: decision.rationale_report,
     schema_version: decision.schema_version,
@@ -1144,18 +1102,18 @@ export function sealDecisionDraft(input: {
   readonly sourceRequestArtifactId: string;
   readonly sourceDraftArtifactId: string;
   readonly exactInputArtifactIds: readonly string[];
-}): DecisionV2 {
+}): Decision {
   const request = validateDecisionRequest(input.request);
   const expectedRequestSha256 = decisionRequestSha256(request);
   if (input.requestSha256 !== expectedRequestSha256) {
-    throw new Error("DecisionV2 request binding is stale");
+    throw new Error("Decision request binding is stale");
   }
   for (const [label, artifactId] of [
     ["request", input.sourceRequestArtifactId],
     ["draft", input.sourceDraftArtifactId],
   ] as const) {
     if (!/^art_[a-f0-9]{64}$/u.test(artifactId)) {
-      throw new Error(`DecisionV2 source ${label} artifact ID is malformed`);
+      throw new Error(`Decision source ${label} artifact ID is malformed`);
     }
   }
   const inputArtifactIds = sorted(input.exactInputArtifactIds);
@@ -1163,7 +1121,7 @@ export function sealDecisionDraft(input: {
     request,
     exactInputArtifactIds: inputArtifactIds,
   });
-  const sourceLineage: DecisionSourceLineagePreimageV2 = {
+  const sourceLineage: DecisionSourceLineagePreimage = {
     request_artifact_id: input.sourceRequestArtifactId,
     draft_artifact_id: input.sourceDraftArtifactId,
     draft_sha256: sha256(canonicalJson(draft)),
@@ -1188,7 +1146,7 @@ export function assertDecisionLineage(input: {
   readonly draftArtifactId: string;
   readonly draft: unknown;
   readonly exactInputArtifactIds: readonly string[];
-}): DecisionV2 {
+}): Decision {
   const request = validateDecisionRequest(input.request);
   const expected = sealDecisionDraft({
     request,
@@ -1200,37 +1158,43 @@ export function assertDecisionLineage(input: {
   });
   const decision = validateDecision(input.decision);
   if (canonicalJson(decision) !== canonicalJson(expected)) {
-    throw new Error("DecisionV2 request, draft, or host-sealed lineage diverged");
+    throw new Error("Decision request, draft, or host-sealed lineage diverged");
   }
   return decision;
 }
 
-export function validateCanonicalDecisionBytes(bytes: Uint8Array, ref: ArtifactRef): DecisionV2 {
+function isDecisionProductRef(ref: ArtifactRef): boolean {
+  return (
+    ref.kind === "semantic-core" &&
+    ref.content_schema?.schema_id === PRODUCT_IDENTITY.decision.schema_id &&
+    ref.content_schema.schema_version === PRODUCT_IDENTITY.decision.schema_version
+  );
+}
+
+export function validateCanonicalDecisionBytes(bytes: Uint8Array, ref: ArtifactRef): Decision {
   const body = Buffer.from(bytes);
   if (
-    ref.kind !== "semantic-core" ||
-    ref.content_schema?.schema_id !== "penny.decision.v2" ||
-    ref.content_schema.schema_version !== 2 ||
+    !isDecisionProductRef(ref) ||
     ref.byte_length !== body.length ||
     ref.content_digest !== sha256(body) ||
     ref.store_ref !== `artifact://sha256/${ref.content_digest}`
   ) {
-    throw new Error("DecisionV2 artifact ref is stale or has the wrong semantic identity");
+    throw new Error("Decision artifact ref is stale or has the wrong semantic identity");
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(body.toString("utf8"));
   } catch {
-    throw new Error("DecisionV2 artifact is not JSON");
+    throw new Error("Decision artifact is not JSON");
   }
   const decision = validateDecision(parsed);
-  if (canonicalJson(decision) !== body.toString("utf8")) {
-    throw new Error("DecisionV2 artifact bytes are not canonical JSON");
+  if (!body.equals(Buffer.from(canonicalJson(decision), "utf8"))) {
+    throw new Error("Decision artifact bytes are not canonical JSON");
   }
   return decision;
 }
 
-export const DecisionProductIntegrityV1Schema = Type.Object(
+export const DecisionProductIntegritySchema = Type.Object(
   {
     schema_id: Type.Literal("penny.decision-product-integrity.v1"),
     schema_version: Type.Literal(1),
@@ -1268,19 +1232,19 @@ export const DecisionProductIntegrityV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type DecisionProductIntegrityV1 = Readonly<Static<typeof DecisionProductIntegrityV1Schema>>;
+export type DecisionProductIntegrity = Readonly<Static<typeof DecisionProductIntegritySchema>>;
 
 export function decisionProductIntegrityId(
-  body: Omit<DecisionProductIntegrityV1, "integrity_id">
+  body: Omit<DecisionProductIntegrity, "integrity_id">
 ): `dpir_${string}` {
   return `dpir_${sha256(canonicalJson(body))}`;
 }
 
-export function validateDecisionProductIntegrity(value: unknown): DecisionProductIntegrityV1 {
+export function validateDecisionProductIntegrity(value: unknown): DecisionProductIntegrity {
   const integrity = validateSkillSchema(
-    DecisionProductIntegrityV1Schema,
+    DecisionProductIntegritySchema,
     value,
-    "DecisionProductIntegrityV1"
+    "DecisionProductIntegrity"
   );
   const expectedChecks = [
     "canonical_decision",
@@ -1291,7 +1255,7 @@ export function validateDecisionProductIntegrity(value: unknown): DecisionProduc
     "no_execution",
   ];
   if (canonicalJson(integrity.checks) !== canonicalJson(expectedChecks)) {
-    throw new Error("DecisionProductIntegrityV1 checks are incomplete or reordered");
+    throw new Error("DecisionProductIntegrity checks are incomplete or reordered");
   }
   const refs = [
     integrity.request_ref,
@@ -1308,7 +1272,7 @@ export function validateDecisionProductIntegrity(value: unknown): DecisionProduc
   ];
   assertUnique(
     refs.map((ref) => ref.artifact_id),
-    "DecisionProductIntegrityV1 artifact refs"
+    "DecisionProductIntegrity artifact refs"
   );
   if (
     integrity.request_ref.kind !== "decision-request" ||
@@ -1316,20 +1280,20 @@ export function validateDecisionProductIntegrity(value: unknown): DecisionProduc
     integrity.admission_ref.kind !== "evidence-admission" ||
     integrity.admission_ref.phase !== "decision_evidence_gate" ||
     integrity.draft_ref.kind !== "decision-draft" ||
-    integrity.decision_ref.kind !== "semantic-core" ||
+    !isDecisionProductRef(integrity.decision_ref) ||
     integrity.vera_report_ref.phase !== "verifying_decision" ||
     integrity.carren_report_ref.phase !== "critiquing_decision" ||
     integrity.validity_receipt_ref.kind !== "review-receipt" ||
     integrity.quality_receipt_ref.kind !== "review-receipt"
   ) {
-    throw new Error("DecisionProductIntegrityV1 artifact roles disagree");
+    throw new Error("DecisionProductIntegrity artifact roles disagree");
   }
   const { integrity_id: integrityId, ...body } = integrity;
-  assertDerivedId(integrityId, "dpir_", sha256(canonicalJson(body)), "DecisionProductIntegrityV1");
+  assertDerivedId(integrityId, "dpir_", sha256(canonicalJson(body)), "DecisionProductIntegrity");
   return integrity;
 }
 
-export const DecisionProductEnvelopeV1Schema = Type.Object(
+export const DecisionProductEnvelopeSchema = Type.Object(
   {
     schema_id: Type.Literal("penny.decision-product-envelope.v1"),
     schema_version: Type.Literal(1),
@@ -1351,21 +1315,21 @@ export const DecisionProductEnvelopeV1Schema = Type.Object(
   },
   { additionalProperties: false }
 );
-export type DecisionProductEnvelopeV1 = Readonly<Static<typeof DecisionProductEnvelopeV1Schema>>;
+export type DecisionProductEnvelope = Readonly<Static<typeof DecisionProductEnvelopeSchema>>;
 
 export function decisionProductEnvelopeId(
-  body: Omit<DecisionProductEnvelopeV1, "envelope_id">
+  body: Omit<DecisionProductEnvelope, "envelope_id">
 ): `dpenv_${string}` {
   return `dpenv_${sha256(canonicalJson(body))}`;
 }
 
-export function validateDecisionProductEnvelope(value: unknown): DecisionProductEnvelopeV1 {
+export function validateDecisionProductEnvelope(value: unknown): DecisionProductEnvelope {
   const envelope = validateSkillSchema(
-    DecisionProductEnvelopeV1Schema,
+    DecisionProductEnvelopeSchema,
     value,
-    "DecisionProductEnvelopeV1"
+    "DecisionProductEnvelope"
   );
-  assertOpaqueId(envelope.run_id, "DecisionProductEnvelopeV1.run_id");
+  assertOpaqueId(envelope.run_id, "DecisionProductEnvelope.run_id");
   const refs = [
     envelope.request_ref,
     envelope.analysis_ref,
@@ -1382,9 +1346,12 @@ export function validateDecisionProductEnvelope(value: unknown): DecisionProduct
   ];
   assertUnique(
     refs.map((ref) => ref.artifact_id),
-    "DecisionProductEnvelopeV1 artifact refs"
+    "DecisionProductEnvelope artifact refs"
   );
+  if (!isDecisionProductRef(envelope.decision_ref)) {
+    throw new Error("DecisionProductEnvelope decision ref has the wrong semantic identity");
+  }
   const { envelope_id: envelopeId, ...body } = envelope;
-  assertDerivedId(envelopeId, "dpenv_", sha256(canonicalJson(body)), "DecisionProductEnvelopeV1");
+  assertDerivedId(envelopeId, "dpenv_", sha256(canonicalJson(body)), "DecisionProductEnvelope");
   return envelope;
 }

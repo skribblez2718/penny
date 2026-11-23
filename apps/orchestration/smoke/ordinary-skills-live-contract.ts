@@ -14,8 +14,8 @@ import {
 } from "../dist/contracts.js";
 import {
   canonicalizeAssessmentRequest,
-  validateCanonicalAssessmentV2Bytes,
-  type AssessmentV2,
+  validateCanonicalAssessmentBytes,
+  type Assessment,
 } from "../dist/skill-contracts/assess.js";
 import {
   canonicalizeDecisionRequest,
@@ -23,33 +23,33 @@ import {
 } from "../dist/skill-contracts/decide.js";
 import {
   canonicalizeProduceRequest,
-  validateCanonicalProducedArtifactV2Bytes,
-  type ProducedArtifactV2,
+  validateCanonicalProducedArtifactBytes,
+  type ProducedArtifact,
 } from "../dist/skill-contracts/produce.js";
 import {
   canonicalizeDiagnosisRequest,
   validateCanonicalDiagnosisBytes,
-  type DiagnosisV1,
+  type Diagnosis,
 } from "../dist/skill-contracts/diagnose.js";
 import {
   canonicalizeDefinitionRequest,
   validateDefinitionRequest,
   validateDefinitionSourceManifest,
-  validateDefinitionFrameV2,
+  validateDefinitionFrame,
   validateDefineInvocation,
   validateCanonicalSpecificationBytes,
-  type SpecificationV1,
+  type Specification,
 } from "../dist/skill-contracts/define.js";
 import {
   canonicalizePlanRequest,
   validatePlanInvocation,
-  validateCanonicalStrategyV2Bytes,
-  type StrategyV2,
+  validateCanonicalStrategyBytes,
+  type Strategy,
 } from "../dist/skill-contracts/plan.js";
 import {
   canonicalizeResearchRequest,
   validateCanonicalGroundedSynthesisBytes,
-  type GroundedSynthesisV1,
+  type GroundedSynthesis,
 } from "../dist/skill-contracts/research.js";
 import { validateEvidenceAdmissionV2 } from "../dist/skill-contracts/evidence-admission.js";
 import { validateCompositionAssurance } from "../dist/composition-assurance.js";
@@ -410,7 +410,7 @@ function contextConsumer(session_id: string, fanIn: boolean): LiveStep {
   return {
     skill_name: "produce",
     session_id,
-    goal: `Produce a closed JSON ${fanIn ? "visitor brief by combining BOTH exact assigned contextual Produce products" : "notice using the exact StrategyV2 {previous} as NONBINDING context"}. Read every source completely. Infer no missing facts. ${EFFECT_BOUNDARY}`,
+    goal: `Produce a closed JSON ${fanIn ? "visitor brief by combining BOTH exact assigned contextual Produce products" : "notice using the exact Strategy {previous} as NONBINDING context"}. Read every source completely. Infer no missing facts. ${EFFECT_BOUNDARY}`,
     constraints: {
       schema_version: 1,
       output_name: fanIn ? "visitor-brief.json" : "context-notice.json",
@@ -531,12 +531,12 @@ export function buildCohort(
     } else if (selection === "define-plan-chain") {
       steps[1] = {
         ...consumer,
-        goal: `${consumer.goal} Use the exact reviewed SpecificationV1 {previous} as binding input. Preserve its requirements, constraints, acceptance criteria and non-goals; do not revise it.`,
+        goal: `${consumer.goal} Use the exact reviewed Specification {previous} as binding input. Preserve its requirements, constraints, acceptance criteria and non-goals; do not revise it.`,
       };
     } else {
       steps[1] = {
         ...consumer,
-        goal: `Choose a CSV parsing approach using the exact GroundedSynthesisV1 {previous} as substantive evidence about RFC 4180 quoted commas. Use that exact core ID in basis_ids_used; do not use a report or envelope. Recommend only. ${EFFECT_BOUNDARY}`,
+        goal: `Choose a CSV parsing approach using the exact GroundedSynthesis {previous} as substantive evidence about RFC 4180 quoted commas. Use that exact core ID in basis_ids_used; do not use a report or envelope. Recommend only. ${EFFECT_BOUNDARY}`,
         constraints: {
           schema_version: 1,
           alternatives: [
@@ -852,7 +852,7 @@ export function publicResultMatches(
 
 /** Schema-independent, scenario-specific oracles. Native full-core validation happens separately. */
 export function producedNoticeMatches(
-  core: Pick<ProducedArtifactV2, "disposition" | "content" | "output_name" | "artifact_kind">
+  core: Pick<ProducedArtifact, "disposition" | "content" | "output_name" | "artifact_kind">
 ): boolean {
   let value: unknown;
   try {
@@ -869,7 +869,7 @@ export function producedNoticeMatches(
 }
 export function diagnosisMatches(
   core: Pick<
-    DiagnosisV1,
+    Diagnosis,
     | "disposition"
     | "hypotheses"
     | "primary_supported_hypothesis_id"
@@ -897,11 +897,11 @@ export function diagnosisMatches(
 const noticeMeaning = (text: string): boolean =>
   text.includes("18:00") && text.includes("18:30") && /\bfree\b/iu.test(text);
 export function specificationMatches(core: {
-  readonly disposition: SpecificationV1["disposition"];
-  readonly planning_handoff: Pick<SpecificationV1["planning_handoff"], "planning_ready">;
+  readonly disposition: Specification["disposition"];
+  readonly planning_handoff: Pick<Specification["planning_handoff"], "planning_ready">;
   readonly requirements: readonly { readonly statement: string }[];
   readonly acceptance_criteria: readonly Pick<
-    SpecificationV1["acceptance_criteria"][number],
+    Specification["acceptance_criteria"][number],
     "statement" | "observation"
   >[];
   readonly constraints: readonly { readonly statement: string }[];
@@ -925,7 +925,7 @@ export function specificationMatches(core: {
   );
 }
 export function strategyMatches(core: {
-  readonly disposition: StrategyV2["disposition"];
+  readonly disposition: Strategy["disposition"];
   readonly outcomes: readonly { readonly statement: string; readonly success_signal: string }[];
   readonly execution_started: boolean;
   readonly blockers: readonly unknown[];
@@ -938,7 +938,7 @@ export function strategyMatches(core: {
   );
 }
 export function researchMatches(
-  core: Pick<GroundedSynthesisV1, "sources" | "claims" | "evidence" | "unresolved_gaps">
+  core: Pick<GroundedSynthesis, "sources" | "claims" | "evidence" | "unresolved_gaps">
 ): boolean {
   const sources = new Set(
     core.sources
@@ -1080,7 +1080,7 @@ export interface SessionEvidence {
 }
 
 export function noticeCoverageMatches(
-  core: Pick<AssessmentV2, "disposition" | "criterion_outcomes">
+  core: Pick<Assessment, "disposition" | "criterion_outcomes">
 ): boolean {
   // Native Assess contract: a required not_met excludes partially_meets.
   return (
@@ -1108,7 +1108,7 @@ const provenance = (refs: readonly ArtifactRef[]) =>
 /** Closed structural equality is intentional: values, numeric types and authority cannot be coerced. */
 export function contextualProductMatches(
   core: Pick<
-    ProducedArtifactV2,
+    ProducedArtifact,
     "disposition" | "content" | "output_name" | "artifact_kind" | "request" | "source_lineage"
   >,
   scenario: ProductScenario
@@ -1257,7 +1257,7 @@ export function exactQualityChecks(
     ];
   }
   if (skill === "assess") {
-    const core = validateCanonicalAssessmentV2Bytes(bytes, ref);
+    const core = validateCanonicalAssessmentBytes(bytes, ref);
     return [
       {
         name: "native canonical assessment schema and lineage",
@@ -1277,7 +1277,7 @@ export function exactQualityChecks(
     ];
   }
   if (skill === "produce") {
-    const core = validateCanonicalProducedArtifactV2Bytes(bytes, ref);
+    const core = validateCanonicalProducedArtifactBytes(bytes, ref);
     if (scenario?.selection === "two-source-fan-in" && scenario.step_index < 2) {
       const arrival = scenario.step_index === 0;
       return [
@@ -1332,7 +1332,7 @@ export function exactQualityChecks(
     ];
   }
   if (skill === "plan") {
-    const core = validateCanonicalStrategyV2Bytes(bytes, ref);
+    const core = validateCanonicalStrategyBytes(bytes, ref);
     return [
       {
         name: "notice strategy independent oracle",
@@ -1572,7 +1572,7 @@ export function assignedReadObservations(
         throw new Error("Missing mandatory Define read");
       const request = validateDefinitionRequest(json(requestRef));
       validateDefinitionSourceManifest(json(manifestRef), request, requestRef);
-      const frame = validateDefinitionFrameV2(json(frameRef), request, requestRef, orientationRef);
+      const frame = validateDefinitionFrame(json(frameRef), request, requestRef, orientationRef);
       const admission = validateEvidenceAdmissionV2(json(admissionRef));
       const assurance = validateCompositionAssurance(json(assuranceRef));
       if (

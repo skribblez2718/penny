@@ -2,13 +2,13 @@
 
 ## Canonical request
 
-`DiagnosisRequestV1` is closed and bounded. It contains one problem statement, one or more symptoms, supplied observations with optional source labels, environment facts, hard constraints, non-goals, known uncertainties, and a closed `permitted_test_boundary` of `proposal_only` or `none`.
+`DiagnosisRequest` is closed and bounded. It contains one problem statement, one or more symptoms, supplied observations with optional source labels, environment facts, hard constraints, non-goals, known uncertainties, and a closed `permitted_test_boundary` of `proposal_only` or `none`.
 
 Diagnose V1 accepts no caller artifact inputs. Supplied observations are the complete evidence boundary: workers neither acquire nor execute anything.
 
 ## Draft and semantic core
 
-Demetri emits exactly two adjacent lines: `DIAGNOSIS_CORE:<single-line-json>` and a compact SUMMARY. The host enforces strict UTF-8, byte bounds, no BOM/NUL/CR, exact framing, and a closed `DiagnosisDraftV1`.
+Demetri emits exactly two adjacent lines: `DIAGNOSIS_CORE:<single-line-json>` and a compact SUMMARY. The host enforces strict UTF-8, byte bounds, no BOM/NUL/CR, exact framing, and a closed `DiagnosisDraft`.
 
 The draft contains:
 
@@ -23,9 +23,9 @@ Supported and ruled-out statuses require corresponding supplied evidence. Index 
 
 ## Host sealing and lineage
 
-A host `SealDiagnosticV1` is selected only for the current product epoch and binds the rejected draft, predecessor diagnostic (if any), and actual operator correction policy. Every rejection persists an exact diagnostic before another attempt or incomplete terminalization; no finite allowance is inferred when unspecified. A successfully sealed replacement receives fresh reviews in this skill’s native order; historical reports remain regression context, not approvals. Legacy feedback remains historical evidence, not a new correction allowance.
+A host `SealDiagnostic` is selected only for the current product epoch and binds the rejected draft, predecessor diagnostic (if any), and actual operator correction policy. Every rejection persists an exact diagnostic before another attempt or incomplete terminalization; no finite allowance is inferred when unspecified. A successfully sealed replacement receives fresh reviews in this skill’s native order; historical reports remain regression context, not approvals. Legacy feedback remains historical evidence, not a new correction allowance.
 
-The host transforms a valid draft into canonical `DiagnosisV1`. The semantic core binds the canonical request and digest plus exact source refs and content digests for:
+The host transforms a valid draft into canonical `Diagnosis`. The semantic core binds the canonical request and digest plus exact source refs and content digests for:
 
 1. admitted request;
 2. Annie causal decomposition;
@@ -53,7 +53,7 @@ Registration opts into `exact_fingerprint_v1`. For `diagnosis_product_gap`, the 
 
 ## Validity, integrity, and completion
 
-After a current-subject Vera PASS, the host mints deterministic `DiagnosisValidityReceiptV1` bound to the signed execution result. It then validates canonical bytes, exact lineage, request coverage, accepted worker execution groups, and no-action flags into `DiagnosisProductIntegrityV1`, followed by `DiagnosisProductEnvelopeV1`.
+After a current-subject Vera PASS, the host mints deterministic `DiagnosisValidityReceipt` bound to the signed execution result. It then validates canonical bytes, exact lineage, request coverage, accepted worker execution groups, and no-action flags into `DiagnosisProductIntegrity`, followed by `DiagnosisProductEnvelope`.
 
 CompletionGate v2 re-reads the exact terminal graph and rejects stale, wrong-run, wrong-phase, wrong-producer, superseded, corrupt, or mismatched evidence. `complete/met:true` means the assessment is valid and finished, not necessarily that a cause was supported. Valid inconclusive and not-applicable outcomes may complete.
 

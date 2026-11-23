@@ -1,4 +1,4 @@
-"""Exercise real catalog validators, exact expansion and generated documentation offline."""
+"""Check the six-field catalog and its explicit tool ceilings."""
 
 from pathlib import Path
 
@@ -8,154 +8,68 @@ from checks import check_capability_registry as registry
 from checks import check_tool_profiles as profiles
 from generate_agent_roster import TARGETS, render
 
-ROOT = Path(__file__).resolve().parents[4]
-EMMA = ROOT / ".pi/agents/emma.md"
 
-
-def emma_fixture(tmp_path: Path, **replacements: str) -> Path:
-    text = EMMA.read_text(encoding="utf-8")
-    fields = registry.parse_frontmatter(EMMA)
-    for key, value in replacements.items():
-        old = f"{key}: {fields[key]}\n"
-        assert text.count(old) == 1
-        text = text.replace(old, f"{key}: {value}\n")
-    path = tmp_path / "emma.md"
-    path.write_text(text, encoding="utf-8")
+def fixture(tmp_path: Path, name: str, tools: str, extra: str = "") -> Path:
+    path = tmp_path / f"{name}.md"
+    path.write_text(f"---\nname: {name}\ntools: {tools}\n{extra}---\n", encoding="utf-8")
     return path
 
 
-def expanded_tools(profile_names: list[str]) -> list[str]:
-    return [tool for name in profile_names for tool in profiles.PROFILES[name]]
-
-
-def test_emma_is_admitted_by_production_validators() -> None:
-    fields = registry.parse_frontmatter(EMMA)
+def test_live_catalog_uses_only_runtime_fields() -> None:
     catalog = registry.load_registry()
-    assert fields["name"] == "emma"
-    assert fields["capability"] == "experiment"
-    assert fields["authority"] == "write"
-    assert fields["side_effects"] == "external"
-    assert registry.check_fields("emma", fields) == []
-    assert registry.check_description("emma", fields) == ([], [])
-    assert (
-        registry.check_neighbors(
-            "emma", fields, {agent["capability"] for agent in catalog.values()}
-        )
-        == []
+    assert catalog
+    for name, fields in catalog.items():
+        assert set(fields) == registry.REQUIRED | registry.OPTIONAL
+        assert registry.check_fields(name, fields) == []
+        assert profiles.check_agent(registry.AGENTS_DIR / f"{name}.md") == []
+    assert "browser_evaluate" in catalog["emma"]["tools"].split(", ")
+
+
+def test_obsolete_metadata_and_duplicate_keys_fail(tmp_path: Path) -> None:
+    path = fixture(tmp_path, "emma", "read", "authority: write\n")
+    assert any(
+        "unsupported frontmatter key `authority`" in error
+        for error in registry.check_fields("emma", registry.parse_frontmatter(path))
     )
-    assert profiles.check_agent(EMMA) == []
-    declared = profiles.split_list(fields["tool_profiles"])
-    assert declared == ["filesystem.write", "shell.unbounded", "browser.evaluate", "artifact"]
-    tools = profiles.split_list(fields["tools"])
-    assert tools == expanded_tools(declared)
-    assert len(tools) == len(set(tools))
-    assert "browser_evaluate" in tools
-    assert "artifact_read" in tools
-    assert "browser_run_code_unsafe" not in tools
+    path = fixture(tmp_path, "emma", "read", "tools: write\n")
+    with pytest.raises(ValueError, match="duplicate frontmatter key `tools`"):
+        registry.parse_frontmatter(path)
 
 
-@pytest.mark.parametrize("effects", ["none", "artifacts", "external"])
-def test_consequence_classes_are_accepted(tmp_path: Path, effects: str) -> None:
-    fixture = emma_fixture(tmp_path, side_effects=effects)
-    assert registry.check_fields("emma", registry.parse_frontmatter(fixture)) == []
-
-
-def test_unknown_consequence_class_is_refused(tmp_path: Path) -> None:
-    fixture = emma_fixture(tmp_path, side_effects="unrestricted")
-    errors = registry.check_fields("emma", registry.parse_frontmatter(fixture))
-    assert len(errors) == 1
-    assert "`side_effects`" in errors[0]
-    assert "allowed:" in errors[0]
-
-
-def test_browser_ladder_splits_page_evaluation_without_expanding_execute() -> None:
-    assert [name for name, _ in profiles.LADDERS["browser"]] == [
-        "browser.observe",
-        "browser.reveal",
-        "browser.interact",
-        "browser.evaluate",
-        "browser.execute",
-    ]
-    assert profiles.check_ladder_integrity() == []
-    assert profiles.build_profiles() == profiles.PROFILES
-    assert len(profiles.PROFILES["browser.observe"]) == 26
-    assert len(profiles.PROFILES["browser.reveal"]) == 30
-    assert len(profiles.PROFILES["browser.interact"]) == 47
-    assert profiles.PROFILES["browser.evaluate"] == profiles.PROFILES["browser.interact"] + [
-        "browser_evaluate"
-    ]
-    # Characterize the former execute total and order independently of the new rung.
-    assert profiles.PROFILES["browser.execute"] == profiles.PROFILES["browser.interact"] + [
-        "browser_evaluate",
-        "browser_run_code_unsafe",
-        "browser_start_tracing",
-        "browser_stop_tracing",
-    ]
-    assert len(profiles.PROFILES["browser.execute"]) == 51
-
-
-@pytest.mark.parametrize("authority", ["read", "inspect"])
-@pytest.mark.parametrize("rung", ["browser.interact", "browser.evaluate", "browser.execute"])
-def test_non_modifying_authorities_cannot_gain_elevated_browser_tools(
-    tmp_path: Path, authority: str, rung: str
-) -> None:
-    names = ["filesystem.observe", rung, "artifact"]
-    fixture = emma_fixture(
-        tmp_path,
-        authority=authority,
-        tool_profiles=", ".join(names),
-        tools=", ".join(expanded_tools(names)),
-    )
-    errors = profiles.check_agent(fixture)
-    assert any(f"'{rung}' above the 'browser.reveal' ceiling" in error for error in errors)
-    assert not any("omits" in error or "no declared profile" in error for error in errors)
-
-
-def test_write_authority_does_not_waive_unsafe_node_refusal(tmp_path: Path) -> None:
-    names = ["filesystem.write", "shell.unbounded", "browser.execute", "artifact"]
-    fixture = emma_fixture(
-        tmp_path, tool_profiles=", ".join(names), tools=", ".join(expanded_tools(names))
-    )
-    assert profiles.check_agent(fixture) == [
-        "emma: holds forbidden tool 'browser_run_code_unsafe' (no agent may hold it)"
-    ]
-
-
-@pytest.mark.parametrize("defect", ["missing", "extra"])
-def test_tool_profile_mismatch_is_refused(tmp_path: Path, defect: str) -> None:
-    tools = profiles.split_list(registry.parse_frontmatter(EMMA)["tools"])
-    if defect == "missing":
-        tools.remove("browser_evaluate")
-        expected = "profile grants 'browser_evaluate' but `tools:` omits it"
+@pytest.mark.parametrize(
+    ("agent", "extra", "expected"),
+    [
+        ("emma", "browser_evaluate", ""),
+        ("echo", "browser_click", ""),
+        ("echo", "browser_evaluate", "browser ceiling"),
+        ("emma", "browser_run_code_unsafe", "browser ceiling"),
+        ("emma", "browser_start_tracing", "browser ceiling"),
+        ("echo", "sca_source_query", "not admitted"),
+        ("echo", "memory_add_drawer", "not admitted"),
+        ("echo", "artifact_read", "duplicate tool"),
+        ("echo", "", "no empty entries"),
+    ],
+)
+def test_catalog_tool_ceiling(tmp_path: Path, agent: str, extra: str, expected: str) -> None:
+    path = fixture(tmp_path, agent, f"artifact_read, knowledge_base_read, {extra}")
+    errors = profiles.check_agent(path)
+    if expected:
+        assert len(errors) == 1 and expected in errors[0]
     else:
-        tools.append("word_generate")
-        expected = "holds 'word_generate' but no declared profile grants it"
-    fixture = emma_fixture(tmp_path, tools=", ".join(tools))
-    assert profiles.check_agent(fixture) == [f"emma: {expected}"]
+        assert errors == []
 
 
-def test_unknown_profile_is_refused(tmp_path: Path) -> None:
-    fixture = emma_fixture(tmp_path, tool_profiles="browser.unknown, artifact")
-    errors = profiles.check_agent(fixture)
-    assert len(errors) == 1
-    assert "unknown tool profile(s)" in errors[0]
+def test_catalog_requires_exact_artifact_and_documentation_readers(tmp_path: Path) -> None:
+    errors = profiles.check_agent(fixture(tmp_path, "emma", "read"))
+    assert errors == [
+        "emma: required tool 'artifact_read' is missing",
+        "emma: required tool 'knowledge_base_read' is missing",
+    ]
 
 
-def test_existing_catalog_entries_still_conform_without_elevated_browser_grants() -> None:
-    existing = [path for path in sorted(EMMA.parent.glob("*.md")) if path != EMMA]
-    assert existing
-    for path in existing:
-        assert profiles.check_agent(path) == []
-        fields = registry.parse_frontmatter(path)
-        assert "browser.evaluate" not in profiles.split_list(fields["tool_profiles"])
-        assert "browser.execute" not in profiles.split_list(fields["tool_profiles"])
-
-
-def test_generated_roster_regions_are_current_and_include_emma() -> None:
+def test_generated_rosters_are_current_and_idempotent() -> None:
     catalog = registry.load_registry()
-    without_emma = {name: fields for name, fields in catalog.items() if name != "emma"}
-    for target in TARGETS:
-        text = target.read_text(encoding="utf-8")
-        assert render(text, catalog) == text, str(target.relative_to(ROOT))
-        # A plausible omission must be visible even if all tables remain well-formed.
-        assert render(text, without_emma) != text, str(target.relative_to(ROOT))
+    for path in TARGETS:
+        text = path.read_text(encoding="utf-8")
+        assert "<!-- BEGIN GENERATED: roster -->" in text
+        assert render(text, catalog) == text

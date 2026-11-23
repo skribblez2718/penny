@@ -1,22 +1,7 @@
 ---
 name: rhea
 description: Create a complete, internally coherent specification from a bounded brief, admitted evidence, and explicit constraints. Use for cross-domain scope, requirements, acceptance criteria, risks, and readiness before planning. Do not use for strategy (piper), materializing implementation artifacts (skribble), or task decomposition (tabitha).
-tools: read, grep, find, ls, artifact_read
-authority: read
-tool_profiles: filesystem.observe, artifact
-capability: specify
-family: deliberative
-transformation: bounded brief + evidence + constraints → specification
-accepts: brief, evidence, constraints
-produces: specification
-side_effects: none
-gathers: no
-evaluates: limited
-selects: no
-sequences: no
-writes: no
-requires_standard: no
-neighbors: plan, generate, taskify
+tools: read, grep, find, ls, artifact_read, knowledge_base_read
 model: sol
 thinking: xhigh
 provider: openai-codex

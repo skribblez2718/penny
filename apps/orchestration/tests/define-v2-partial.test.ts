@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   canonicalJson,
   sha256,
-  canonicalizeDefinitionFrameV2,
-  parseSpecificationDraftV2,
+  canonicalizeDefinitionFrame,
+  parseSpecificationDraft,
+  persistedSpecificationDraft,
+  sealSpecification,
+  assertSpecificationLineage,
+  definitionRequestSha256,
   validateEvidenceAdmissionV2,
   evidenceAdmissionV2Id,
   assertDefinitionAllowedUse,
-  validateDefinitionTraceV1,
+  validateDefinitionTrace,
   MAX_DEFINITION_TRACE_BYTES,
   validateReviewReceiptV2Binding,
   reviewSubjectV2UpstreamRefs,
@@ -15,7 +19,11 @@ import {
   type ArtifactRef,
   type EvidenceAdmissionV2,
 } from "../dist/index.js";
-import { genericDefinitionRequest, genericSpecificationCore } from "./fixtures/define-fixtures.js";
+import {
+  genericDefinitionRequest,
+  genericSpecificationCore,
+  genericSpecificationFixture,
+} from "./fixtures/define-fixtures.js";
 
 function ref(input: {
   run: string;
@@ -66,7 +74,7 @@ describe("Define V2 contract boundaries", () => {
     kind: "agent-output",
     content: "orientation",
   });
-  const frame = canonicalizeDefinitionFrameV2({
+  const frame = canonicalizeDefinitionFrame({
     request,
     requestRef,
     orientationRef: orientation,
@@ -147,7 +155,7 @@ describe("Define V2 contract boundaries", () => {
       draft_ref: {
         ...frameRef,
         kind: "specification-draft",
-        content_schema: { schema_id: "penny.specification-draft.v2", schema_version: 2 },
+        content_schema: { schema_id: "penny.specification-draft.v3", schema_version: 3 },
       },
       product_ref: { ...frameRef, kind: "specification" },
       prior_product_ref: null,
@@ -169,18 +177,41 @@ describe("Define V2 contract boundaries", () => {
         unresolved_source_ids: [],
       },
     };
-    const trace = validateDefinitionTraceV1({
+    const trace = validateDefinitionTrace({
       ...body,
       projection_sha256: sha256(canonicalJson(body)),
     });
     expect(Buffer.byteLength(canonicalJson(trace))).toBeLessThan(MAX_DEFINITION_TRACE_BYTES);
     expect(() =>
-      validateDefinitionTraceV1({
+      validateDefinitionTrace({
         ...trace,
         readiness: { ...trace.readiness, disposition: "blocked" },
       })
     ).toThrow(/identity/u);
-    expect(() => validateDefinitionTraceV1({ ...trace, frame_ref: requestRef })).toThrow(/roles/u);
+    const retired = {
+      ...body,
+      draft_ref: {
+        ...body.draft_ref,
+        content_schema: { schema_id: "penny.specification-draft.v2", schema_version: 2 },
+      },
+    };
+    expect(() =>
+      validateDefinitionTrace({ ...retired, projection_sha256: sha256(canonicalJson(retired)) })
+    ).toThrow(/roles/u);
+    expect(() => validateDefinitionTrace({ ...trace, frame_ref: requestRef })).toThrow(/roles/u);
+    const retiredDraftBody = {
+      ...body,
+      draft_ref: {
+        ...body.draft_ref,
+        content_schema: { schema_id: "penny.specification-draft.v2", schema_version: 2 },
+      },
+    };
+    expect(() =>
+      validateDefinitionTrace({
+        ...retiredDraftBody,
+        projection_sha256: sha256(canonicalJson(retiredDraftBody)),
+      })
+    ).toThrow(/identity, roles/u);
   });
 
   it("binds a Define review to both product and trace and rejects a report missing trace", () => {
@@ -209,7 +240,7 @@ describe("Define V2 contract boundaries", () => {
       run,
       phase: "authoring_specification",
       kind: "specification-draft",
-      schema: "penny.specification-draft.v2",
+      schema: "penny.specification-draft.v3",
       content: "draft",
     });
     const base = {
@@ -282,41 +313,62 @@ describe("Define V2 contract boundaries", () => {
     ).toThrow();
   });
 
-  it("parses the actual V2 footer with protected draft semantics and refuses a V1 wrapper", () => {
-    const specification = genericSpecificationCore();
-    const wrapper = {
-      schema_version: 2,
-      specification: {
-        ...specification,
-        source_coverage: specification.source_coverage.map(
-          ({ source_item_index, disposition, rationale }) => ({
-            source_item_index,
-            disposition,
-            rationale,
-          })
-        ),
-      },
-      support_claims: [],
+  it("accepts only a keyed V3 draft in parsing, sealing, and lineage replay", () => {
+    const { keyedDraft: draft, draftBytes, specification: product } = genericSpecificationFixture();
+    const draftInput = { request, frame };
+    const sealInput = {
+      ...draftInput,
+      draft,
+      requestSha256: definitionRequestSha256(request),
+      sourceRequestArtifactId: product.source_lineage.request_artifact_id,
+      sourceDraftArtifactId: product.source_lineage.draft_artifact_id,
+      exactInputArtifactIds: [],
     };
-    const bytes = Buffer.from(
-      `Definition report.\nSPECIFICATION_CORE:${canonicalJson(wrapper)}\nSUMMARY:${canonicalJson({ confidence: specification.confidence, complete: true })}\n`
+    const lineageInput = {
+      ...draftInput,
+      draft,
+      specification: product,
+      requestArtifactId: sealInput.sourceRequestArtifactId,
+      draftArtifactId: sealInput.sourceDraftArtifactId,
+      exactInputArtifactIds: [],
+    };
+    expect(parseSpecificationDraft(draftBytes, draftInput).draft).toEqual(draft);
+    expect(sealSpecification({ ...sealInput, draftBytes })).toEqual(product);
+    expect(assertSpecificationLineage({ ...lineageInput, draftBytes })).toEqual(product);
+    const oldCore = genericSpecificationCore(frame);
+    for (const retired of [
+      oldCore,
+      { schema_version: 2, specification: oldCore, support_claims: [] },
+    ]) {
+      const retiredBytes = Buffer.from(
+        `Definition report.\nSPECIFICATION_CORE:${canonicalJson(retired)}\nSUMMARY:${canonicalJson({ confidence: oldCore.confidence, complete: true })}\n`
+      );
+      expect(() => parseSpecificationDraft(retiredBytes, draftInput)).toThrow(/SCHEMA_INVALID/u);
+      expect(() => sealSpecification({ ...sealInput, draftBytes: retiredBytes })).toThrow(
+        /SCHEMA_INVALID/u
+      );
+      expect(() =>
+        assertSpecificationLineage({ ...lineageInput, draftBytes: retiredBytes })
+      ).toThrow(/SCHEMA_INVALID/u);
+    }
+    const erasure = { ...draft, specification: { ...draft.specification, constraints: [] } };
+    expect(() => parseSpecificationDraft(persistedSpecificationDraft(erasure), draftInput)).toThrow(
+      /hard_constraints/u
     );
-    const parsed = parseSpecificationDraftV2(bytes, { request, frame });
-    expect(parsed.legacyCore.constraints[0]?.statement).toBe(request.hard_constraints[0]);
-    const bad = Buffer.from(
-      `Definition report.\nSPECIFICATION_CORE:${canonicalJson(specification)}\nSUMMARY:${canonicalJson({ confidence: specification.confidence, complete: true })}\n`
+    const changedClaim = {
+      ...draft,
+      support_claims: [
+        {
+          target: { kind: "request_uncertainty" as const, source_item_index: 0 },
+          status: "pending" as const,
+          claim: "Support is still missing.",
+          rationale: "No admitted evidence.",
+          support: [],
+        },
+      ],
+    };
+    expect(() => sealSpecification({ ...sealInput, draft: changedClaim, draftBytes })).toThrow(
+      /draft bytes and parsed draft disagree/u
     );
-    expect(() => parseSpecificationDraftV2(bad, { request, frame })).toThrow(
-      /SCHEMA_INVALID|schema/u
-    );
-    const erasure = { ...wrapper, specification: { ...wrapper.specification, constraints: [] } };
-    expect(() =>
-      parseSpecificationDraftV2(
-        Buffer.from(
-          `Definition report.\nSPECIFICATION_CORE:${canonicalJson(erasure)}\nSUMMARY:${canonicalJson({ confidence: specification.confidence, complete: true })}\n`
-        ),
-        { request, frame }
-      )
-    ).toThrow(/hard_constraints/u);
   });
 });

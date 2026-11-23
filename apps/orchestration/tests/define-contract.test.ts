@@ -5,42 +5,37 @@ import {
   DefinitionProtectedContentUnrepresentableError,
   assertDefinitionProtectedContentRepresentable,
   validateProtectedDefinitionDraft,
-  parseSpecificationDraftV2Shape,
-  parseSpecificationDraftV3,
-  parseSpecificationDraftV3Candidate,
-  SpecificationDraftV3FooterSchema,
+  parseSpecificationDraft,
+  parseSpecificationDraftCandidate,
+  SpecificationDraftFooterSchema,
   validateContract,
-  persistedSpecificationDraftV3 as serializeSpecificationDraftV3,
+  persistedSpecificationDraft as serializeSpecificationDraft,
   checkDefinitionSupportLocator,
-  canonicalizeDefinitionFrameV2,
-  validateDefinitionFrameV2,
+  canonicalizeDefinitionFrame,
+  validateDefinitionFrame,
   validateDefinitionClarificationChallenge,
   mapDefinitionGateResponse,
   stableDefinitionId,
   DEFINE_START_ADMISSION,
-  SpecificationLineageV1Schema,
+  SpecificationLineageSchema,
   assertSpecificationLineage,
   canonicalJson,
-  canonicalizeDefinitionFrame,
   canonicalizeDefinitionRequest,
   definitionRequestConstraints,
   definitionRequestSha256,
   definitionRequestSourceItems,
   definitionSourceManifest,
   validateDefinitionSourceManifest,
-  parseSpecificationDraft,
   sealSpecification,
   sha256,
   specificationDraftPromptContract,
   specificationLineagePromptContract,
   specificationProfile,
   validateCanonicalSpecificationBytes,
-  validateDefinitionFrame,
   validateDefinitionRequest,
   validateSpecification,
   validateSpecificationDraft,
   type ArtifactRef,
-  type SpecificationDraftV1,
 } from "../dist/index.js";
 import {
   DEFINE_DRAFT_ARTIFACT_ID,
@@ -50,10 +45,19 @@ import {
   genericSpecificationFixture,
   fortySixSourceFixture,
   keyedSpecificationDraft,
-  persistedSpecificationDraft,
+  definitionFrameFixture,
+  genericDefinitionFrame,
+  type IndexedSpecificationFixtureDraft,
 } from "./fixtures/define-fixtures.js";
 
-describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
+function validateIndexedDraft(
+  draft: IndexedSpecificationFixtureDraft,
+  input: Parameters<typeof validateSpecificationDraft>[1]
+) {
+  return validateSpecificationDraft(keyedSpecificationDraft(draft, input.request), input);
+}
+
+describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
   it("refuses impossible protected text before a Define start can materialize artifacts", () => {
     const base = genericDefinitionRequest();
     const make = (out: string[], non: string[] = []) =>
@@ -112,7 +116,11 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
             engine_owner: "typescript",
           },
           goal: overflow.goal,
-          constraints: definitionRequestConstraints(overflow),
+          constraints: {
+            schema_version: 2,
+            request: definitionRequestConstraints(overflow),
+            specification_assurance: "semantic_only",
+          },
           project_root: process.cwd(),
           trust_profile: "hardened-untrusted",
         },
@@ -123,11 +131,14 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
   it("requires exact linked normative content, not merely a source-coverage assertion", () => {
     const fixture = genericSpecificationFixture();
     expect(() =>
-      validateProtectedDefinitionDraft({ request: fixture.request, draft: fixture.draft })
+      validateProtectedDefinitionDraft({ request: fixture.request, draft: fixture.keyedDraft })
     ).not.toThrow();
     const missingConstraint = { ...fixture.draft, constraints: [] };
     expect(() =>
-      validateProtectedDefinitionDraft({ request: fixture.request, draft: missingConstraint })
+      validateProtectedDefinitionDraft({
+        request: fixture.request,
+        draft: keyedSpecificationDraft(missingConstraint),
+      })
     ).toThrow(/hard_constraints\[0\]/u);
     const rewordedNonGoal = {
       ...fixture.draft,
@@ -137,14 +148,20 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       })),
     };
     expect(() =>
-      validateProtectedDefinitionDraft({ request: fixture.request, draft: rewordedNonGoal })
+      validateProtectedDefinitionDraft({
+        request: fixture.request,
+        draft: keyedSpecificationDraft(rewordedNonGoal),
+      })
     ).toThrow(/non_goals\[0\]/u);
     const sourceOnly = {
       ...fixture.draft,
       constraints: fixture.draft.constraints.map((item) => ({ ...item, source_item_indexes: [0] })),
     };
     expect(() =>
-      validateProtectedDefinitionDraft({ request: fixture.request, draft: sourceOnly })
+      validateProtectedDefinitionDraft({
+        request: fixture.request,
+        draft: keyedSpecificationDraft(sourceOnly),
+      })
     ).toThrow(/hard_constraints\[0\]/u);
   });
 
@@ -203,7 +220,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
         { question: "Which records exist?", owner: "evidence" as const, material: true },
       ],
     };
-    const frame = canonicalizeDefinitionFrameV2(input);
+    const frame = canonicalizeDefinitionFrame(input);
     const firstQuestion = frame.questions[0];
     const secondQuestion = frame.questions[1];
     const discoveredQuestion = input.discoveredQuestions[0];
@@ -221,10 +238,10 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
         (source) => source.kind === "uncertainty"
       )?.ordinal,
     });
-    expect(canonicalizeDefinitionFrameV2(input).questions.map((q) => q.question_id)).toEqual(
+    expect(canonicalizeDefinitionFrame(input).questions.map((q) => q.question_id)).toEqual(
       frame.questions.map((q) => q.question_id)
     );
-    const changed = canonicalizeDefinitionFrameV2({
+    const changed = canonicalizeDefinitionFrame({
       ...input,
       discoveredQuestions: [
         { ...discoveredQuestion, question: "Which records have been approved?" },
@@ -232,7 +249,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
     });
     expect(changed.questions[2]?.question_id).not.toBe(frame.questions[2]?.question_id);
     expect(() =>
-      validateDefinitionFrameV2(
+      validateDefinitionFrame(
         { ...frame, questions: [{ ...frame.questions[0], material: false }, frame.questions[1]] },
         request,
         ref,
@@ -329,83 +346,70 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
     ).toThrow(/outside/u);
   });
 
-  it("parses V2 support targets without silently inheriting V1 reverse links", () => {
-    const { draft } = genericSpecificationFixture();
-    const { specification_report, ...core } = draft;
-    const value = {
-      schema_version: 2,
-      specification_report,
-      specification: core,
-      support_claims: [
-        {
-          target: { kind: "request_uncertainty", source_item_index: 2 },
-          status: "pending",
-          claim: "The answer is still missing.",
-          rationale: "Requires the caller's decision.",
-          support: [],
-        },
-      ],
+  it("validates support targets and rejects duplicate claims, reverse links, and oversized selectors", () => {
+    const { request, frame, keyedDraft } = genericSpecificationFixture();
+    const claim = {
+      target: { kind: "request_uncertainty", source_item_index: 2 },
+      status: "pending",
+      claim: "The answer is still missing.",
+      rationale: "Requires the caller's decision.",
+      support: [],
     };
-    expect(parseSpecificationDraftV2Shape(value)).toMatchObject(value);
+    const value = { ...keyedDraft, support_claims: [claim] };
+    expect(validateSpecificationDraft(value, { request, frame })).toEqual(value);
     expect(() =>
-      parseSpecificationDraftV2Shape({
-        ...value,
-        support_claims: [...value.support_claims, ...value.support_claims],
-      })
+      validateSpecificationDraft({ ...value, support_claims: [claim, claim] }, { request, frame })
     ).toThrow(/duplicate support claim/u);
     expect(() =>
-      parseSpecificationDraftV2Shape({
-        ...value,
-        specification: {
-          ...core,
-          source_coverage: core.source_coverage.map((row) => ({
-            ...row,
-            product_item_refs: [{ kind: "constraint", index: 0 }],
-          })),
-        },
-      })
-    ).toThrow(/additional properties/u);
-    expect(() =>
-      parseSpecificationDraftV2Shape({
-        ...value,
-        support_claims: [
-          {
-            ...value.support_claims[0],
-            support: [
-              {
-                support_slot: 0,
-                locator: {
-                  kind: "utf8_byte_range",
-                  start: 0,
-                  end_exclusive: 16_385,
-                },
-              },
-            ],
+      validateSpecificationDraft(
+        {
+          ...value,
+          specification: {
+            ...value.specification,
+            source_coverage: value.specification.source_coverage.map((row) => ({
+              ...row,
+              product_item_refs: [{ kind: "constraint", index: 0 }],
+            })),
           },
-        ],
-      })
+        },
+        { request, frame }
+      )
+    ).toThrow(/additional properties/u);
+    const locator = { kind: "utf8_byte_range", start: 0, end_exclusive: 16_385 };
+    expect(() =>
+      validateSpecificationDraft(
+        {
+          ...value,
+          support_claims: [
+            {
+              ...claim,
+              support: [{ support_slot: 0, locator }],
+            },
+          ],
+        },
+        { request, frame }
+      )
     ).toThrow(/excerpt bound/u);
   });
 
-  it("projects every exact profile category and host-derived source traceability rule", () => {
+  it("projects the keyed footer and every exact profile category", () => {
     const contract = specificationDraftPromptContract();
     expect(contract).toContain(canonicalJson(specificationProfile("software")));
-    expect(contract).toContain("every required category must appear");
-    expect(contract).toContain("without removing another required category");
-    expect(contract).toContain("sole model-authored source-to-product relation");
-    expect(contract).toContain("host derives canonical source_coverage.product_item_ids");
-    expect(contract).toContain("supplied values are ignored");
+    expect(contract).toContain("objective_keys, requirement_keys, standard_key");
+    expect(contract).toContain("exact immutable DefinitionSourceManifest ordinals");
+    const projected: unknown = JSON.parse(contract);
+    expect(projected).toMatchObject({ schema: SpecificationDraftFooterSchema });
   });
 
   it("projects the real closed lineage schema without inventing a product frame field", () => {
     const text = specificationLineagePromptContract();
     const contract: unknown = JSON.parse(text);
-    expect(contract).toMatchObject({ source_lineage_schema: SpecificationLineageV1Schema });
+    expect(contract).toMatchObject({ source_lineage_schema: SpecificationLineageSchema });
     expect(text).toContain("artifact metadata upstream_refs");
     expect(text).toContain("after both reviews");
     const fixture = genericSpecificationFixture();
     expect(Object.keys(fixture.specification.source_lineage).sort()).toEqual(
-      Object.keys(SpecificationLineageV1Schema.properties).sort()
+      Object.keys(SpecificationLineageSchema.properties).sort()
     );
     expect(() =>
       validateSpecification({
@@ -418,7 +422,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
     ).toThrow(/must not have additional properties/u);
     expect(() =>
       validateSpecificationDraft(
-        { ...fixture.draft, source_lineage: fixture.specification.source_lineage },
+        { ...fixture.keyedDraft, source_lineage: fixture.specification.source_lineage },
         { request: fixture.request, frame: fixture.frame }
       )
     ).toThrow(SpecificationDraftValidationError);
@@ -432,7 +436,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       frame: fixture.frame,
       requestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
       draftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
-      draft: fixture.draft,
+      draft: fixture.keyedDraft,
       draftBytes: fixture.draftBytes,
       exactInputArtifactIds: [],
     };
@@ -445,13 +449,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       constraints: definitionRequestConstraints(fixture.request),
       exactInputArtifactIds: [],
     });
-    const staleFrame = canonicalizeDefinitionFrame({
-      request: otherRequest,
-      selectedProfileId: "generic",
-      profileSelectionBasis: "A different valid frame for another request.",
-      route: "author",
-      routeReason: "The other request is ready.",
-    });
+    const staleFrame = genericDefinitionFrame(otherRequest);
     expect(() => assertSpecificationLineage({ ...input, frame: staleFrame })).toThrow(
       /request binding is stale/u
     );
@@ -460,15 +458,22 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
   it("seals one planning-ready cross-domain specification with exact source coverage", () => {
     const value = genericSpecificationFixture();
     expect(validateDefinitionRequest(value.request)).toEqual(value.request);
-    expect(validateDefinitionFrame(value.frame)).toEqual(value.frame);
+    expect(value.frame.schema_version).toBe(2);
     expect(definitionRequestSourceItems(value.request)).toHaveLength(6);
     expect(
       parseSpecificationDraft(value.draftBytes, {
         request: value.request,
         frame: value.frame,
       }).draft
-    ).toEqual(value.draft);
+    ).toEqual(value.keyedDraft);
     const specification = validateSpecification(value.specification);
+    // Digests captured from the pre-cutover V3 sealing path, not the retired draft parser.
+    expect(sha256(value.draftBytes)).toBe(
+      "d62bebcdd61a323b1321fef7411361e01cf82aaded0ba3bfdd90e703348d55d8"
+    );
+    expect(sha256(canonicalJson(specification))).toBe(
+      "ac982845f3cfd222e0cd373d6db520a321c8836663b9390fc72420a967d6dd2d"
+    );
     expect(specification.profile.profile_id).toBe("generic");
     expect(specification.planning_handoff.planning_ready).toBe(true);
     expect(specification.planning_started).toBe(false);
@@ -481,32 +486,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
 
   it("derives reciprocal source coverage from the authoritative item-side links", () => {
     const value = genericSpecificationFixture();
-    const compatibilityDraft: SpecificationDraftV1 = {
-      ...value.draft,
-      source_coverage: value.draft.source_coverage.map((entry) => ({
-        ...entry,
-        // Earlier drafts emitted this redundant reverse table. Its values are accepted only
-        // for recovery compatibility and cannot override the item-side source links.
-        product_item_refs: [{ kind: "non_goal", index: 0 }],
-      })),
-    };
-    expect(
-      validateSpecificationDraft(compatibilityDraft, {
-        request: value.request,
-        frame: value.frame,
-      })
-    ).toEqual(compatibilityDraft);
-    const draftBytes = persistedSpecificationDraft(compatibilityDraft);
-    const specification = sealSpecification({
-      request: value.request,
-      frame: value.frame,
-      draft: compatibilityDraft,
-      draftBytes,
-      requestSha256: definitionRequestSha256(value.request),
-      sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
-      sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
-      exactInputArtifactIds: [],
-    });
+    const specification = value.specification;
     const goalSource = definitionRequestSourceItems(value.request)[0];
     if (goalSource === undefined) throw new Error("goal source fixture is absent");
     const goalCoverage = specification.source_coverage.find(
@@ -545,29 +525,29 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       )
     ).toThrow(/is not reciprocal with semantic item source IDs/u);
 
-    const excludedLinkedSource: SpecificationDraftV1 = {
+    const excludedLinkedSource: IndexedSpecificationFixtureDraft = {
       ...value.draft,
       source_coverage: value.draft.source_coverage.map((entry) =>
         entry.source_item_index === 0 ? { ...entry, disposition: "excluded" as const } : entry
       ),
     };
     expect(() =>
-      validateSpecificationDraft(excludedLinkedSource, {
+      validateIndexedDraft(excludedLinkedSource, {
         request: value.request,
         frame: value.frame,
       })
-    ).toThrow(/excluded source coverage\[0\] cannot be linked from product items/u);
+    ).toThrow(/excluded source ordinal 0 .* is linked/u);
 
-    const incorporatedWithoutItemLink: SpecificationDraftV1 = {
+    const incorporatedWithoutItemLink: IndexedSpecificationFixtureDraft = {
       ...value.draft,
       non_goals: [],
     };
     expect(() =>
-      validateSpecificationDraft(incorporatedWithoutItemLink, {
+      validateIndexedDraft(incorporatedWithoutItemLink, {
         request: value.request,
         frame: value.frame,
       })
-    ).toThrow(/incorporated source coverage\[5\] requires at least one item-side source linkage/u);
+    ).toThrow(/Incorporated source ordinal 5 .* has no item-side linkage/u);
   });
 
   it("rejects requests that cannot fit the bounded source index space before projection", () => {
@@ -629,7 +609,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       },
       exactInputArtifactIds: [],
     });
-    const frame = canonicalizeDefinitionFrame({
+    const { frame } = definitionFrameFixture({
       request,
       selectedProfileId: "generic",
       profileSelectionBasis: "The large fixture remains cross-domain.",
@@ -639,12 +619,15 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
     const sources = definitionRequestSourceItems(request);
     expect(sources).toHaveLength(44);
     const base = genericSpecificationCore(frame);
-    const draft: SpecificationDraftV1 = {
+    const draft: IndexedSpecificationFixtureDraft = {
       ...base,
       specification_report:
         "This large specification fixture exercises host-projected reciprocal traceability.",
       constraints: sources.map((source) => ({
-        statement: `Preserve source ordinal ${source.ordinal}.`,
+        statement:
+          source.kind === "hard_constraint"
+            ? (request.hard_constraints[source.ordinal - 4] ?? "missing hard constraint")
+            : `Preserve source ordinal ${source.ordinal}.`,
         source_item_indexes: [source.ordinal],
       })),
       non_goals: [
@@ -656,17 +639,16 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       source_coverage: sources.map((source) => ({
         source_item_index: source.ordinal,
         disposition: "incorporated" as const,
-        // Reproduces the old repair failure: complete rows but no maintained reverse edges.
-        product_item_refs: [],
         rationale: `Source ordinal ${source.ordinal} is represented by an item-side source link.`,
       })),
     };
-    expect(validateSpecificationDraft(draft, { request, frame })).toEqual(draft);
-    const bytes = persistedSpecificationDraft(draft);
+    expect(() => validateIndexedDraft(draft, { request, frame })).not.toThrow();
+    const keyedDraft = keyedSpecificationDraft(draft, request);
+    const bytes = serializeSpecificationDraft(keyedDraft);
     const sealed = sealSpecification({
       request,
       frame,
-      draft,
+      draft: keyedDraft,
       draftBytes: bytes,
       requestSha256: definitionRequestSha256(request),
       sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
@@ -685,7 +667,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       },
       exactInputArtifactIds: [priorArtifactId],
     });
-    const revisionFrame = canonicalizeDefinitionFrame({
+    const { frame: revisionFrame } = definitionFrameFixture({
       request: revisionRequest,
       selectedProfileId: "generic",
       profileSelectionBasis: "The revision retains the large generic profile.",
@@ -694,7 +676,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
     });
     const revisionSources = definitionRequestSourceItems(revisionRequest);
     expect(revisionSources).toHaveLength(45);
-    const revisionDraft: SpecificationDraftV1 = {
+    const revisionDraft: IndexedSpecificationFixtureDraft = {
       ...draft,
       specification_report:
         "This standalone revision preserves every prior semantic item and traces the exact prior input.",
@@ -706,24 +688,24 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
         {
           source_item_index: 44,
           disposition: "incorporated" as const,
-          product_item_refs: [],
           rationale: "The exact prior product anchors the standalone replacement.",
         },
       ],
       supersession_intents: [],
     };
-    expect(
-      validateSpecificationDraft(revisionDraft, {
+    expect(() =>
+      validateIndexedDraft(revisionDraft, {
         request: revisionRequest,
         frame: revisionFrame,
         priorSpecification: sealed,
       })
-    ).toEqual(revisionDraft);
-    const revisionBytes = persistedSpecificationDraft(revisionDraft);
+    ).not.toThrow();
+    const keyedRevision = keyedSpecificationDraft(revisionDraft, revisionRequest);
+    const revisionBytes = serializeSpecificationDraft(keyedRevision);
     const revised = sealSpecification({
       request: revisionRequest,
       frame: revisionFrame,
-      draft: revisionDraft,
+      draft: keyedRevision,
       draftBytes: revisionBytes,
       requestSha256: definitionRequestSha256(revisionRequest),
       sourceRequestArtifactId: `art_${"b".repeat(64)}`,
@@ -741,13 +723,13 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
 
   it("accepts meaning-preserving JSON key-order variation in the typed specification footer", () => {
     const value = genericSpecificationFixture();
-    const { specification_report: report, ...core } = value.draft;
+    const { specification_report: report, ...core } = value.keyedDraft;
     const reorderedCore = Object.fromEntries(Object.entries(core).reverse());
     const bytes = Buffer.from(
       [
         report,
         `SPECIFICATION_CORE:${JSON.stringify(reorderedCore)}`,
-        `SUMMARY:{"confidence":"${value.draft.confidence}","complete":true}`,
+        `SUMMARY:{"confidence":"${value.keyedDraft.specification.confidence}","complete":true}`,
       ].join("\n"),
       "utf8"
     );
@@ -756,7 +738,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
         request: value.request,
         frame: value.frame,
       }).draft
-    ).toEqual(value.draft);
+    ).toEqual(value.keyedDraft);
   });
 
   it("rejects a stale frame after a material definition-request mutation", () => {
@@ -767,38 +749,43 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       exactInputArtifactIds: value.request.input_artifact_ids,
     });
     expect(() =>
-      validateSpecificationDraft(value.draft, {
+      validateSpecificationDraft(value.keyedDraft, {
         request: mutatedRequest,
         frame: value.frame,
       })
-    ).toThrow(/DefinitionFrameV1 request binding is stale/u);
+    ).toThrow(/DefinitionFrame ID or request binding is stale/u);
   });
 
   it("makes ambiguous caller intent a durable clarification route instead of evidence acquisition", () => {
     const value = genericSpecificationFixture();
-    const frame = canonicalizeDefinitionFrame({
+    const { frame } = definitionFrameFixture({
       request: value.request,
       selectedProfileId: "generic",
       profileSelectionBasis: "The domain remains cross-domain.",
       route: "clarify",
       routeReason: "The caller must choose the intended audience boundary.",
-      clarificationQuestions: ["Which audience is authoritative for acceptance?"],
+      discoveredQuestions: [
+        {
+          question: "Which audience is authoritative for acceptance?",
+          owner: "caller",
+          material: true,
+        },
+      ],
     });
     expect(frame.route).toBe("clarify");
-    expect(frame.clarification_questions).toEqual([
+    expect(frame.questions.map((question) => question.question)).toEqual([
       "Which audience is authoritative for acceptance?",
     ]);
-    expect(frame.evidence_questions).toEqual([]);
+    expect(frame.questions.filter((question) => question.owner === "evidence")).toEqual([]);
     expect(() =>
-      canonicalizeDefinitionFrame({
+      definitionFrameFixture({
         request: value.request,
         selectedProfileId: "generic",
         profileSelectionBasis: "Evidence cannot choose caller intent.",
         route: "evidence",
         routeReason: "Invalid attempt to outsource caller intent.",
-        evidenceQuestions: [],
       })
-    ).toThrow(/requires at least one evidence question/u);
+    ).toThrow(/requires an evidence question/u);
   });
 
   it("rejects missing profile categories, incomplete source coverage, and fabricated schema fields", () => {
@@ -809,7 +796,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       acceptance_criteria: value.draft.acceptance_criteria.slice(0, 2),
     };
     expect(() =>
-      validateSpecificationDraft(missingCategory, {
+      validateIndexedDraft(missingCategory, {
         request: value.request,
         frame: value.frame,
       })
@@ -820,11 +807,11 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       source_coverage: value.draft.source_coverage.slice(1),
     };
     expect(() =>
-      validateSpecificationDraft(missingCoverage, {
+      validateIndexedDraft(missingCoverage, {
         request: value.request,
         frame: value.frame,
       })
-    ).toThrow(/source coverage must contain every source item exactly once/u);
+    ).toThrow(/Source coverage omits ordinal 0/u);
 
     expect(() => validateSpecification({ ...value.specification, task_graph: [] })).toThrow(
       /must not have additional properties/u
@@ -853,7 +840,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       },
       exactInputArtifactIds: [priorArtifactId],
     });
-    const frame = canonicalizeDefinitionFrame({
+    const { frame } = definitionFrameFixture({
       request,
       selectedProfileId: "generic",
       profileSelectionBasis: "The revision retains the exact prior generic profile.",
@@ -872,7 +859,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       throw new Error("prior revision fixtures are incomplete");
     }
     const base = genericSpecificationCore(frame);
-    const draft: SpecificationDraftV1 = {
+    const draft: IndexedSpecificationFixtureDraft = {
       specification_report:
         "This complete replacement tightens the outcome requirement while preserving every other prior item.",
       ...base,
@@ -892,7 +879,6 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
         {
           source_item_index: 6,
           disposition: "incorporated" as const,
-          product_item_refs: [{ kind: "objective" as const, index: 0 }],
           rationale: "The exact prior specification anchors this complete replacement.",
         },
       ],
@@ -910,16 +896,17 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       ],
     };
     expect(() =>
-      validateSpecificationDraft(
+      validateIndexedDraft(
         { ...draft, supersession_intents: [] },
         { request, frame, priorSpecification: prior.specification }
       )
     ).toThrow(/revision silently drops prior item/u);
-    const bytes = persistedSpecificationDraft(draft);
+    const keyedDraft = keyedSpecificationDraft(draft, request);
+    const bytes = serializeSpecificationDraft(keyedDraft);
     const revised = sealSpecification({
       request,
       frame,
-      draft,
+      draft: keyedDraft,
       draftBytes: bytes,
       requestSha256: definitionRequestSha256(request),
       sourceRequestArtifactId: `art_${"8".repeat(64)}`,
@@ -938,29 +925,24 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
     expect(revised.source_lineage.prior_specification_artifact_id).toBe(priorArtifactId);
     expect(revised.request.mode).toBe("revise");
 
-    // A removal and two replacements may be authored in a different order from
-    // canonical prior IDs. Resolve each replacement before sorting, not by index after it.
-    const priorNonGoal = prior.specification.non_goals[0];
-    if (priorNonGoal === undefined) throw new Error("prior non-goal fixture is absent");
+    // A null replacement and a keyed replacement can be authored in any order.
     const removal = {
-      prior_item_id: priorNonGoal.item_id,
+      prior_item_id: priorCriterion.item_id,
       replacement: null,
-      reason: "The earlier non-goal is explicitly retired in this synthetic revision.",
+      reason: "The earlier criterion is explicitly retired.",
     };
-    const intents = [...draft.supersession_intents, removal];
-    const canonicalPosition = [...intents]
-      .sort((left, right) => left.prior_item_id.localeCompare(right.prior_item_id))
-      .findIndex((intent) => intent.prior_item_id === removal.prior_item_id);
-    const authoredIntents =
-      canonicalPosition === 0 ? intents : [removal, ...draft.supersession_intents];
-    const mixedDraft: SpecificationDraftV1 = {
-      ...draft,
-      non_goals: [],
-      source_coverage: draft.source_coverage.map((row) =>
-        row.source_item_index === 5 ? { ...row, disposition: "excluded" as const } : row
-      ),
-      supersession_intents: authoredIntents,
-    };
+    const mixedDraft = keyedSpecificationDraft(
+      {
+        ...draft,
+        supersession_intents: [
+          removal,
+          ...draft.supersession_intents.filter(
+            (intent) => intent.prior_item_id !== removal.prior_item_id
+          ),
+        ],
+      },
+      request
+    );
     expect(
       validateSpecificationDraft(mixedDraft, {
         request,
@@ -972,7 +954,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       request,
       frame,
       draft: mixedDraft,
-      draftBytes: persistedSpecificationDraft(mixedDraft),
+      draftBytes: serializeSpecificationDraft(mixedDraft),
       requestSha256: definitionRequestSha256(request),
       sourceRequestArtifactId: `art_${"8".repeat(64)}`,
       sourceDraftArtifactId: `art_${"9".repeat(64)}`,
@@ -988,12 +970,12 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
   it("round-trips the published V3 footer and does not silently discard a report in JSON", () => {
     const fixture = genericSpecificationFixture();
     const draft = keyedSpecificationDraft(fixture.draft, fixture.request);
-    const text = Buffer.from(serializeSpecificationDraftV3(draft)).toString("utf8");
+    const text = Buffer.from(serializeSpecificationDraft(draft)).toString("utf8");
     const lines = text.split("\n");
     const footerLine = lines.at(-2);
     if (footerLine === undefined) throw new Error("missing footer");
     const footer = validateContract(
-      SpecificationDraftV3FooterSchema,
+      SpecificationDraftFooterSchema,
       JSON.parse(footerLine.slice("SPECIFICATION_CORE:".length)),
       "serialized Define footer"
     );
@@ -1002,17 +984,15 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       "specification",
       "support_claims",
     ]);
-    expect(parseSpecificationDraftV3Candidate(Buffer.from(`${text}\n`)).draft).toEqual(draft);
+    expect(parseSpecificationDraftCandidate(Buffer.from(`${text}\n`)).draft).toEqual(draft);
     const embedded = text.replace(
       footerLine,
       `SPECIFICATION_CORE:${canonicalJson({ ...footer, specification_report: "A different report." })}`
     );
-    expect(() => parseSpecificationDraftV3Candidate(Buffer.from(embedded))).toThrow(
+    expect(() => parseSpecificationDraftCandidate(Buffer.from(embedded))).toThrow(
       /SCHEMA_INVALID.*specification_report belongs in the prose/u
     );
-    expect(parseSpecificationDraftV3Candidate(Buffer.from(embedded), "replay").draft).toEqual(
-      draft
-    );
+    expect(parseSpecificationDraftCandidate(Buffer.from(embedded), "replay").draft).toEqual(draft);
     for (const malformed of [
       `\ufeff${text}`,
       `${text}\n\n`,
@@ -1020,12 +1000,12 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       `SUMMARY:{}\n${text}`,
       text.replace(footerLine, `${footerLine}\n${footerLine}`),
     ]) {
-      expect(() => parseSpecificationDraftV3Candidate(Buffer.from(malformed))).toThrow(
+      expect(() => parseSpecificationDraftCandidate(Buffer.from(malformed))).toThrow(
         /FRAMING_INVALID/u
       );
     }
     expect(() =>
-      parseSpecificationDraftV3Candidate(
+      parseSpecificationDraftCandidate(
         Buffer.from(text.replace("SUMMARY:", `SUMMARY:${" ".repeat(256)}`))
       )
     ).toThrow(/SUMMARY line exceeds 256 UTF-8 bytes/u);
@@ -1064,7 +1044,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       content_digest: "a".repeat(64),
       store_ref: `artifact://sha256/${"a".repeat(64)}`,
     };
-    const frame = canonicalizeDefinitionFrameV2({
+    const frame = canonicalizeDefinitionFrame({
       request: fixture.request,
       requestRef,
       orientationRef,
@@ -1087,7 +1067,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       },
     };
     try {
-      parseSpecificationDraftV3(serializeSpecificationDraftV3(broken), {
+      parseSpecificationDraft(serializeSpecificationDraft(broken), {
         request: fixture.request,
         frame,
       });
@@ -1159,49 +1139,39 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       [fixture.replacement, 4],
     ] as const) {
       try {
-        validateSpecificationDraft(draft, { request: fixture.request, frame: fixture.frame });
+        validateIndexedDraft(draft, { request: fixture.request, frame: fixture.frame });
         throw new Error("incomplete fixture was accepted");
       } catch (error) {
         if (!(error instanceof SpecificationDraftValidationError)) throw error;
         expect(error.failureClass).toBe("SEMANTIC_INVALID");
-        expect(
-          error.issues.filter((issue) => issue.includes("source coverage missing ordinal"))
-        ).toHaveLength(missing);
+        const missingSources = error.sealIssues.filter(
+          (issue) => issue.code === "MISSING_SOURCE_ORDINAL"
+        );
+        expect(missingSources).toHaveLength(missing);
         if (missing === 4) {
-          expect(error.coverageIssues).toEqual([
-            {
-              code: "MISSING_SOURCE_ORDINAL",
-              path: "source_coverage[42]",
-              ordinal: 42,
-              kind: "prior_decision",
-            },
-            ...[43, 44, 45].map((ordinal) => ({
-              code: "MISSING_SOURCE_ORDINAL",
-              path: `source_coverage[${ordinal}]`,
-              ordinal,
-              kind: "standard_hint",
-            })),
+          expect(missingSources.map((issue) => issue.source_ordinals)).toEqual([
+            [42],
+            [43],
+            [44],
+            [45],
           ]);
-          expect(error.issues).toEqual(
-            expect.arrayContaining([
-              "source coverage missing ordinal 42 (prior_decision)",
-              "source coverage missing ordinal 43 (standard_hint)",
-              "source coverage missing ordinal 44 (standard_hint)",
-              "source coverage missing ordinal 45 (standard_hint)",
-            ])
-          );
+          expect(missingSources[0]?.detail).toContain("42 (prior_decision)");
+          expect(
+            missingSources.slice(1).every((issue) => issue.detail.includes("standard_hint"))
+          ).toBe(true);
         }
       }
     }
     const repaired = fixture.repaired;
-    expect(
-      validateSpecificationDraft(repaired, { request: fixture.request, frame: fixture.frame })
-    ).toEqual(repaired);
-    const draftBytes = persistedSpecificationDraft(repaired);
+    expect(() =>
+      validateIndexedDraft(repaired, { request: fixture.request, frame: fixture.frame })
+    ).not.toThrow();
+    const keyedDraft = keyedSpecificationDraft(repaired, fixture.request);
+    const draftBytes = serializeSpecificationDraft(keyedDraft);
     const specification = sealSpecification({
       request: fixture.request,
       frame: fixture.frame,
-      draft: repaired,
+      draft: keyedDraft,
       draftBytes,
       requestSha256: definitionRequestSha256(fixture.request),
       sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
@@ -1210,7 +1180,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
     });
     expect(validateSpecification(specification).source_coverage).toHaveLength(46);
     try {
-      validateSpecificationDraft(
+      validateIndexedDraft(
         {
           ...repaired,
           source_coverage: repaired.source_coverage.map((row, i) =>
@@ -1222,15 +1192,16 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       throw new Error("duplicate ordinal was accepted");
     } catch (error) {
       if (!(error instanceof SpecificationDraftValidationError)) throw error;
-      expect(error.coverageIssues).toContainEqual({
-        code: "DUPLICATE_SOURCE_ORDINAL",
-        path: "source_coverage[45].source_item_index",
-        ordinal: 0,
-        kind: "goal",
-      });
+      expect(error.sealIssues).toContainEqual(
+        expect.objectContaining({
+          code: "DUPLICATE_SOURCE_ORDINAL",
+          path: "/specification/source_coverage/45/source_item_index",
+          source_ordinals: [0],
+        })
+      );
     }
     expect(() =>
-      validateSpecificationDraft(
+      validateIndexedDraft(
         {
           ...repaired,
           source_coverage: repaired.source_coverage.map((row, i) =>
@@ -1239,7 +1210,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
         },
         { request: fixture.request, frame: fixture.frame }
       )
-    ).toThrow(/out-of-range ordinal 46/u);
+    ).toThrow(/Source coverage ordinal 46 is outside source_count/u);
   });
 
   it.each([
@@ -1270,7 +1241,7 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       throw new Error("collision fixtures are incomplete");
     // Both rows have the same ID seed but distinct source links: no whole-object duplicate.
     const linked = { source_item_indexes: [1] };
-    const draft: SpecificationDraftV1 =
+    const draft: IndexedSpecificationFixtureDraft =
       kind === "objective"
         ? {
             ...base,
@@ -1374,14 +1345,15 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
                           ],
                         };
     const input = { request: fixture.request, frame: fixture.frame };
-    expect(() => validateSpecificationDraft(draft, input)).toThrow(
+    const keyedDraft = keyedSpecificationDraft(draft, input.request);
+    expect(() => validateSpecificationDraft(keyedDraft, input)).toThrow(
       new RegExp(`${kind} projected stable ID collision`, "u")
     );
     expect(() =>
       sealSpecification({
         ...input,
-        draft,
-        draftBytes: persistedSpecificationDraft(draft),
+        draft: keyedDraft,
+        draftBytes: serializeSpecificationDraft(keyedDraft),
         requestSha256: definitionRequestSha256(fixture.request),
         sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
         sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
@@ -1428,8 +1400,8 @@ describe("DefinitionRequestV1, DefinitionFrameV1, and SpecificationV1", () => {
       exactInputArtifactIds: [],
     });
     expect(() =>
-      validateSpecificationDraft(fixture.draft, { request: other, frame: fixture.frame })
-    ).toThrow(/DefinitionFrameV1 request binding is stale/u);
+      validateSpecificationDraft(fixture.keyedDraft, { request: other, frame: fixture.frame })
+    ).toThrow(/DefinitionFrame ID or request binding is stale/u);
   });
 
   it("requires canonical exact bytes and rejects stable-ID or no-execution tampering", () => {

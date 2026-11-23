@@ -4,18 +4,18 @@ import {
   StrategyDraftValidationError,
   canonicalJson,
   canonicalizePlanRequest,
-  parseStrategyDraftV2,
+  parseStrategyDraft,
   planRequestSha256,
-  sealStrategyV2,
+  sealStrategy,
   sha256,
   specificationStrategySourceItems,
-  strategyDraftV2PromptContract,
-  validateCanonicalStrategyV2Bytes,
-  validateStrategyV2,
-  validateStrategyDraftV2,
+  strategyDraftPromptContract,
+  validateCanonicalStrategyBytes,
+  validateStrategy,
+  validateStrategyDraft,
   type ArtifactRef,
-  type StrategyCoreV2,
-  type StrategyDraftV2,
+  type StrategyCore,
+  type StrategyDraft,
 } from "../dist/index.js";
 import { genericSpecificationFixture } from "./fixtures/define-fixtures.js";
 
@@ -40,7 +40,7 @@ function fixture() {
   });
   const sourceItems = specificationStrategySourceItems(definition.specification);
   const requiredIndexes = sourceItems.flatMap((entry, index) => (entry.required ? [index] : []));
-  const core: StrategyCoreV2 = {
+  const core: StrategyCore = {
     schema_version: 2,
     disposition: "ready",
     applicability_reason: "The ready specification supports a bounded planning strategy.",
@@ -72,7 +72,7 @@ function fixture() {
     })),
     unsupported_strategy_elements: [],
   };
-  const draft: StrategyDraftV2 = {
+  const draft: StrategyDraft = {
     strategy_report:
       "The strategy is bounded by the supplied specification. Every mandatory requirement, constraint, non-goal, and binding standard maps to the readiness outcome; no additional scope is introduced.",
     ...core,
@@ -81,7 +81,7 @@ function fixture() {
     `${draft.strategy_report}\nSTRATEGY_CORE:${canonicalJson(core)}\nSUMMARY:{"confidence":"${draft.confidence}","complete":true}`,
     "utf8"
   );
-  const strategy = sealStrategyV2({
+  const strategy = sealStrategy({
     request,
     draft,
     draftBytes,
@@ -112,9 +112,20 @@ function fixture() {
   return { ...definition, request, core, draft, draftBytes, strategy, bytes, ref, sourceItems };
 }
 
-describe("StrategyDraftV2 and StrategyV2 specification composition", () => {
+describe("StrategyDraft and Strategy specification composition", () => {
+  it("does not reinterpret a retired strategy as the current product", () => {
+    const { strategy } = fixture();
+    const { source_item_coverage, unsupported_strategy_elements, ...oldFields } = strategy;
+    expect(source_item_coverage.length + unsupported_strategy_elements.length).toBeGreaterThan(0);
+    expect(() =>
+      validateCanonicalStrategyBytes(
+        Buffer.from(canonicalJson({ ...oldFields, schema_version: 1 }))
+      )
+    ).toThrow();
+  });
+
   it("projects exact outcome and specification traceability rules into the model contract", () => {
-    const contract = strategyDraftV2PromptContract();
+    const contract = strategyDraftPromptContract();
     expect(contract).toContain(
       "each index exactly once across outcomes with an empty blocked list"
     );
@@ -123,16 +134,16 @@ describe("StrategyDraftV2 and StrategyV2 specification composition", () => {
     expect(contract).toContain("at most once in unsupported_strategy_elements");
   });
 
-  it("seals complete forward and backward traceability to the exact SpecificationV1", () => {
+  it("seals complete forward and backward traceability to the exact Specification", () => {
     const value = fixture();
     expect(
-      parseStrategyDraftV2(value.draftBytes, {
+      parseStrategyDraft(value.draftBytes, {
         request: value.request,
         specification: value.specification,
         specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
       }).draft
     ).toEqual(value.draft);
-    const strategy = validateCanonicalStrategyV2Bytes(value.bytes, value.ref, {
+    const strategy = validateCanonicalStrategyBytes(value.bytes, value.ref, {
       specification: value.specification,
       specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
       strictSourceValidation: true,
@@ -155,7 +166,7 @@ describe("StrategyDraftV2 and StrategyV2 specification composition", () => {
       source_item_coverage: value.draft.source_item_coverage.slice(1),
     };
     expect(() =>
-      validateStrategyDraftV2(missing, {
+      validateStrategyDraft(missing, {
         request: value.request,
         specification: value.specification,
         specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
@@ -171,7 +182,7 @@ describe("StrategyDraftV2 and StrategyV2 specification composition", () => {
       })),
     };
     expect(() =>
-      validateStrategyDraftV2(uncovered, {
+      validateStrategyDraft(uncovered, {
         request: value.request,
         specification: value.specification,
         specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
@@ -189,7 +200,7 @@ describe("StrategyDraftV2 and StrategyV2 specification composition", () => {
       ],
     };
     expect(() =>
-      validateStrategyDraftV2(doubleTraced, {
+      validateStrategyDraft(doubleTraced, {
         request: value.request,
         specification: value.specification,
         specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
@@ -214,8 +225,8 @@ describe("StrategyDraftV2 and StrategyV2 specification composition", () => {
       request_coverage: { ...value.draft.request_coverage, input_artifact_slots: [] },
     };
     expect(() =>
-      validateStrategyDraftV2(fabricatedStandalone, { request: standaloneRequest })
-    ).toThrow(/standalone StrategyDraftV2 cannot fabricate source item coverage/u);
+      validateStrategyDraft(fabricatedStandalone, { request: standaloneRequest })
+    ).toThrow(/standalone StrategyDraft cannot fabricate source item coverage/u);
   });
 
   it("rejects product tampering, wrong source identity, and a stale specification binding", () => {
@@ -225,7 +236,7 @@ describe("StrategyDraftV2 and StrategyV2 specification composition", () => {
     if (firstCoverage === undefined) throw new Error("V2 fixture has no source coverage");
     firstCoverage.source_artifact_id = `art_${"9".repeat(64)}`;
     expect(() =>
-      validateStrategyV2(wrongSource, {
+      validateStrategy(wrongSource, {
         specification: value.specification,
         specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
         strictSourceValidation: true,
@@ -233,7 +244,7 @@ describe("StrategyDraftV2 and StrategyV2 specification composition", () => {
     ).toThrow();
 
     expect(() =>
-      sealStrategyV2({
+      sealStrategy({
         request: value.request,
         draft: value.draft,
         draftBytes: value.draftBytes,
@@ -247,6 +258,6 @@ describe("StrategyDraftV2 and StrategyV2 specification composition", () => {
     ).toThrow(/exact admitted source artifact/u);
 
     const noncanonical = Buffer.from(`${canonicalJson(value.strategy)}\n`, "utf8");
-    expect(() => validateCanonicalStrategyV2Bytes(noncanonical)).toThrow(/not canonical JSON/u);
+    expect(() => validateCanonicalStrategyBytes(noncanonical)).toThrow(/not canonical JSON/u);
   });
 });

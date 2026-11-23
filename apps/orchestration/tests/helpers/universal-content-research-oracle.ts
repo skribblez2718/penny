@@ -2,7 +2,7 @@
 import { canonicalJson, type ArtifactRef } from "../../dist/index.js";
 import {
   validateGroundedSynthesis,
-  type GroundedSynthesisV1,
+  type GroundedSynthesis,
 } from "../../dist/skill-contracts/research.js";
 import { requireArrayItem } from "./narrowing.js";
 import type { ContentProducer } from "./universal-content-oracle.js";
@@ -105,7 +105,7 @@ function equal(actual: unknown, expected: unknown, message: string): void {
 export function assertResearchMeaning(
   value: unknown,
   expected: ResearchMeaningExpectation
-): GroundedSynthesisV1 {
+): GroundedSynthesis {
   const core = validateGroundedSynthesis(value);
   const literal = meaning(expected.producer, expected.scenario);
   if (core.claims.length !== 3 || core.narrative.sections.length !== 4)

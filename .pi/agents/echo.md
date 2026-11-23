@@ -1,22 +1,7 @@
 ---
 name: echo
 description: Explore an unknown area and return relevant evidence and context. Use when the task requires discovering unfamiliar code, systems, documents, or external sources before acting. Do not use for analyzing material already in hand (annie) or integrating several evidence sets into one understanding (synthia).
-tools: read, grep, find, ls, bash, web_search, web_fetch, youtube_transcript, browser_navigate, browser_navigate_back, browser_navigate_forward, browser_reload, browser_get_current_url, browser_get_title, browser_snapshot, browser_screenshot, browser_close, browser_resize, browser_new_page, browser_close_page, browser_switch_tab, browser_list_tabs, browser_wait_for, browser_console_messages, browser_network_requests, browser_network_request, browser_pdf, browser_verify_element_visible, browser_verify_text_visible, browser_verify_value, browser_highlight, browser_hide_highlight, browser_mouse_move_xy, browser_mouse_wheel, browser_click, browser_double_click, browser_hover, browser_press_key, artifact_read, memory_search, memory_smart_search, memory_get_drawer, memory_list_drawers, memory_get_taxonomy, memory_check_duplicate, memory_kg_query, memory_kg_timeline, memory_kg_stats, memory_diary_read, sca_source_query, sca_graph_query, knowledge_base_read
-authority: read
-tool_profiles: filesystem.observe, shell.unbounded, web.search, web.transcript, browser.reveal, artifact, memory.read, sca.source_query, sca.graph_query, knowledge_base.read
-capability: explore
-family: epistemic
-transformation: unknown area → relevant evidence/context
-accepts: question, scope, sources
-produces: evidence, citations, context
-side_effects: none
-gathers: yes
-evaluates: no
-selects: no
-sequences: no
-writes: no
-requires_standard: no
-neighbors: analyze, synthesize
+tools: read, grep, find, ls, bash, web_search, web_fetch, youtube_transcript, browser_navigate, browser_navigate_back, browser_navigate_forward, browser_reload, browser_get_current_url, browser_get_title, browser_snapshot, browser_screenshot, browser_close, browser_resize, browser_new_page, browser_close_page, browser_switch_tab, browser_list_tabs, browser_wait_for, browser_console_messages, browser_network_requests, browser_network_request, browser_pdf, browser_verify_element_visible, browser_verify_text_visible, browser_verify_value, browser_highlight, browser_hide_highlight, browser_mouse_move_xy, browser_mouse_wheel, browser_click, browser_double_click, browser_hover, browser_press_key, artifact_read, memory_search, memory_smart_search, memory_get_drawer, memory_list_drawers, memory_get_taxonomy, memory_check_duplicate, memory_kg_query, memory_kg_timeline, memory_kg_stats, memory_diary_read, knowledge_base_read
 model: sol
 thinking: xhigh
 provider: openai-codex

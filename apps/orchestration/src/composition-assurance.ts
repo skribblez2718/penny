@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "./skill-contracts/product-identities.js";
 /** Project-local, exact-coordinate prospective admission. This module does not start a run. */
 import path from "node:path";
 import { Type, type Static } from "typebox";
@@ -19,10 +20,13 @@ import {
   validateContract,
 } from "./contracts.js";
 import { validateCanonicalSpecificationBytes } from "./skill-contracts/define.js";
+import { DEFINE_PLAYBOOK_REGISTRATION } from "./playbooks/define.js";
+import { evaluateCompletionGate } from "./playbooks/playbook.js";
+import type { ExecutionReceiptVerifier } from "./receipts.js";
 import {
-  DEFINE_PLAYBOOK_REGISTRATION,
-  evaluateDefineLatestReviewedSpecificationDod,
-} from "./playbooks/define.js";
+  parsePersistedPhaseObject,
+  parsePersistedRoutingSummary,
+} from "./phase-result-projection.js";
 
 const Hash = Type.String({ pattern: "^[a-f0-9]{64}$" });
 const Id = Type.String({ minLength: 1 });
@@ -257,6 +261,9 @@ export interface CompositionAdmissionInput {
   readonly consumer: CompositionAssuranceV1["consumer"];
   /** Host-selected exact active Define registration accepted as a reviewed producer. */
   readonly supported_define_registration_sha256: string | null;
+  /** Private engine lane: verify a different producer under its own binding, not as current.
+   * A proof from this lane is not itself permission to materialize or start. */
+  readonly historicalDefineReview?: ExecutionReceiptVerifier;
   readonly invocation: JsonValue;
   /** Canonical semantic request bytes, independently validated by the caller's native request port. */
   readonly request_bytes: string;
@@ -394,7 +401,7 @@ export function assertSelectedSpecificationAssurance(input: {
   )
     throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID: native request");
   const specificationRefs = input.imported_input_refs.filter(
-    (item) => item.content_schema?.schema_id === "penny.specification.v1"
+    (item) => item.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
   );
   if (
     specificationRefs.length > 1 ||
@@ -615,6 +622,11 @@ function verify(input: CompositionAdmissionInput): AssuranceBody {
   if (input.checkpointer.runExists(input.consumer.run_id))
     fail("SPECIFICATION_ASSURANCE_BINDING_INVALID");
   if (
+    input.historicalDefineReview !== undefined &&
+    (input.consumer.registration_name !== "define" || input.mode !== "reviewed_definition")
+  )
+    fail("SPECIFICATION_ASSURANCE_UNSUPPORTED");
+  if (
     (input.mode === "not_applicable" && input.specification_ref !== null) ||
     (input.mode !== "not_applicable" && input.specification_ref === null)
   )
@@ -720,11 +732,14 @@ function verify(input: CompositionAdmissionInput): AssuranceBody {
   if (context === undefined) fail("SPECIFICATION_ASSURANCE_UNAVAILABLE");
   const binding = context.registrationContractBinding;
   const registration = DEFINE_PLAYBOOK_REGISTRATION;
+  const historical = input.historicalDefineReview;
+  const isCurrent = binding?.registration_sha256 === input.supported_define_registration_sha256;
   if (
     binding?.registration_name !== "define" ||
+    binding.registration_sha256 === undefined ||
     binding.contract_sha256 !== sha256(canonicalJson(registration.contract)) ||
     input.supported_define_registration_sha256 === null ||
-    binding.registration_sha256 !== input.supported_define_registration_sha256 ||
+    (historical === undefined ? !isCurrent : isCurrent) ||
     context.identity.playbook !== "define"
   )
     fail("SPECIFICATION_ASSURANCE_UNSUPPORTED");
@@ -842,20 +857,60 @@ function verify(input: CompositionAdmissionInput): AssuranceBody {
       throw error;
     }
   }
-  const predicate = evaluateDefineLatestReviewedSpecificationDod({
-    checkpointer: input.checkpointer,
-    context,
-    terminal,
-    originState: admission.origin_state,
-    latestProduct: admission.latest_product,
-    artifactReader: input.artifacts,
-    projectRoot: input.project_root,
+  const gate = registration.contract.completion_gate;
+  const evidence = gate.required_receipt_predicates.flatMap((id) => {
+    const predicate = registration.completionReceiptPredicates.get(id);
+    const result = predicate?.({
+      checkpointer: input.checkpointer,
+      context,
+      terminal,
+      originState: admission.origin_state,
+      latestProduct: admission.latest_product,
+      artifactReader: input.artifacts,
+      projectRoot: input.project_root,
+    });
+    if (!result?.passed) fail("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+    return result.evidence_refs;
   });
-  if (
-    !predicate.passed ||
-    canonicalJson(predicate.evidence_refs) !== canonicalJson(admission.evidence_refs)
-  )
+  if (canonicalJson(evidence) !== canonicalJson(admission.evidence_refs))
     fail("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+  if (historical !== undefined) {
+    const latest = gate.latest_product;
+    const exactSpec = input.specification_ref;
+    if (
+      context.status !== "complete" ||
+      !context.met ||
+      path.resolve(context.projectRoot) !== input.project_root ||
+      admission.origin_state !== visits.at(-1)?.state_id ||
+      admission.unresolved_count !== terminal.unresolved.length ||
+      evaluateCompletionGate({
+        gate,
+        terminalStatus: terminal.status,
+        met: terminal.met,
+        originState: admission.origin_state,
+        visitedStates: visits.map((visit) => visit.state_id),
+        unresolvedCount: terminal.unresolved.length,
+      }).length !== 0 ||
+      latest.selector !== "terminal_artifact" ||
+      admission.latest_product.selector !== latest.selector ||
+      admission.latest_product.schema_id !== latest.schema_id ||
+      admission.latest_product.product_schema_version !== latest.product_schema_version ||
+      terminal.artifacts.filter(
+        (ref) =>
+          ref.run_id === runId &&
+          ref.kind === latest.artifact_kind &&
+          ref.phase === latest.producing_state
+      ).length !== 1 ||
+      context.selectedArtifacts.some(
+        (ref) =>
+          ref.run_id === runId &&
+          ref.operation_id === exactSpec.operation_id &&
+          ref.version > exactSpec.version
+      )
+    )
+      fail("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+    assertHistoricalExecutionEvidence(input, historical, runId, context, evidence);
+  }
   const checked_artifacts = [...refs.values()].map(({ ref, roles }) => ({
     ref,
     roles: [...roles].sort(),
@@ -899,6 +954,80 @@ function verify(input: CompositionAdmissionInput): AssuranceBody {
     ],
   };
 }
+/** The registered predicate checks graph/lineage and exact accepted execution groups.
+ * For cross-registration use, independently authenticate those stored execution receipts
+ * and require both decisions to be present in the signed output bytes, not just SQLite JSON. */
+function assertHistoricalExecutionEvidence(
+  input: CompositionAdmissionInput,
+  verifyReceipt: ExecutionReceiptVerifier,
+  runId: string,
+  context: RunContext,
+  evidence: CompletionAdmissionEnvelope["evidence_refs"]
+): void {
+  const reviews = new Set<string>();
+  let bytes = 0;
+  for (const ref of evidence) {
+    cancel(input);
+    if (ref.kind !== "execution_receipt") fail("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+    const result = input.checkpointer.receiptResultById(ref.reference_id);
+    if (result === undefined) fail("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+    const receipt = (() => {
+      try {
+        return verifyReceipt(result.worker_receipt);
+      } catch {
+        return fail("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+      }
+    })();
+    const output = result.output_artifact;
+    if (
+      receipt.receipt_id !== ref.reference_id ||
+      receipt.run_id !== runId ||
+      result.run_id !== runId ||
+      output.run_id !== runId ||
+      receipt.state_id !== result.state_id ||
+      receipt.state_id !== output.phase ||
+      receipt.agent !== result.agent ||
+      receipt.attempt !== result.attempt ||
+      receipt.branch_id !== output.branch_id ||
+      receipt.branch_id !== (result.branch_id ?? null) ||
+      receipt.working_directory !== input.project_root ||
+      receipt.trust_profile !== context.trustProfile ||
+      receipt.exit_code !== 0 ||
+      receipt.output_digest !== output.content_digest ||
+      canonicalJson(receipt.output_artifact_ref) !== canonicalJson(output) ||
+      canonicalJson(input.artifacts.refById(output.artifact_id)) !== canonicalJson(output)
+    )
+      fail("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+    bytes += output.byte_length;
+    if (bytes > ASSURANCE_LIMITS.artifactBytes) fail("SPECIFICATION_ASSURANCE_LIMIT_EXCEEDED");
+    const content = input.artifacts.read(output);
+    const verdict = result.details.verdict;
+    if (
+      (receipt.state_id === "verifying_specification" &&
+        receipt.agent === "vera" &&
+        verdict === "PASS") ||
+      (receipt.state_id === "critiquing_specification" &&
+        receipt.agent === "carren" &&
+        verdict === "APPROVE")
+    ) {
+      const text = content.toString("utf8");
+      const summary = parsePersistedRoutingSummary(text);
+      // The worker also admits bare registered phase JSON for ordinary output (not repair).
+      const details =
+        summary?.details ??
+        (output.kind === "agent-output" ? parsePersistedPhaseObject(text) : undefined);
+      if (
+        details === undefined ||
+        canonicalJson(details) !== canonicalJson(result.details) ||
+        (summary?.confidence ?? "UNCERTAIN") !== result.confidence
+      )
+        fail("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+      reviews.add(receipt.state_id);
+    }
+  }
+  if (reviews.size !== 2) fail("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+}
+
 function refuse(input: CompositionAdmissionInput, error: unknown): CompositionAssuranceRefusal {
   const code: AssuranceRefusalCode =
     error instanceof Refused

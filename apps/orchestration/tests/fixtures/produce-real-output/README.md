@@ -9,7 +9,7 @@ These four exact UTF-8 payloads came from a synthetic-only live catalog-role run
 | decision.txt | 840 | be354571b81c73afe86f307b51d4851104ab0010b49e99bc06d905d16f4b6b5e |
 | draft.txt | 695 | cad0dec0d09c3ab6b8ee3b05962e2275671ff2cb0e016df34704454683d75c8a |
 
-The exported refs' lengths/digests match these payloads and each final worker message. The run accepted Ida, Demetri, and Skribble, then recorded `produce_approach_invalid` before any Carren/Vera visit. Its failure digest was `06578c1321cd7a77a904d82e9186c243617a6a8750f012c78b36c2e95e01e2d8`: the digest of `FRAMING_INVALID: ArtifactApproachV1 core or SUMMARY framing is invalid`.
+The exported refs' lengths/digests match these payloads and each final worker message. The run accepted Ida, Demetri, and Skribble, then recorded `produce_approach_invalid` before any Carren/Vera visit. Its failure digest was `06578c1321cd7a77a904d82e9186c243617a6a8750f012c78b36c2e95e01e2d8`: the digest of `FRAMING_INVALID: ArtifactApproach core or SUMMARY framing is invalid`.
 
 The Ida core is valid canonical JSON. Its SUMMARY orders `complete` before `confidence`, whereas the old Produce parser required literal `confidence`-then-`complete` serialization. The shared router accepted the same closed JSON object. The regression must accept property-order permutations without permitting unknown fields, duplicate keys, prose, or malformed semantic cores. Backticks inside JSON strings are valid content, not code-fence framing.
 

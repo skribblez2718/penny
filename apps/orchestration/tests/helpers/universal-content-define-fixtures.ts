@@ -1,33 +1,33 @@
+import type { IndexedSpecificationFixtureDraft } from "../fixtures/define-fixtures.js";
 // TEST ONLY: script cognition, never native transitions, seals, review ownership or admission.
 // No runtime oracle import: domain clauses below are read from actual invocation bytes.
 import { Type } from "typebox";
 import {
-  DefinitionFrameV2Schema,
+  DefinitionFrameSchema,
   JsonValueSchema,
   OrchestrationRunner,
   WorkerExecutor,
   canonicalJson,
   canonicalizeDefinitionRequest,
-  defineRequestConstraints,
+  definitionRequestConstraints,
   definitionRequestSourceItems,
   sha256,
-  validateAssessmentV2,
+  validateAssessment,
   validateContract,
   validateDecision,
   validateDefinitionRequest,
   validateDiagnosis,
-  validateProducedArtifactV2,
+  validateProducedArtifact,
   validateSpecification,
-  validateStrategyV2,
+  validateStrategy,
   type AgentCompletion,
   type AgentInvocation,
   type ArtifactRef,
-  type DefinitionRequestV1,
+  type DefinitionRequest,
   type ModelClient,
-  type SpecificationDraftV1,
 } from "../../dist/index.js";
 import { validateGroundedSynthesis } from "../../dist/skill-contracts/research.js";
-import { persistedSpecificationDraftV3 } from "../fixtures/define-fixtures.js";
+import { persistedSpecificationDraft } from "../fixtures/define-fixtures.js";
 import { ordinaryContextFixture } from "./ordinary-context-fixtures.js";
 import { parseJson, requireArrayItem, requireValue } from "./narrowing.js";
 import { ContentFixtureOwner, nonbindingContext } from "./universal-content-fixtures.js";
@@ -56,7 +56,7 @@ export interface DefineScript {
 /** A fully closed creation brief, not a revision/evidence/design/planning operand.
  * No source answers or source IDs appear here. Context is separately admitted nonbinding data.
  */
-export function bulletinDefinitionRequest(irrelevant = false): DefinitionRequestV1 {
+export function bulletinDefinitionRequest(irrelevant = false): DefinitionRequest {
   return canonicalizeDefinitionRequest({
     goal: irrelevant
       ? "Define requirements for a welcome notice containing the caller's greeting: Welcome, reader."
@@ -99,7 +99,7 @@ function sourceClauses(
   const direct = wording === "direct";
   switch (producer) {
     case "assess": {
-      const source = validateAssessmentV2(value);
+      const source = validateAssessment(value);
       const verdict = (index: number) =>
         requireValue(
           source.criterion_outcomes.find((row) => row.criterion_index === index),
@@ -184,7 +184,7 @@ function sourceClauses(
           ];
     }
     case "plan": {
-      const source = validateStrategyV2(value);
+      const source = validateStrategy(value);
       const outcomes = source.outcomes
         .map((row) => row.statement)
         .sort()
@@ -203,7 +203,7 @@ function sourceClauses(
           ];
     }
     case "produce": {
-      const source = validateProducedArtifactV2(value);
+      const source = validateProducedArtifact(value);
       return direct
         ? [
             `artifact kind is ${source.artifact_kind}; media type is ${source.media_type}`,
@@ -332,7 +332,7 @@ export class DefineContentClient implements ModelClient {
       )
     );
     const frame = validateContract(
-      DefinitionFrameV2Schema,
+      DefinitionFrameSchema,
       parseJson(
         requireValue(
           reads.find((row) => row.ref.kind === "definition-frame"),
@@ -399,7 +399,7 @@ export class DefineContentClient implements ModelClient {
       ),
       requirement(provenance, "quality", scopeIndexes),
     ];
-    const draft: SpecificationDraftV1 = {
+    const draft: IndexedSpecificationFixtureDraft = {
       schema_version: 1,
       specification_report:
         "Requirements for a future reader-facing bulletin. Context shapes reporting conditions, not the immutable native source inventory.",
@@ -465,7 +465,7 @@ export class DefineContentClient implements ModelClient {
         "The reporting specification is closed even when it describes a blocked or qualified source result; no source work is started.",
       confidence: "CERTAIN",
     };
-    return { text: Buffer.from(persistedSpecificationDraftV3(draft, request)).toString("utf8") };
+    return { text: Buffer.from(persistedSpecificationDraft(draft, request)).toString("utf8") };
   }
 }
 
@@ -488,7 +488,7 @@ export async function executeDefineContent(
     Type.Record(Type.String(), JsonValueSchema),
     {
       schema_version: 2,
-      request: defineRequestConstraints(request),
+      request: definitionRequestConstraints(request),
       specification_assurance: "semantic_only",
     },
     "closed semantic-only creation"

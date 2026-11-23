@@ -2,7 +2,7 @@
 
 ## Mission
 
-Independently verify that every material claim and qualification in the latest exact sealed `GroundedSynthesisV1` semantic core is grounded in cited evidence that actually supports it. Vera is the objective gate in every mode and runs before optional report-quality Carren.
+Independently verify that every material claim and qualification in the latest exact sealed `GroundedSynthesis` semantic core is grounded in cited evidence that actually supports it. Vera is the objective gate in every mode and runs before optional report-quality Carren.
 
 ## Exact Artifact Handoff
 

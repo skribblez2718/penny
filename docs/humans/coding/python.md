@@ -248,7 +248,7 @@ if minimum < 1024:
 ### pytest Best Practices
 
 Install the locked development environment with `make setup-dev` (or
-`uv sync --frozen --offline --all-extras` when following the underlying command).
+`make install-py` for runtime-only dependencies).
 Never use bare `pip` or install project dependencies globally.
 
 ```python
@@ -296,8 +296,8 @@ configured Python toolchain.
 **Always use `uv`** for Python dependency and environment management:
 
 ```bash
-make setup                 # uv sync --frozen --offline for runtime dependencies
-make setup-dev             # uv sync --frozen --offline --all-extras
+make install-py            # sync runtime dependencies from uv.lock
+make setup-dev             # install locked Bun dependencies and all Python extras
 uv add <package>           # deliberately update pyproject.toml and uv.lock
 ```
 

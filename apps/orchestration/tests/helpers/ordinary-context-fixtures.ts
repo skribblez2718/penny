@@ -6,26 +6,26 @@ import {
   canonicalJson,
   validateContract,
   JsonValueSchema,
-  defineRequestConstraints,
+  definitionRequestConstraints,
   mediaTypeForArtifactKind,
-  type AssessmentDraftV2,
-  type AssessmentRequestV1,
-  type DiagnosisDraftV1,
-  type DiagnosisRequestV1,
-  type ProduceRequestV1,
+  type AssessmentDraft,
+  type AssessmentRequest,
+  type DiagnosisDraft,
+  type DiagnosisRequest,
+  type ProduceRequest,
   type ProduceArtifactKind,
-  type ProducedArtifactDraftV2,
-  type ArtifactApproachV1,
-  type ArtifactApproachDecisionV1,
-  type PlanRequestConstraintsV1,
-  type StrategyCoreV2,
+  type ProducedArtifactDraft,
+  type ArtifactApproach,
+  type ArtifactApproachDecision,
+  type PlanRequestConstraints,
+  type StrategyCore,
   type JsonValue,
 } from "../../dist/index.js";
 import { decisionRequest, persistedDecisionDraft } from "../fixtures/decision-fixtures.js";
 import {
   genericDefinitionRequest,
   genericSpecificationFixture,
-  persistedSpecificationDraftV3,
+  persistedSpecificationDraft,
 } from "../fixtures/define-fixtures.js";
 
 export interface OrdinaryContextFixture {
@@ -50,7 +50,7 @@ function fixture(
 }
 
 function assessFixture(): OrdinaryContextFixture {
-  function request(): AssessmentRequestV1 {
+  function request(): AssessmentRequest {
     return {
       schema_version: 1,
       assessment_purpose: "Assess the supplied release note.",
@@ -84,7 +84,7 @@ function assessFixture(): OrdinaryContextFixture {
     };
   }
 
-  function meetsDraft(summary = "The note satisfies both criteria."): AssessmentDraftV2 {
+  function meetsDraft(summary = "The note satisfies both criteria."): AssessmentDraft {
     return {
       schema_version: 2,
       disposition: "meets",
@@ -121,7 +121,7 @@ function assessFixture(): OrdinaryContextFixture {
     };
   }
 
-  function persistedDraft(draft: AssessmentDraftV2): string {
+  function persistedDraft(draft: AssessmentDraft): string {
     return `ASSESSMENT_DRAFT:${canonicalJson(draft)}\nSUMMARY:{"confidence":"${draft.confidence}","complete":true}`;
   }
 
@@ -137,7 +137,7 @@ function assessFixture(): OrdinaryContextFixture {
       repair_owner: "none",
       findings: [],
       evidence: [
-        "The exact current AssessmentV2 satisfies coverage, index, disposition, and lineage checks.",
+        "The exact current Assessment satisfies coverage, index, disposition, and lineage checks.",
       ],
       strategy_delta: "Admit only this exact current assessment product.",
     })}`;
@@ -151,7 +151,7 @@ function assessFixture(): OrdinaryContextFixture {
 }
 
 function diagnoseFixture(): OrdinaryContextFixture {
-  function request(mode: "proposal_only" | "none" = "proposal_only"): DiagnosisRequestV1 {
+  function request(mode: "proposal_only" | "none" = "proposal_only"): DiagnosisRequest {
     return {
       schema_version: 1,
       problem_statement: "Why are reads stale after an update?",
@@ -199,7 +199,7 @@ function diagnoseFixture(): OrdinaryContextFixture {
 
   function supportedDraft(
     reasoning = "The supplied evidence supports cache staleness."
-  ): DiagnosisDraftV1 {
+  ): DiagnosisDraft {
     return {
       schema_version: 1,
       disposition: "supported",
@@ -220,7 +220,7 @@ function diagnoseFixture(): OrdinaryContextFixture {
     };
   }
 
-  function persistedDraft(draft: DiagnosisDraftV1): string {
+  function persistedDraft(draft: DiagnosisDraft): string {
     return `DIAGNOSIS_CORE:${canonicalJson(draft)}\nSUMMARY:{"confidence":"${draft.confidence}","complete":true}`;
   }
 
@@ -235,7 +235,7 @@ function diagnoseFixture(): OrdinaryContextFixture {
       gap_kind: "none",
       repair_owner: "none",
       findings: [],
-      evidence: ["The exact latest DiagnosisV1 and source lineage are valid."],
+      evidence: ["The exact latest Diagnosis and source lineage are valid."],
       strategy_delta: "Admit this exact diagnosis without executing tests or remediation.",
     })}`;
   }
@@ -252,7 +252,7 @@ function produceFixture(): OrdinaryContextFixture {
   function request(
     kind: ProduceArtifactKind = "markdown",
     outputName = "greeting.md"
-  ): ProduceRequestV1 {
+  ): ProduceRequest {
     return {
       schema_version: 1,
       purpose_statement: "Create a concise greeting artifact from the supplied statement.",
@@ -267,7 +267,7 @@ function produceFixture(): OrdinaryContextFixture {
     };
   }
 
-  function approach(label = "direct"): ArtifactApproachV1 {
+  function approach(label = "direct"): ArtifactApproach {
     return {
       schema_version: 1,
       approaches: [
@@ -292,7 +292,7 @@ function produceFixture(): OrdinaryContextFixture {
     return `ARTIFACT_APPROACH:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true}`;
   }
 
-  function approachDecision(label = "direct"): ArtifactApproachDecisionV1 {
+  function approachDecision(label = "direct"): ArtifactApproachDecision {
     return {
       schema_version: 1,
       disposition: "selected",
@@ -337,7 +337,7 @@ function produceFixture(): OrdinaryContextFixture {
   function draft(
     content = "# Greeting\n\nHello, world.\n\n*Supplied by the caller.*",
     requestValue = request()
-  ): ProducedArtifactDraftV2 {
+  ): ProducedArtifactDraft {
     return {
       schema_version: 2,
       disposition: "produced",
@@ -353,7 +353,7 @@ function produceFixture(): OrdinaryContextFixture {
     };
   }
 
-  function persistedDraft(value: ProducedArtifactDraftV2): string {
+  function persistedDraft(value: ProducedArtifactDraft): string {
     return `PRODUCED_ARTIFACT_DRAFT:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true}`;
   }
 
@@ -393,7 +393,7 @@ function produceFixture(): OrdinaryContextFixture {
 }
 
 function planFixture(): OrdinaryContextFixture {
-  function constraints(): PlanRequestConstraintsV1 {
+  function constraints(): PlanRequestConstraints {
     return {
       schema_version: 1,
       desired_outcomes: ["A safe transition is ready.", "Rollback remains possible."],
@@ -407,7 +407,7 @@ function planFixture(): OrdinaryContextFixture {
     };
   }
 
-  function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): StrategyCoreV2 {
+  function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): StrategyCore {
     const emptyCoverage = {
       current_state_fact_indexes: [],
       input_artifact_slots: [],
@@ -431,7 +431,7 @@ function planFixture(): OrdinaryContextFixture {
         unsupported_strategy_elements: [],
       };
     }
-    const ready: StrategyCoreV2 = {
+    const ready: StrategyCore = {
       schema_version: 2,
       disposition,
       applicability_reason: "The supplied request requires a bounded strategy.",
@@ -476,7 +476,7 @@ function planFixture(): OrdinaryContextFixture {
     };
   }
 
-  function persistedStrategy(value: StrategyCoreV2): string {
+  function persistedStrategy(value: StrategyCore): string {
     return `The strategy covers outcomes, dependencies, assumptions, risks, information gaps, constraints, non-goals, contingencies, trade-offs, and disposition.\nSTRATEGY_CORE:${canonicalJson(value)}\nSUMMARY:{"confidence":"${value.confidence}","complete":true}`;
   }
 
@@ -502,7 +502,7 @@ function planFixture(): OrdinaryContextFixture {
       gap_kind: "none",
       repair_owner: "none",
       findings: [],
-      evidence: ["Exact latest StrategyV2 satisfies request and lineage checks."],
+      evidence: ["Exact latest Strategy satisfies request and lineage checks."],
       strategy_delta: "Advance the exact product to quality critique.",
     });
   }
@@ -517,12 +517,11 @@ function planFixture(): OrdinaryContextFixture {
       strategy_delta: "Approve the exact latest product.",
     });
   }
-  return fixture("Plan a safe transition.", constraints(), [
-    orientationPass(),
-    persistedStrategy(core()),
-    veraPass(),
-    carrenApprove(),
-  ]);
+  return fixture(
+    "Plan a safe transition.",
+    { schema_version: 2, request: constraints(), specification_assurance: "semantic_only" },
+    [orientationPass(), persistedStrategy(core()), veraPass(), carrenApprove()]
+  );
 }
 
 function defineFixture(): OrdinaryContextFixture {
@@ -584,14 +583,22 @@ function defineFixture(): OrdinaryContextFixture {
     ].join("\n");
   }
   const request = genericDefinitionRequest();
-  return fixture(request.goal, defineRequestConstraints(request), [
-    orientation(),
-    Buffer.from(persistedSpecificationDraftV3(genericSpecificationFixture().draft)).toString(
-      "utf8"
-    ),
-    veraPass(),
-    carrenApprove(),
-  ]);
+  return fixture(
+    request.goal,
+    {
+      schema_version: 2,
+      request: definitionRequestConstraints(request),
+      specification_assurance: "semantic_only",
+    },
+    [
+      orientation(),
+      Buffer.from(persistedSpecificationDraft(genericSpecificationFixture().draft)).toString(
+        "utf8"
+      ),
+      veraPass(),
+      carrenApprove(),
+    ]
+  );
 }
 
 export function ordinaryContextFixture(name: string): OrdinaryContextFixture {

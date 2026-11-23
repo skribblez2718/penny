@@ -1,6 +1,6 @@
 # Research Skill
 
-Quick / Standard / Deep evidence research that returns one authoritative `GroundedSynthesisV1` semantic core plus an external receipt/render/product-envelope graph.
+Quick / Standard / Deep evidence research that returns one authoritative `GroundedSynthesis` semantic core plus an external receipt/render/product-envelope graph.
 
 ## Runtime truth
 
@@ -30,11 +30,13 @@ Quick skips planning; Standard plans; Deep adds plan and report critique. Every 
 
 ## Request, context, and compatibility
 
-The owner canonicalizes `ResearchRequestV1` before run mutation. Unknown fields, `rigor_escalation`, host liveness overrides, duplicate bindings, and incompatible typed imports fail closed.
+The owner canonicalizes `ResearchRequest` before run mutation. Unknown fields, `rigor_escalation`, host liveness overrides, duplicate bindings, and incompatible typed imports fail closed.
 
-A typed import must be exact canonical `penny.grounded-synthesis.v1` bytes in a matching `semantic-core`. Historical untyped `agent-output` input remains `legacy_context`. Deprecated `report_format` becomes caller-owned output-shape guidance for Synthia, report Carren, and Vera.
+A `prior_grounded_synthesis` import must contain exact canonical `penny.grounded-synthesis.v1` bytes in a matching `semantic-core`. The `legacy_context` port still accepts exact `agent-output` refs labeled `penny.research-legacy-agent-output.v1` v1 as context, not as semantic products. Untyped `agent-output` is rejected. Use a `caller_input` binding in `context_bindings` with slot `output_shape_guidance` to give Synthia, report Carren, and Vera output-shape guidance.
 
-Context bindings are identifier-only versioned documents, exact pre-resolved approved-KB results, or caller output shape. Resolver-v2 admissions persist metadata-only `ContextSourceRefV2` artifacts. Admission-only compatibility may create exact V1 artifacts, and exact V1 bytes remain immutable/readable, but neither can dispatch external context without resolver-v2 revalidation. External content is re-resolved through the v2 current-resolution contract and its exact bytes, source/revision/approval identity, freshness, eligibility, and conflict state are checked at the injected use-time clock immediately before each worker/model-client dispatch. This repeats after restart/retry and after worker queue delay. `valid_from` is inclusive and `valid_through` is exclusive; unavailable or admission-only resolvers and missing/expired/revoked/ineligible/conflicted/drifted evidence fail before model input. A V1 envelope may proceed only through the same current v2 revalidation and is never rewritten.
+New bindings write metadata-only `penny.context-source-ref.v2` envelopes. External bindings name exact versioned documents or pre-resolved approved-KB results; they require bounded resolver-v2 admission snapshots. V1 envelopes are read only for replay of existing selections and are never rewritten. For either version, the owner re-resolves external content through the async v2 contract immediately before each worker/model-client dispatch, including retries, restart, and queued branches. It checks exact bytes, source/revision/approval identity, freshness, eligibility, and conflict state. `valid_from` is inclusive and `valid_through` is exclusive; a missing resolver or expired, revoked, ineligible, conflicted, or drifted source fails before model input.
+
+`evidence_context` is a separate typed evidence packet read via `artifact_read`, not an owner-resolved binding or approval.
 
 Caller output-shape context stays fixed to its admitted bytes across restart and is not assigned external approval. Approved-KB content stays advisory and private bodies never enter checkpoints, generic products, receipts, renders, envelopes, or telemetry. Eligibility is a dispatch-time snapshot: revocation after validation and before or during the model call remains a residual race, not a continuous-monitoring guarantee.
 
@@ -42,7 +44,7 @@ Caller output-shape context stays fixed to its admitted bytes across restart and
 
 Research retains every exact collected Echo artifact, including earlier revisions, in append-only checkpoint history. The synthesis slot table maps stable zero-based history indexes to exact IDs; later evidence appends slots without renumbering earlier ones. Synthia, Vera, and optional report Carren receive the complete exact history, admitted request/scope, and latest core/draft/review context. No lossy summary or last-64 window substitutes for those artifacts.
 
-The host derives **cited active provenance** from the distinct history slots named by `ResearchSemanticDraftV1.evidence`, ordered by history index. Repeated citations count once. Core `provenance.evidence_artifacts` and its direct Echo upstream refs contain only those cited artifacts; the exact Synthia artifact's upstreams retain all considered history. Every excerpt must still occur verbatim in its addressed artifact, and every claim/evidence/source relation must resolve.
+The host derives **cited active provenance** from the distinct history slots named by `ResearchSemanticDraft.evidence`, ordered by history index. Repeated citations count once. Core `provenance.evidence_artifacts` and its direct Echo upstream refs contain only those cited artifacts; the exact Synthia artifact's upstreams retain all considered history. Every excerpt must still occur verbatim in its addressed artifact, and every claim/evidence/source relation must resolve.
 
 The existing core bound stays **64 distinct cited artifacts**. The existing catalog handoff stays **256 total input refs**, including request, context, drafts, core, and review refs; the existing **32,768-character directive task bound** can refuse earlier. Slot schema indexes are 0–255, but only actually supplied slots resolve. If the complete history/context cannot fit transport, or a draft actually cites more than 64 distinct artifacts, Research returns explicit `incomplete/met:false`, retaining history, the draft, and any earlier accepted core. Capacity is not a semantic-correction loop. This is one bounded core, not unlimited partitioning.
 
@@ -53,7 +55,7 @@ Preserving history is not automatic proof of semantic coverage. Synthia must pre
 The sole active output port and chain handoff are `grounded_synthesis`: the latest semantic-core ID is forwarded unchanged. The recognized `legacy_report_artifact` schema remains compatibility-only.
 
 ```text
-GroundedSynthesisV1 semantic core
+GroundedSynthesis semantic core
   ├─ grounding_verification receipt (Vera)
   ├─ optional quality_critique receipt (Carren)
   ├─ deterministic_product_validation receipt (host)
@@ -61,7 +63,7 @@ GroundedSynthesisV1 semantic core
   ├─ sources.md deterministic render
   └─ README.md deterministic render
         ↓
-ResearchProductEnvelopeV1
+ResearchProductEnvelope
 ```
 
 The envelope is terminal graph evidence, not an output-port value and not a second W7 completion envelope.

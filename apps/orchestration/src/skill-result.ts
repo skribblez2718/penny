@@ -7,6 +7,7 @@ import {
   ArtifactDispatchPauseV1Schema,
   ArtifactDispatchRecoveryV1Schema,
   ArtifactRefSchema,
+  type ArtifactRef,
   JsonValueSchema,
   RunIdentitySchema,
   TerminalDirectiveSchema,
@@ -32,6 +33,7 @@ const Text = Type.String({ maxLength: MAX_TEXT_LENGTH });
 const NonEmptyText = Type.String({ minLength: 1, maxLength: MAX_TEXT_LENGTH });
 const Counter = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const JsonRecord = Type.Record(Type.String(), JsonValueSchema);
+const FeedbackReportRefs = Type.Array(ArtifactRefSchema, { maxItems: MAX_COLLECTION_ITEMS });
 
 export const SkillClarificationContinuationSchema = Type.Object(
   {
@@ -94,7 +96,7 @@ export const SkillRepairDiagnosticsSchema = Type.Object(
       { used: Counter, limit: Type.Union([Counter, Type.Null()]) },
       { additionalProperties: false }
     ),
-    feedback_report_refs: Type.Array(ArtifactRefSchema, { maxItems: MAX_COLLECTION_ITEMS }),
+    feedback_report_refs: FeedbackReportRefs,
   },
   { additionalProperties: false }
 );
@@ -169,6 +171,8 @@ export const SkillResultSchema = Type.Cyclic(
         best_partial_artifact_refs: Type.Optional(
           Type.Array(ArtifactRefSchema, { maxItems: MAX_COLLECTION_ITEMS })
         ),
+        // Exact negative diagnostics, not product refs or chain input authority.
+        feedback_report_refs: Type.Optional(FeedbackReportRefs),
         repair_diagnostics: Type.Optional(SkillRepairDiagnosticsSchema),
         seal_diagnostics: Type.Optional(SealDiagnosticsProjectionV1Schema),
         retriable: Type.Optional(Type.Boolean()),
@@ -314,6 +318,62 @@ function canonicalAddress(part: string): boolean {
   );
 }
 
+type FeedbackProjection = Pick<
+  SkillResult,
+  | "success"
+  | "result"
+  | "output_artifact_ref"
+  | "best_partial_artifact_refs"
+  | "feedback_report_refs"
+  | "repair_diagnostics"
+  | "seal_diagnostics"
+>;
+
+/** Resolve one terminal's explicit feedback fields, never its arbitrary artifacts or domain data. */
+export function skillFeedbackReportRefs(node: FeedbackProjection, runId?: string): ArtifactRef[] {
+  const reports = new Map<string, ArtifactRef>();
+  const seal = node.seal_diagnostics;
+  const outputIds = new Set(
+    [
+      node.output_artifact_ref,
+      ...(node.best_partial_artifact_refs ?? []),
+      seal?.rejected_draft_ref,
+      seal?.epoch_anchor_ref,
+    ].map((ref) => ref?.artifact_id)
+  );
+  const sealReport = seal?.latest_diagnostic_ref;
+  for (const list of [
+    node.feedback_report_refs,
+    node.result?.feedback_report_refs,
+    node.result?.feedback_artifact_refs,
+    node.repair_diagnostics?.feedback_report_refs,
+  ]) {
+    if (list === undefined) continue;
+    if (
+      node.success ||
+      node.result?.met === true ||
+      !Array.isArray(list) ||
+      list.length > MAX_COLLECTION_ITEMS
+    )
+      invalid();
+    for (const value of list) {
+      const ref = currentArtifactRef(value, "feedback report ref");
+      const id = ref.artifact_id;
+      const prior = reports.get(id);
+      if (
+        (runId !== undefined && ref.run_id !== runId) ||
+        outputIds.has(id) ||
+        (prior !== undefined && !isDeepStrictEqual(prior, ref)) ||
+        (sealReport?.artifact_id === id && !isDeepStrictEqual(currentArtifactRef(sealReport), ref))
+      )
+        invalid();
+      reports.set(id, ref);
+      if (reports.size > MAX_COLLECTION_ITEMS) invalid();
+    }
+  }
+  return [...reports.values()];
+}
+
 function assertCurrentSemantics(node: SkillResult): void {
   if (node.state_failure !== undefined && node.success) invalid();
   for (const ref of [node.output_artifact_ref, ...(node.best_partial_artifact_refs ?? [])]) {
@@ -328,10 +388,7 @@ function assertCurrentSemantics(node: SkillResult): void {
     )
       invalid();
   }
-  if (node.repair_diagnostics !== undefined) {
-    if (node.success) invalid();
-    for (const ref of node.repair_diagnostics.feedback_report_refs) currentArtifactRef(ref);
-  }
+  if (node.repair_diagnostics !== undefined && node.success) invalid();
   if (node.seal_diagnostics !== undefined) {
     if (node.success) invalid();
     validateSealDiagnosticsProjection(node.seal_diagnostics);
@@ -347,6 +404,12 @@ function assertCurrentSemantics(node: SkillResult): void {
       for (const ref of refs) currentArtifactRef(ref);
     }
   }
+  const reports = skillFeedbackReportRefs(node);
+  if (
+    node.feedback_report_refs !== undefined &&
+    !isDeepStrictEqual(node.feedback_report_refs, reports)
+  )
+    invalid();
   if (node.dispatch_pause !== undefined) {
     if (node.success) invalid();
     parseArtifactDispatchPause(node.dispatch_pause);

@@ -679,12 +679,12 @@ describe("durable orchestration runtime", () => {
       engine.handle(
         startRequest(root, runIdentity, {
           mode: "quick",
-          validate_model: "provider/verifier-model",
+          verification_model_override: "verifier-model",
         })
       )
     );
     const validation = client.invocations.find((invocation) => invocation.stateId === "validating");
-    expect(validation?.modelOverride).toBe("provider/verifier-model");
+    expect(validation?.modelOverride).toBe("verifier-model");
     expect(validation?.trustProfile).toBe("trusted-interactive");
     checkpointer.close();
   });

@@ -9,23 +9,6 @@
 
 import { describe, it, expect, vi } from "vitest";
 
-// Mock TUI dependencies
-vi.mock("@earendil-works/pi-tui", () => ({
-  truncateToWidth: (s: string, width: number) => {
-    if (s.length <= width) return s;
-    return s.slice(0, width - 1) + "…";
-  },
-  visibleWidth: (s: string) => s.length,
-}));
-
-vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()),
-  getMarkdownTheme: vi.fn().mockReturnValue({
-    fg: (_color: string, text: string) => text,
-    bg: (_color: string, text: string) => text,
-  }),
-}));
-
 import { createTestExtensionApi } from "../../../../lib/tests/pi-test-host.js";
 
 describe("Statusline Integration — Format Functions", () => {

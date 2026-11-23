@@ -98,7 +98,7 @@ afterEach(() => {
 });
 
 describe("Plan generic semantic composition", () => {
-  it("declares exactly optional SpecificationV1, GroundedSynthesisV1, DecisionV2, and EvidenceContextV1 ports at 0..1", () => {
+  it("declares exactly optional Specification, GroundedSynthesis, Decision, and EvidenceContextV1 ports at 0..1", () => {
     expect(
       PLAN_SKILL_CONTRACT.io.input_ports.map((port) => ({
         name: port.name,
@@ -144,7 +144,7 @@ describe("Plan generic semantic composition", () => {
     ]);
   });
 
-  it("admits one exact GroundedSynthesisV1, DecisionV2, and EvidenceContextV1", () => {
+  it("admits one exact GroundedSynthesis, Decision, and EvidenceContextV1", () => {
     using store = new ArtifactStore(path.join(temporaryRoot(), "artifacts"));
     const grounded = persistGrounded(store);
     const decision = persistDecision(store);

@@ -2,27 +2,29 @@
 
 Displays a real-time status footer in the Pi TUI showing:
 
-- Model name and directory
+- Model name and full working directory, with `~` standing for your home directory
 - Skills and extensions count
-- Context usage bar
+- Remaining context as Zelda-style hearts, alongside the percentage used and token count
 
 ## Display Format
 
 ```
-Penny here, running on 🧠 <model> in 📁 <project-dir>, wielding: 🎯 <n> Skills, and 🔌 <n> Extensions
-🎯 Skills: skill1, skill2, skill3
-🔌 Extensions: extension1, extension2, extension3
+Penny here, running on 🦉 <model> in 🗺️ ~/demo, wielding: 🏹 3 Skills, 🪃 3 Extensions, and 🎶 2 Prompts
+🏹 Skills: skill1, skill2, skill3
+🧚 Agents: agent1, agent2
+🪃 Extensions: extension1, extension2, extension3
+🎶 Prompts: prompt1, prompt2
 · · · · · · · · · · · · · · · · · · · · · · · · · ·
-📊 Context: ████████░░░░ 67% (134K/200K)
+Context: ❤️ ❤️ ❤️ ❤️ ❤️ ❤️ ❤️ ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  67% (134K/200K)    ✨ Effort: off
 ```
 
 ## Features
 
-### Context Bar
+### Context Hearts
 
-- Visual representation of context window usage
-- Color gradient: green (low) → yellow (medium) → red (high)
-- Shows token count in thousands
+- Twenty red hearts sit inline after `Context:`, with a space between them and no added background. The footer uses larger emoji hearts when they fit and bold text hearts otherwise.
+- Every 5% of context used replaces one whole heart with a dot, starting from the right. Hearts refill when reported usage drops.
+- If the meter and token counts don't fit together, the footer shows only the numeric readout instead of wrapping.
 
 ### Skills & Extensions Discovery
 
@@ -83,15 +85,15 @@ session_start
 
 ## Color Scheme (Atom One Dark)
 
-| Element           | Color                    |
-| ----------------- | ------------------------ |
-| DA Name           | Purple (198, 120, 221)   |
-| Model             | Orange (209, 154, 102)   |
-| Directory         | Cyan (86, 182, 194)      |
-| Skills/Extensions | Dark Blue (85, 155, 210) |
-| Context 0-33%     | Green (152, 195, 121)    |
-| Context 33-66%    | Yellow (229, 192, 123)   |
-| Context 66-100%   | Red (224, 108, 117)      |
+| Element           | Color                     |
+| ----------------- | ------------------------- |
+| DA Name           | Purple (198, 120, 221)    |
+| Model             | Orange (209, 154, 102)    |
+| Directory path    | Active theme accent color |
+| Directory icon    | Cyan (86, 182, 194)       |
+| Skills/Extensions | Dark Blue (85, 155, 210)  |
+| Context hearts    | Red hearts, no outline    |
+| Context readout   | Active theme text color   |
 
 ## Footer Rendering
 

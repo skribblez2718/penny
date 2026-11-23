@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "../skill-contracts/product-identities.js";
 import { randomUUID } from "node:crypto";
 
 import { ArtifactStore } from "../artifact-store.js";
@@ -283,15 +284,13 @@ export class ChildWorkflowRuntimeOwner {
     }
     const specificationRefs = record.input_artifacts.artifacts
       .map((binding) => binding.ref)
-      .filter((ref) => ref.content_schema?.schema_id === "penny.specification.v1");
+      .filter((ref) => ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id);
     if (specificationRefs.length > 1) throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID");
     const policy = start.constraints.specification_assurance;
+    if (policy !== "semantic_only" && policy !== "reviewed_definition")
+      throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID: missing child invocation policy");
     const mode: CompositionAdmissionInput["mode"] =
-      specificationRefs.length === 0
-        ? "not_applicable"
-        : policy === "reviewed_definition"
-          ? "reviewed_definition"
-          : "semantic_only";
+      specificationRefs.length === 0 ? "not_applicable" : policy;
     const input = {
       ...assurance,
       invocation: start.constraints,
@@ -325,11 +324,13 @@ export class ChildWorkflowRuntimeOwner {
     );
     const selected = record.input_artifacts.artifacts
       .map((binding) => binding.ref)
-      .filter((input) => input.content_schema?.schema_id === "penny.specification.v1");
+      .filter(
+        (input) => input.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
+      );
+    if (request.invocation_policy === undefined)
+      throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID: missing child invocation policy");
     const mode =
-      selected.length === 0
-        ? "not_applicable"
-        : (request.invocation_policy?.specification_assurance ?? "semantic_only");
+      selected.length === 0 ? "not_applicable" : request.invocation_policy.specification_assurance;
     const start = genericChildStartParts(
       record.parent_identity.playbook,
       request,

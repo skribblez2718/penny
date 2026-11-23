@@ -8,8 +8,17 @@ import {
   ENRICHMENT_MAX_SECTIONS,
 } from "../../../apps/knowledge-base/src/enrichment.js";
 import { PI_MODEL_ASSIST_TARGET } from "../../../apps/knowledge-base/src/model-assist.js";
-import { APPROVAL_MS, approveModel, modelRuntime, preview } from "./approval.js";
+import { QWEN_MODEL_ID, QWEN_TARGET } from "../../../apps/knowledge-base/src/qwen-rerank.js";
+import {
+  APPROVAL_MS,
+  authorizeEnrichment,
+  modelRuntime,
+  preview,
+  TERRA_MODEL_ID,
+} from "./approval.js";
 import { createMaintenancePorts, registerKnowledgeBaseMaintenance } from "./maintenance.js";
+import { exactLocalQwenInstalled } from "./nomic-http.js";
+import { installedDenseSeeds } from "./installed-dense.js";
 import type { KnowledgeBaseReadBinding } from "./index.js";
 
 function primary(ctx: ExtensionContext, root: string) {
@@ -25,11 +34,25 @@ function primary(ctx: ExtensionContext, root: string) {
   );
 }
 
-function configuredModel() {
-  const model = process.env.PENNY_KB_MODEL_ID;
+function configuredEnrichmentModel() {
+  const model = process.env.PENNY_KB_ENRICHMENT_MODEL_ID;
   return model && model.length <= 96 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(model)
     ? model
     : undefined;
+}
+
+const QWEN_CATALOG_URL = /^http:\/\/(?:localhost|127\.0\.0\.1):11434\/v1\/?$/u;
+
+function hasQwenCatalogModel(ctx: ExtensionContext): boolean {
+  // Pi supplies catalog identity only; never use its endpoint or runtime to dispatch.
+  const model = ctx.modelRegistry.find("ollama", QWEN_MODEL_ID);
+  return (
+    model?.provider === "ollama" &&
+    model.id === QWEN_MODEL_ID &&
+    model.api === "openai-completions" &&
+    typeof model.baseUrl === "string" &&
+    QWEN_CATALOG_URL.test(model.baseUrl)
+  );
 }
 
 export function installedKnowledgeBase(
@@ -63,26 +86,46 @@ export function installedKnowledgeBase(
           reader: (worktreeId) => createNeo4jRouteReader({ ...config, worktreeId }),
           impactReader: (worktreeId) => createNeo4jReader({ ...config, worktreeId }),
         },
+        defaultSearchMode: "semantic",
         semantic: ({ ctx, signal }) => {
-          const model = configuredModel();
-          if (!model || !primary(ctx, projectRoot)) return undefined;
           const operation = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+          const allowed = () =>
+            !operation.aborted &&
+            process.env.PENNY_KB_RERANK_MODEL_ID === QWEN_MODEL_ID &&
+            primary(ctx, projectRoot) &&
+            pi.getActiveTools().includes("knowledge_base_read");
+          if (!allowed()) return undefined;
+          // Select the route before checking the catalog. A missing exact model is a
+          // semantic failure, not a reason to silently choose lexical search.
+          const localAuthorized = () => allowed() && process.env.PENNY_KB_LOCAL_SEARCH === "1";
+          const modelAvailable = () => localAuthorized() && hasQwenCatalogModel(ctx);
           return {
+            kind: "qwen",
+            modelAvailable,
+            denseSeeds: installedDenseSeeds(projectRoot, localAuthorized, modelAvailable),
             signal: operation,
-            runtime: modelRuntime(ctx),
-            authorize: (scope, disclosure) =>
-              approveModel(
-                ctx,
-                projectRoot,
-                model,
-                scope,
-                disclosure,
-                () =>
-                  primary(ctx, projectRoot) &&
-                  configuredModel() === model &&
-                  pi.getActiveTools().includes("knowledge_base_read"),
-                operation
-              ),
+            authorize: () => undefined, // Never issue a public/synthetic or SDK grant here.
+            async authorizeLocal(scope, disclosure) {
+              // The route derives disclosure from the captured worktree, filtering out protocol
+              // sources; the scorer binds its exact serialized pairs and ordered IDs to the digest.
+              if (
+                scope.operation !== "rerank" ||
+                scope.target !== QWEN_TARGET ||
+                scope.candidateIds.length !== disclosure.excerpts.length ||
+                !scope.candidateIds.every((id, i) => disclosure.excerpts[i].id === id) ||
+                !modelAvailable() ||
+                !(await exactLocalQwenInstalled(operation)) ||
+                !modelAvailable()
+              )
+                return undefined;
+              return {
+                requestDigest: scope.requestDigest,
+                dataClass: "local-only",
+                provider: QWEN_TARGET.provider,
+                modelId: QWEN_MODEL_ID,
+                expiresAt: Date.now() + 30_000,
+              };
+            },
           };
         },
       };
@@ -123,7 +166,7 @@ export function installedKnowledgeBase(
     });
     pi.registerCommand("kb-enrich", {
       description:
-        "Review and analyze up to four exact current KB section IDs, then separately approve publication",
+        "Send up to four selected public KB sections for enrichment; configured Terra can skip disclosure review, not publication approval",
       async handler(args, commandCtx) {
         const allowed = () => primary(commandCtx, root);
         if (!allowed() || !commandCtx.isIdle() || busy) {
@@ -133,8 +176,16 @@ export function installedKnowledgeBase(
           );
           return;
         }
-        const model = configuredModel();
-        const runtime = modelRuntime(commandCtx);
+        const model = configuredEnrichmentModel();
+        const signal = AbortSignal.any([lifetime.signal, commandCtx.signal ?? lifetime.signal]);
+        // Choose consent mode once; a mid-call change cannot upgrade an unreviewed request.
+        const standing = model === TERRA_MODEL_ID && process.env.PENNY_KB_TERRA_PUBLIC_DOCS === "1";
+        const permitted = () =>
+          !signal.aborted &&
+          allowed() &&
+          configuredEnrichmentModel() === model &&
+          (!standing || process.env.PENNY_KB_TERRA_PUBLIC_DOCS === "1");
+        const runtime = modelRuntime(commandCtx, permitted);
         if (!model || !runtime.getPhysicalModel(PI_MODEL_ASSIST_TARGET.provider, model)) {
           commandCtx.ui.notify(
             "KB enrichment unavailable: exact configured model/auth is missing.",
@@ -151,35 +202,32 @@ export function installedKnowledgeBase(
         }
         const release = acquire();
         if (!release) return;
-        const signal = AbortSignal.any([lifetime.signal, commandCtx.signal ?? lifetime.signal]);
+        const ids = args.trim().split(/\s+/u);
         try {
-          const result = await enrichKnowledgeBase(root, ports, args.trim().split(/\s+/u), {
+          const result = await enrichKnowledgeBase(root, ports, ids, {
             runtime,
             signal,
             authorize: (scope, disclosure) =>
-              approveModel(
+              authorizeEnrichment(
                 commandCtx,
                 root,
                 model,
+                ids,
+                standing,
                 scope,
                 disclosure,
-                () => allowed() && configuredModel() === model,
+                permitted,
                 signal
               ),
             authorizePublication: async (summary) => {
-              if (!allowed() || configuredModel() !== model || signal.aborted) return false;
+              if (!permitted()) return false;
               const review = AbortSignal.any([signal, AbortSignal.timeout(APPROVAL_MS)]);
               const choice = await commandCtx.ui.select(
                 `Publish KB enrichment for ${preview(root)}?\n${JSON.stringify(summary)}\nReplaces the derived graph and any existing model-derived rows if changed; does not edit Markdown.`,
                 ["Cancel", "Publish checked batch once"],
                 { signal: review }
               );
-              return (
-                !review.aborted &&
-                allowed() &&
-                configuredModel() === model &&
-                choice === "Publish checked batch once"
-              );
+              return !review.aborted && permitted() && choice === "Publish checked batch once";
             },
           });
           const message =

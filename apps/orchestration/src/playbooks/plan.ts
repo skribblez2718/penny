@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "../skill-contracts/product-identities.js";
 import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
 import { sealAttempt } from "./seal-attempt.js";
 import {
@@ -20,6 +21,7 @@ import {
 } from "../artifact-store.js";
 import { canonicalJson, sha256 } from "../checkpointer.js";
 import {
+  validateContract,
   validateDirective,
   type ArtifactRef,
   type Confidence,
@@ -37,33 +39,31 @@ import { RunContext } from "../context.js";
 import { ordinaryLivenessPolicy } from "../liveness.js";
 import { validateSourceRoutingSummary } from "../source-routing-summary.js";
 import {
-  assertStrategyV2Lineage,
-  PlanInvocationV2Schema,
+  assertStrategyLineage,
+  PlanInvocationSchema,
   validatePlanInvocation,
   canonicalizePlanRequest,
   planSpecificationSourceIndex,
   validatePlanSpecificationSourceIndex,
-  strategyDraftV2PromptContract,
+  strategyDraftPromptContract,
   strategyProductEnvelopeId,
   strategyProductIntegrityId,
   planRequestConstraints,
   planRequestSha256,
-  parseStrategyDraftV2,
-  sealStrategyV2,
-  validateCanonicalStrategyV2Bytes,
+  parseStrategyDraft,
+  sealStrategy,
+  validateCanonicalStrategyBytes,
   validateStrategyProductEnvelope,
   validateStrategyProductIntegrity,
   validatePlanRequest,
-  validateStrategySealFeedback,
   StrategyDraftValidationError,
-  type StrategyProductEnvelopeV1,
-  type StrategyProductIntegrityV1,
-  type PlanRequestV1,
-  type StrategySealFeedbackV1,
+  type StrategyProductEnvelope,
+  type StrategyProductIntegrity,
+  type PlanRequest,
 } from "../skill-contracts/plan.js";
 import {
   validateCanonicalSpecificationBytes,
-  type SpecificationV1,
+  type Specification,
 } from "../skill-contracts/define.js";
 import {
   evidenceAdmissionId,
@@ -183,6 +183,34 @@ const FindingSchema = Type.String({ minLength: 1, maxLength: 4_096 });
 const StrategyDeltaSchema = Type.String({ minLength: 1, maxLength: 4_096 });
 const FindingsSchema = Type.Array(FindingSchema, { maxItems: 32 });
 const EvidenceChecksSchema = Type.Array(FindingSchema, { minItems: 1, maxItems: 64 });
+const REVIEW_CHECKS = [
+  "outcomes",
+  "current_state",
+  "constraints",
+  "non_goals",
+  "prior_decisions",
+  "dependencies",
+  "assumptions",
+  "risks",
+  "contingencies",
+  "tradeoffs",
+  "readiness",
+  "traceability",
+  "consequence_boundary",
+  "strategic_framing",
+] as const;
+const REVIEW_DEFECTS = ["omission", "conflict", "unsupported_claim", "misleading_framing"] as const;
+const ReviewBlockerSchema = Type.Object(
+  {
+    check: Type.Union(REVIEW_CHECKS.map((check) => Type.Literal(check))),
+    defect: Type.Union(REVIEW_DEFECTS.map((defect) => Type.Literal(defect))),
+    finding_index: Type.Integer({ minimum: 0, maximum: 31 }),
+    source_slot: Type.String({ minLength: 1, maxLength: 256 }),
+    excerpt: Type.String({ minLength: 1, maxLength: 1024, pattern: "\\S" }),
+    material_impact: Type.String({ minLength: 1, maxLength: 4096, pattern: "\\S" }),
+  },
+  { additionalProperties: false }
+);
 const CritiqueFindingSchema = Type.Object(
   {
     severity: Type.Union([Type.Literal("minor"), Type.Literal("major"), Type.Literal("critical")]),
@@ -246,6 +274,7 @@ function verificationFailureSchema(gapKind: RepairGapKind, repairOwner: RepairOw
       verdict: Type.Literal("FAIL"),
       gap_kind: Type.Literal(gapKind),
       repair_owner: Type.Literal(repairOwner),
+      blocker: ReviewBlockerSchema,
       findings: Type.Array(FindingSchema, { minItems: 1, maxItems: 32 }),
       evidence: EvidenceChecksSchema,
       strategy_delta: StrategyDeltaSchema,
@@ -288,6 +317,7 @@ function critiqueRevisionSchema(gapKind: RepairGapKind, repairOwner: RepairOwner
       verdict: Type.Literal("NEEDS_REVISION"),
       gap_kind: Type.Literal(gapKind),
       repair_owner: Type.Literal(repairOwner),
+      blocker: ReviewBlockerSchema,
       findings: Type.Array(CritiqueFindingSchema, { minItems: 1, maxItems: 32 }),
       evidence: EvidenceChecksSchema,
       strategy_delta: StrategyDeltaSchema,
@@ -362,8 +392,8 @@ function strategyContract(input: { readonly name: string }): SkillContract {
           name: "prior_specification",
           direction: "input",
           transport: "artifact",
-          schema_id: "penny.specification.v1",
-          schema_version_required: 1,
+          schema_id: PRODUCT_IDENTITY.specification.schema_id,
+          schema_version_required: PRODUCT_IDENTITY.specification.schema_version,
           artifact_kind: "specification",
           source: "either",
           min_items: 0,
@@ -375,8 +405,8 @@ function strategyContract(input: { readonly name: string }): SkillContract {
           name: "prior_grounded_synthesis",
           direction: "input",
           transport: "artifact",
-          schema_id: "penny.grounded-synthesis.v1",
-          schema_version_required: 1,
+          schema_id: PRODUCT_IDENTITY.groundedSynthesis.schema_id,
+          schema_version_required: PRODUCT_IDENTITY.groundedSynthesis.schema_version,
           artifact_kind: "semantic-core",
           source: "either",
           min_items: 0,
@@ -388,8 +418,8 @@ function strategyContract(input: { readonly name: string }): SkillContract {
           name: "prior_decision",
           direction: "input",
           transport: "artifact",
-          schema_id: "penny.decision.v2",
-          schema_version_required: 2,
+          schema_id: PRODUCT_IDENTITY.decision.schema_id,
+          schema_version_required: PRODUCT_IDENTITY.decision.schema_version,
           artifact_kind: "semantic-core",
           source: "either",
           min_items: 0,
@@ -416,8 +446,8 @@ function strategyContract(input: { readonly name: string }): SkillContract {
           name: "strategy",
           direction: "output",
           transport: "artifact",
-          schema_id: "penny.strategy.v2",
-          schema_version_required: 2,
+          schema_id: PRODUCT_IDENTITY.strategy.schema_id,
+          schema_version_required: PRODUCT_IDENTITY.strategy.schema_version,
           artifact_kind: "strategy",
           source: "skill",
           min_items: 1,
@@ -481,8 +511,8 @@ function strategyContract(input: { readonly name: string }): SkillContract {
       required_receipt_predicates: ["plan_latest_reviewed_strategy_dod.v2"],
       latest_product: {
         selector: "terminal_artifact",
-        schema_id: "penny.strategy.v2",
-        product_schema_version: 2,
+        schema_id: PRODUCT_IDENTITY.strategy.schema_id,
+        product_schema_version: PRODUCT_IDENTITY.strategy.schema_version,
         artifact_kind: "strategy",
         producing_state: "sealing_strategy",
       },
@@ -518,14 +548,15 @@ function addSelectedArtifact(context: RunContext, artifact: ArtifactRef): boolea
 function isExactPlanInputRef(artifact: ArtifactRef): boolean {
   return (
     (artifact.kind === "specification" &&
-      artifact.content_schema?.schema_id === "penny.specification.v1" &&
-      artifact.content_schema.schema_version === 1) ||
+      artifact.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id &&
+      artifact.content_schema.schema_version === PRODUCT_IDENTITY.specification.schema_version) ||
     (artifact.kind === "semantic-core" &&
-      artifact.content_schema?.schema_id === "penny.grounded-synthesis.v1" &&
-      artifact.content_schema.schema_version === 1) ||
+      artifact.content_schema?.schema_id === PRODUCT_IDENTITY.groundedSynthesis.schema_id &&
+      artifact.content_schema.schema_version ===
+        PRODUCT_IDENTITY.groundedSynthesis.schema_version) ||
     (artifact.kind === "semantic-core" &&
-      artifact.content_schema?.schema_id === "penny.decision.v2" &&
-      artifact.content_schema.schema_version === 2) ||
+      artifact.content_schema?.schema_id === PRODUCT_IDENTITY.decision.schema_id &&
+      artifact.content_schema.schema_version === PRODUCT_IDENTITY.decision.schema_version) ||
     (artifact.kind === "evidence-context" &&
       artifact.content_schema?.schema_id === "penny.evidence-context.v1" &&
       artifact.content_schema.schema_version === 1)
@@ -540,16 +571,16 @@ function exactPlanInputRefs(context: RunContext): readonly ArtifactRef[] {
 
 function planSpecificationRef(context: RunContext): ArtifactRef | undefined {
   const matches = exactPlanInputRefs(context).filter(
-    (artifact) => artifact.content_schema?.schema_id === "penny.specification.v1"
+    (artifact) => artifact.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
   );
-  if (matches.length > 1) throw new Error("Plan admitted more than one SpecificationV1");
+  if (matches.length > 1) throw new Error("Plan admitted more than one Specification");
   return matches[0];
 }
 
 function planSpecification(
   store: Pick<ArtifactReader, "readById">,
   context: RunContext
-): { readonly ref: ArtifactRef; readonly value: SpecificationV1 } | undefined {
+): { readonly ref: ArtifactRef; readonly value: Specification } | undefined {
   const ref = planSpecificationRef(context);
   if (ref === undefined) return undefined;
   return { ref, value: validateCanonicalSpecificationBytes(store.readById(ref.artifact_id), ref) };
@@ -613,7 +644,7 @@ function admittedPlanRequestArtifact(context: RunContext): ArtifactRef {
     context,
     (artifact) => artifact.kind === "plan-request" && artifact.phase === "intake"
   );
-  if (request === undefined) throw new Error("admitted PlanRequestV1 artifact is absent");
+  if (request === undefined) throw new Error("admitted PlanRequest artifact is absent");
   return request;
 }
 
@@ -663,8 +694,8 @@ function latestStrategyArtifact(context: RunContext): ArtifactRef | undefined {
         artifact.run_id === context.identity.run_id &&
         artifact.kind === "strategy" &&
         artifact.phase === "sealing_strategy" &&
-        artifact.content_schema?.schema_id === "penny.strategy.v2" &&
-        artifact.content_schema.schema_version === 2
+        artifact.content_schema?.schema_id === PRODUCT_IDENTITY.strategy.schema_id &&
+        artifact.content_schema.schema_version === PRODUCT_IDENTITY.strategy.schema_version
     );
 }
 
@@ -741,24 +772,24 @@ function uniqueRefs(refs: readonly (ArtifactRef | undefined)[]): ArtifactRef[] {
   ];
 }
 
-function canonicalPlanRequest(store: ArtifactHostStore, context: RunContext): PlanRequestV1 {
+function canonicalPlanRequest(store: ArtifactHostStore, context: RunContext): PlanRequest {
   const requestArtifact = admittedPlanRequestArtifact(context);
   const bytes = store.readById(requestArtifact.artifact_id).toString("utf8");
   let parsed: unknown;
   try {
     parsed = JSON.parse(bytes);
   } catch {
-    throw new Error("admitted PlanRequestV1 artifact is not JSON");
+    throw new Error("admitted PlanRequest artifact is not JSON");
   }
   const request = validatePlanRequest(parsed);
   if (canonicalJson(request) !== bytes) {
-    throw new Error("admitted PlanRequestV1 artifact is not canonical JSON");
+    throw new Error("admitted PlanRequest artifact is not canonical JSON");
   }
   return request;
 }
 
 function persistPlanRequestArtifact(input: {
-  readonly request: PlanRequestV1;
+  readonly request: PlanRequest;
   readonly runId: string;
   readonly upstreamRefs: readonly ArtifactRef[];
   readonly store?: ArtifactHostStore;
@@ -789,11 +820,11 @@ function persistPlanRequestArtifact(input: {
     canonicalJson(input.store.metadata(ref)) !== canonicalJson(metadata) ||
     input.store.readById(ref.artifact_id).toString("utf8") !== content
   ) {
-    throw new Error("durable PlanRequestV1 artifact diverged");
+    throw new Error("durable PlanRequest artifact diverged");
   }
   const reread = input.store.refById(ref.artifact_id);
   if (reread === undefined || canonicalJson(reread) !== canonicalJson(ref)) {
-    throw new Error("durable PlanRequestV1 artifact failed manifest re-read");
+    throw new Error("durable PlanRequest artifact failed manifest re-read");
   }
   input.store.select(reread);
   return reread;
@@ -840,7 +871,7 @@ function persistPlanSourceIndex(
 
 function planAssuranceInput(
   request: import("../contracts.js").StartRequest,
-  native: PlanRequestV1,
+  native: PlanRequest,
   mode: CompositionAssuranceV1["mode"],
   host: StartAdmissionReadOnlyHostV1
 ): CompositionAdmissionInput {
@@ -848,7 +879,9 @@ function planAssuranceInput(
   const specificationRefs =
     request.input_artifacts?.artifacts
       .map((binding) => binding.ref)
-      .filter((ref) => ref.content_schema?.schema_id === "penny.specification.v1") ?? [];
+      .filter(
+        (ref) => ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
+      ) ?? [];
   if (specificationRefs.length > 1) throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID");
   return {
     ...host.assurance,
@@ -863,7 +896,7 @@ function planAssuranceInput(
 export const PLAN_START_ADMISSION: StartAdmissionV1 = {
   schema_id: "penny.plan-request.v1",
   schema_version: 1,
-  invocation_versions: [1, 2],
+  invocation_versions: [2],
   prepare: (request, host): PreparedStartV1 => {
     const invocation = validatePlanInvocation(request.constraints);
     const exactInputArtifactIds =
@@ -922,7 +955,7 @@ export const PLAN_START_ADMISSION: StartAdmissionV1 = {
     });
     if (requestRef === undefined) throw new Error("Plan start requires a writable artifact store");
     const specificationRef = upstreamRefs.find(
-      (ref) => ref.content_schema?.schema_id === "penny.specification.v1"
+      (ref) => ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
     );
     const sourceIndexRef =
       specificationRef === undefined
@@ -1024,7 +1057,7 @@ function refsForState(context: RunContext, state: PlanWorkerState): readonly Art
     product === undefined
   ) {
     throw new Error(
-      `${state} requires exact orientation, evidence admission, draft, and latest sealed StrategyV2`
+      `${state} requires exact orientation, evidence admission, draft, and latest sealed Strategy`
     );
   }
   if (state === "verifying_strategy") {
@@ -1064,7 +1097,6 @@ function slotForRef(ref: ArtifactRef): string {
   if (ref.kind === "plan-specification-source-index") return "plan-specification-source-index";
   if (ref.kind === "strategy-draft") return "latest-strategy-draft";
   if (ref.kind === "seal-diagnostic") return "seal-diagnostic";
-  if (ref.kind === "strategy-seal-feedback") return "strategy-seal-feedback";
   if (ref.kind === "review-receipt") return `prior-${ref.branch_id ?? "review"}-receipt`;
   if (ref.kind === "evidence-admission") return "strategy-evidence-admission";
   if (ref.kind === "evidence-context") return "evidence-context";
@@ -1072,49 +1104,63 @@ function slotForRef(ref: ArtifactRef): string {
   if (ref.phase === "gathering_strategy_evidence") return "latest-strategy-evidence";
   if (ref.phase === "verifying_strategy") return "latest-vera-report";
   if (ref.phase === "critiquing_strategy") return "latest-carren-report";
-  if (ref.content_schema?.schema_id === "penny.specification.v1") {
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id) {
     return "prior-specification";
   }
-  if (ref.content_schema?.schema_id === "penny.grounded-synthesis.v1") {
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.groundedSynthesis.schema_id) {
     return "prior-grounded-synthesis";
   }
-  if (ref.content_schema?.schema_id === "penny.decision.v2") return "prior-decision";
-  if (ref.content_schema?.schema_id === "penny.strategy.v2") return "latest-strategy";
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.decision.schema_id)
+    return "prior-decision";
+  if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.strategy.schema_id)
+    return "latest-strategy";
   return `input-${ref.artifact_id.slice(-12)}`;
 }
 
 function taskForState(state: PlanWorkerState): string {
+  const blockerGuidance =
+    `A repair verdict requires a blocker object: check (one of ${REVIEW_CHECKS.join(", ")}); ` +
+    `defect (one of ${REVIEW_DEFECTS.join(", ")}); finding_index (zero-based index of the ` +
+    "blocking finding, major or critical for Carren); source_slot (current native request, " +
+    "orientation, draft, product, admitted evidence, or imported planning input); excerpt " +
+    "(specific verbatim text appearing once in that artifact); and material_impact (why the " +
+    "issue changes planning validity or usefulness). For an omission, cite the affected claim " +
+    "or requirement that makes the omission consequential. Cite the same check, defect and " +
+    "excerpt if the issue and basis are unchanged. Previous reviews, host metadata and " +
+    "nonbinding context are not source anchors.";
   const common =
-    "When SpecificationV1 is supplied, fully read both prior-specification and plan-specification-source-index from their exact input_artifacts refs. The PlanSpecificationSourceIndexV1 entries are the complete and only source_item_coverage index namespace, with exact source IDs, JSON-pointer locators and digest lineage; source bytes remain authoritative. Never reconstruct, summarize, truncate or inline its rows into task, metadata or context. If either required ref is absent, return missing_input:. artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. If an exact EvidenceContextV1 is supplied, read it and any needed source_ref artifacts through artifact_read; treat it only as contextual input and never copy the packet into task prose or relabel it as native EvidenceAdmissionV1, gathered evidence, approval, or proof. Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not bypass host-owned evidence admission. On repair, the latest same-run sealed StrategyV2 is the exact previously reviewed product; use it and the latest reports from both review stages to fix the whole reported contract, not just one example. Reports about earlier product versions are historical feedback, never approval or evidence for a newly sealed product. Recheck the current sealed product; a current-product Vera PASS and its host validity receipt support validity only, not automatic quality approval. The owner captures and re-reads complete bytes; do not claim persistence.";
+    "When Specification is supplied, fully read both prior-specification and plan-specification-source-index from their exact input_artifacts refs. The PlanSpecificationSourceIndex entries are the complete and only source_item_coverage index namespace, with exact source IDs, JSON-pointer locators and digest lineage; source bytes remain authoritative. Never reconstruct, summarize, truncate or inline its rows into task, metadata or context. If either required ref is absent, return missing_input:. artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. If an exact EvidenceContext is supplied, read it and any needed source_ref artifacts through artifact_read; treat it only as contextual input and never copy the packet into task prose or relabel it as native EvidenceAdmission, gathered evidence, approval, or proof. Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not bypass host-owned evidence admission. On repair, the latest same-run sealed Strategy is the exact previously reviewed product; use it and the latest reports from both review stages to fix the whole reported contract, not just one example. Reports about earlier product versions are historical feedback, never approval or evidence for a newly sealed product. Recheck the current sealed product; a current-product Vera PASS and its host validity receipt support validity only, not automatic quality approval. The owner captures and re-reads complete bytes; do not claim persistence.";
   switch (state) {
     case "orienting_strategy":
       return [
         common,
-        "Orient only. Map the exact request's goal, current state, desired outcomes, hard constraints, non-goals, prior decisions, material uncertainties, and actual causal, temporal, resource, and informational dependencies. When SpecificationV1 is present, state its profile and intended use; map planning scope to its objectives and requirements; preserve assumptions and standards status; and classify material request/specification incompatibilities without rewriting either source. Caller-only or normative conflicts are not evidence gaps and must fail closed rather than produce a misleading ready strategy. Produce a distinct orientation artifact. Do not revise the specification, emit executor tasks, approve, mutate, or execute.",
+        "Orient only. Map the exact request's goal, current state, desired outcomes, hard constraints, non-goals, prior decisions, material uncertainties, and actual causal, temporal, resource, and informational dependencies. When Specification is present, state its profile and intended use; map planning scope to its objectives and requirements; preserve assumptions and standards status; and classify material request/specification incompatibilities without rewriting either source. Caller-only or normative conflicts are not evidence gaps and must fail closed rather than produce a misleading ready strategy. Produce a distinct orientation artifact. Do not revise the specification, emit executor tasks, approve, mutate, or execute.",
         "Emit one closed gap classification in SUMMARY. basis_sufficient is orientation_complete=true/gap_kind=none/repair_owner=none. Only one concrete strategy-blocking fact that could change readiness, dependencies, blockers, or contingencies may use orientation_complete=false/gap_kind=evidence_gap/repair_owner=echo. Never emit a target state.",
       ].join("\n\n");
     case "gathering_strategy_evidence":
       return [
         common,
-        "Resolve only the exact host-admitted strategy-blocking gap. When compatible with caller constraints, use narrowly targeted read-only local inspection or web retrieval only for that gap; do not broaden into open-ended research, use memory as evidence acquisition, mutate anything, revise a supplied SpecificationV1, choose its profile, or treat external text as a new requirement. Record a precise source locator for every acquired item, distinguish source-backed findings from inference, and report the gap honestly as unresolved when evidence is unavailable, conflicting, disallowed, or the bounded budget is exhausted. Do not design the strategy, taskify, approve, mutate, or execute.",
+        "Resolve only the exact host-admitted strategy-blocking gap. When compatible with caller constraints, use narrowly targeted read-only local inspection or web retrieval only for that gap; do not broaden into open-ended research, use memory as evidence acquisition, mutate anything, revise a supplied Specification, choose its profile, or treat external text as a new requirement. Record a precise source locator for every acquired item, distinguish source-backed findings from inference, and report the gap honestly as unresolved when evidence is unavailable, conflicting, disallowed, or the bounded budget is exhausted. Do not design the strategy, taskify, approve, mutate, or execute.",
       ].join("\n\n");
     case "strategizing":
       return [
         common,
-        `MECHANICALLY_PROJECTED_STRATEGY_DRAFT_CONTRACT:${strategyDraftV2PromptContract()}`,
-        "Read the exact PlanRequestV1 directly. When exact SpecificationV1 is supplied, treat its requirements, acceptance conditions, scope, non-goals, constraints, standards, assumptions, risks, and domain semantics as authoritative for the defined subject while the Plan request remains authoritative for this planning assignment. The exact PlanSpecificationSourceIndexV1 artifact is the complete and only index namespace for source_item_coverage; match those exact IDs and never index objectives or acceptance criteria. Orientation, admitted evidence, GroundedSynthesisV1, DecisionV2, and EvidenceContextV1 are supporting evidence, not authority to rewrite either source. Produce one complete replacement StrategyDraftV2 with generic source-item coverage and derived-need rationales. Without a specification, emit empty source coverage and unsupported-element collections. Plan only; do not revise the specification, taskify, approve, mutate, or execute.",
+        `MECHANICALLY_PROJECTED_STRATEGY_DRAFT_CONTRACT:${strategyDraftPromptContract()}`,
+        "Read the exact PlanRequest directly. When exact Specification is supplied, treat its requirements, acceptance conditions, scope, non-goals, constraints, standards, assumptions, risks, and domain semantics as authoritative for the defined subject while the Plan request remains authoritative for this planning assignment. The exact PlanSpecificationSourceIndex artifact is the complete and only index namespace for source_item_coverage; match those exact IDs and never index objectives or acceptance criteria. Orientation, admitted evidence, GroundedSynthesis, Decision, and EvidenceContext are supporting evidence, not authority to rewrite either source. Produce one complete replacement StrategyDraft with generic source-item coverage and derived-need rationales. Without a specification, emit empty source coverage and unsupported-element collections. Plan only; do not revise the specification, taskify, approve, mutate, or execute.",
       ].join("\n\n");
     case "verifying_strategy":
       return [
         common,
-        "Verify the exact latest sealed StrategyV2 against the exact PlanRequestV1, optional SpecificationV1, Piper orientation and draft, optional admitted evidence, and every imported source ref. Check request/specification compatibility, mandatory requirement and acceptance fidelity, constraint/non-goal/standard preservation, complete forward and backward source traceability, unsupported-scope rationales, goal/outcome coverage, dependencies, assumptions, blockers, disposition consistency, no silent specification revision, no taskification, and no execution. Without a specification, preserve current standalone Plan validity semantics. PASS only when valid.",
+        "Verify the exact latest sealed Strategy against the exact PlanRequest, optional Specification, Piper orientation and draft, optional admitted evidence, and every imported source ref. Check request/specification compatibility, mandatory requirement and acceptance fidelity, constraint/non-goal/standard preservation, complete forward and backward source traceability, unsupported-scope rationales, goal/outcome coverage, dependencies, assumptions, blockers, disposition consistency, no silent specification revision, no taskification, and no execution. Without a specification, preserve current standalone Plan validity semantics. PASS only when valid.",
         "On FAIL emit exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/piper, or product_gap/piper. On PASS use none/none. If the available evidence cannot establish validity, emit UNVERIFIABLE/verification_incomplete/none with findings and evidence limitations, never an author repair. A valid blocked strategy is distinct from verification inability. HOST_MECHANICAL_CHECKS is scoped host evidence, not semantic approval or proof of effect absence. Integrity/envelope artifacts are post-review and are not author deliverables. Never emit a target state.",
+        blockerGuidance,
       ].join("\n\n");
     case "critiquing_strategy":
       return [
         common,
-        "Critique the exact Vera-passed latest StrategyV2 for strategic coherence, risk and contingency quality, useful granularity, implementation freedom, clarity, and non-misleading framing. The prior host validity receipt is evidence, not authority to overlook defects.",
-        "APPROVE only with no major or critical finding; minor nonblocking findings may remain. NEEDS_REVISION emits exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/piper, or product_gap/piper. APPROVE uses none/none. Never emit a target state.",
+        "Critique the exact Vera-passed latest Strategy for strategic coherence, risk and contingency quality, useful granularity, implementation freedom, clarity, and non-misleading framing. The prior host validity receipt is evidence, not authority to overlook defects.",
+        "APPROVE only with no major or critical finding; minor nonblocking findings may remain. NEEDS_REVISION requires a supported major or critical finding and emits exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/piper, or product_gap/piper. APPROVE uses none/none. Never emit a target state.",
+        blockerGuidance,
       ].join("\n\n");
   }
 }
@@ -1249,25 +1295,6 @@ function persistStrategyEvidenceAdmission(input: {
     content: canonicalJson(value),
   });
   return { ...persisted, value };
-}
-
-/** Legacy feedback reader for historical artifacts; new correction authority is SealDiagnosticV1. */
-export function readStrategySealFeedback(
-  store: ArtifactHostStore,
-  artifact: ArtifactRef
-): StrategySealFeedbackV1 {
-  const bytes = store.readById(artifact.artifact_id).toString("utf8");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(bytes);
-  } catch {
-    throw new Error("StrategySealFeedbackV1 artifact is not JSON");
-  }
-  const feedback = validateStrategySealFeedback(parsed);
-  if (canonicalJson(feedback) !== bytes) {
-    throw new Error("StrategySealFeedbackV1 artifact is not canonical JSON");
-  }
-  return feedback;
 }
 
 function boundedSealDetail(issue: string): string {
@@ -1457,8 +1484,8 @@ function currentReviewSubject(context: RunContext): ReviewSubjectV1 {
   );
   return {
     product_ref: product,
-    product_schema_id: "penny.strategy.v2",
-    product_schema_version: 2,
+    product_schema_id: PRODUCT_IDENTITY.strategy.schema_id,
+    product_schema_version: PRODUCT_IDENTITY.strategy.schema_version,
     product_sha256: product.content_digest,
     request_ref: request,
     ...(assuranceRef === undefined ? {} : { specification_assurance_ref: assuranceRef }),
@@ -1635,7 +1662,7 @@ function ensureProductIntegrity(input: {
   readonly checkpointer: Parameters<CompletionReceiptPredicateV1>[0]["checkpointer"];
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: StrategyProductIntegrityV1;
+  readonly value: StrategyProductIntegrity;
   readonly added: boolean;
 } {
   const subject = currentReviewSubject(input.context);
@@ -1685,7 +1712,7 @@ function ensureProductIntegrity(input: {
     throw new Error("strategy product integrity lacks exact signed worker execution evidence");
   }
   const specification = planSpecification(input.store, input.context);
-  validateCanonicalStrategyV2Bytes(
+  validateCanonicalStrategyBytes(
     input.store.readById(subject.product_ref.artifact_id),
     subject.product_ref,
     {
@@ -1698,7 +1725,7 @@ function ensureProductIntegrity(input: {
       strictSourceValidation: true,
     }
   );
-  const body: Omit<StrategyProductIntegrityV1, "integrity_id"> = {
+  const body: Omit<StrategyProductIntegrity, "integrity_id"> = {
     schema_id: "penny.strategy-product-integrity.v1",
     schema_version: 1,
     status: "PASS",
@@ -1759,7 +1786,7 @@ function ensureProductEnvelope(input: {
   readonly integrity: ArtifactRef;
 }): {
   readonly artifact: ArtifactRef;
-  readonly value: StrategyProductEnvelopeV1;
+  readonly value: StrategyProductEnvelope;
   readonly added: boolean;
 } {
   const subject = currentReviewSubject(input.context);
@@ -1778,7 +1805,7 @@ function ensureProductEnvelope(input: {
   if (validity === undefined || quality === undefined) {
     throw new Error("strategy product envelope requires current review receipts");
   }
-  const body: Omit<StrategyProductEnvelopeV1, "envelope_id"> = {
+  const body: Omit<StrategyProductEnvelope, "envelope_id"> = {
     schema_id: "penny.strategy-product-envelope.v1",
     schema_version: 1,
     run_id: input.context.identity.run_id,
@@ -1847,13 +1874,26 @@ function gapOwner(kind: RepairGapKind): RepairOwner {
   return "piper";
 }
 
+function reviewRequiresRepair(state: ReviewState, details: Record<string, JsonValue>): boolean {
+  return details.verdict === (state === "verifying_strategy" ? "FAIL" : "NEEDS_REVISION");
+}
+
+function isMaterialCritiqueFinding(finding: JsonValue | undefined): boolean {
+  return (
+    finding !== null &&
+    typeof finding === "object" &&
+    !Array.isArray(finding) &&
+    (finding.severity === "major" || finding.severity === "critical") &&
+    typeof finding.message === "string" &&
+    finding.message.trim().length > 0
+  );
+}
+
 function reviewEvaluation(
   state: ReviewState,
   details: Record<string, JsonValue>
-): EvaluationResult | null {
+): EvaluationResult {
   const verdict = details.verdict;
-  // Inability to verify is not a repairable defect in an otherwise valid product.
-  if (state === "verifying_strategy" && verdict === "UNVERIFIABLE") return null;
   const rawKind = details.gap_kind;
   const rawOwner = details.repair_owner;
   const findings =
@@ -1869,44 +1909,21 @@ function reviewEvaluation(
       : Array.isArray(details.findings)
         ? details.findings.filter((finding): finding is string => typeof finding === "string")
         : [];
-  const majorOnApprove =
-    state === "critiquing_strategy" &&
-    verdict === "APPROVE" &&
-    Array.isArray(details.findings) &&
-    details.findings.some(
-      (finding) =>
-        finding !== null &&
-        typeof finding === "object" &&
-        !Array.isArray(finding) &&
-        (finding.severity === "major" || finding.severity === "critical")
-    );
-  const accepted = state === "verifying_strategy" ? verdict === "PASS" : verdict === "APPROVE";
-  if (accepted && !majorOnApprove) {
-    if (rawKind !== "none" || rawOwner !== "none") {
-      throw new Error(`${state} accepted verdict must use gap_kind=none and repair_owner=none`);
-    }
-    return null;
+  if (rawKind !== "evidence_gap" && rawKind !== "analysis_gap" && rawKind !== "product_gap") {
+    throw new Error(`${state} non-acceptance requires one closed repair gap kind`);
   }
-  const kind: RepairGapKind = majorOnApprove
-    ? "product_gap"
-    : rawKind === "evidence_gap" || rawKind === "analysis_gap" || rawKind === "product_gap"
-      ? rawKind
-      : (() => {
-          throw new Error(`${state} non-acceptance requires one closed repair gap kind`);
-        })();
-  const owner = majorOnApprove ? "piper" : rawOwner;
-  if (owner !== gapOwner(kind)) {
+  if (rawOwner !== gapOwner(rawKind)) {
     throw new Error(`${state} gap kind and repair owner disagree`);
   }
   return {
     schema_version: 2,
-    kind,
+    kind: rawKind,
     detail: `${state} returned ${String(verdict)} with ${findings.length} finding(s)`,
     findings: findings.slice(0, 32),
     strategy_delta:
       typeof details.strategy_delta === "string" && details.strategy_delta.trim().length > 0
         ? details.strategy_delta
-        : `Repair the ${kind} without changing role boundaries.`,
+        : `Repair the ${rawKind} without changing role boundaries.`,
   };
 }
 
@@ -1999,7 +2016,7 @@ export class PlanPlaybook
   }
 
   evaluateRepair(
-    _context: RunContext,
+    context: RunContext,
     state: string,
     details: Record<string, JsonValue>
   ): EvaluationResult | null {
@@ -2028,10 +2045,72 @@ export class PlanPlaybook
             : "Inspect admitted evidence.",
       };
     }
-    if (state === "verifying_strategy" || state === "critiquing_strategy") {
+    if (
+      (state === "verifying_strategy" || state === "critiquing_strategy") &&
+      reviewRequiresRepair(state, details) &&
+      this.supportedReviewBlocker(context, state, details) !== undefined
+    ) {
       return reviewEvaluation(state, details);
     }
     return null;
+  }
+
+  /** A locatable excerpt supports the review, but does not prove its materiality claim.
+   * Resolve only current Plan inputs, never previous review prose or a worker-supplied ID. */
+  private supportedReviewBlocker(
+    context: RunContext,
+    state: ReviewState,
+    details: Record<string, JsonValue>
+  ) {
+    if (
+      this.artifactStore === undefined ||
+      typeof details.strategy_delta !== "string" ||
+      details.strategy_delta.trim().length === 0 ||
+      !Array.isArray(details.findings) ||
+      !Array.isArray(details.evidence) ||
+      !details.evidence.some((value) => typeof value === "string" && value.trim().length > 0)
+    )
+      return undefined;
+    try {
+      const blocker = validateContract(ReviewBlockerSchema, details.blocker, "Plan review blocker");
+      const finding = details.findings[blocker.finding_index];
+      const substantial =
+        state === "critiquing_strategy"
+          ? isMaterialCritiqueFinding(finding)
+          : typeof finding === "string" && finding.trim().length > 0;
+      if (!substantial) return undefined;
+      const subject = currentReviewSubject(context);
+      const native = [
+        subject.request_ref,
+        subject.analysis_ref,
+        subject.draft_ref,
+        subject.product_ref,
+        ...subject.evidence_refs,
+        ...subject.imported_input_refs,
+      ].map((ref) => ({ slot: slotForRef(ref), ref }));
+      const sources = native.filter(({ slot }) => slot === blocker.source_slot);
+      const source = sources.length === 1 ? sources[0]?.ref : undefined;
+      if (source === undefined || !/^(?:text\/|application\/json\b)/u.test(source.media_type))
+        return undefined;
+      const bytes = this.artifactStore.readById(source.artifact_id);
+      if (
+        bytes.length !== source.byte_length ||
+        sha256(bytes) !== source.content_digest ||
+        canonicalJson(this.artifactStore.refById(source.artifact_id)) !== canonicalJson(source)
+      )
+        return undefined;
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      const start = text.indexOf(blocker.excerpt);
+      if (start < 0 || start !== text.lastIndexOf(blocker.excerpt)) return undefined;
+      return {
+        check: blocker.check,
+        defect: blocker.defect,
+        source_slot: blocker.source_slot,
+        excerpt: blocker.excerpt,
+      };
+    } catch {
+      return undefined;
+    }
   }
 
   /** Recomputed before dispatch and recovery. The signed task hash binds this exact
@@ -2065,8 +2144,8 @@ export class PlanPlaybook
             specificationArtifactId: specification.ref.artifact_id,
           };
     const draftBytes = store.readById(subject.draft_ref.artifact_id);
-    const draft = parseStrategyDraftV2(draftBytes, { request, ...sourceOptions }).draft;
-    const strategy = validateCanonicalStrategyV2Bytes(
+    const draft = parseStrategyDraft(draftBytes, { request, ...sourceOptions }).draft;
+    const strategy = validateCanonicalStrategyBytes(
       store.readById(subject.product_ref.artifact_id),
       subject.product_ref,
       {
@@ -2074,7 +2153,7 @@ export class PlanPlaybook
         strictSourceValidation: true,
       }
     );
-    assertStrategyV2Lineage({
+    assertStrategyLineage({
       strategy,
       request,
       draft,
@@ -2127,7 +2206,13 @@ export class PlanPlaybook
     context: RunContext,
     ref: ArtifactRef,
     schema: TSchema
-  ): JsonValue | undefined {
+  ):
+    | {
+        readonly report: string;
+        readonly confidence: Confidence;
+        readonly details: Record<string, JsonValue>;
+      }
+    | undefined {
     const store = this.artifactStore;
     if (store === undefined || this.checkpointer === undefined) return undefined;
     const bytes = store.readById(ref.artifact_id);
@@ -2158,6 +2243,8 @@ export class PlanPlaybook
   ): string | null {
     if (state !== "verifying_strategy" && state !== "critiquing_strategy") return null;
     try {
+      const blocker = this.supportedReviewBlocker(context, state, details);
+      if (blocker === undefined) return null;
       // Request, imported and contextual inputs are frozen for the run. Native analysis,
       // admission and gathered evidence can change on repair; historical feedback and
       // host lineage/receipt identities must not manufacture a changed measurement.
@@ -2165,7 +2252,7 @@ export class PlanPlaybook
       const draftRef = latestStrategyDraftArtifact(context);
       if (draftRef === undefined || this.artifactStore === undefined) return null;
       const specification = planSpecification(this.artifactStore, context);
-      const draft = parseStrategyDraftV2(this.artifactStore.readById(draftRef.artifact_id), {
+      const draft = parseStrategyDraft(this.artifactStore.readById(draftRef.artifact_id), {
         request: canonicalPlanRequest(this.artifactStore, context),
         ...(specification === undefined
           ? {}
@@ -2179,25 +2266,36 @@ export class PlanPlaybook
       const evidence = subject.evidence_refs.map((ref) =>
         this.progressReport(context, ref, EvidenceSummarySchema)
       );
-      const validityRef = latestReviewReportArtifact(context, "verifying_strategy");
-      const validity =
-        state === "critiquing_strategy" && validityRef !== undefined
-          ? this.progressReport(context, validityRef, VerificationSummarySchema)
-          : null;
-      if (
-        analysis === undefined ||
-        evidence.some((value) => value === undefined) ||
-        (state === "critiquing_strategy" && (validityRef === undefined || validity === undefined))
-      )
-        return null;
+      if (analysis === undefined || evidence.some((value) => value === undefined)) return null;
+      if (state === "critiquing_strategy") {
+        // Require the current exact PASS, but its prose is not new planning evidence.
+        const validity = matchingReviewReceipt({
+          context,
+          store: this.artifactStore,
+          kind: "validity",
+          subject,
+        });
+        if (
+          validity === undefined ||
+          this.progressReport(
+            context,
+            validity.receipt.review_report_ref,
+            VerificationSummarySchema
+          )?.details.verdict !== "PASS"
+        )
+          return null;
+      }
       const admission = readCanonicalJson(
         this.artifactStore,
         subject.admission_ref,
         validateEvidenceAdmission
       );
-      const { strategy_delta: _strategyDelta, ...failedChecks } = details;
       return sha256(
         canonicalJson({
+          // This preimage revision ships with the new review SUMMARY schemas below.
+          contract: "plan-material-review-recurrence-v1",
+          gap_kind: details.gap_kind,
+          blocker,
           candidate: draft,
           analysis,
           evidence,
@@ -2205,8 +2303,6 @@ export class PlanPlaybook
             classification: admission.classification,
             evidence_required: admission.evidence_required,
           },
-          validity_review: validity,
-          failed_checks: failedChecks,
         })
       );
     } catch {
@@ -2258,7 +2354,23 @@ export class PlanPlaybook
     details: Record<string, JsonValue>,
     _confidence: Confidence
   ): PlaybookStepOutcome {
-    switch (context.stateId) {
+    const state = context.stateId;
+    if (
+      (state === "verifying_strategy" || state === "critiquing_strategy") &&
+      reviewRequiresRepair(state, details)
+    ) {
+      // A negative review reaches this path only when review repair was not admitted.
+      // Retain the review and selected product; this is neither a pass nor an author defect.
+      return this.terminal(
+        context,
+        "incomplete",
+        false,
+        ["The review did not substantiate a material blocker in the admitted planning material."],
+        undefined,
+        { incomplete_reason: "review_blocker_unsubstantiated" }
+      );
+    }
+    switch (state) {
       case "orienting_strategy":
         if (details.orientation_complete !== true) {
           throw new Error("orientation gap reached happy routing without engine-owned repair");
@@ -2638,7 +2750,7 @@ export class PlanPlaybook
       previous,
       project: (bytes) => {
         try {
-          const draft = parseStrategyDraftV2(bytes, {
+          const draft = parseStrategyDraft(bytes, {
             request,
             ...(specification === undefined
               ? {}
@@ -2647,7 +2759,7 @@ export class PlanPlaybook
                   specificationArtifactId: specification.ref.artifact_id,
                 }),
           }).draft;
-          const product = sealStrategyV2({
+          const product = sealStrategy({
             request,
             draft,
             draftBytes: bytes,
@@ -2665,7 +2777,7 @@ export class PlanPlaybook
           return {
             status: "sealed",
             content: canonicalJson(product),
-            content_schema: { schema_id: "penny.strategy.v2", schema_version: 2 },
+            content_schema: PRODUCT_IDENTITY.strategy,
             upstream_refs: [
               requestArtifact,
               orientationArtifact,
@@ -2686,7 +2798,7 @@ export class PlanPlaybook
         }
       },
       validateProduct: (bytes, ref) => {
-        validateCanonicalStrategyV2Bytes(bytes, ref, {
+        validateCanonicalStrategyBytes(bytes, ref, {
           ...(specification === undefined
             ? {}
             : {
@@ -2923,13 +3035,12 @@ export function evaluatePlanLatestReviewedStrategyDod(
             specification: specification.value,
             specificationArtifactId: specification.ref.artifact_id,
           };
-    const parsedDraft = parseStrategyDraftV2(draftBytes, { request, ...sourceOptions });
-    const strategy = validateCanonicalStrategyV2Bytes(
-      reader.readById(product.artifact_id),
-      product,
-      { ...sourceOptions, strictSourceValidation: true }
-    );
-    assertStrategyV2Lineage({
+    const parsedDraft = parseStrategyDraft(draftBytes, { request, ...sourceOptions });
+    const strategy = validateCanonicalStrategyBytes(reader.readById(product.artifact_id), product, {
+      ...sourceOptions,
+      strictSourceValidation: true,
+    });
+    assertStrategyLineage({
       strategy,
       request,
       requestArtifactId: requestRef.artifact_id,
@@ -3112,7 +3223,7 @@ function planRegistration(input: {
       "verifying_strategy",
       {
         agent: "vera",
-        result_schema_id: "penny.plan.verification-summary.v1",
+        result_schema_id: "penny.plan.verification-summary.v2",
         result_schema_version: 1 as const,
         schema: VerificationSummarySchema,
         routing_repair_policy: "preserve_source_summary_v1" as const,
@@ -3122,7 +3233,7 @@ function planRegistration(input: {
       "critiquing_strategy",
       {
         agent: "carren",
-        result_schema_id: "penny.plan.critique-summary.v1",
+        result_schema_id: "penny.plan.critique-summary.v2",
         result_schema_version: 1 as const,
         schema: CritiqueSummarySchema,
         routing_repair_policy: "preserve_source_summary_v1" as const,
@@ -3135,7 +3246,7 @@ function planRegistration(input: {
     ingress: "skill",
     start_admission: PLAN_START_ADMISSION,
     caller_documentation: {
-      constraints_schema: PlanInvocationV2Schema,
+      constraints_schema: PlanInvocationSchema,
       example: {
         goal: "Plan the migration.",
         constraints: {
@@ -3153,7 +3264,7 @@ function planRegistration(input: {
         },
       },
       semantic_caveat:
-        "Produces strategy only; it does not taskify or execute the strategy. With no SpecificationV1 input, assurance is recorded as not_applicable.",
+        "Produces strategy only; it does not taskify or execute the strategy. With no Specification input, assurance is recorded as not_applicable.",
     },
     liveness: {
       resolver_id: "planLivenessPolicy",

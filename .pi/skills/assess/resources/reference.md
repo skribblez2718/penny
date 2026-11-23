@@ -2,7 +2,7 @@
 
 ## Canonical request
 
-`AssessmentRequestV1` is closed and bounded. The invocation goal becomes `assessment_purpose`. Constraints contain:
+`AssessmentRequest` is closed and bounded. The invocation goal becomes `assessment_purpose`. Constraints contain:
 
 - `schema_version: 1`;
 - `target`: one nonempty inline string or one to 64 `{ statement }` target statements;
@@ -14,7 +14,7 @@ Assess rejects any caller artifact envelope. Supplied evidence is the complete e
 
 ## Carren draft and categorical truth
 
-Carren emits exactly two adjacent lines: `ASSESSMENT_DRAFT:<canonical-single-line-json>` and a compact SUMMARY. The host enforces strict UTF-8, byte bounds, no BOM/NUL/CR, exact framing, no unknown fields, and a closed `AssessmentDraftV2`. The worker never calculates a digest, ID, or effect claim.
+Carren emits exactly two adjacent lines: `ASSESSMENT_DRAFT:<canonical-single-line-json>` and a compact SUMMARY. The host enforces strict UTF-8, byte bounds, no BOM/NUL/CR, exact framing, no unknown fields, and a closed `AssessmentDraft`. The worker never calculates a digest, ID, or effect claim.
 
 The draft contains exactly one ascending outcome per exact criterion index. Each outcome has verdict `met|partially_met|not_met|not_assessable`, exact supporting and contradicting supplied-evidence indexes, and a concise rationale. Supporting and contradicting indexes cannot overlap.
 
@@ -32,7 +32,7 @@ The draft also contains a summary; strengths tied to criterion and evidence inde
 
 ## Host sealing and lineage
 
-A host `SealDiagnosticV1` is selected only for the current product epoch and binds the rejected draft, predecessor diagnostic (if any), and actual operator correction policy. Every rejection persists an exact diagnostic before another attempt or incomplete terminalization; no finite allowance is inferred when unspecified. A successfully sealed replacement receives fresh reviews in this skill’s native order; historical reports remain regression context, not approvals. Legacy feedback remains historical evidence, not a new correction allowance.
+A host `SealDiagnostic` is selected only for the current product epoch and binds the rejected draft, predecessor diagnostic (if any), and actual operator correction policy. Every rejection persists an exact diagnostic before another attempt or incomplete terminalization; no finite allowance is inferred when unspecified. A successfully sealed replacement receives fresh reviews in this skill’s native order; historical reports remain regression context, not approvals. Legacy feedback remains historical evidence, not a new correction allowance.
 
 The host transforms a valid draft into canonical `penny.assessment.v2`. The semantic core binds the canonical request and request digest plus exact source refs/content digests for:
 
@@ -61,11 +61,11 @@ Registration opts into `exact_fingerprint_v1`. For `assessment_product_gap`, the
 
 ## Validity, integrity, and completion
 
-After a current-subject Vera PASS, the host mints `AssessmentValidityReceiptV2` bound to Vera's signed accepted execution result and one immutable effect-evidence snapshot. It then creates `AssessmentProductIntegrityV2` from canonical bytes, exact lineage, exact accepted Annie/Carren/Vera execution groups, current-product receipt linkage, product-effect digest, and the same final effect graph, followed by `AssessmentProductEnvelopeV2`.
+After a current-subject Vera PASS, the host mints `AssessmentValidityReceipt` bound to Vera's signed accepted execution result and one immutable effect-evidence snapshot. It then creates `AssessmentProductIntegrity` from canonical bytes, exact lineage, exact accepted Annie/Carren/Vera execution groups, current-product receipt linkage, product-effect digest, and the same final effect graph, followed by `AssessmentProductEnvelope`.
 
 For each effect category, policy requirement is separate from observation and prevention. Observation records status, exact worker/run/phase scope, coverage, result, and evidence refs; prevention records a control and exact scope. Missing evidence defaults to `unknown`, partial no-event observation remains unknown outside its scope, and host artifact persistence is separately classified and excluded from worker-effect assurance. An observed policy violation blocks positive admission. Unknown effects may complete only with the explicit terminal limitation. Bounded no-violation evidence never claims full filesystem or process confinement.
 
-CompletionGate v2 re-reads the exact terminal graph and rejects stale, wrong-run, wrong-phase, wrong-producer, superseded, corrupt, mismatched, or violating evidence. V1 compatibility readers preserve historical bytes but interpret literal `false` only as legacy unverified assertions; active V1 effect checkpoints are refused rather than upgraded in place. `complete/met:true` means the assessment is valid and finished, not that its disposition is `meets`.
+CompletionGate v2 re-reads the exact terminal graph and rejects stale, wrong-run, wrong-phase, wrong-producer, superseded, corrupt, mismatched, or violating evidence. Assess accepts only the current V2 draft, product, receipts, integrity record, and envelope. All-V1 and mixed-version evidence bundles are refused. Legacy literal `false` assertions are not converted into effect evidence; active V1 effect checkpoints are refused, not rewritten or resealed. `complete/met:true` means the assessment is valid and finished, not that its disposition is `meets`.
 
 ## Consequence boundary
 

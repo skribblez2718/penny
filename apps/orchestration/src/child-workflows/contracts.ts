@@ -66,6 +66,17 @@ function isDataPropertyDescriptor(
   );
 }
 
+export const ChildSpecificationPolicySchema = Type.Object(
+  {
+    schema_version: Type.Literal(2),
+    specification_assurance: Type.Union([
+      Type.Literal("reviewed_definition"),
+      Type.Literal("semantic_only"),
+    ]),
+  },
+  { additionalProperties: false }
+);
+
 /**
  * The native provider request is intentionally parsed by the bounded runtime validator below.
  * TypeBox's general cyclic JSON schema would otherwise have no request-specific depth/member
@@ -80,19 +91,8 @@ export const ChildWorkflowRequestV1Schema = Type.Object(
     provider_request_schema_id: SchemaIdSchema,
     provider_request_schema_version: Type.Integer({ minimum: 1 }),
     provider_request: Type.Unknown(),
-    /** Explicit Define/Plan invocation policy; absence is legacy V1 semantic-only. */
-    invocation_policy: Type.Optional(
-      Type.Object(
-        {
-          schema_version: Type.Literal(2),
-          specification_assurance: Type.Union([
-            Type.Literal("reviewed_definition"),
-            Type.Literal("semantic_only"),
-          ]),
-        },
-        { additionalProperties: false }
-      )
-    ),
+    /** Explicit Define/Plan invocation policy; required for these providers. */
+    invocation_policy: Type.Optional(ChildSpecificationPolicySchema),
     policy_binding: ChildWorkflowPolicyBindingV1Schema,
   },
   { additionalProperties: false }
@@ -218,6 +218,11 @@ export function validateChildWorkflowRequest(value: unknown): ChildWorkflowReque
     "ChildWorkflowRequestV1"
   );
   assertOpaqueId(request.child_name, "ChildWorkflowRequestV1.child_name");
+  if (
+    (request.child_name === "define" || request.child_name === "plan") &&
+    request.invocation_policy === undefined
+  )
+    throw new Error("Define/Plan child requires explicit specification assurance");
   for (const [label, item] of [
     ["project_id", request.policy_binding.project_id],
     ["principal_id", request.policy_binding.principal_id],
@@ -262,7 +267,7 @@ export function validateCanonicalChildWorkflowRequestBytes(
     throw new Error("ChildWorkflowRequestV1 artifact is not JSON");
   }
   const request = validateChildWorkflowRequest(parsed);
-  if (canonicalJson(request) !== body.toString("utf8")) {
+  if (!body.equals(Buffer.from(canonicalJson(request), "utf8"))) {
     throw new Error("ChildWorkflowRequestV1 artifact bytes are not canonical JSON");
   }
   return request;

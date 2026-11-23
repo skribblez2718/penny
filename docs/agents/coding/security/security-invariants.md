@@ -4,8 +4,9 @@
 
 Every code-affecting task: one that creates, modifies, reviews, diagnoses, or recommends executable code, tests, dependencies, schemas or migrations, build/deployment/infrastructure configuration, or data flows that affect executable behavior.
 
-Read this mandatory baseline with every selected security topic guide. If guides are
-supplied to a reader without repository access, include this baseline in that bundle.
+Read this baseline first. Use the Security routes (`docs/agents/coding/security/`) to select every specialist guide whose trigger matches an affected capability or trust boundary. In the flat catalog, look up this document’s backlinks and use the Security topic notes linking to **Applies when**. A specialist is not required merely because it appears there.
+
+If a reader receives selected guides without repository access, include this baseline in the bundle.
 The authoritative component may be a local owner, service, or server; these properties
 do not require introducing a server into a local architecture.
 

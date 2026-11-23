@@ -1,15 +1,18 @@
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   analyzeWithModel,
   PI_MODEL_ASSIST_TARGET,
-  rerankWithModel,
-  type ModelAssistOptions,
+  type ModelAssistGrant,
+  type ModelAssistScope,
 } from "../src/model-assist.js";
 import { buildProvenanceGraph, searchLexical } from "../src/provenance.js";
 import { sha256 } from "../src/provenance-source.js";
 
-const MODEL_ID = "gpt-6.1-terra";
-const GATE = "PENNY_KB_T04_LIVE";
+const TERRA_MODEL_ID = "gpt-6.1-terra";
+const TERRA_GATE = "PENNY_KB_TERRA_LIVE";
+const QWEN_GATE = "PENNY_KB_QWEN_LIVE";
+const CATALOG_TIMEOUT_MS = 5_000;
+const CASE_TIMEOUT_MS = 25_000;
+const OLLAMA_CATALOG_URL = /^http:\/\/(?:localhost|127\.0\.0\.1):11434\/v1\/?$/u;
 const FIXTURE = [
   {
     label: "register",
@@ -38,89 +41,139 @@ const CASES = [
   { label: "negative", query: "Where is the cafeteria lunch menu posted?", expected: null },
 ];
 
-async function smoke(): Promise<boolean> {
-  const runtime = await ModelRuntime.create({
-    allowModelNetwork: false,
-    signal: AbortSignal.timeout(5_000),
-  });
-  const { provider } = PI_MODEL_ASSIST_TARGET;
-  if (!runtime.getPhysicalModel(provider, MODEL_ID) || !runtime.isUsingSubscription(provider)) {
-    console.log(
-      JSON.stringify({
-        status: "unavailable",
-        reason: "exact-physical-model-or-configured-subscription-missing",
-      })
-    );
-    return false;
-  }
+function buildFixture() {
   const documents = FIXTURE.map(({ label, text }) => ({
     path: `docs/agents/${label}.md`,
     text,
     digest: sha256(text),
   }));
   const graph = buildProvenanceGraph(documents);
-  const labelsByPath = new Map(documents.map(({ path }, i) => [path, FIXTURE[i]?.label]));
-  const sectionsByLabel = new Map(
-    graph.sections.map((section) => [labelsByPath.get(section.locator.path), section.id])
-  );
-  const ids = FIXTURE.map(({ label }) => {
-    const id = sectionsByLabel.get(label);
-    if (!id) throw new Error("Fixture section missing");
-    return id;
+  const candidates = FIXTURE.map(({ label, text }) => {
+    const section = graph.sections.find(
+      ({ locator }) => locator.path === `docs/agents/${label}.md`
+    );
+    if (!section) throw new Error("Fixture section missing");
+    return { label, id: section.id, text: text.slice(section.locator.start, section.locator.end) };
   });
-  const label = (id: string | undefined) =>
-    FIXTURE.find(({ label }) => sectionsByLabel.get(label) === id)?.label ?? null;
-  const limits = {
-    maxSections: ids.length,
-    maxProposals: 12,
-    maxInputBytes: 8_192,
-    maxOutputBytes: 8_192,
-    maxWireBytes: 131_072,
-    timeoutMs: 25_000,
+  return {
+    documents,
+    graph,
+    candidates,
+    ids: candidates.map(({ id }) => id),
+    label: (id: string | undefined) =>
+      candidates.find((candidate) => candidate.id === id)?.label ?? null,
   };
-  const options = (operation: "analysis" | "rerank"): ModelAssistOptions => {
-    let used = false;
-    return {
-      runtime,
-      limits,
-      signal: new AbortController().signal,
-      authorize(scope) {
-        // This process has no dynamic inputs besides the explicit gate: only the fixture cohort is authorized.
-        if (
-          used ||
-          scope.operation !== operation ||
-          scope.snapshotDigest !== graph.snapshotDigest ||
-          scope.candidateIds.length !== ids.length ||
-          !scope.candidateIds.every((id, i) => id === ids[i])
-        )
-          return;
-        used = true;
-        return {
-          requestDigest: scope.requestDigest,
-          dataClass: "synthetic",
-          provider,
-          modelId: MODEL_ID,
-          expiresAt: Date.now() + limits.timeoutMs,
-        };
-      },
-    };
-  };
+}
 
-  console.log(
-    JSON.stringify({
-      fixture: "custody-v1",
-      snapshotDigest: graph.snapshotDigest,
-      model: `${provider}/${MODEL_ID}`,
-    })
-  );
+type Fixture = ReturnType<typeof buildFixture>;
+type Gate = typeof TERRA_GATE | typeof QWEN_GATE;
+interface ModelTarget {
+  readonly provider: string;
+  readonly api: string;
+  readonly baseUrl: string;
+}
+
+function fixtureAuthorization(
+  gate: Gate,
+  fixture: Fixture,
+  operation: ModelAssistScope["operation"],
+  target: ModelTarget,
+  modelId: string,
+  modelAvailable: () => boolean
+) {
+  const signal = AbortSignal.timeout(CASE_TIMEOUT_MS);
+  const expiresAt = Date.now() + CASE_TIMEOUT_MS;
+  let used = false;
+  const canDispatch = () =>
+    process.env[gate] === "1" && !signal.aborted && Date.now() < expiresAt && modelAvailable();
+  return {
+    signal,
+    authorize(scope: ModelAssistScope): ModelAssistGrant | undefined {
+      // Only the closed synthetic cohort under the operation's own opt-in can be disclosed.
+      if (
+        used ||
+        scope.operation !== operation ||
+        scope.snapshotDigest !== fixture.graph.snapshotDigest ||
+        scope.candidateIds.length !== fixture.ids.length ||
+        !scope.candidateIds.every((id, i) => id === fixture.ids[i]) ||
+        scope.target.provider !== target.provider ||
+        scope.target.api !== target.api ||
+        scope.target.baseUrl !== target.baseUrl ||
+        !canDispatch()
+      )
+        return;
+      used = true;
+      return {
+        requestDigest: scope.requestDigest,
+        dataClass: "synthetic",
+        provider: target.provider,
+        modelId,
+        expiresAt,
+      };
+    },
+    async verifyBeforeDispatch() {
+      if (!used || !canDispatch()) throw new Error("Fixture grant no longer valid");
+    },
+  };
+}
+
+async function smokeTerra(fixture: Fixture): Promise<boolean> {
+  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+  const runtime = await ModelRuntime.create({
+    allowModelNetwork: false,
+    signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS),
+  });
+  const target = PI_MODEL_ASSIST_TARGET;
+  const modelAvailable = () => {
+    const model = runtime.getPhysicalModel(target.provider, TERRA_MODEL_ID);
+    return (
+      model?.provider === target.provider &&
+      model.id === TERRA_MODEL_ID &&
+      model.api === target.api &&
+      model.baseUrl === target.baseUrl &&
+      runtime.isUsingSubscription(target.provider)
+    );
+  };
+  if (!modelAvailable()) {
+    console.log(
+      JSON.stringify({
+        case: "analysis",
+        status: "unavailable",
+        reason: "exact-physical-model-or-configured-subscription-missing",
+      })
+    );
+    return false;
+  }
+
+  const { documents, graph, ids, label } = fixture;
   const started = performance.now();
-  const analysis = await analyzeWithModel(graph, ids, options("analysis"));
+  const analysis = await analyzeWithModel(graph, ids, {
+    runtime,
+    limits: {
+      maxSections: ids.length,
+      maxProposals: 12,
+      maxInputBytes: 8_192,
+      maxOutputBytes: 8_192,
+      maxWireBytes: 131_072,
+      timeoutMs: CASE_TIMEOUT_MS,
+    },
+    ...fixtureAuthorization(
+      TERRA_GATE,
+      fixture,
+      "analysis",
+      target,
+      TERRA_MODEL_ID,
+      modelAvailable
+    ),
+  });
   if (analysis.status !== "checked") {
     console.log(
       JSON.stringify({
         case: "analysis",
-        ...analysis,
+        status: analysis.status,
+        reason: analysis.reason,
         elapsedMs: Math.round(performance.now() - started),
+        passed: false,
       })
     );
     return false;
@@ -151,7 +204,7 @@ async function smoke(): Promise<boolean> {
   );
   const unchangedReferences =
     JSON.stringify(graph.references) === JSON.stringify(analysis.graph.references);
-  let passed =
+  const passed =
     qualifiedSpan && registerMention && supportedPair && !unrelatedEdge && unchangedReferences;
   console.log(
     JSON.stringify({
@@ -169,53 +222,126 @@ async function smoke(): Promise<boolean> {
       passed,
     })
   );
+  return passed;
+}
 
+async function smokeQwen(fixture: Fixture): Promise<boolean> {
+  const { InMemoryCredentialStore } = await import("@earendil-works/pi-ai");
+  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+  const { rerankWithQwen, QWEN_MODEL_ID, QWEN_TARGET } = await import("../src/qwen-rerank.js");
+  const runtime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    allowModelNetwork: false,
+    refreshOnCreate: false,
+    signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS),
+  });
+  // Pi supplies catalog identity only; its configured URL is never a dispatch override.
+  const modelAvailable = () => {
+    const model = runtime.getPhysicalModel(QWEN_TARGET.provider, QWEN_MODEL_ID);
+    return (
+      model?.provider === QWEN_TARGET.provider &&
+      model.id === QWEN_MODEL_ID &&
+      model.api === "openai-completions" &&
+      OLLAMA_CATALOG_URL.test(model.baseUrl)
+    );
+  };
+  if (!modelAvailable()) {
+    console.log(
+      JSON.stringify({
+        mode: "qwen",
+        status: "unavailable",
+        reason: "exact-local-physical-model-missing",
+      })
+    );
+    return false;
+  }
+
+  const { graph, candidates, ids, label } = fixture;
+  const excerpts = candidates.map(({ id, text }) => Object.freeze({ id, text }));
+  let passed = true;
   for (const test of CASES) {
     const start = performance.now();
-    const lexical = searchLexical(graph, test.query, ids.length);
-    const result = await rerankWithModel(graph, test.query, ids, options("rerank"));
+    const lexicalFirst = label(searchLexical(graph, test.query, ids.length)[0]?.id);
+    const result = await rerankWithQwen({
+      query: test.query,
+      excerpts,
+      snapshotDigest: graph.snapshotDigest,
+      modelAvailable,
+      ...fixtureAuthorization(
+        QWEN_GATE,
+        fixture,
+        "rerank",
+        QWEN_TARGET,
+        QWEN_MODEL_ID,
+        modelAvailable
+      ),
+    });
+    const elapsedMs = Math.round(performance.now() - start);
     if (result.status === "refused" || result.status === "unavailable") {
       console.log(
         JSON.stringify({
           case: test.label,
-          ...result,
-          elapsedMs: Math.round(performance.now() - start),
+          status: result.status,
+          reason: result.reason,
+          elapsedMs,
+          passed: false,
         })
       );
       return false;
     }
     const ranked = result.rankedCandidateIds.map(label);
-    const lexicalFirst = label(lexical[0]?.id);
+    const unranked = result.unrankedCandidateIds.map(label);
+    const returnedIds = result.rankedCandidateIds;
+    const completePartition =
+      unranked.length === 0 &&
+      returnedIds.length === ids.length &&
+      ids.every((id) => returnedIds.includes(id));
     const matches =
       test.expected === null
-        ? result.status === "no-match"
-        : ranked[0] === test.expected && !ranked.includes("calendar");
-    passed &&= matches && (test.label !== "paraphrase" || lexicalFirst === "calendar");
+        ? result.basis === "qwen-pair-rerank" && result.positivePairs === 0
+        : result.status === "ranked" &&
+          ranked[0] === test.expected &&
+          ranked.indexOf("calendar") > ranked.indexOf(test.expected);
+    const casePassed =
+      completePartition && matches && (test.label !== "paraphrase" || lexicalFirst === "calendar");
+    passed = casePassed && passed;
     console.log(
       JSON.stringify({
         case: test.label,
         status: result.status,
         lexicalFirst,
         ranked,
-        passed: matches,
-        elapsedMs: Math.round(performance.now() - start),
+        unranked,
+        positivePairs: result.basis === "qwen-pair-rerank" ? result.positivePairs : undefined,
+        elapsedMs,
+        passed: casePassed,
       })
     );
   }
   return passed;
 }
 
-if (process.env[GATE] !== "1") {
-  console.log(
-    `NOT RUN: explicitly set ${GATE}=1 to send only this synthetic fixture through configured Pi credentials.`
-  );
-} else {
+async function runSmoke(mode: "terra" | "qwen", smoke: (fixture: Fixture) => Promise<boolean>) {
   try {
-    if (!(await smoke())) process.exitCode = 1;
+    const fixture = buildFixture();
+    console.log(
+      JSON.stringify({ mode, fixture: "custody-v1", snapshotDigest: fixture.graph.snapshotDigest })
+    );
+    if (!(await smoke(fixture))) process.exitCode = 1;
   } catch {
     console.log(
-      JSON.stringify({ status: "refused", reason: "fixture-or-runtime-initialization-failed" })
+      JSON.stringify({ mode, status: "refused", reason: "fixture-setup-or-dispatch-failed" })
     );
     process.exitCode = 1;
   }
 }
+
+const runTerra = process.env[TERRA_GATE] === "1";
+const runQwen = process.env[QWEN_GATE] === "1";
+if (!runTerra && !runQwen) {
+  console.log(
+    `NOT RUN: set ${TERRA_GATE}=1 for Terra analysis or ${QWEN_GATE}=1 for local Qwen reranking of the synthetic fixture.`
+  );
+}
+if (runTerra) await runSmoke("terra", smokeTerra);
+if (runQwen) await runSmoke("qwen", smokeQwen);

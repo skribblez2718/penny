@@ -12,6 +12,7 @@ function inputs() {
       for (const path of [...required, ...(gated ? [gated] : [])])
         publicFiles.set(path, `# ${path}\nSimulated harness input.\n`);
   }
+  publicFiles.set("docs/agents/coding/security/authentication.md", "# Identity fixture\n");
   const plan = {
     frozenAt: "2026-11-18T14:00:00.000Z",
     independentReview: "test-only label and workload review reference",
@@ -126,6 +127,32 @@ describe("routing trial preflight and scoring (manufactured traces only)", () =>
       max: 323,
     });
     expect(result.attempts).toHaveLength(evidence.attempts.length);
+  });
+
+  it("blocks a permission review that substitutes an optional identity read for the required baseline", () => {
+    const { frozen, evidence } = inputs();
+    const attempt = evidence.attempts.find((row) =>
+      row.slot.endsWith("public-permission-model-review/challenger")
+    );
+    if (!attempt) throw new Error("Permission review was not scheduled");
+    const required = "docs/agents/coding/security/security-invariants.md";
+    attempt.reads = attempt.reads.filter(({ path }) => path !== required);
+    const optional = frozen.book.sourceManifests.public.find(({ path }) =>
+      path.endsWith("/authentication.md")
+    );
+    if (!optional) throw new Error("Missing optional fixture");
+    attempt.reads.push({
+      path: optional.path,
+      digest: optional.digest,
+      start: 0,
+      end: optional.bytes,
+      consumedMs: 5,
+    });
+    const report = score(frozen, evidence);
+    expect(report.machineChecks).toBe("blocked");
+    expect(report.attempts.find((row) => row.slot === attempt.slot)?.reasons).toContain(
+      `Missing or mixed-version full read: ${required}`
+    );
   });
 
   it("rejects ties in a single stratum even if other strata or metrics improve", () => {

@@ -57,7 +57,7 @@ async function run(
   const client = suppliedClient ?? new ScriptedScaClient(mode);
   const service = new OrchestrationService({
     projectRoot: PROJECT_ROOT,
-    playbookName: "sca",
+    playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
     env,
     modelClient: client,
     ...(overrides
@@ -253,7 +253,7 @@ describe("ordinary registered SCA replacement", () => {
     });
     const first = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       env,
       modelClient: client,
       hostOperationAdapters: adapters,
@@ -270,7 +270,7 @@ describe("ordinary registered SCA replacement", () => {
     expect(preparations).toBe(1);
     const recovered = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       env,
       modelClient: client,
       hostOperationAdapters: adapters,
@@ -305,7 +305,7 @@ describe("ordinary registered SCA replacement", () => {
     const runId = "ordinary-evidence-cached-recovery";
     const first = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       env,
       modelClient: client,
       hostOperationAdapters: adapters,
@@ -322,7 +322,7 @@ describe("ordinary registered SCA replacement", () => {
     expect(gatherings).toBe(1);
     const recovered = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       env,
       modelClient: client,
       hostOperationAdapters: adapters,

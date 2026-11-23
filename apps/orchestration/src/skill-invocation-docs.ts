@@ -111,10 +111,7 @@ function replaceInvocationBlock(source: string, rendered: string): string {
   return `${source.slice(0, insertAt)}${rendered}\n\n${source.slice(insertAt)}`;
 }
 
-export const DOCUMENTED_SKILL_INGRESS_NAMES = Object.freeze([
-  ...GENERIC_CHILD_WORKFLOW_NAMES,
-  "sca",
-] as const);
+export const DOCUMENTED_SKILL_INGRESS_NAMES = GENERIC_CHILD_WORKFLOW_NAMES;
 
 /** Generate or check every registered model-visible skill invocation section. */
 export function generateSkillInvocationManifests(options: InvocationManifestOptions): void {

@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { captureCorpus } from "../src/corpus.js";
 import { buildProjection, projectionDocumentId } from "../src/projection.js";
+import { buildProvenanceGraph } from "../src/provenance.js";
 import { createKnowledgeBaseRoute, type RouteReader } from "../src/route.js";
 import { ROUTE_SOURCE_BYTES } from "../src/route-contract.js";
 import { makeDraft, NOTES, type Draft } from "../trial/draft.js";
@@ -13,10 +14,14 @@ import { sha, snapshot, type Sources } from "../trial/files.js";
 import { run } from "../trial/run.js";
 import { stage } from "../trial/transition.js";
 
-const publicRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const checkout = fileURLToPath(new URL("../../../", import.meta.url));
+let candidate: string;
+let publicRoot: string;
+let sandbox: string;
 const protocol = "docs/penny/artifact-access.md";
 let source: Sources;
 let draft: Draft;
+let proposed: string;
 let scratch: string;
 
 function original(path: string) {
@@ -41,12 +46,33 @@ function getDirectory(result: unknown) {
 }
 
 beforeAll(async () => {
-  source = await snapshot(publicRoot);
-  draft = makeDraft(source);
-  scratch = await mkdtemp(join(tmpdir(), "penny-t10-draft-test-"));
+  // This is a migration rehearsal, not a live A/B arm. Pin the two historical
+  // input roles independently of which prompt happens to be active in Pi.
+  sandbox = await mkdtemp(join(tmpdir(), "penny-t10-draft-test-"));
+  candidate = join(sandbox, "challenger");
+  await mkdir(candidate, { mode: 0o700 });
+  await writeFile(
+    join(candidate, "AGENTS.md"),
+    await readFile(new URL("./fixtures/challenger.txt", import.meta.url))
+  );
+  publicRoot = join(sandbox, "incumbent");
+  scratch = join(sandbox, "out");
+  await mkdir(scratch, { mode: 0o700 });
+  execFileSync("git", ["init", "-q", publicRoot]);
+  source = await snapshot(checkout);
+  source.set(
+    "AGENTS.md",
+    await readFile(new URL("./fixtures/incumbent.txt", import.meta.url), "utf8")
+  );
+  for (const [path, text] of source) {
+    await mkdir(dirname(join(publicRoot, path)), { recursive: true });
+    await writeFile(join(publicRoot, path), text);
+  }
+  proposed = await readFile(join(candidate, "AGENTS.md"), "utf8");
+  draft = makeDraft(source, proposed);
 });
 afterAll(async () => {
-  if (scratch) await rm(scratch, { recursive: true, force: true });
+  if (sandbox) await rm(sandbox, { recursive: true, force: true });
 });
 
 describe("public challenger draft", () => {
@@ -75,15 +101,14 @@ describe("public challenger draft", () => {
       "a trusted system trigger activates a Penny protocol",
       "a `[RESUME-REFS v2]` block appears",
     ]);
-    expect(draft.overlay.bootstrap).toContain("Read every mandatory baseline on the active route");
-    expect(draft.overlay.bootstrap).toContain("Exact handoff bytes use `artifact_read`");
-    expect(draft.overlay.bootstrap).toContain(
-      "conventional graph entry does not deliver protocol originals"
-    );
+    expect(draft.overlay.bootstrap).toBe(proposed);
     expect(draft.overlay.bootstrap).not.toContain("docs/agents/AGENTS.md");
     expect(draft.overlay.bootstrap).not.toContain(security.to.path);
     expect(draft.overlay.mappings).toHaveLength(draft.rootAndIndexObligations.length);
     const staged = stage(source, { ...draft.overlay, review: "pure structure check" });
+    expect(staged.output.get("incumbent/AGENTS.md")).toBe(original("AGENTS.md"));
+    expect(staged.output.get("challenger/AGENTS.md")).toBe(proposed);
+
     for (const [path, text] of source) {
       if (path.endsWith("/AGENTS.md")) expect(staged.output.has(`challenger/${path}`)).toBe(false);
       if (!path.endsWith("AGENTS.md")) expect(staged.output.get(`challenger/${path}`)).toBe(text);
@@ -94,27 +119,131 @@ describe("public challenger draft", () => {
     }
   });
 
-  it("keeps inactive dependencies visible, including a wrapped link the installed scanner misses", () => {
-    const review = draft.referenceReview;
+  it("keeps a permission review's required baseline distinct from optional identity guidance in both arms", () => {
+    const path = "docs/agents/coding/security/authorization.md";
+    const { output } = stage(source, { ...draft.overlay, review: "offline fixture" });
+    for (const arm of ["incumbent/", "challenger/"]) {
+      const graph = buildProvenanceGraph(
+        [...output]
+          .filter(([key]) => key.startsWith(`${arm}docs/`))
+          .map(([key, text]) => ({ path: key.slice(arm.length), text, digest: sha(text) }))
+      );
+      const typedTargets = graph.references
+        .filter((ref) => ref.from.locator.path === path && ref.route)
+        .map((ref) => [
+          ref.target.status === "resolved" && ref.target.locator.path,
+          ref.route?.modality,
+        ]);
+      expect(typedTargets).toContainEqual([
+        "docs/agents/coding/security/security-invariants.md",
+        "required",
+      ]);
+      expect(typedTargets).toContainEqual([
+        "docs/agents/coding/security/authentication.md",
+        "optional",
+      ]);
+    }
+  });
+
+  it("resolves the combined-stack links and exposes every candidate at the three selector sections", () => {
+    const { output } = stage(source, { ...draft.overlay, review: "offline fixture" });
+    const graph = buildProvenanceGraph(
+      [...output].flatMap(([p, text]) =>
+        p.startsWith("challenger/docs/")
+          ? [{ path: p.slice("challenger/".length), text, digest: sha(text) }]
+          : []
+      )
+    );
+    const coding = "docs/agents/coding/";
+    const lit = `${coding}lit/lit.md`;
+    const tailwind = `${coding}tailwind/tailwind.md`;
+    const conventions = `${coding}conventions.md`;
+    const invariants = `${coding}security/security-invariants.md`;
+    for (const [from, to] of [
+      [lit, tailwind],
+      [tailwind, lit],
+    ]) {
+      const route = graph.references.find(
+        (ref) =>
+          ref.from.locator.path === from &&
+          ref.target.status === "resolved" &&
+          ref.target.locator.path === to
+      )?.route;
+      expect(route).toMatchObject({
+        modality: "conditional",
+        scope: "the caller selects both Lit and Tailwind CSS",
+      });
+      expect(route?.description).toContain("fetch the current Lit styles API");
+    }
+    for (const from of [conventions, lit]) {
+      const baseline = graph.references.find(
+        (ref) =>
+          ref.from.locator.path === from &&
+          ref.route &&
+          ref.target.status === "resolved" &&
+          ref.target.locator.path === invariants
+      );
+      expect(baseline?.route?.modality).toBe("required");
+      expect(baseline?.route?.description).toContain("every triggered specialist guide");
+      expect(baseline?.rawTarget).toMatch(/#applies-when$/u);
+    }
+    expect(original(conventions)).toContain("including combined concerns");
+    expect(original(`${coding}refactoring/data-models.md`)).toContain(
+      "When a refactor affects durable data or an external format"
+    );
+    // Walk incoming section links, then outgoing leaf rules. The independent
+    // oracle is the original branch membership, not the compiler's claim list.
+    for (const [selector, anchor, scope] of [
+      [conventions, "subject-guidance", coding],
+      [invariants, "applies-when", `${coding}security/`],
+      [
+        `${coding}refactoring/data-models.md`,
+        "durable-data-and-external-formats",
+        `${coding}data-systems/`,
+      ],
+    ]) {
+      const section = graph.sections.find(
+        (s) => s.locator.path === selector && s.anchor === anchor
+      );
+      if (!section) throw new Error(`Missing selector: ${selector}#${anchor}`);
+      const backlinks = graph.references.filter(
+        (ref) =>
+          ref.from.locator.path.startsWith(NOTES) &&
+          ref.target.status === "resolved" &&
+          ref.target.sectionId === section.id
+      );
+      expect(backlinks.every((ref) => ref.route === null)).toBe(true);
+      const notes = new Set(backlinks.map((ref) => ref.from.locator.path));
+      const targets = graph.references.flatMap((ref) =>
+        notes.has(ref.from.locator.path) && ref.route && ref.target.status === "resolved"
+          ? [ref.target.locator.path]
+          : []
+      );
+      expect(targets.sort()).toEqual(
+        [...source.keys()]
+          .filter((path) => path.startsWith(scope) && !path.endsWith("/AGENTS.md"))
+          .sort()
+      );
+    }
+    expect(draft.referenceReview.inactiveLinks).toEqual([]);
+  });
+
+  it("still reports a wrapped retired link if one is reintroduced", () => {
+    const path = "docs/agents/coding/lit/lit.md";
+    const changed = new Map(source).set(
+      path,
+      `${original(path)}\nSee the [Tailwind\nmap](../tailwind/AGENTS.md).\n`
+    );
+    const review = makeDraft(changed, proposed).referenceReview;
     expect(review.semanticEquivalenceEstablished).toBe(false);
-    const wrapped = review.inactiveLinks.find(
-      (m) =>
-        m.path === "docs/agents/coding/lit/lit.md" &&
-        m.target === "docs/agents/coding/tailwind/AGENTS.md"
-    );
-    expect(wrapped).toMatchObject({
-      graphRecognized: false,
-      directClaimNotes: [`${NOTES}agents-coding-tailwind-1.md`],
-    });
-    if (!wrapped) throw new Error("Missing wrapped cross-reference");
-    expect(wrapped.assessment).toContain("only for caller-selected Lit + Tailwind");
-    expect(review.inactiveLinks).toContainEqual(
-      expect.objectContaining({
-        path: "docs/agents/coding/refactoring/data-models.md",
-        target: "docs/agents/coding/data-systems/AGENTS.md",
-        graphRecognized: true,
-      })
-    );
+    expect(review.inactiveLinks).toMatchObject([
+      {
+        path,
+        target: "docs/agents/coding/tailwind/AGENTS.md",
+        graphRecognized: false,
+        directClaimNotes: [draftClaim("docs/agents/coding/tailwind/tailwind.md").to.path],
+      },
+    ]);
     expect(
       review.literalMentions.some(
         ({ path }) => path === "docs/agents/prompts/cognitive-frame-standards.md"
@@ -126,19 +255,23 @@ describe("public challenger draft", () => {
   it("fails closed on unrecognized root and nested constructs, and on orphan sources", () => {
     const changed = new Map(source);
     changed.set("AGENTS.md", original("AGENTS.md").replace("Stop when", "Never stop when"));
-    expect(() => makeDraft(changed)).toThrow(/Unrecognized root obligation.*AGENTS\.md:/);
+    expect(() => makeDraft(changed, proposed)).toThrow(/Unrecognized root obligation.*AGENTS\.md:/);
     changed.set("AGENTS.md", original("AGENTS.md"));
     const coding = "docs/agents/coding/AGENTS.md";
     changed.set(coding, `${original(coding)}\nOnly apply to X.\n`);
-    expect(() => makeDraft(changed)).toThrow(/Unrecognized route construct.*coding\/AGENTS\.md:/);
+    expect(() => makeDraft(changed, proposed)).toThrow(
+      /Unrecognized route construct.*coding\/AGENTS\.md:/
+    );
     changed.set(
       coding,
       original(coding).replace("quality contracts", "quality [contracts](conventions.md)")
     );
-    expect(() => makeDraft(changed)).toThrow(/Unrecognized route construct/);
+    expect(() => makeDraft(changed, proposed)).toThrow(/Unrecognized route construct/);
     changed.set(coding, original(coding));
     changed.set("docs/agents/coding/orphan.md", "# No entry\n");
-    expect(() => makeDraft(changed)).toThrow(/missing route for docs\/agents\/coding\/orphan\.md/);
+    expect(() => makeDraft(changed, proposed)).toThrow(
+      /missing route for docs\/agents\/coding\/orphan\.md/
+    );
   });
 
   it("requires exact separately reviewed bytes, keeps rehearsal distinct, and preflights public scratch", async () => {
@@ -159,7 +292,7 @@ describe("public challenger draft", () => {
       reviewRef: "fixture-only test review",
       checked,
     };
-    const gate = () => run(["stage-reviewed", publicRoot, scratch, packet, approval]);
+    const gate = () => run(["stage-reviewed", publicRoot, candidate, scratch, packet, approval]);
     await writeFile(approval, JSON.stringify({ ...review, checked: {} }));
     await expect(gate()).rejects.toThrow(/complete scratch-only review/);
     await writeFile(approval, JSON.stringify({ ...review, draftSha256: "0".repeat(64) }));
@@ -172,7 +305,7 @@ describe("public challenger draft", () => {
     await expect(run(["stage", publicRoot, scratch, packet])).rejects.toThrow(/Invalid command/);
     expect((await readdir(scratch)).sort()).toEqual(["draft.json", "review.json"]);
     await writeFile(packet, serialized);
-    const smoke = await run(["preflight", publicRoot, scratch, packet]);
+    const smoke = await run(["preflight", publicRoot, candidate, scratch, packet]);
     expect(smoke).toMatchObject({
       receipt: {
         format: "penny-routing-preflight-v1",
@@ -204,7 +337,7 @@ describe("public challenger draft", () => {
   it("serves the staged protocol route as explicit evidence while withholding the original without a host gate", async () => {
     const packet = join(scratch, "route-draft.json");
     await writeFile(packet, `${JSON.stringify(draft, null, 2)}\n`);
-    const result = await run(["preflight", publicRoot, scratch, packet]);
+    const result = await run(["preflight", publicRoot, candidate, scratch, packet]);
     const root = join(getDirectory(result), "challenger");
     // Git only supplies the isolated admission fixture. No graph service is used.
     execFileSync("git", ["-c", "init.defaultBranch=fixture", "init", "-q"], {
@@ -258,7 +391,11 @@ describe("public challenger draft", () => {
       relationships: [
         {
           kind: "explicit",
-          authored: null,
+          authored: {
+            modality: "conditional",
+            applicability: "not-evaluated",
+            locator: { path: claim.to.path },
+          },
           target: { status: "resolved", locator: { path: protocol } },
           source: { path: claim.to.path },
           trigger: "not-verified-by-discovery",

@@ -47,6 +47,41 @@ class ProcessMetadata:
     started_at: str
 
 
+def initialize_fresh_storage(config: HubConfig) -> None:
+    """Create the upstream empty collection during exclusive fresh-root preparation."""
+
+    palace = config.data_roots["palace"]
+    if config.backend != "chroma" or any(palace.iterdir()):
+        raise ValidationError("fresh collection initialization requires an empty Chroma palace")
+    # This runs in the one-shot preparation process, never in a Pi process or a
+    # running supervisor. Do not read the operator's normal MemPalace config or
+    # inherit embedding/telemetry settings while creating an empty collection.
+    saved = os.environ.copy()
+    try:
+        os.environ.clear()
+        os.environ.update(
+            {
+                "HOME": str(config.data_roots["home"]),
+                "XDG_CONFIG_HOME": str(config.data_roots["config"]),
+                "XDG_CACHE_HOME": str(config.data_roots["cache"]),
+                "XDG_STATE_HOME": str(config.data_roots["state"]),
+                "ANONYMIZED_TELEMETRY": "False",
+            }
+        )
+        from mempalace.palace import get_collection
+
+        collection = get_collection(str(palace), backend="chroma", create=True)
+        if collection is None or collection.count() != 0:
+            raise ValidationError("MemPalace did not create an empty collection")
+    except Exception as exc:
+        raise ValidationError(
+            f"fresh MemPalace collection initialization failed ({type(exc).__name__})"
+        ) from exc
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
 def build_hub_command(config: HubConfig) -> list[str]:
     """Return the exact upstream foreground command with no credential in argv."""
 

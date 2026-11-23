@@ -12,10 +12,11 @@ import {
   projectionDocumentId,
   projectionManifestId,
   readProjectionMetadata,
+  readRetainedMetadata,
 } from "../src/projection.js";
 import { buildProvenanceGraph } from "../src/provenance.js";
 import { sha256 } from "../src/provenance-source.js";
-import { knowledgeBaseStatus } from "../src/refresh.js";
+import { knowledgeBaseStatus, readProjectionManifest } from "../src/refresh.js";
 
 const sourcePath = "docs/agents/source.md";
 const targetPath = "docs/agents/guide.MD";
@@ -175,14 +176,53 @@ test("capture and impact separate deleted eligible targets, missing anchors, and
     // An old companion cannot pass current-head verification even with the current corpus revision.
     const legacyHead = {
       ...head,
-      indexIdentity: sha256(JSON.stringify(["penny.kb.projection.v1", captured.revision, null])),
+      indexIdentity: sha256(JSON.stringify(["penny.kb.projection.v3", captured.revision, null])),
     };
     const legacyManifest = {
       kind: "entity" as const,
       id: projectionManifestId,
-      name: JSON.stringify({ version: 1, metadata: manifest }),
+      name: JSON.stringify({
+        version: 3,
+        metadata: {
+          kind: manifest.kind,
+          worktreeId: manifest.worktreeId,
+          corpusRevision: manifest.corpusRevision,
+          semantic: manifest.semantic,
+        },
+      }),
     };
     assert.equal(readProjectionMetadata(legacyManifest), null);
+    const prior = {
+      mode: "previous" as const,
+      headId: "current",
+      previousId: legacyHead.generationId,
+    };
+    const historicalReader = { getItem: async () => legacyManifest };
+    const historicalManifest = await readProjectionManifest(
+      historicalReader,
+      prior,
+      legacyHead,
+      captured.worktreeId
+    );
+    assert.equal(historicalManifest?.corpusRevision, captured.revision);
+    assert.equal(
+      await readProjectionManifest(
+        historicalReader,
+        prior,
+        { ...legacyHead, indexIdentity: "0".repeat(64) },
+        captured.worktreeId
+      ),
+      null
+    );
+    const sample = generation.entities.find(
+      (e) => e.id !== projectionManifestId && readProjectionMetadata(e)?.kind === "section"
+    );
+    assert.ok(sample);
+    const section = readProjectionMetadata(sample);
+    const oldRow = { ...sample, name: JSON.stringify({ version: 3, metadata: section }) };
+    assert.deepEqual(readRetainedMetadata(oldRow), section);
+    assert.equal(readProjectionMetadata(oldRow), null);
+    assert.equal(readRetainedMetadata({ ...oldRow, id: projectionManifestId }), null);
     const status = await knowledgeBaseStatus(root, {
       reader: () => ({
         status: () =>

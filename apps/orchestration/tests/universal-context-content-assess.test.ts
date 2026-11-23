@@ -5,11 +5,11 @@ import {
   assessmentRequestConstraints,
   canonicalJson,
   validateAssessmentEvidenceBundle,
-  validateAssessmentProductEnvelopeV2,
-  validateAssessmentProductIntegrityV2,
+  validateAssessmentProductEnvelope,
+  validateAssessmentProductIntegrity,
   validateAssessmentRequest,
-  validateAssessmentValidityReceiptV2,
-  validateCanonicalAssessmentV2Bytes,
+  validateAssessmentValidityReceipt,
+  validateCanonicalAssessmentBytes,
   type ArtifactRef,
 } from "../dist/index.js";
 import { assertCurrentShippingBuild } from "../dist/build-provenance.js";
@@ -31,7 +31,7 @@ import {
   assertContentAssessment,
 } from "./helpers/universal-content-assess-oracle.js";
 
-// One consumer column only. Native products are AssessmentV2, not ReaderBrief JSON in prose.
+// One consumer column only. Native products are Assessment, not ReaderBrief JSON in prose.
 // Scripted cognition/PASS reviews are NOT production understanding or live qualification.
 // Bind this cohort to the verified current build, then detect drift during execution.
 const generation = requireValue(assertCurrentShippingBuild(), "current compiled build").generation;
@@ -106,7 +106,7 @@ async function observedAssessment(host: ContentFixtureOwner, runId: string, scri
   const sourceBytes = host.artifacts.read(script.source);
   const { terminal, client } = await runContentAssess(host, runId, script);
   const output = acceptedContentProduct(terminal);
-  const assessment = validateCanonicalAssessmentV2Bytes(host.artifacts.read(output), output);
+  const assessment = validateCanonicalAssessmentBytes(host.artifacts.read(output), output);
   expect(output.content_schema).toEqual({ schema_id: "penny.assessment.v2", schema_version: 2 });
   expect(output).not.toEqual(script.source);
   expect(host.artifacts.read(script.source)).toEqual(sourceBytes);
@@ -182,9 +182,9 @@ async function observedAssessment(host: ContentFixtureOwner, runId: string, scri
     checkpoint.selectedArtifacts.find((ref) => ref.kind === "assessment-product-envelope"),
     "host envelope"
   );
-  const receipt = validateAssessmentValidityReceiptV2(host.readProduct(receiptRef));
-  const integrity = validateAssessmentProductIntegrityV2(host.readProduct(integrityRef));
-  const envelope = validateAssessmentProductEnvelopeV2(host.readProduct(envelopeRef));
+  const receipt = validateAssessmentValidityReceipt(host.readProduct(receiptRef));
+  const integrity = validateAssessmentProductIntegrity(host.readProduct(integrityRef));
+  const envelope = validateAssessmentProductEnvelope(host.readProduct(envelopeRef));
   expect(receipt.assessment_ref).toEqual(output);
   expect(receipt.verdict).toBe("PASS");
   expect(integrity.assessment_ref).toEqual(output);

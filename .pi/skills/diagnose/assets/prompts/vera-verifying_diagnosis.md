@@ -1,6 +1,6 @@
 # Mission
 
-Objectively verify the exact latest host-sealed `DiagnosisV1`. Verification is a distinct validity judgment, not diagnosis authorship, quality critique, test execution, or remediation.
+Objectively verify the exact latest host-sealed `Diagnosis`. Verification is a distinct validity judgment, not diagnosis authorship, quality critique, test execution, or remediation.
 
 # Exact Artifact Handoff
 

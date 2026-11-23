@@ -12,6 +12,8 @@ import {
   DecidePlaybook,
   OrchestrationService,
   canonicalJson,
+  decisionProductEnvelopeId,
+  decisionProductIntegrityId,
   validateContract,
   sha256,
   trustedInvocationDigest,
@@ -159,7 +161,7 @@ function veraPass(): string {
     gap_kind: "none",
     repair_owner: "none",
     findings: [],
-    evidence: ["Exact latest DecisionV2 satisfies request and lineage checks."],
+    evidence: ["Exact latest Decision satisfies request and lineage checks."],
     strategy_delta: "Advance the exact product to independent quality critique.",
   });
 }
@@ -515,7 +517,7 @@ describe("orchestrated decide workflow", () => {
   });
 
   it.each(["selected", "ranked", "no_feasible_option", "unresolved", "not_applicable"] as const)(
-    "completes a reviewed canonical %s DecisionV2 and exact product envelope",
+    "completes a reviewed canonical %s Decision and exact product envelope",
     async (outcome) => {
       const env = environment();
       const client = new ScriptedDecideClient(happyOutputs(outcome));
@@ -599,22 +601,45 @@ describe("orchestrated decide workflow", () => {
         verdict: "APPROVE",
         prior_review_receipt_ref: { artifact_id: validity.artifact_id },
       });
-      expect(
-        validateDecisionProductIntegrity(readJson(service, integrity.artifact_id))
-      ).toMatchObject({
+      const { integrity_id: _integrityId, ...integrityBody } = validateDecisionProductIntegrity(
+        readJson(service, integrity.artifact_id)
+      );
+      expect(integrityBody).toMatchObject({
         status: "PASS",
         decision_ref: { artifact_id: ref.artifact_id },
         execution_started: false,
         execution_authorized: false,
         admission_ref: { artifact_id: admission.artifact_id },
       });
-      expect(
-        validateDecisionProductEnvelope(readJson(service, envelope.artifact_id))
-      ).toMatchObject({
+      const { envelope_id: _envelopeId, ...envelopeBody } = validateDecisionProductEnvelope(
+        readJson(service, envelope.artifact_id)
+      );
+      expect(envelopeBody).toMatchObject({
         status: "complete",
         decision_ref: { artifact_id: ref.artifact_id },
         integrity_ref: { artifact_id: integrity.artifact_id },
       });
+      for (const contentSchema of [
+        { schema_id: "penny.decision.v1", schema_version: 1 },
+        { schema_id: "penny.decision.v2", schema_version: 1 },
+      ]) {
+        // Recompute both IDs so rejection depends on the product identity, not a stale digest.
+        const decision_ref = { ...integrityBody.decision_ref, content_schema: contentSchema };
+        const wrongIntegrity = { ...integrityBody, decision_ref };
+        const wrongEnvelope = { ...envelopeBody, decision_ref };
+        expect(() =>
+          validateDecisionProductIntegrity({
+            ...wrongIntegrity,
+            integrity_id: decisionProductIntegrityId(wrongIntegrity),
+          })
+        ).toThrow(/artifact roles disagree/u);
+        expect(() =>
+          validateDecisionProductEnvelope({
+            ...wrongEnvelope,
+            envelope_id: decisionProductEnvelopeId(wrongEnvelope),
+          })
+        ).toThrow(/wrong semantic identity/u);
+      }
       expect(service.checkpointer.completionAdmission(terminal.identity.run_id)).toBeDefined();
     }
   );
@@ -649,7 +674,7 @@ describe("orchestrated decide workflow", () => {
     const requestRef = run.selectedArtifacts.find(
       (artifact) => artifact.kind === "decision-request" && artifact.phase === "intake"
     );
-    if (requestRef === undefined) throw new Error("admitted DecisionRequestV1 ref is absent");
+    if (requestRef === undefined) throw new Error("admitted DecisionRequest ref is absent");
     const nativeRequest = validateDecisionRequest(readJson(service, requestRef.artifact_id));
     expect(nativeRequest).toEqual(decisionRequest());
     expect(service.artifacts.metadata(requestRef).upstream_refs).toEqual([evidenceContext.ref]);
@@ -658,7 +683,7 @@ describe("orchestrated decide workflow", () => {
     const productRef = terminal.artifacts.find(
       (artifact) => artifact.artifact_id === String(terminalRef.artifact_id)
     );
-    if (productRef === undefined) throw new Error("terminal DecisionV2 ref is absent");
+    if (productRef === undefined) throw new Error("terminal Decision ref is absent");
     const decision = validateDecision(readJson(service, productRef.artifact_id));
     expect(decision.request).toEqual(nativeRequest);
     expect(decision.source_lineage.input_artifact_ids).toEqual([evidenceContext.ref.artifact_id]);
@@ -1038,6 +1063,11 @@ describe("orchestrated decide workflow", () => {
     // Wrong-run feedback with a higher version cannot consume this epoch's allowance.
     context.selectedArtifacts.push({ ...last, run_id: "foreign-run", version: 100 });
     expect(decideCurrentSealDiagnosticRef(context)).toEqual(last);
+    context.selectedArtifacts.push({
+      ...last,
+      content_schema: { schema_id: "penny.seal-diagnostic.v1", schema_version: 2 },
+    });
+    expect(() => decideCurrentSealDiagnosticRef(context)).toThrow(/wrong schema identity/u);
   });
 
   it("adopts an interrupted first diagnostic before dispatching its only correction", async () => {

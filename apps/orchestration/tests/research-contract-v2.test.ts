@@ -5,34 +5,28 @@ import { describe, expect, it } from "vitest";
 import { canonicalJson, sha256 } from "../dist/checkpointer.js";
 import type { ArtifactRef } from "../dist/contracts.js";
 import { CatalogWorkerContinuityMetadataV1Schema } from "../dist/model-client.js";
-import { RESEARCH_BUDGET_POLICY, researchLivenessPolicy } from "../dist/liveness.js";
+import { researchLivenessPolicy } from "../dist/liveness.js";
 import {
-  ContextSourceRefV1Schema,
-  ContextSourceRefV2Schema,
-  GroundedSynthesisV1Schema,
+  AdmittedContextSourceRefSchema,
+  GroundedSynthesisSchema,
   MAX_RESEARCH_SEMANTIC_DRAFT_BYTES,
   RESEARCH_HISTORY_HANDOFF_MAX_ARTIFACTS,
   RESEARCH_CORE_MAX_EVIDENCE_ARTIFACTS,
   ResearchEvidenceCapacityError,
-  ProductReceiptV1Schema,
-  ResearchBudgetAdmissionV3Schema,
-  ResearchBudgetPolicyV3Schema,
-  ResearchBudgetSnapshotV3Schema,
-  ResearchProductEnvelopeV1Schema,
-  ResearchSemanticDraftV1Schema,
-  ResolvedContextV2Schema,
-  SemanticCoreRefV1Schema,
-  SkillPortV1Schema,
+  ProductReceiptSchema,
+  ResearchProductEnvelopeSchema,
+  ResearchSemanticDraftSchema,
+  ResolvedContextSchema,
+  SemanticCoreRefSchema,
+  SkillPortSchema,
   canonicalizeResearchRequest,
   productReceiptId,
   projectResearchSemanticDraft,
   researchRequestSha256,
-  researchSemanticDraftPromptContract,
-  resolveResearchBudgetAdmission,
   researchRuntimeConstraints,
+  researchSemanticDraftPromptContract,
   validateCanonicalGroundedSynthesisBytes,
-  validateContextSourceRef,
-  validateContextSourceRefV2,
+  validateAdmittedContextSourceRef,
   validateDeterministicRenderRef,
   validateGroundedSynthesis,
   validateProductReceipt,
@@ -40,9 +34,8 @@ import {
   validateResearchProductGraph,
   validateResearchRequest,
   validateResearchSemanticDraft,
-  validateResolvedContextV2,
+  validateResolvedContext,
   validateSemanticCoreRef,
-  validateVersionedContextSourceRef,
   validateSkillPort,
 } from "../dist/skill-contracts/research.js";
 import { validateSkillSchema } from "../dist/skill-contracts/common.js";
@@ -99,7 +92,7 @@ describe("P2 closed research schema vectors", () => {
 
   it("admits every positive request/context/product/graph/port vector", () => {
     validateResearchRequest(positive.research_request);
-    validateContextSourceRef(positive.context_source_ref);
+    validateAdmittedContextSourceRef(positive.context_source_ref);
     validateResearchSemanticDraft(positive.research_semantic_draft);
     validateGroundedSynthesis(positive.grounded_synthesis);
     validateSemanticCoreRef(positive.semantic_core_ref);
@@ -121,7 +114,9 @@ describe("P2 closed research schema vectors", () => {
 
   it("rejects the canonical negative vector for each schema family", () => {
     expect(() => validateResearchRequest(negative.research_request_unknown_field)).toThrow();
-    expect(() => validateContextSourceRef(negative.context_kb_normative)).toThrow(/advisory/);
+    expect(() => validateAdmittedContextSourceRef(negative.context_kb_normative)).toThrow(
+      /advisory/
+    );
     expect(() =>
       validateResearchSemanticDraft(negative.research_semantic_draft_owner_field)
     ).toThrow();
@@ -173,13 +168,13 @@ describe("P2 closed research schema vectors", () => {
 
   it("keeps every exported schema closed", () => {
     const vectors = [
-      [ContextSourceRefV1Schema, positive.context_source_ref],
-      [ResearchSemanticDraftV1Schema, positive.research_semantic_draft],
-      [GroundedSynthesisV1Schema, positive.grounded_synthesis],
-      [SemanticCoreRefV1Schema, positive.semantic_core_ref],
-      [ProductReceiptV1Schema, array(positive.product_receipts, "receipts")[0]],
-      [ResearchProductEnvelopeV1Schema, positive.research_product_envelope],
-      [SkillPortV1Schema, array(positive.skill_ports, "ports")[0]],
+      [AdmittedContextSourceRefSchema, positive.context_source_ref],
+      [ResearchSemanticDraftSchema, positive.research_semantic_draft],
+      [GroundedSynthesisSchema, positive.grounded_synthesis],
+      [SemanticCoreRefSchema, positive.semantic_core_ref],
+      [ProductReceiptSchema, array(positive.product_receipts, "receipts")[0]],
+      [ResearchProductEnvelopeSchema, positive.research_product_envelope],
+      [SkillPortSchema, array(positive.skill_ports, "ports")[0]],
     ] as const;
     for (const [schema, vector] of vectors) {
       expect(() =>
@@ -189,40 +184,23 @@ describe("P2 closed research schema vectors", () => {
   });
 
   it("versions current context and resolver contracts while refusing unknown future versions", () => {
-    const legacy = validateContextSourceRef(positive.context_source_ref);
-    const contextV2 = validateContextSourceRefV2({
-      ...legacy,
-      schema_id: "penny.context-source-ref.v2",
-      schema_version: 2,
-      admission: {
-        authority_kind: "resolver_v2",
-        resolver_schema_id: "penny.research-context-resolution.v2",
-        resolver_schema_version: 2,
-        eligibility: {
-          status: "eligible",
-          checked_at: "2026-09-01T00:00:00Z",
-          valid_from: "2026-09-01T00:00:00Z",
-          valid_through: "2026-10-01T00:00:00Z",
-        },
-        approval: { status: "not_required" },
-      },
-    });
+    const contextV2 = validateAdmittedContextSourceRef(positive.context_source_ref);
     expect(contextV2.schema_version).toBe(2);
 
-    const currentResolution = validateResolvedContextV2({
+    const currentResolution = validateResolvedContext({
       schema_id: "penny.research-context-resolution.v2",
       schema_version: 2,
       source_kind: "versioned_document",
-      source_id: legacy.source_id,
+      source_id: contextV2.source_id,
       content: "current bytes",
-      media_type: legacy.content.media_type,
-      role: legacy.role,
-      scope_id: legacy.scope_id,
-      revision: legacy.revision,
+      media_type: contextV2.content.media_type,
+      role: contextV2.role,
+      scope_id: contextV2.scope_id,
+      revision: contextV2.revision,
       freshness: { status: "not_time_sensitive" },
-      upstream_locators: legacy.upstream_locators,
-      provider: legacy.provider,
-      verification_disposition: legacy.verification_disposition,
+      upstream_locators: contextV2.upstream_locators,
+      provider: contextV2.provider,
+      verification_disposition: contextV2.verification_disposition,
       conflict: { status: "none" },
       eligibility: {
         status: "eligible",
@@ -235,25 +213,26 @@ describe("P2 closed research schema vectors", () => {
     expect(currentResolution.schema_version).toBe(2);
     expect(() =>
       validateSkillSchema(
-        ContextSourceRefV2Schema,
-        { ...contextV2, unbound_default: true },
-        "closed ContextSourceRefV2"
-      )
-    ).toThrow();
-    expect(() =>
-      validateSkillSchema(
-        ResolvedContextV2Schema,
+        ResolvedContextSchema,
         { ...currentResolution, unbound_default: true },
-        "closed ResolvedContextV2"
+        "closed ResolvedContext"
       )
     ).toThrow();
     expect(() =>
-      validateVersionedContextSourceRef({
+      validateAdmittedContextSourceRef({
         ...contextV2,
         schema_id: "penny.context-source-ref.v3",
         schema_version: 3,
       })
     ).toThrow(/ContextSourceRef/u);
+    const { admission: _admission, ...metadata } = contextV2;
+    expect(() =>
+      validateAdmittedContextSourceRef({
+        ...metadata,
+        schema_id: "penny.context-source-ref.v1",
+        schema_version: 1,
+      })
+    ).toThrow(/AdmittedContextSourceRef/u);
   });
 
   it("requires exact canonical GroundedSynthesis bytes and matching typed metadata", () => {
@@ -283,7 +262,7 @@ describe("P2 closed research schema vectors", () => {
       JSON.parse(researchSemanticDraftPromptContract()),
       "research semantic draft prompt contract"
     );
-    expect(canonicalJson(projected["schema"])).toBe(canonicalJson(ResearchSemanticDraftV1Schema));
+    expect(canonicalJson(projected["schema"])).toBe(canonicalJson(ResearchSemanticDraftSchema));
     expect(projected).not.toHaveProperty("example");
     expect(projected["draft_bytes"]).toMatchObject({
       encoding: "UTF-8 JSON",
@@ -296,7 +275,7 @@ describe("P2 closed research schema vectors", () => {
     );
   });
 
-  it("projects a typed draft deterministically into exact canonical GroundedSynthesisV1", () => {
+  it("projects a typed draft deterministically into exact canonical GroundedSynthesis", () => {
     const request = canonicalizeResearchRequest({
       question: "What does the typed draft prove?",
       constraints: { mode: "quick", scope: { include: ["projection"], exclude: [] } },
@@ -555,13 +534,13 @@ describe("P2 closed research schema vectors", () => {
     );
     expect(
       record(
-        ResearchSemanticDraftV1Schema.properties.evidence.items.properties.evidence_artifact_slot,
+        ResearchSemanticDraftSchema.properties.evidence.items.properties.evidence_artifact_slot,
         "slot schema"
       )["maximum"]
     ).toBe(RESEARCH_HISTORY_HANDOFF_MAX_ARTIFACTS - 1);
     expect(
       record(
-        GroundedSynthesisV1Schema.properties.provenance.properties.evidence_artifacts,
+        GroundedSynthesisSchema.properties.provenance.properties.evidence_artifacts,
         "core schema"
       )["maxItems"]
     ).toBe(64);
@@ -736,10 +715,24 @@ describe("P2 closed research schema vectors", () => {
 });
 
 describe("P2 research request and budget projections", () => {
-  it("canonicalizes minimal, scoped, narrowed, and widened compatibility requests", () => {
+  it("canonicalizes minimal, scoped, narrowed, and widened requests", () => {
     const minimal = canonicalizeResearchRequest({ question: "Minimal?", constraints: {} });
     expect(minimal.mode).toBeNull();
     expect(minimal.scope).toEqual({ include: [], exclude: [] });
+
+    // The native child start adapter forwards canonical nullable fields explicitly.
+    expect(
+      canonicalizeResearchRequest({
+        question: minimal.question,
+        constraints: {
+          mode: minimal.mode,
+          scope: minimal.scope,
+          verification_model_override: minimal.verification_model_override,
+          budget_overrides: minimal.budget_overrides,
+          context_bindings: minimal.context_bindings,
+        },
+      })
+    ).toEqual(minimal);
 
     const request = canonicalizeResearchRequest({
       question: "Budgeted?",
@@ -748,22 +741,27 @@ describe("P2 research request and budget projections", () => {
         scope: { include: ["in"], exclude: ["out"] },
         max_sub_queries: 12,
         max_fan_width: 3,
-        max_research_rounds: 4,
-        max_iterations: 5,
+        budget_overrides: { total_research_rounds: 4, max_evaluator_attempts_per_loop: 5 },
         critique_passes: 1,
       },
     });
-    const admission = resolveResearchBudgetAdmission(request, RESEARCH_BUDGET_POLICY);
-    expect(admission).toMatchObject({
+    expect(request.budget_overrides).toEqual({
+      max_sub_queries: 12,
+      max_fan_width: 3,
+      total_research_rounds: 4,
+      max_evaluator_attempts_per_loop: 5,
+      critique_passes: 1,
+    });
+    expect(researchRuntimeConstraints(request)).toMatchObject({
       mode: "quick",
       max_sub_queries: 12,
       max_fan_width: 3,
-      effective_decomposition_width: 3,
-      total_research_rounds: 4,
-      max_evaluator_attempts_per_loop: 5,
-      max_semantic_repairs_per_loop: 4,
+      max_research_rounds: 4,
+      max_iterations: 5,
       critique_passes: 1,
     });
+    expect(researchRuntimeConstraints(minimal)).not.toHaveProperty("max_iterations");
+    expect(researchRuntimeConstraints(minimal)).not.toHaveProperty("max_research_rounds");
   });
 
   it("classifies native synthesis products by exact identity instead of a misleading slot", () => {
@@ -811,42 +809,24 @@ describe("P2 research request and budget projections", () => {
     ]);
   });
 
-  it("maps frozen presets onto V3 progress leases without elapsed-work ceilings", () => {
-    validateSkillSchema(ResearchBudgetPolicyV3Schema, RESEARCH_BUDGET_POLICY, "policy");
-    for (const mode of ["quick", "standard", "deep"] as const) {
-      expect(RESEARCH_BUDGET_POLICY.presets[mode].liveness).toEqual(researchLivenessPolicy(mode));
-    }
-    const quick = RESEARCH_BUDGET_POLICY.presets.quick.liveness;
-    expect(quick.schema_version).toBe(3);
-    expect(quick.renewal_policy).toBe("trusted_host_activity_or_convergence_v1");
-    expect(quick.unknown_provider_phase_inactivity_ms).toBe(10 * 60_000);
-    expect(quick.calibration_sha256).toMatch(/^[a-f0-9]{64}$/u);
-    expect("worker_active_work_budget_ms" in quick).toBe(false);
-    expect("run_active_work_budget_ms" in quick).toBe(false);
-    expect("external_calls_per_run" in quick).toBe(false);
-  });
-
-  it("validates admission and snapshot projections as closed values", () => {
-    const request = canonicalizeResearchRequest({
-      question: "Snapshot?",
-      constraints: { mode: "standard" },
-    });
-    const admission = resolveResearchBudgetAdmission(request, RESEARCH_BUDGET_POLICY);
-    validateSkillSchema(ResearchBudgetAdmissionV3Schema, admission, "admission");
-    validateSkillSchema(
-      ResearchBudgetSnapshotV3Schema,
-      {
-        schema_id: "penny.research-budget-snapshot.v3",
+  it.each(["quick", "standard", "deep"])(
+    "binds %s to V3 progress leases without elapsed-work ceilings",
+    (mode) => {
+      const policy = researchLivenessPolicy(mode);
+      expect(policy).toMatchObject({
         schema_version: 3,
-        admission,
-        liveness_snapshot_sha256: "a".repeat(64),
-        phase_attempts_by_state_branch: { "planning:null": 1 },
-      },
-      "snapshot"
-    );
-  });
+        preset: mode,
+        renewal_policy: "trusted_host_activity_or_convergence_v1",
+        unknown_provider_phase_inactivity_ms: 10 * 60_000,
+      });
+      expect(policy.calibration_sha256).toMatch(/^[a-f0-9]{64}$/u);
+      expect("worker_active_work_budget_ms" in policy).toBe(false);
+      expect("run_active_work_budget_ms" in policy).toBe(false);
+      expect("external_calls_per_run" in policy).toBe(false);
+    }
+  );
 
-  it("rejects overlap, unknowns, illegal rigor, host ceilings, and alias conflicts", () => {
+  it("rejects overlap, unknowns, illegal rigor, host ceilings, and conflicting current budget fields", () => {
     expect(() =>
       canonicalizeResearchRequest({
         question: "Scope?",
@@ -855,7 +835,7 @@ describe("P2 research request and budget projections", () => {
     ).toThrow(/overlap/);
     expect(() =>
       canonicalizeResearchRequest({ question: "Unknown?", constraints: { surprise: true } })
-    ).toThrow(/unknown/);
+    ).toThrow(/research constraints/);
     expect(() =>
       canonicalizeResearchRequest({ question: "Rigor?", constraints: { rigor_escalation: true } })
     ).toThrow(/not a supported/);
@@ -864,20 +844,10 @@ describe("P2 research request and budget projections", () => {
     ).toThrow(/host liveness/);
     expect(() =>
       canonicalizeResearchRequest({
-        question: "Aliases?",
-        constraints: { total_research_rounds: 2, max_research_rounds: 3 },
+        question: "Conflicting limits?",
+        constraints: { total_research_rounds: 2, budget_overrides: { total_research_rounds: 3 } },
       })
-    ).toThrow(/disagree/);
-    const legacyModel = canonicalizeResearchRequest({
-      question: "Legacy model?",
-      constraints: { validate_model: "provider/verifier-model" },
-    });
-    expect(legacyModel.verification_model_override).toMatch(/^legacy-model-/u);
-    expect(
-      researchRuntimeConstraints(legacyModel, {
-        legacyVerificationModelOverride: "provider/verifier-model",
-      }).validate_model
-    ).toBe("provider/verifier-model");
+    ).toThrow(/conflicting values/);
     expect(() =>
       canonicalizeResearchRequest({
         question: "Canonical model?",

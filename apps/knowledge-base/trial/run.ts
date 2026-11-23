@@ -1,8 +1,8 @@
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { readActiveBootstrap } from "./bootstrap.js";
 import { casebook, driftSources, synthetic } from "./cases.js";
-import { makeDraft } from "./draft.js";
-import { draftBundle, prepareDraft, reviewSchema } from "./draft-stage.js";
+import { draftBundle, prepareDraft, publicDraft, reviewSchema } from "./draft-stage.js";
 import { syntheticOverlay } from "./example.js";
 import { insist, jsonInput, materialize, MAX_PACKET, snapshot, TrialError } from "./files.js";
 import { flat } from "./flat.js";
@@ -14,11 +14,11 @@ const usage = `Offline trial tooling (Linux, Bun). No provider, graph, Pi or pri
   inspect PUBLIC_ROOT
   cases PUBLIC_ROOT
   schema overlay|review|plan|evidence
-  example-overlay
-  draft PUBLIC_ROOT
-  preflight PUBLIC_ROOT OUTPUT_PARENT DRAFT_JSON
-  stage-reviewed PUBLIC_ROOT OUTPUT_PARENT DRAFT_JSON REVIEW_JSON
-  stage-synthetic OUTPUT_PARENT
+  example-overlay CANDIDATE_ROOT
+  draft PUBLIC_ROOT CANDIDATE_ROOT
+  preflight PUBLIC_ROOT CANDIDATE_ROOT OUTPUT_PARENT DRAFT_JSON
+  stage-reviewed PUBLIC_ROOT CANDIDATE_ROOT OUTPUT_PARENT DRAFT_JSON REVIEW_JSON
+  stage-synthetic CANDIDATE_ROOT OUTPUT_PARENT
   drift-fixture linked|unlinked OUTPUT_PARENT
   rollback CANDIDATE_GIT_ROOT STAGE_BUNDLE OUTPUT_PARENT [CURRENT_INCUMBENT_GIT_ROOT REVIEW_REF]
   freeze PUBLIC_ROOT PLAN_JSON
@@ -39,25 +39,27 @@ export async function run(argv: string[]): Promise<unknown> {
     if (a === "plan") return planSchema;
     if (a === "evidence") return evidenceSchema;
   }
-  if (command === "example-overlay" && args.length === 0) return syntheticOverlay();
-  if (command === "draft" && args.length === 1) {
-    const draft = makeDraft(await snapshot(a));
+  if (command === "example-overlay" && args.length === 1)
+    return syntheticOverlay(await readActiveBootstrap(a));
+  if (command === "draft" && args.length === 2) {
+    const { draft } = await publicDraft(a, b);
     insist(
       Buffer.byteLength(JSON.stringify(draft, null, 2)) < MAX_PACKET,
       "Draft packet exceeds byte bound"
     );
     return draft;
   }
-  if (command === "preflight" && args.length === 3)
-    return draftBundle(await prepareDraft(a, c), b, [HARNESS_ROOT, a]);
-  if (command === "stage-reviewed" && args.length === 4)
-    return draftBundle(await prepareDraft(a, c, { packet: await jsonInput(d) }), b, [
+  if (command === "preflight" && args.length === 4)
+    return draftBundle(await prepareDraft(a, b, d), c, [HARNESS_ROOT, a, b]);
+  if (command === "stage-reviewed" && args.length === 5)
+    return draftBundle(await prepareDraft(a, b, d, { packet: await jsonInput(e) }), c, [
       HARNESS_ROOT,
       a,
+      b,
     ]);
-  if (command === "stage-synthetic" && args.length === 1) {
-    const { output, receipt } = stage(synthetic(), syntheticOverlay());
-    return { directory: await materialize(a, [HARNESS_ROOT], output, receipt), receipt };
+  if (command === "stage-synthetic" && args.length === 2) {
+    const { output, receipt } = stage(synthetic(), syntheticOverlay(await readActiveBootstrap(a)));
+    return { directory: await materialize(b, [HARNESS_ROOT, a], output, receipt), receipt };
   }
   if (command === "drift-fixture" && args.length === 2 && (a === "linked" || a === "unlinked")) {
     const receipt = { format: "penny-routing-drift-v1", kind: a, diagnosticOnly: true };

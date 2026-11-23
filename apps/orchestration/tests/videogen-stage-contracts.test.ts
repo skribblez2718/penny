@@ -1,3 +1,4 @@
+import { EXPECTED_ECHO_WORKFLOW_TOOLS } from "./fixtures/echo-workflow-tools.js";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -155,7 +156,9 @@ describe("videogen phase contract fixtures (not production qualification)", () =
     expect(new Set(VIDEOGEN_FLOW.states).size).toBe(VIDEOGEN_FLOW.states.length);
     for (const [state, phase] of VIDEOGEN_WORKER_PHASES) {
       expect(workerState(state)).toBe(true);
-      expect("allowed_tools" in phase).toBe(false);
+      if (state === "research_fact")
+        expect(phase.allowed_tools).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
+      else expect("allowed_tools" in phase).toBe(false);
       expect(typeof phase.agent).toBe("string");
     }
     for (const state of VIDEOGEN_FLOW.states)

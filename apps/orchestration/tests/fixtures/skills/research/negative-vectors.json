@@ -1,5 +1,22 @@
 {
   "context_kb_normative": {
+    "admission": {
+      "authority_kind": "resolver_v2",
+      "resolver_schema_id": "penny.research-context-resolution.v2",
+      "resolver_schema_version": 2,
+      "eligibility": {
+        "status": "eligible",
+        "checked_at": "2026-09-01T00:00:00Z",
+        "valid_from": "2026-09-01T00:00:00Z",
+        "valid_through": "2026-10-01T00:00:00Z"
+      },
+      "approval": {
+        "status": "approved",
+        "checked_at": "2026-09-01T00:00:00Z",
+        "valid_from": "2026-09-01T00:00:00Z",
+        "valid_through": "2026-10-01T00:00:00Z"
+      }
+    },
     "conflict": {
       "status": "none"
     },
@@ -33,8 +50,8 @@
       "result_id": "result"
     },
     "role": "normative",
-    "schema_id": "penny.context-source-ref.v1",
-    "schema_version": 1,
+    "schema_id": "penny.context-source-ref.v2",
+    "schema_version": 2,
     "scope_id": "scope-vector",
     "slot": "domain_guidance",
     "source_id": "doc-source",

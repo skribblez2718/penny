@@ -5,7 +5,7 @@ import {
   isEligibleMarkdownPath,
 } from "./corpus-path.js";
 import { fragmentLookup } from "./provenance-anchors.js";
-import { headingSlug, indexRoute, scanMarkdown } from "./provenance-markdown.js";
+import { headingSlug, readingRule, scanMarkdown } from "./provenance-markdown.js";
 import { authoredDestination, decodeTarget } from "./reference-path.js";
 import {
   atOffset,
@@ -139,6 +139,14 @@ function parseDocument(input: ProvenanceInput) {
   };
 }
 
+/** Use the same section identities and activation rule as the projection builder. */
+export function* discoverySectionIds(documents: readonly ProvenanceInput[]): Iterable<string> {
+  for (const input of documents) {
+    const { document } = parseDocument(validateDocument(input));
+    if (document.activation === "discovery-only") yield* document.sectionIds;
+  }
+}
+
 type ParsedDocument = ReturnType<typeof parseDocument>;
 
 function unresolved(
@@ -206,12 +214,17 @@ function references(
         : link.syntax === "reference" && !definition
           ? unresolved("undefined-reference")
           : resolveLink(documents, source.document, rawTarget, missingTargets);
+    // Keep the incumbent index grammar direct-child only. In substantive Markdown,
+    // the same explicit rule may cross directories, never corpus/admission boundaries.
+    const eligibleRuleTarget = source.document.path.endsWith("/AGENTS.md")
+      ? directChild(rawTarget)
+      : target.status === "resolved" ||
+        ((target.reason === "not-admitted" || target.reason === "missing-anchor") &&
+          target.path !== null &&
+          isEligibleMarkdownPath(target.path));
     const route =
-      source.document.path.endsWith("/AGENTS.md") &&
-      link.syntax === "inline" &&
-      link.start === link.line.start + 2 &&
-      directChild(rawTarget)
-        ? indexRoute(link.line.text, rawTarget)
+      eligibleRuleTarget && link.syntax === "inline" && link.start === link.line.start + 2
+        ? readingRule(link.line.text, rawTarget)
         : null;
     const ordinal = nextOrdinal(counts, JSON.stringify([section.id, link.syntax, link.target]));
     result.push({

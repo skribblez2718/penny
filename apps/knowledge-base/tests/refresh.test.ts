@@ -428,6 +428,34 @@ describe("maintenance over exact admitted originals", () => {
   });
 });
 
+it("does not report current or unchanged across a same-content head rotation after manifest read", async () => {
+  const root = await fixture();
+  const store = new FixtureStore();
+  await file(root, targetPath, targetBody);
+  await published(root, store);
+  const rotating: KnowledgeBaseMaintenancePorts = {
+    publisher: (id) => store.publisher(id),
+    reader: (id) => {
+      const reader = store.reader(id);
+      return {
+        ...reader,
+        async getItem(...args) {
+          const item = await reader.getItem(...args);
+          const { ref, projection } = store.lookup(id).current;
+          await store.publisher(id).publish(ref.generationId, projection);
+          return item;
+        },
+      };
+    },
+  };
+  expect(await knowledgeBaseStatus(root, rotating)).toMatchObject({ kind: "stale" });
+  expect(await refreshKnowledgeBase(root, rotating)).toMatchObject({ kind: "stale" });
+  expect(await refreshKnowledgeBase(root, rotating, { mode: "rebuild" })).toMatchObject({
+    kind: "published",
+    freshness: "superseded",
+  });
+});
+
 describe("publication outcomes", () => {
   it("reconciles a lost reply against previous without treating it as current", async () => {
     const root = await fixture();

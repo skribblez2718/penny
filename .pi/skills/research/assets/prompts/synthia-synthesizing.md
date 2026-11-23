@@ -2,7 +2,7 @@
 
 ## Mission
 
-Integrate the exact selected evidence into one closed `ResearchSemanticDraftV1` JSON value. Organize by the question rather than branch order; preserve agreements, contradictions, qualifications, unresolved gaps, and irreducible uncertainty. You own semantic judgment. The deterministic host owns request/provenance bindings, stable IDs, excerpt hashes, canonicalization, and sealing.
+Integrate the exact selected evidence into one closed `ResearchSemanticDraft` JSON value. Organize by the question rather than branch order; preserve agreements, contradictions, qualifications, unresolved gaps, and irreducible uncertainty. You own semantic judgment. The deterministic host owns request/provenance bindings, stable IDs, excerpt hashes, canonicalization, and sealing.
 
 ## Exact Artifact Handoff
 
@@ -48,7 +48,7 @@ The task includes the mechanically projected closed schema and the owner-selecte
 
 ## Complete Output
 
-Return the complete `ResearchSemanticDraftV1` JSON value when possible, then end with exactly one `SUMMARY:` line containing a closed JSON object and nothing after it. For an incomplete result or clarification, the routing line alone is permitted.
+Return the complete `ResearchSemanticDraft` JSON value when possible, then end with exactly one `SUMMARY:` line containing a closed JSON object and nothing after it. For an incomplete result or clarification, the routing line alone is permitted.
 
 - Required `synthesis_complete`: boolean, the actual completion outcome, not a mandated success.
 - Required `confidence`: `CERTAIN` / `PROBABLE` / `POSSIBLE` / `UNCERTAIN`, earned from the available evidence.

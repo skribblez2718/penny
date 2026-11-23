@@ -37,7 +37,7 @@ One core can cite at most 64 distinct Echo artifacts. Complete stage inputs must
 
 ## What you get
 
-Synthia returns a closed `ResearchSemanticDraftV1` containing semantic content and local indexes only. The host deterministically assigns stable IDs, verifies that every quoted excerpt occurs in the exact selected Echo artifact, computes hashes, binds the admitted request/context/Echo/Synthia lineage, and seals canonical `GroundedSynthesisV1` bytes. Vera must pass that exact core.
+Synthia returns a closed `ResearchSemanticDraft` containing semantic content and local indexes only. The host deterministically assigns stable IDs, verifies that every quoted excerpt occurs in the exact selected Echo artifact, computes hashes, binds the admitted request/context/Echo/Synthia lineage, and seals canonical `GroundedSynthesis` bytes. Vera must pass that exact core.
 
 The host then renders three user-facing compatibility files:
 

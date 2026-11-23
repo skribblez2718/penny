@@ -776,11 +776,7 @@ describe("inactive P07 candidate playbook", () => {
   it("remains an inactive candidate outside the public and phase registries", () => {
     expect([...PLAYBOOK_REGISTRY.keys()]).not.toContain(SCA_P07_CANDIDATE_PLAYBOOK_NAME);
     expect([...SCA_PHASE_REGISTRY.keys()]).not.toContain(SCA_P07_CANDIDATE_PLAYBOOK_NAME);
-    const active = PLAYBOOK_REGISTRY.get("sca");
-    if (active === undefined || active.worker.kind !== "catalog-agent") {
-      throw new Error("active SCA registration is absent");
-    }
-    expect([...active.worker.phases.keys()]).not.toContain("p07");
+    expect(PLAYBOOK_REGISTRY.has("sca")).toBe(false);
     expect(SCA_P07_CANDIDATE_REGISTRATION.host_states).toEqual([
       ...SCA_P07_ACTION_STATES,
       SCA_P07_FINAL_STATE,

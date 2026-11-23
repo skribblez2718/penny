@@ -101,8 +101,8 @@ forces a lifecycle failure rather than clean completion or cancellation.
   trust-profile stripping, conditional `artifact_read`, or `--exclude-tools` override.
 - Every provider extension is loaded so declared names can register. Missing optional
   backing services remain visible and return typed operational errors when called.
-- `authority:` and `tool_profiles:` statically lint the YAML list; they do not alter it at
-  runtime.
+- Static catalog checks validate tool names and ceilings without adding to or altering the
+  runtime list.
 
 The runner force-loads Penny's extension modules independently of the worker cwd. Loading
 extension code and activating a model tool are separate surfaces.

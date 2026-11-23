@@ -51,6 +51,7 @@ import {
   validateResearchProductGraph,
   validateResearchSemanticDraft,
 } from "../../../../../apps/orchestration/dist/skill-contracts/research.js";
+import { EXPECTED_ECHO_WORKFLOW_TOOLS } from "../../../../../apps/orchestration/tests/fixtures/echo-workflow-tools.js";
 import { createTestExtensionApi } from "../../../../lib/tests/pi-test-host.js";
 import { isRecord } from "../../../../lib/tests/test-narrowers.js";
 import { parseArtifactRef } from "../../artifact-client.js";
@@ -156,6 +157,7 @@ interface RegisteredSkillTool {
 }
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../..");
+const QUICK_WORKERS = ["echo", "synthia", "vera"] as const;
 const LOCAL_OBSERVABILITY_REST_URL = "http://127.0.0.1:1";
 const MAX_DIAGNOSTIC_BODY_BYTES = 16_384;
 const MAX_DIAGNOSTIC_VALUE_DEPTH = 4;
@@ -410,8 +412,8 @@ function buildDraft(refs: readonly ArtifactRef[]) {
   });
 }
 
-function independentYamlTools(agent: string): string[] {
-  const document = readFileSync(path.join(PROJECT_ROOT, ".pi", "agents", `${agent}.md`), "utf8");
+function independentYamlTools(projectRoot: string, agent: string): string[] {
+  const document = readFileSync(path.join(projectRoot, ".pi", "agents", `${agent}.md`), "utf8");
   const frontmatter = document.match(/^---\r?\n([\s\S]*?)\r?\n---/u)?.[1] ?? "";
   const tools = frontmatter
     .split(/\r?\n/u)
@@ -421,6 +423,22 @@ function independentYamlTools(agent: string): string[] {
     .map((name) => name.trim());
   if (tools === undefined || tools.length === 0) throw new Error(`missing YAML tools for ${agent}`);
   return tools;
+}
+
+function expectQuickWorkerTools(
+  projectRoot: string,
+  agent: (typeof QUICK_WORKERS)[number],
+  capture: SessionCapture
+): void {
+  const yamlMaximum = independentYamlTools(projectRoot, agent);
+  // Research registers a fixed subset for Echo; Synthia and Vera inherit their YAML maxima.
+  const expected = agent === "echo" ? EXPECTED_ECHO_WORKFLOW_TOOLS : yamlMaximum;
+  if (agent === "echo") {
+    expect(yamlMaximum, "Echo's catalog maximum").toEqual(expect.arrayContaining([...expected]));
+    expect(expected.length).toBeLessThan(yamlMaximum.length);
+  }
+  expect(capture.requested, `${agent} requested tools`).toEqual(expected);
+  expect([...capture.active].sort(), `${agent} active tools`).toEqual([...expected].sort());
 }
 
 function installCanonicalWritingDocs(projectRoot: string): void {
@@ -437,7 +455,7 @@ function phaseFromPrompt(prompt: string): "researching" | "synthesizing" | "vali
     return "researching";
   if (
     prompt.includes("Synthesize the exact research artifacts") &&
-    prompt.includes("ResearchSemanticDraftV1")
+    prompt.includes("ResearchSemanticDraft")
   )
     return "synthesizing";
   if (prompt.includes("Verify every material claim")) return "validating";
@@ -667,12 +685,10 @@ describe("P4 production skill entrypoint", () => {
       expect(checkpointer.completionAdmission(params.session_id)?.origin_state).toBe("rendering");
       expect(providerStates).toEqual(["researching", "synthesizing", "validating"]);
       expect(providerBoundary.captures).toHaveLength(3);
-      for (const [index, agent] of ["echo", "synthia", "vera"].entries()) {
-        const expected = independentYamlTools(agent);
+      for (const [index, agent] of QUICK_WORKERS.entries()) {
         const capture = providerBoundary.captures[index];
         if (capture === undefined) throw new Error(`missing ${agent} worker capture`);
-        expect(capture.requested).toEqual(expected);
-        expect([...capture.active].sort()).toEqual([...expected].sort());
+        expectQuickWorkerTools(projectRoot, agent, capture);
       }
       expect(providerReads.length).toBeGreaterThan(0);
       const output = result.output_artifact_ref;
@@ -779,17 +795,16 @@ describe("P4 production skill entrypoint", () => {
     });
     expect(providerStates).toEqual(["researching", "synthesizing", "validating"]);
     expect(providerBoundary.captures).toHaveLength(3);
-    const agents = ["echo", "synthia", "vera"];
-    for (const [index, capture] of providerBoundary.captures.entries()) {
-      const expected = independentYamlTools(agents[index] ?? "");
-      expect(capture.requested).toEqual(expected);
-      expect([...capture.active].sort()).toEqual([...expected].sort());
+    for (const [index, agent] of QUICK_WORKERS.entries()) {
+      const capture = providerBoundary.captures[index];
+      if (capture === undefined) throw new Error(`missing ${agent} worker capture`);
+      expectQuickWorkerTools(projectRoot, agent, capture);
       expect(capture.prompt).toContain("Read every task-provided input_artifact");
     }
     expect(providerReads.length).toBeGreaterThan(0);
     expect(new Set(providerReads).size).toBeGreaterThan(0);
     expectOnlyLocalObservabilityDiagnostics(network.mock.calls);
-    for (const agent of agents) {
+    for (const agent of QUICK_WORKERS) {
       const jsonl = readdirSync(path.join(state.paths.subagentSessions, agent)).filter((entry) =>
         entry.endsWith(".jsonl")
       );

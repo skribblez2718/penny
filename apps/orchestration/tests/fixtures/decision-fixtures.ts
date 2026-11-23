@@ -1,10 +1,10 @@
 import {
   canonicalJson,
-  type DecisionDraftV2,
-  type DecisionRequestV1,
+  type DecisionDraft,
+  type DecisionRequest,
 } from "../../dist/index.js";
 
-export function decisionRequest(): DecisionRequestV1 {
+export function decisionRequest(): DecisionRequest {
   return {
     schema_version: 1,
     decision_question: "Which supplied option should be selected?",
@@ -56,7 +56,7 @@ function feasibility(statuses: readonly [string, "feasible" | "infeasible" | "un
   return statuses.map(([alternative_id, status]) => ({ alternative_id, status }));
 }
 
-export function decisionDraft(outcome: DecisionDraftV2["outcome"] = "selected"): DecisionDraftV2 {
+export function decisionDraft(outcome: DecisionDraft["outcome"] = "selected"): DecisionDraft {
   const base = {
     rationale_report:
       "The supplied matrix establishes feasibility. Option A has the lower validated cost, while Option B may become preferable if its final quote falls.",
@@ -168,7 +168,7 @@ export function decisionDraft(outcome: DecisionDraftV2["outcome"] = "selected"):
 }
 
 export function persistedDecisionDraft(
-  outcome: DecisionDraftV2["outcome"] = "selected"
+  outcome: DecisionDraft["outcome"] = "selected"
 ): string {
   const draft = decisionDraft(outcome);
   const { rationale_report: rationaleReport, ...core } = draft;

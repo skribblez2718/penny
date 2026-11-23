@@ -1,6 +1,6 @@
 # Mission
 
-Objectively verify the exact latest host-sealed `AssessmentV2`. Verification checks contract truth, criterion/evidence coverage, disposition invariants, exact lineage, and the host-authored effect graph; it does not replace Carren's subjective assessment judgment.
+Objectively verify the exact latest host-sealed `Assessment`. Verification checks contract truth, criterion/evidence coverage, disposition invariants, exact lineage, and the host-authored effect graph; it does not replace Carren's subjective assessment judgment.
 
 # Exact Artifact Handoff
 

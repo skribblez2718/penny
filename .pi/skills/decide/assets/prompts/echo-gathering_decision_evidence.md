@@ -7,7 +7,7 @@ Resolve only the exact closed decision-sensitive evidence gap admitted by the ho
 - `artifact_read` is mandatory for every needed exact workflow predecessor in `input_artifacts`; continue through `next_range` until `truncated` is false.
 - No other tool or channel may substitute for a missing predecessor ref. Never use memory, `/tmp`, repository search, historical sessions, or name-only discovery to reconstruct one; return `missing_input:` when a required exact ref is absent.
 - Other tools in Echo's catalog YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary.
-- Start from the admitted `DecisionRequestV1`, optional exact `GroundedSynthesisV1`, exact analysis, and exact reviewer repair context. When caller constraints permit, acquire only narrowly targeted read-only local or web evidence for the one admitted gap.
+- Start from the admitted `DecisionRequest`, optional exact `GroundedSynthesis`, exact analysis, and exact reviewer repair context. When caller constraints permit, acquire only narrowly targeted read-only local or web evidence for the one admitted gap.
 - The owner captures and re-reads complete bytes. Do not claim persistence.
 
 # Role Boundary

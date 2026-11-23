@@ -4,7 +4,7 @@ import {
   canonicalJson,
   validateDiagnosis,
   type ArtifactRef,
-  type DiagnosisV1,
+  type Diagnosis,
 } from "../../dist/index.js";
 import type { ContentProducer, ContentScenario } from "./universal-content-oracle.js";
 
@@ -123,7 +123,7 @@ function oneOf(actual: string, allowed: readonly string[], message: string): voi
   if (!allowed.includes(actual)) throw new Error(`DIAGNOSE_CONTENT_ORACLE: ${message}`);
 }
 
-function assertNativeCausality(value: unknown, arithmetic: boolean): DiagnosisV1 {
+function assertNativeCausality(value: unknown, arithmetic: boolean): Diagnosis {
   const diagnosis = validateDiagnosis(value);
   same(
     diagnosis.request,
@@ -294,7 +294,7 @@ function assertNativeCausality(value: unknown, arithmetic: boolean): DiagnosisV1
 }
 
 /** The same supported causal conclusion closes without any contextual operand. */
-export function assertIndependentDiagnosis(value: unknown): DiagnosisV1 {
+export function assertIndependentDiagnosis(value: unknown): Diagnosis {
   const diagnosis = assertNativeCausality(value, false);
   oneOf(
     diagnosis.hypotheses[0]?.reasoning ?? "",
@@ -312,7 +312,7 @@ export interface ContentDiagnoseExpectation {
 export function assertContentDiagnosis(
   value: unknown,
   expected: ContentDiagnoseExpectation
-): DiagnosisV1 {
+): Diagnosis {
   const irrelevant = expected.scenario === "irrelevant";
   if (irrelevant && expected.producer !== "plan")
     throw new Error("No irrelevant example for this pair");

@@ -6,6 +6,8 @@ typebox schemas.
 
 ## Configuration
 
+For a new checkout, install dependencies first, then run `make setup-browser` to install the lockfile-matched Chromium. This does not install host libraries. See [Penny setup](../../../SETUP.md#launch-pi-and-check-requested-extras).
+
 All config is read from environment variables (with `.env` fallback). See
 `config.ts` for the full list. Most relevant:
 

@@ -1,6 +1,6 @@
 /** Real registered engine/custody with offline scripted cognition and preparation only. */
 import { afterEach, describe, expect, it } from "vitest";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Value } from "typebox/value";
 import { OrchestrationService } from "../dist/service.js";
@@ -182,7 +182,7 @@ describe("explicit preparation-bound selection draft remainder", () => {
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,
-        playbookName: "sca",
+        playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
         modelClient: client,
         hostOperationAdapters: adapters(),
       });
@@ -495,7 +495,7 @@ describe("explicit preparation-bound selection draft remainder", () => {
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,
-        playbookName: "sca",
+        playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
         modelClient: client,
         hostOperationAdapters: adapters(),
       });
@@ -551,7 +551,7 @@ describe("explicit preparation-bound selection draft remainder", () => {
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,
-        playbookName: "sca",
+        playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
         modelClient: client,
         hostOperationAdapters: createScaOrdinaryHostAdapters(fixtureRuntime()),
       });
@@ -605,7 +605,7 @@ describe("explicit preparation-bound selection draft remainder", () => {
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
       env,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       modelClient: client,
       hostOperationAdapters: adapters(),
     });
@@ -642,7 +642,7 @@ describe("explicit preparation-bound selection draft remainder", () => {
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
       env,
-      playbookName: "sca",
+      playbookRegistration: SCA_PLAYBOOK_REGISTRATION,
       modelClient: client,
       hostOperationAdapters: createScaOrdinaryHostAdapters(fixtureRuntime()),
     });
@@ -662,21 +662,7 @@ describe("explicit preparation-bound selection draft remainder", () => {
     }
   });
 
-  it("binds static prompt schemas to draft registration while leaving canonical products closed", () => {
-    for (const [state, agent] of [
-      [scanner, "annie"],
-      [files, "echo"],
-    ] as const) {
-      const prompt = readFileSync(
-        path.join(PROJECT_ROOT, `.pi/skills/sca/assets/prompts/${agent}-${state}.md`),
-        "utf8"
-      );
-      const json = prompt.split("```json\n")[1]?.split("\n```")[0];
-      if (json === undefined) throw new Error("Missing prompt schema");
-      expect(JSON.parse(json)).toEqual(JSON.parse(JSON.stringify(ScaSelectionDraftSchema)));
-      expect(prompt).toContain("Without the declaration, exact per-ID accounting remains required");
-      expect(prompt).toContain("until complete");
-    }
+  it("keeps canonical selection products closed", () => {
     expect(ScaSelectionSchema.properties).not.toHaveProperty("defer_remainder");
   });
 });

@@ -12,10 +12,12 @@ import {
   projectionIndexIdentity,
   projectionManifestId,
   readProjectionMetadata,
+  readRetainedMetadata,
   type ProjectionCounts,
   type ProjectionManifest,
   type ProjectionRefusal,
 } from "./projection.js";
+import { sha256 } from "./provenance-source.js";
 import type { ModelProposalBatch } from "./provenance.js";
 
 /** Trusted host binding: clients must address the worktree named by the actual capture. */
@@ -143,13 +145,25 @@ export async function readProjectionManifest(
       : selection.previousId !== ref.generationId
   )
     return null;
-  const meta = readProjectionMetadata(
-    await reader.getItem(selection, projectionManifestId, signal)
-  );
-  return meta?.kind === "manifest" &&
-    meta.worktreeId === worktreeId &&
-    projectionIndexIdentity(meta.corpusRevision, meta.semantic?.fingerprint ?? null) ===
-      ref.indexIdentity
+  const item = await reader.getItem(selection, projectionManifestId, signal);
+  const meta =
+    selection.mode === "previous" ? readRetainedMetadata(item) : readProjectionMetadata(item);
+  if (meta?.kind !== "manifest" || meta.worktreeId !== worktreeId) return null;
+  if ("rowsDigest" in meta)
+    return typeof meta.rowsDigest === "string" &&
+      projectionIndexIdentity(meta, meta.rowsDigest) === ref.indexIdentity
+      ? meta
+      : null;
+  // The former metadata and its original identity must agree. It cannot pass
+  // the current decoder or supply current-source evidence.
+  return selection.mode === "previous" &&
+    sha256(
+      JSON.stringify([
+        "penny.kb.projection.v3",
+        meta.corpusRevision,
+        meta.semantic?.fingerprint ?? null,
+      ])
+    ) === ref.indexIdentity
     ? meta
     : null;
 }
@@ -163,6 +177,24 @@ async function checkCorpus(
   if (!(await recheckCorpus(root, corpus)))
     throw new CorpusCaptureError("stale", "Corpus changed.");
   checkCancel(signal);
+}
+
+// A corpus recheck is slow relative to an atomic head rotation. Re-read the
+// exact generation (not just the index identity, which a rebuild can repeat)
+// before labelling a result current. Neither store locks the other.
+async function stillCurrent(
+  reader: Pick<Neo4jReader, "status">,
+  ref: Neo4jGenerationRef,
+  signal?: AbortSignal
+) {
+  const view = await reader.status(ref.indexIdentity, signal);
+  checkCancel(signal);
+  if (view.health === "unavailable") throw new Neo4jError(view.reason);
+  if (!view.current) throw new Neo4jError("stale");
+  if (view.current.generationId !== ref.generationId) return false;
+  if (view.freshness !== "current" || view.current.indexIdentity !== ref.indexIdentity)
+    throw new Neo4jError("invalid-response");
+  return true;
 }
 
 /** Source freshness is verified against this worktree, not DB health or a stored hash alone. */
@@ -213,6 +245,7 @@ export async function knowledgeBaseStatus(
         indexedCorpusRevision: manifest.corpusRevision,
       };
     }
+    if (!(await stillCurrent(reader, current, signal))) throw new Neo4jError("stale");
     return { ...view, kind: "current", current, manifest, selection };
   } catch (error) {
     return { ...failure(stage, error), health, corpus, current, previous };
@@ -271,6 +304,7 @@ export async function refreshKnowledgeBase(
       if (manifest?.corpusRevision === revision) {
         stage = "recheck";
         await checkCorpus(root, corpus, signal);
+        if (!(await stillCurrent(reader, head, signal))) throw new Neo4jError("stale");
         return { kind: "unchanged", corpus, generation: head, counts };
       }
     }
@@ -333,7 +367,10 @@ export async function refreshKnowledgeBase(
       }
       stage = "recheck";
       await checkCorpus(root, corpus, signal);
-      return { ...published, freshness: "current" };
+      return {
+        ...published,
+        freshness: (await stillCurrent(reader, ref, signal)) ? "current" : "superseded",
+      };
     } catch (error) {
       if (!observed && receipt.kind === "unknown") return receipt;
       const verification = failure(stage, error);

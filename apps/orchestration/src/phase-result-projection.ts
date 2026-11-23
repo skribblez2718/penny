@@ -7,6 +7,7 @@ import {
   validateContract,
   type ArtifactRef,
   type InputArtifacts,
+  type JsonValue,
 } from "./contracts.js";
 
 /** Host code, never a task/model-selected parser. Identity participates in registration binding. */
@@ -68,5 +69,88 @@ export function validatePhaseResultProjector(input: {
     declaration.result_schema_version !== input.resultSchemaVersion
   ) {
     throw new Error("phase result projection is missing or misbound");
+  }
+}
+
+type RoutingSummary = {
+  readonly confidence: "CERTAIN" | "PROBABLE" | "POSSIBLE" | "UNCERTAIN";
+  readonly details: Record<string, JsonValue>;
+};
+
+function normalizeRoutingObject(
+  parsed: Record<string, JsonValue>,
+  outerConfidence?: "CERTAIN" | "PROBABLE" | "POSSIBLE" | "UNCERTAIN"
+): RoutingSummary | undefined {
+  const innerConfidence = parsed.confidence;
+  let confidence: RoutingSummary["confidence"];
+  try {
+    confidence = validateContract(
+      ConfidenceSchema,
+      innerConfidence ?? outerConfidence ?? "UNCERTAIN",
+      "routing SUMMARY confidence"
+    );
+  } catch {
+    return undefined;
+  }
+  if (
+    innerConfidence !== undefined &&
+    outerConfidence !== undefined &&
+    innerConfidence !== outerConfidence
+  ) {
+    return undefined;
+  }
+  const { confidence: _transportConfidence, ...details } = parsed;
+  return { confidence, details };
+}
+
+export function normalizeTrustedRoutingCompletion(input: {
+  readonly confidence?: "CERTAIN" | "PROBABLE" | "POSSIBLE" | "UNCERTAIN";
+  readonly details?: Record<string, JsonValue>;
+}): RoutingSummary | undefined {
+  if (input.details === undefined) return undefined;
+  return normalizeRoutingObject(input.details, input.confidence);
+}
+
+export function parsePersistedRoutingSummary(text: string): RoutingSummary | undefined {
+  const withoutTrailingNewline = text.endsWith("\n") ? text.slice(0, -1) : text;
+  if (withoutTrailingNewline.endsWith("\n")) return undefined;
+  const lines = withoutTrailingNewline.split("\n");
+  if (lines.filter((line) => line.startsWith("SUMMARY:")).length !== 1) return undefined;
+  const finalLine = lines.at(-1);
+  // Horizontal separator whitespace is framing, not semantic content. Keep the
+  // unique final-line requirement; do not trim or salvage malformed JSON/prose.
+  const match = finalLine?.match(/^SUMMARY:[ \t]*(\{[^\n]*\})$/u);
+  if (match?.[1] === undefined) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(match[1]);
+  } catch {
+    return undefined;
+  }
+  try {
+    const parsed = validateContract(JsonValueSchema, value, "persisted SUMMARY");
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    return normalizeRoutingObject(parsed);
+  } catch {
+    return undefined;
+  }
+}
+
+export function parsePersistedPhaseObject(text: string): Record<string, JsonValue> | undefined {
+  const candidate = text.endsWith("\n") ? text.slice(0, -1) : text;
+  if (candidate.length === 0 || candidate.endsWith("\n")) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(candidate);
+  } catch {
+    return undefined;
+  }
+  try {
+    const parsed = validateContract(JsonValueSchema, value, "persisted phase JSON");
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : undefined;
+  } catch {
+    return undefined;
   }
 }

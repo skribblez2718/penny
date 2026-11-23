@@ -2187,7 +2187,12 @@ export class VideogenRuntime {
   ): string {
     const s = executionState(c),
       inputs = trigger.input_slots.map((name) => ({ slot: name, ref: slot(s, name) }));
-    return `information-${trigger.trigger_state}-${sha256(canonicalJson({ request: trigger.request, inputs })).slice(0, 24)}`;
+    const operands = {
+      request: trigger.request,
+      inputs,
+      ...("invocation_policy" in trigger ? { invocation_policy: trigger.invocation_policy } : {}),
+    };
+    return `information-${trigger.trigger_state}-${sha256(canonicalJson(operands)).slice(0, 24)}`;
   }
   childOutput(c: RunContext, record: ChildWorkflowCallRecord): ArtifactRef | undefined {
     if (record.lifecycle !== "consumed" && record.lifecycle !== "terminal_recorded")
@@ -2264,6 +2269,7 @@ export class VideogenRuntime {
         provider_request_schema_id: target.native_request.schema_id,
         provider_request_schema_version: target.native_request.schema_version,
         provider_request: trigger.request,
+        ...("invocation_policy" in trigger ? { invocation_policy: trigger.invocation_policy } : {}),
         policy_binding: binding,
       });
       // Native parser and unchanged provider authority are mandatory before any call reservation.
