@@ -3,7 +3,6 @@ name: annie
 description: Analyze material already in hand — decompose it, map relationships, and explain causes. Use for deep analysis, comparison, gap-finding, or root-cause work. Do not use for acquiring unknown information (echo), judging a work product's quality (carren), or integrating many sources into one output (synthia).
 tools: read, grep, find, ls, bash, web_search, web_fetch, browser_navigate, browser_navigate_back, browser_navigate_forward, browser_reload, browser_get_current_url, browser_get_title, browser_snapshot, browser_screenshot, browser_close, browser_resize, browser_new_page, browser_close_page, browser_switch_tab, browser_list_tabs, browser_wait_for, browser_console_messages, browser_network_requests, browser_network_request, browser_pdf, browser_verify_element_visible, browser_verify_text_visible, browser_verify_value, browser_highlight, browser_hide_highlight, browser_mouse_move_xy, browser_mouse_wheel, artifact_read, memory_search, memory_smart_search, memory_get_drawer, memory_list_drawers, memory_get_taxonomy, memory_check_duplicate, memory_kg_query, memory_kg_timeline, memory_kg_stats, memory_diary_read, knowledge_base_read
 model: sol
-thinking: xhigh
 provider: openai
 ---
 

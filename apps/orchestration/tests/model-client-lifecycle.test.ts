@@ -37,6 +37,7 @@ const lifecycleHarness = vi.hoisted(() => ({
   partialText:
     'partial αβ\nSUMMARY:{"confidence":"CERTAIN","plan_complete":true,"plan_steps":["first"]}',
   sdkActiveToolSets: [] as Array<readonly string[]>,
+  sdkThinkingLevels: [] as string[],
   sessionOptions: [] as Array<{
     readonly model: unknown;
     readonly thinkingLevel: unknown;
@@ -66,6 +67,7 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
       }
       const created = await actual.createAgentSession(...args);
       lifecycleHarness.sdkActiveToolSets.push([...created.session.getActiveToolNames()]);
+      lifecycleHarness.sdkThinkingLevels.push(created.session.thinkingLevel);
       const originalDispose = created.session.dispose.bind(created.session);
       vi.spyOn(created.session, "dispose").mockImplementation(() => {
         lifecycleHarness.events.push("dispose");
@@ -230,6 +232,14 @@ function temporaryProject(catalog: "linked" | "copied" | "absent" = "linked"): {
   return { projectRoot, sessionRoot };
 }
 
+function setFixtureThinking(projectRoot: string, value: string): void {
+  const definition = path.join(projectRoot, ".pi", "agents", "echo.md");
+  const source = readFileSync(definition, "utf8");
+  const end = source.indexOf("\n---\n");
+  if (end === -1) throw new Error("Fixture agent is missing closing frontmatter delimiter");
+  writeFileSync(definition, `${source.slice(0, end)}\nthinking: ${value}${source.slice(end)}`);
+}
+
 function offlineSessionRuntime(): NonNullable<PiAgentClientOptions["sessionRuntime"]> {
   return {
     settingsManager: SettingsManager.inMemory({ defaultThinkingLevel: "high" }),
@@ -368,6 +378,7 @@ afterEach(() => {
   lifecycleHarness.events.length = 0;
   lifecycleHarness.promptCalls = 0;
   lifecycleHarness.sdkActiveToolSets.length = 0;
+  lifecycleHarness.sdkThinkingLevels.length = 0;
   lifecycleHarness.sessionOptions.length = 0;
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -917,7 +928,8 @@ describe("PiAgentClient created-session lifecycle", () => {
       })
     );
     expect(lifecycleHarness.sessionOptions[0]?.tools).toEqual(expected);
-    expect(lifecycleHarness.sessionOptions[0]?.thinkingLevel).toBe("xhigh");
+    expect(lifecycleHarness.sessionOptions[0]?.thinkingLevel).toBeUndefined();
+    expect(lifecycleHarness.sdkThinkingLevels).toEqual(["high"]);
     expect(lifecycleHarness.sessionOptions[0]?.tools).toContain("artifact_read");
     expect(lifecycleHarness.sessionOptions[0]?.tools).toContain("web_search");
   });
@@ -1227,11 +1239,7 @@ describe("PiAgentClient created-session lifecycle", () => {
 
   it("passes model and thinking with explicit research preset, test seam, then catalog YAML precedence", async () => {
     const { projectRoot, sessionRoot } = temporaryProject("copied");
-    const definition = path.join(projectRoot, ".pi", "agents", "echo.md");
-    writeFileSync(
-      definition,
-      readFileSync(definition, "utf8").replace("thinking: xhigh", 'thinking: "off"')
-    );
+    setFixtureThinking(projectRoot, '"off"');
     const fixtureModel = {
       id: "fixture-model",
       name: "Fixture Model",
@@ -1413,14 +1421,7 @@ describe("PiAgentClient created-session lifecycle", () => {
     "reads catalog thinking %s without replacing omitted settings policy",
     async (thinking) => {
       const { projectRoot } = temporaryProject("copied");
-      const definition = path.join(projectRoot, ".pi", "agents", "echo.md");
-      writeFileSync(
-        definition,
-        readFileSync(definition, "utf8").replace(
-          "thinking: xhigh\n",
-          thinking === undefined ? "" : `thinking: ${thinking}\n`
-        )
-      );
+      if (thinking !== undefined) setFixtureThinking(projectRoot, thinking);
       const client = new PiAgentClient({
         sessionRuntime: offlineSessionRuntime(),
         testOnlySessionManagerFactory: () => SessionManager.inMemory(projectRoot),
@@ -1435,11 +1436,7 @@ describe("PiAgentClient created-session lifecycle", () => {
     "refuses invalid catalog thinking '%s' before session creation",
     async (thinking) => {
       const { projectRoot } = temporaryProject("copied");
-      const definition = path.join(projectRoot, ".pi", "agents", "echo.md");
-      writeFileSync(
-        definition,
-        readFileSync(definition, "utf8").replace("thinking: xhigh", `thinking: ${thinking}`)
-      );
+      setFixtureThinking(projectRoot, thinking);
       const client = new PiAgentClient({
         sessionRuntime: offlineSessionRuntime(),
         testOnlySessionManagerFactory: () => SessionManager.inMemory(projectRoot),

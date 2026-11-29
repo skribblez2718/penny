@@ -126,8 +126,11 @@ vary with the catalog and authentication method; do not assume it is a chat opti
 
 ## Thinking levels
 
-All catalog agents run `thinking: xhigh`. The current OpenAI alias targets declare `xhigh` as
-an unchanged thinking level and also expose the higher `max` level, which remains unused.
+The shipped agent definitions omit `thinking:` so ordinary workers use Pi’s
+`defaultThinkingLevel`. Set that preference to `xhigh` if you want to keep the
+previous catalog effort. An explicit workflow effort still takes precedence. To
+pin effort for a particular agent, set `thinking:` to a supported level; omit the
+field rather than writing `thinking: default`.
 
 ## Upgrading a model (the whole point)
 

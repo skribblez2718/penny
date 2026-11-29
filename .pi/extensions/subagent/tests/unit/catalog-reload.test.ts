@@ -117,9 +117,9 @@ describe("current catalog without reload blocking", () => {
     expect(emma).toMatchObject({
       model: "sol",
       provider: "openai",
-      thinking: "xhigh",
       source: "project",
     });
+    expect(emma.thinking).toBeUndefined();
     expect(emma.tools).toContain("browser_evaluate");
     expect(emma.tools).not.toContain("browser_run_code_unsafe");
     const tool = await register([...new Set(["read", "grep", "bash", ...emma.tools])]);
