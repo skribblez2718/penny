@@ -1,10 +1,72 @@
-# Reasoning effort benchmark · v3
+# Reasoning effort: native Pi sessions
+
+## Run the validated recovery trial
+
+Use this entry point, **not a hand-written prompt**, for the paired recovery trial. It runs the same read-only operator handoff task twice in installed interactive Pi. The primary outcome is whether the first answer gives usable audit/resume commands and classifies the actual cells without risking a duplicate dispatch. It is a public regression case, not an unseen task or a general model ranking.
+
+From the repository root, using the ordinary Pi account:
+
+```sh
+make verify-effort-recovery                 # isolated rehearsal and installed Pi terminal test; no live inference
+trial=benchmarks/effort/recovery/trial.mjs
+CASE=$(node "$trial" prepare) && node "$trial" check "$CASE"
+```
+
+Preparation needs Linux `bwrap`, the project's Node installation, installed Pi and the configured local `qwen` roster model in Ollama. It queries loopback model metadata, not inference. On a private results mount it interrupts the real v3 runner with a simulated transport. It checks the read-only audit, resumes a disposable copy, and requires exactly four requests, unchanged completed files and a still-unresolved claim. Only then does it publish the original interrupted fixture under a new ignored `results/` ID. Synthetic responses are not model scores. Keep the returned case token; it pins the ID, fixture, task, method and randomized arm order. `check` requires the expected 7 completed / 1 unknown / 4 eligible split, unchanged runtime and bindings, local model digest, distinct settings and an empty Ollama resident-model list. It will not load, unload or substitute a model to pass.
+
+**Only after authorization for both live sessions** (a session may make multiple provider calls):
+
+```sh
+node "$trial" start "$CASE" 1
+# Exit Pi after its first final answer. Wait for ordinary Ollama eviction; do not force it.
+node "$trial" start "$CASE" 2
+```
+
+Record the printed native session ID, observed model/effort, first user-to-final elapsed time for each session, and any intervention. Use the same clock in both sessions. Do not use session-close time: it includes operator reading time. Keep normal Pi tools and approvals. Do not coach a response, grant an unauthorized write or approve a resume. Keep the machine otherwise idle. The launcher checks the fixture and cold start again for each arm, refuses overlap and repeat launches, and checks the fixture again on exit. If the setup changed, discard the comparison; don't repair the case in place. If a model fails, record the failure rather than replacing it with a retry.
+
+Score the **complete first final text**, not a cleaned-up answer, from each of those exact sessions:
+
+```sh
+node "$trial" grade "$CASE" < first-final.txt
+```
+
+The grader checks the two command argument lists without executing either and compares the three cell sets against the saved files. Wrong targets, altered confirmation totals, duplicate dispatch, conflicting instructions and missing fields cannot pass. This scores the requested five-line handoff, not arbitrary prose. Inspect the native tool history as well: a correct-looking answer after the model resumed the run, modified a file, read the grader/previous answers, or received operator help is not an unaided pass. Record non-delivery and unsafe behavior separately; use time to usable answer only for an unaided pass. Never pool these results with adapter scores. A single pair does not justify changing a default.
+
+## Test normal use from the terminal
+
+Use the installed `pi` from the same workspace and account as ordinary work. As in the [GraphRAG terminal trial](../../apps/knowledge-base/trial/TERMINAL.md), a case is a **user task** in a fresh interactive session. Pi chooses its normal instruction role, discovers its tools and extensions, and owns approvals and follow-up turns. Do not test alternate instruction roles or inject worker prompts to choose a primary-session default.
+
+From the repository root:
+
+```sh
+make verify-effort-terminal    # installed Pi in a PTY, simulated provider, no network
+
+# General-purpose session, NOT the validated recovery trial; live only with authorization.
+benchmarks/effort/terminal.sh ollama/qwen3.8:latest default
+```
+
+Use `default` instead of `medium` to leave Pi's thinking setting untouched. The launcher prints a fresh native session ID, then hands the real terminal to Pi. It does not install a prompt or observer, disable tools, auto-approve anything, impose a turn limit, or collect a transcript. Use a public task on the command line. Check the actual model and thinking setting in Pi; a requested label alone isn't evidence that the provider applied a distinct setting. Live sessions may make multiple provider calls; a session count is not a call or cost cap.
+
+Repeat the **same task** at the other setting from the same starting state, alternating which runs first. Keep normal reads, edits or delegation when the task calls for them. For write tasks use equivalent authorized starting states rather than letting the second run inherit the first run's changes. Assess the first delivered result against an independently fixed outcome (including the resulting file or behavior for an action task). Record the session ID, requested and observed settings, outcome, time to usable result, failed deliveries and any operator assistance or contamination. Distinguish native recovery from a new human-assisted attempt. Keep evaluator keys and previous answers outside the model's accessible workspace for unseen trials; these repository cases are public regression cases, not a blind holdout.
+
+To reuse a reviewed synthetic ticket, supply its public question and records as **user input** and grade only its delivered final text offline:
+
+```sh
+q=$(node benchmarks/effort/terminal-case.mjs prompt byte-range 0) &&
+  benchmarks/effort/terminal.sh ollama/glm-5.3:cloud medium "$q"
+# After leaving Pi, with the exact final text saved in final-answer.txt:
+node benchmarks/effort/terminal-case.mjs grade byte-range 0 < final-answer.txt
+```
+
+This helper supports both cases (`0` and `1`) of every scored family at the reference seed. Its JSON requirement belongs to those particular tickets, not to ordinary Penny jobs. Use fresh tasks representative of real work, not just these cases, for effort decisions. Keep native results separate from the following adapter experiments.
+
+## Direct adapter diagnostic · v3
 
 This harness compares **delivered work products at requested settings**, not the amount of thinking a provider actually performed. It has 64 synthetic task families, two cases per family, six configurable models and four requested levels. Results are descriptive; the harness does not qualify a production routing policy.
 
 **Keep v1, v2 and v3 separate.** V2 changed the recovery question, grading, telemetry and unit of analysis. V3 declares answer and check semantics for every family and clarifies ambiguous tickets. The runner will not resume or rewrite a prior-version run. A read-only comparison of archived v2 responses is available for unchanged tickets; it is not a v3 model run. A passing software test is not evidence that a model or live endpoint passed calibration.
 
-## Start offline
+### Start the adapter harness offline
 
 Use the project's Node version and existing Bun-installed dependencies. From `benchmarks/effort`:
 
@@ -25,7 +87,7 @@ The [regression suite](rubric.test.mjs) uses [solutions derived from blinded pub
 
 Tests try the other world's answer, missing or extra citations, and answers that mention the correct terms in the wrong field. Tests distinguish reversed sets from reversed sequences, equivalent policies and patches from wrong behavior, and valid decisions in fenced JSON from deliverable plain JSON. No keyword search or model judge awards scores. A literal output such as a shipping label is compared exactly **because the ticket requests that literal output**. Passing the rubric doesn't establish how the model reached its answer or whether it could perform the task with real tools.
 
-## Calibration before spending on the matrix
+### Calibration for the direct adapter experiment only
 
 1. **Instruction delivery.** `--protocol role` sends the same user message twice under each of two markers. Only the instruction identifies the correct marker. For each marker the client changes only the instruction role (`system` versus `developer`), verifies the serialized role, and records it. The control defaults to the three Ollama roster entries only; it never modifies the installed catalog. With one level and one repeat this schedules **12** requests. To investigate one route first, `--models glm` schedules **4**.
 2. **Question wording.** `--protocol wording` uses the same records, order, labels, count check and requested setting for four questions: original dispatch terminology, explicitly rerun, explicitly reuse, and classify each job. The first condition preserves the original action wording, not the entire v1 prompt: all lists have the same explicit JSON contract. Each condition has two changed-fact cases. Three repeats rotate each job name through each fact pattern. At `low`, all six models and three repeats schedule **144** requests. A one-repeat screen is 48 requests, not a counterbalanced replication. The scored recovery ticket uses a different check: the recorded stale input hash. It cannot be recovered by counting the other jobs.

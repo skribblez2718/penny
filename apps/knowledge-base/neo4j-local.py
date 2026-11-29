@@ -44,6 +44,8 @@ ENV_KEYS = (PORT, PASSWORD, PROJECT)
 PI_FIELDS = {
     "PENNY_KB_PRIMARY": rb"[01]",
     "PENNY_KB_LOCAL_SEARCH": rb"[01]?",
+    "PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS": rb"[01]?",
+    # Recognize a retained legacy key while the Pi runtime leaves it inert.
     "PENNY_KB_TERRA_PUBLIC_DOCS": rb"[01]?",
     "PENNY_KB_RERANK_MODEL_ID": rb"(?:dengcao/Qwen3-Reranker-4B:Q8_0)?",
     "PENNY_KB_ENRICHMENT_MODEL_ID": rb"(?:[A-Za-z0-9][A-Za-z0-9._-]{0,95})?",

@@ -5,11 +5,11 @@ export type PiModelRuntime = Pick<ModelRuntime, "getPhysicalModel" | "streamSimp
 // Only this SDK transport has been admitted for this adapter. No proxy, URL override,
 // virtual model, WebSocket fallback, or cross-provider selection is supported.
 export const PI_MODEL_ASSIST_TARGET = Object.freeze({
-  provider: "openai-codex",
-  api: "openai-codex-responses",
-  baseUrl: "https://chatgpt.com/backend-api",
+  provider: "openai",
+  api: "openai-responses",
+  baseUrl: "https://api.openai.com/v1",
 });
-const RESPONSES_URL = `${PI_MODEL_ASSIST_TARGET.baseUrl}/codex/responses`;
+const RESPONSES_URL = `${PI_MODEL_ASSIST_TARGET.baseUrl}/responses`;
 
 export type PiModelCompletion =
   | { readonly status: "completed"; readonly text: string }
@@ -123,7 +123,7 @@ export async function completeWithPi(call: PiModelCall): Promise<PiModelCompleti
           },
         }
       );
-      // Codex does not send a provider max-output-token option. Stop on local byte/time limits.
+      // Bound output locally for both API-key and ChatGPT sign-in credentials.
       let bytes = 0;
       for await (const event of stream) {
         if (

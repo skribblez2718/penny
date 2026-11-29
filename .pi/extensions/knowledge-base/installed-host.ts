@@ -176,12 +176,13 @@ export function installedKnowledgeBase(
         const model = configuredEnrichmentModel();
         const signal = AbortSignal.any([lifetime.signal, commandCtx.signal ?? lifetime.signal]);
         // Choose consent mode once; a mid-call change cannot upgrade an unreviewed request.
-        const standing = model === TERRA_MODEL_ID && process.env.PENNY_KB_TERRA_PUBLIC_DOCS === "1";
+        const standing =
+          model === TERRA_MODEL_ID && process.env.PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS === "1";
         const permitted = () =>
           !signal.aborted &&
           allowed() &&
           configuredEnrichmentModel() === model &&
-          (!standing || process.env.PENNY_KB_TERRA_PUBLIC_DOCS === "1");
+          (!standing || process.env.PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS === "1");
         const runtime = modelRuntime(commandCtx, permitted);
         if (!model || !runtime.getPhysicalModel(PI_MODEL_ASSIST_TARGET.provider, model)) {
           commandCtx.ui.notify(

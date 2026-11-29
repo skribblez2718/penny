@@ -1002,7 +1002,7 @@ async function installedFixture(paper = "Paper form 🧾 only.") {
   vi.stubEnv("PENNY_RUNTIME_ROLE", undefined);
   vi.stubEnv("PENNY_KB_MODEL_ID", undefined);
   vi.stubEnv("PENNY_KB_ENRICHMENT_MODEL_ID", TERRA_MODEL_ID);
-  vi.stubEnv("PENNY_KB_TERRA_PUBLIC_DOCS", undefined);
+  vi.stubEnv("PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS", undefined);
   vi.stubEnv("PENNY_KB_RERANK_MODEL_ID", QWEN_MODEL_ID);
   vi.stubEnv("PENNY_KB_LOCAL_SEARCH", "1");
   const ollama = fakeOllama();
@@ -1437,7 +1437,7 @@ it("uses only the enrichment setting for Terra, with separate disclosure and che
       evidence: { sectionId: f.sectionId, locator: { path, start, end: start + quote.length } },
     });
     expect(t.ui.confirm.mock.calls.map(([, body]) => body).join("\n")).toContain(
-      `openai-codex/${TERRA_MODEL_ID}`
+      `openai/${TERRA_MODEL_ID}`
     );
   } finally {
     handle.session.dispose();
@@ -1484,7 +1484,7 @@ it("pages the exact enrichment candidate before one approval and keeps quotes ou
   const newQuote = "Portal form 🧾 only.";
   const retainedQuote = "See the [form guidance]";
   const f = await installedFixture(oldQuote);
-  vi.stubEnv("PENNY_KB_TERRA_PUBLIC_DOCS", "1");
+  vi.stubEnv("PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS", "1");
   const t = terminal();
   t.approvePublication();
   const models = installedModels();
@@ -1677,7 +1677,7 @@ it.each(["cancel page", "wrong action", "head moved", "trust revoked"] as const)
 async function enrichmentFixture(flag: string, modelId = TERRA_MODEL_ID) {
   const f = await installedFixture();
   vi.stubEnv("PENNY_KB_ENRICHMENT_MODEL_ID", modelId);
-  vi.stubEnv("PENNY_KB_TERRA_PUBLIC_DOCS", flag);
+  vi.stubEnv("PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS", flag);
   const t = terminal();
   const models = installedModels(modelId);
   const handle = await runtime(undefined, [knowledgeBase], [], {
@@ -1709,11 +1709,24 @@ it.each([
   }
 );
 
+it("does not carry legacy Codex disclosure permission over to OpenAI", async () => {
+  const { f, handle, models, t } = await enrichmentFixture("0");
+  vi.stubEnv("PENNY_KB_TERRA_PUBLIC_DOCS", "1");
+  try {
+    await handle.session.prompt(`/kb-enrich ${f.sectionId}`);
+    expect(t.ui.confirm.mock.calls[0]?.[0]).toContain("KB disclosure review");
+    expect(models.dispatched).not.toHaveBeenCalled();
+    expect(f.publish).not.toHaveBeenCalled();
+  } finally {
+    handle.session.dispose();
+  }
+});
+
 it("withholds publication if standing authority is revoked in flight", async () => {
   const { f, handle, models, t } = await enrichmentFixture("1");
   try {
     models.dispatched.mockImplementationOnce(() => {
-      vi.stubEnv("PENNY_KB_TERRA_PUBLIC_DOCS", "0");
+      vi.stubEnv("PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS", "0");
     });
     t.approvePublication();
     await handle.session.prompt(`/kb-enrich ${f.sectionId}`);

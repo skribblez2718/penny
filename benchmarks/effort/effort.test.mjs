@@ -1,8 +1,7 @@
-import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import process from "node:process";
 import { cpSync, symlinkSync } from "node:fs";
-import { streamSimple as codex } from "@earendil-works/pi-ai/api/openai-codex-responses";
+import { streamSimple as responses } from "@earendil-works/pi-ai/api/openai-responses";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "node:fs";
@@ -337,30 +336,24 @@ test("patches accept equivalent edits but reject an overwrite that discards a si
   );
 });
 
-test("real Codex serializer reaches only mocked fetch; provider refusal is not a scored answer", async (t) => {
+test("real OpenAI serializer reaches only mocked fetch; provider refusal is not a scored answer", async (t) => {
   const c = {
     ...model,
-    provider: "openai-codex",
-    api: "openai-codex-responses",
-    baseUrl: "https://example.invalid",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://example.invalid/v1",
     thinkingLevelMap: { xhigh: "xhigh" },
   };
-  // Inert synthetic account claim, not a credential. Fetch is intercepted before any network I/O.
-  const token = [
-    "fixture",
-    Buffer.from(
-      JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "fixture" } })
-    ).toString("base64url"),
-    "fixture",
-  ].join(".");
   let n = 0;
-  t.mock.method(globalThis, "fetch", async () => {
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(String(url), "https://example.invalid/v1/responses");
     n++;
     return new globalThis.Response("{}", { status: 429 });
   });
   const rt = {
     getPhysicalModel: () => c,
-    streamSimple: (m, ctx, o) => codex(m, normalizeContext(ctx), { ...o, apiKey: token }),
+    streamSimple: (m, ctx, o) =>
+      responses(m, normalizeContext(ctx), { ...o, apiKey: "fixture-not-a-real-credential" }),
   };
   const r = await attempt(rt, c, "xhigh", "synthetic", 5000, signal());
   assert.deepEqual(

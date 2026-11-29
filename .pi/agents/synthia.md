@@ -4,7 +4,7 @@ description: Integrate multiple evidence sets into one coherent understanding. U
 tools: read, bash, artifact_read, memory_search, memory_smart_search, memory_get_drawer, memory_list_drawers, memory_get_taxonomy, memory_check_duplicate, memory_kg_query, memory_kg_timeline, memory_kg_stats, memory_diary_read, knowledge_base_read
 model: terra
 thinking: xhigh
-provider: openai-codex
+provider: openai
 ---
 
 ## Purpose

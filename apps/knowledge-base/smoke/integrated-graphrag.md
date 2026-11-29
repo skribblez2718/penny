@@ -7,7 +7,7 @@ env -i HOME="$HOME" PATH="$PATH" PENNY_KB_TERRA_LIVE=1 PENNY_KB_QWEN_LIVE=1 \
   bun --no-env-file apps/knowledge-base/smoke/integrated-graphrag-live.ts
 ```
 
-This uses Pi's existing catalog and Codex subscription. If the authorized Pi profile needs `PI_CODING_AGENT_DIR`, pass it explicitly into the clean environment. Qwen must already be available on local Ollama; the smoke does not start or pull anything. Without both exact `1` flags, it reports `NOT RUN` without creating a fixture or initializing the model SDK. With both flags, missing models, a denied grant, or unverified evidence make the command exit nonzero.
+This uses Pi's existing catalog and configured `openai` authentication. If the authorized Pi profile needs `PI_CODING_AGENT_DIR`, pass it explicitly into the clean environment. Qwen must already be available on local Ollama; the smoke does not start or pull anything. Without both exact `1` flags, it reports `NOT RUN` without creating a fixture or initializing the model SDK. With both flags, missing models, a denied grant, or unverified evidence make the command exit nonzero.
 
 ## Fixed acceptance checks
 

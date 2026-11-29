@@ -27,7 +27,7 @@ export function writeModelSelectionFixture(agentDir: string): void {
     path.join(agentDir, "models.json"),
     JSON.stringify({
       providers: {
-        "openai-codex": provider([
+        openai: provider([
           model(FIXTURE_HEAVY_MODEL_ID, "sol"),
           model(FIXTURE_MID_MODEL_ID, "terra"),
         ]),

@@ -358,16 +358,12 @@ export function buildProjection(
       { kind: "reference", id, reference, confirmations: confirmations.get(reference.id) ?? [] }
     );
   }
-  // Hash deterministic data rows before adding the manifest (no self-reference).
-  // A parser correction can change the graph with no change to the Markdown.
-  const hash = createHash("sha256");
-  for (const rows of [documents, chunks, entities, edges]) {
-    hash.update("[");
-    for (const row of rows) hash.update(JSON.stringify(row)).update("\n");
-    hash.update("]");
-  }
-  const storedManifest = { ...manifest, rowsDigest: hash.digest("hex") };
-  entities.unshift(projectionCompanion(storedManifest));
+  const { generation, manifest: storedManifest } = sealProjection(manifest, {
+    documents,
+    chunks,
+    entities,
+    edges,
+  });
   return {
     kind: "ready",
     manifest: storedManifest,
@@ -388,13 +384,38 @@ export function buildProjection(
             }
           : { status: "not-requested" },
     },
+    generation,
+  };
+}
+
+/** Seal complete data rows, without a manifest row, for the existing graph publisher. */
+export function sealProjection(
+  manifest: ProjectionManifest,
+  {
+    documents,
+    chunks,
+    entities,
+    edges,
+  }: Pick<Neo4jGeneration, "documents" | "chunks" | "entities" | "edges">
+) {
+  // Hash deterministic data rows before adding the manifest (no self-reference).
+  // A parser correction can change the graph with no change to the Markdown.
+  const hash = createHash("sha256");
+  for (const rows of [documents, chunks, entities, edges]) {
+    hash.update("[");
+    for (const row of rows) hash.update(JSON.stringify(row)).update("\n");
+    hash.update("]");
+  }
+  const storedManifest = { ...manifest, rowsDigest: hash.digest("hex") };
+  return {
+    manifest: storedManifest,
     generation: {
       schemaVersion: 1,
       indexIdentity: projectionIndexIdentity(storedManifest, storedManifest.rowsDigest),
       documents,
       chunks,
-      entities,
+      entities: [projectionCompanion(storedManifest), ...entities],
       edges,
-    },
+    } satisfies Neo4jGeneration,
   };
 }

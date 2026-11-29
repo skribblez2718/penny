@@ -1,14 +1,15 @@
-# Agent Model Aliases (capability-tier, upgrade-proof)
+# Agent model aliases
 
-Penny's 11 agents reference their model by a **capability-tier alias** (`sol`, `terra`)
+Penny's agents reference their model by a **capability-tier alias** (`sol`, `terra`)
 instead of a pinned version string. This removes the per-upgrade edit tax: on a model
 upgrade you change **one** line in one file instead of editing every agent.
 
-## Required global config — `~/.pi/agent/models.json`
+## Configure Pi’s active `models.json`
 
-The aliases are defined here (NOT in the project repo). **The agent files depend on this
-block existing.** On a fresh machine, add it or the agents' `model: sol` / `model: terra`
-will not resolve.
+Merge these entries into `models.json` under Pi’s effective agent directory
+(`~/.pi/agent` by default, or `PI_CODING_AGENT_DIR`). Keep unrelated providers, settings,
+and model metadata. Skills require exact registered `sol` and `terra` display names,
+not merely fuzzy matches for those strings. Do not put account credentials in the checkout.
 
 ```json
 {
@@ -20,8 +21,9 @@ will not resolve.
         "claude-haiku-4-5": { "name": "haiku" }
       }
     },
-    "openai-codex": {
+    "openai": {
       "modelOverrides": {
+        "gpt-6.2-astra": { "name": "astra", "contextWindow": 272000, "maxTokens": 128000 },
         "gpt-6.2-sol": { "name": "sol", "contextWindow": 272000, "maxTokens": 128000 },
         "gpt-6.1-terra": { "name": "terra", "contextWindow": 272000, "maxTokens": 128000 },
         "gpt-6-luna": { "name": "luna", "contextWindow": 272000, "maxTokens": 128000 }
@@ -43,32 +45,28 @@ limits are bound together in one override.
 
 - Built-in models (Anthropic `claude-*`, OpenAI `gpt-*`) are aliased via `modelOverrides`
   (they are not listed under `models`; they come from the provider's built-in catalog).
-- Custom-provider models (Ollama, defined in `models.json`) are aliased by putting a
-  `name` field directly on the model entry. A dormant Ollama base is staged:
-  `deepseek` → `deepseek-v4-pro:cloud`, `glm5` → `glm-5.2:cloud`, `kimi`, `minimax`.
+- For existing Ollama models defined under `providers.ollama.models`, set `name` on
+  the matching entry. Do not replace the `models` array or add a second entry for
+  the same ID. These aliases are optional and are not catalog-agent defaults:
 
-## The two tier ladders
+| Alias            | Exact Ollama ID             |
+| ---------------- | --------------------------- |
+| `glm`            | `glm-5.3:cloud`             |
+| `deepseek-flash` | `deepseek-v4.1-flash:cloud` |
+| `qwen`           | `qwen3.8:latest`            |
 
-`sol` / `terra` / `luna` are the OpenAI ladder; `opus` / `sonnet` / `haiku` are the
-Anthropic one. Both alias sets stay defined so the fleet can be swapped back by editing
-frontmatter alone.
-
-| Tier  | OpenAI (current fleet)    | Anthropic (dormant) |
-| ----- | ------------------------- | ------------------- |
-| Heavy | `sol` → `gpt-6.2-sol`     | `opus`              |
-| Mid   | `terra` → `gpt-6.1-terra` | `sonnet`            |
-| Light | `luna` → `gpt-6-luna`     | `haiku`             |
-
-`luna` is defined but **no agent currently uses it** — it exists so a light tier is one
-frontmatter edit away.
+`qwen` is the chat/coding model, not the separate knowledge-base reranker. Pi uses
+one display name per entry; if the model was named `qwen-coder`, update callers of
+that name to `ollama/qwen` or the concrete ID. Use `ollama/glm` to select the exact
+alias within Ollama, or the full model ID in fuzzy-only callers.
 
 ### Current tier assignment
 
-| Tier           | Agents                                                            |
-| -------------- | ----------------------------------------------------------------- |
-| `sol` (heavy)  | `annie`, `carren`, `demetri`, `echo`, `piper`, `rhea`, `skribble` |
-| `terra` (mid)  | `ida`, `synthia`, `tabitha`, `vera`                               |
-| `luna` (light) | — none                                                            |
+| Tier            | Agents                                                                    |
+| --------------- | ------------------------------------------------------------------------- |
+| `sol` (heavy)   | `annie`, `carren`, `demetri`, `echo`, `emma`, `piper`, `rhea`, `skribble` |
+| `terra` (mid)   | `ida`, `synthia`, `tabitha`, `vera`                                       |
+| `astra`, `luna` | — none                                                                    |
 
 Tiers are chosen by the **reasoning demand of the capability contract**, never by
 convenience or by which tier avoids a test failure. `demetri` is `sol` because selection
@@ -94,40 +92,41 @@ Two standing opportunities, both currently unexercised:
 
 ## How resolution works
 
-The subagent runner passes the frontmatter `model:` value verbatim to `pi --model <value>`,
-which pattern-matches against model **id and `name`**. An exact `name` alias wins over
-models that merely _contain_ the alias mid-id.
+The direct subagent runner passes a provider and a model selector to Pi. Pi can resolve
+fuzzy names, so a successful direct call alone does not prove that an exact alias is
+registered. Skill workers resolve the provider plus the exact model ID or display
+name. Use an explicit `provider/model` for a one-off override. It takes precedence
+over the catalog provider and does not change saved configuration. If the catalog
+omits the provider, direct workers may infer it from configured model IDs or fall
+back to a default; do not rely on inference for an alias.
 
-## Naming rule (verified by test)
+## Move an installation from Codex to OpenAI
 
-An alias is **unsafe if another model's id _begins with_ the alias word** — that competitor
-can win by list order.
+All catalog agents now pin `provider: openai`. Pi treats `openai` and `openai-codex`
+as separate catalogs and authentication scopes. If the old provider is no longer used,
+move its matching overrides to `providers.openai.modelOverrides`; remove only the old
+copies of those entries. Update a saved `defaultProvider` that still points at Codex,
+and verify its `defaultModel` exists under `openai`. Review optional named/default
+skill profiles and environment overrides separately: use exact provider/model IDs,
+not an automatic text replacement for an old model ID that may not exist.
 
-- Safe: `sol`, `terra`, `luna` — every OpenAI id starts with `gpt-`, so a bare tier word is
-  never a prefix collision. Each is also a unique substring across the whole catalog.
-- Safe: `opus`, `sonnet`, `haiku` — every Anthropic id starts with `claude-`.
-- Unsafe: bare `glm` resolved to `glm-ocr:bf16`, not `glm-5.2:cloud`. Use a distinctive
-  alias (`glm5`). Same latent risk for any family with >1 model sharing a prefix.
+Check login readiness without printing or refreshing credentials:
 
-## Provider caveat — `provider:` is MANDATORY on every agent
+```sh
+pi auth check --provider openai --no-refresh
+```
 
-The runner's provider auto-resolver is indexed by model **id** and only reads
-`providers.*.models[]`, so an alias defined via `modelOverrides` resolves to **nothing**
-and falls through to `pi`'s own cross-provider id resolution.
-
-**Verified failure mode:** `pi --model sol` with no `--provider` resolves to **openrouter**
-and dies with `No API key found for openrouter`. It does not merely misroute to the default
-provider — it hard-fails at startup.
-
-Every agent therefore pins `provider: openai-codex` in frontmatter. Provider precedence in
-the runner is: explicit `provider/model` override → agent frontmatter `provider:` →
-`resolveProviderForModel(model)` → Pi's configured default.
-
-> The provider id is `openai-codex` (matching `~/.pi/agent/auth.json`), **not** `openai`.
+Then open `/model` to refresh the interactive catalog and check the provider and
+exact alias or ID. A ready credential and a catalog match do not prove a live call
+will succeed. With approval, try a synthetic direct call with a concrete model ID,
+then a catalog-default call, and separately verify the exact skill-worker route.
+New direct invocations read the current agent definitions; in-flight workers are
+unchanged. `astra` and `luna` do not change the agent lineup. Luna availability can
+vary with the catalog and authentication method; do not assume it is a chat option.
 
 ## Thinking levels
 
-All 11 agents run `thinking: xhigh`. The current OpenAI alias targets declare `xhigh` as
+All catalog agents run `thinking: xhigh`. The current OpenAI alias targets declare `xhigh` as
 an unchanged thinking level and also expose the higher `max` level, which remains unused.
 
 ## Upgrading a model (the whole point)

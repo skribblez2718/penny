@@ -605,7 +605,7 @@ it("runs real model-assist reranking over checked bounded candidates and disting
   const result = discovery(await engine.read(request, { semantic: host }));
   expect(result).toMatchObject({
     mode: "semantic",
-    model: "openai-codex/fixture",
+    model: "openai/fixture",
     hits: [{ reason: "model-ranked candidate", locator: { path: policy } }],
   });
   expect(authorize).toHaveBeenCalledWith(

@@ -1246,7 +1246,7 @@ describe("PiAgentClient created-session lifecycle", () => {
     } satisfies Awaited<ReturnType<NonNullable<PiAgentClientOptions["resolveModel"]>>>;
     const client = new PiAgentClient({
       resolveModel: (requested, provider) => {
-        if (requested === "sol" && provider === "openai-codex") {
+        if (requested === "sol" && provider === "openai") {
           return { ...fixtureModel, id: FIXTURE_HEAVY_MODEL_ID, name: "sol", provider };
         }
         return fixtureModel;
@@ -1291,10 +1291,10 @@ describe("PiAgentClient created-session lifecycle", () => {
     ]);
     expect(lifecycleHarness.sessionOptions.slice(0, 2).map(({ model }) => model)).toEqual([
       fixtureModel,
-      { ...fixtureModel, id: FIXTURE_HEAVY_MODEL_ID, name: "sol", provider: "openai-codex" },
+      { ...fixtureModel, id: FIXTURE_HEAVY_MODEL_ID, name: "sol", provider: "openai" },
     ]);
     expect(lifecycleHarness.sessionOptions[2]).toMatchObject({
-      model: { id: FIXTURE_HEAVY_MODEL_ID, name: "sol", provider: "openai-codex" },
+      model: { id: FIXTURE_HEAVY_MODEL_ID, name: "sol", provider: "openai" },
     });
   }, 60_000);
 
@@ -1313,7 +1313,7 @@ describe("PiAgentClient created-session lifecycle", () => {
       worker.setReceiptAuthority(TEST_RECEIPT_AUTHORITY);
       const directive = workerDirective({
         runId: `failed-terminal-${outcome}`,
-        modelOverride: "openai-codex/sol",
+        modelOverride: "openai/sol",
       });
       lifecycleHarness.outcomes.push(outcome);
       let failure: unknown;
@@ -1453,12 +1453,12 @@ describe("PiAgentClient created-session lifecycle", () => {
   );
 
   it("keeps engine receipt admission bound to the directive while the invocation override selects the SDK model", async () => {
-    vi.stubEnv("PENNY_RESEARCH_DEFAULT_MODEL", "openai-codex/terra");
+    vi.stubEnv("PENNY_RESEARCH_DEFAULT_MODEL", "openai/terra");
     const { projectRoot, sessionRoot } = temporaryProject();
     const env = {
       ...process.env,
       PENNY_STATE_ROOT: path.join(sessionRoot, "state"),
-      PENNY_RESEARCH_DEFAULT_MODEL: "openai-codex/terra",
+      PENNY_RESEARCH_DEFAULT_MODEL: "openai/terra",
     };
     initializePennyState(projectRoot, { env });
     using service = new OrchestrationService({
@@ -1483,7 +1483,7 @@ describe("PiAgentClient created-session lifecycle", () => {
       trust_profile: "trusted-interactive",
     });
     if (directive.action !== "invoke_agent") throw new Error("expected Research worker directive");
-    expect(directive.model_override).toBe("openai-codex/terra");
+    expect(directive.model_override).toBe("openai/terra");
     lifecycleHarness.outcomes.push("success");
     const results = await service.workers.execute(directive);
     const result = results[0];

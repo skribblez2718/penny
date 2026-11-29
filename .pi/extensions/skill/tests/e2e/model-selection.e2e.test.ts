@@ -306,6 +306,15 @@ function profileFile(skill: string, name: string): string {
   return path.join(project, ".pi", "skills", skill, "resources", "profiles", `${name}.profile`);
 }
 
+function profileResultText(result: unknown): string {
+  if (!isRecord(result) || !Array.isArray(result.content) || result.content.length !== 1)
+    throw new Error("Expected one profile result block");
+  const block: unknown = result.content[0];
+  if (!isRecord(block) || block.type !== "text" || typeof block.text !== "string")
+    throw new Error("Missing profile result text");
+  return block.text;
+}
+
 describe("R3 profile selection through the public compiled service", () => {
   it("publishes through the conversational adapter and binds the same alternate-provider lineup", async () => {
     if (profilesTool === undefined) throw new Error("profile management tool not registered");
@@ -320,9 +329,7 @@ describe("R3 profile selection through the public compiled service", () => {
       undefined,
       context()
     );
-    expect(result).toMatchObject({
-      content: [{ type: "text", text: expect.stringContaining("complete lineup published") }],
-    });
+    expect(profileResultText(result)).toContain("complete lineup published");
     expect(readFileSync(profileFile(skill, name), "utf8")).toBe(lineup);
     const preview = await profilesTool.execute(
       "profile-preview",
@@ -331,9 +338,7 @@ describe("R3 profile selection through the public compiled service", () => {
       undefined,
       context()
     );
-    expect(preview).toMatchObject({
-      content: [{ type: "text", text: expect.stringContaining("Preview only (nonbinding)") }],
-    });
+    expect(profileResultText(preview)).toContain("Preview only (nonbinding)");
     expect(boundary.options).toHaveLength(0);
     await invoke({ ...step(skill), model_profile: name });
     expect(boundary.options).toHaveLength(1);
@@ -367,22 +372,18 @@ describe("R3 profile selection through the public compiled service", () => {
         details: { success: false, refusal_code: "MODEL_PROFILE_REFUSED" },
       });
       expect(boundary.options).toHaveLength(1);
-      await profiles.publish(
-        registry,
-        name,
-        fixtureLineup(skill, "openai-codex", FIXTURE_MID_MODEL_ID)
-      );
+      await profiles.publish(registry, name, fixtureLineup(skill, "openai", FIXTURE_MID_MODEL_ID));
       expect(boundary.options).toHaveLength(1);
       await invoke({ ...step(skill), session_id: input.session_id });
       expect(boundary.options).toHaveLength(2);
-      assertIdentity(captured(), "openai-codex", FIXTURE_MID_MODEL_ID);
+      assertIdentity(captured(), "openai", FIXTURE_MID_MODEL_ID);
     }
   );
 
   it("resolves a shared group name independently per skill and clears a missing inherited name with explicit default", async () => {
     writeFileSync(
       profileFile("assess", "experiment"),
-      fixtureLineup("assess", "openai-codex", FIXTURE_HEAVY_MODEL_ID)
+      fixtureLineup("assess", "openai", FIXTURE_HEAVY_MODEL_ID)
     );
     writeFileSync(
       profileFile("diagnose", "experiment"),
@@ -403,13 +404,13 @@ describe("R3 profile selection through the public compiled service", () => {
     );
     writeFileSync(
       profileFile("assess", "default"),
-      fixtureLineup("assess", "openai-codex", FIXTURE_MID_MODEL_ID)
+      fixtureLineup("assess", "openai", FIXTURE_MID_MODEL_ID)
     );
     await invoke({
       model_profile: "does-not-exist",
       chain: [{ ...step("assess"), model_profile: "default" }],
     });
-    assertIdentity(captured(), "openai-codex", FIXTURE_MID_MODEL_ID);
+    assertIdentity(captured(), "openai", FIXTURE_MID_MODEL_ID);
   });
 });
 
@@ -428,12 +429,12 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
       await expect(client().runAgent(invocation)).rejects.toBe(boundary.error);
       const source = doc(agent);
       const alias = ssotModel(source);
-      expect(ssotProvider(source)).toBe("openai-codex");
+      expect(ssotProvider(source)).toBe("openai");
       if (alias !== "sol" && alias !== "terra")
         throw new Error(`fixture has no declared alias '${alias}'`);
       assertIdentity(
         captured(),
-        "openai-codex",
+        "openai",
         alias === "sol" ? FIXTURE_HEAVY_MODEL_ID : FIXTURE_MID_MODEL_ID
       );
       expect(captured().tools).toEqual(parseSsotTools(source, agent));
@@ -442,11 +443,11 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
   });
 
   it.each([
-    [undefined, "openai-codex", /requires both 'model:' and 'provider:'/u],
+    [undefined, "openai", /requires both 'model:' and 'provider:'/u],
     ["sol", undefined, /requires both 'model:' and 'provider:'/u],
-    ["not-configured", "openai-codex", /unavailable or not configured/u],
+    ["not-configured", "openai", /unavailable or not configured/u],
     ["sol", "not-configured", /unavailable or not configured/u],
-    ["fixture", "openai-codex", /does not match configured identity/u],
+    ["fixture", "openai", /does not match configured identity/u],
   ])(
     "refuses missing/unavailable/mismatched SSOT identity %s / %s before a session",
     async (model, provider, message) => {
@@ -478,7 +479,7 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
     await expect(
       client().runAgent({ ...catalogInvocation(), modelOverride: "terra", thinkingLevel: "medium" })
     ).rejects.toBe(boundary.error);
-    assertIdentity(captured(), "openai-codex", FIXTURE_MID_MODEL_ID);
+    assertIdentity(captured(), "openai", FIXTURE_MID_MODEL_ID);
     await expect(
       client().runAgent({
         ...catalogInvocation(),
@@ -547,7 +548,7 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
     async (name) => {
       await invoke(step(name));
       const defaults = captured();
-      expect(defaults.model?.provider).toBe("openai-codex");
+      expect(defaults.model?.provider).toBe("openai");
       expect([FIXTURE_HEAVY_MODEL_ID, FIXTURE_MID_MODEL_ID]).toContain(defaults.model?.id);
       for (const params of [
         step(name, "fixture-other/approved"),
@@ -594,17 +595,17 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
       model: "fixture-other/approved",
       chain: [step("assess", "terra")],
     });
-    assertIdentity(captured(), "openai-codex", FIXTURE_MID_MODEL_ID);
+    assertIdentity(captured(), "openai", FIXTURE_MID_MODEL_ID);
   });
 
   it("takes the invocation override ahead of a Research directive default without mutating environment", async () => {
-    vi.stubEnv("PENNY_RESEARCH_DEFAULT_MODEL", "openai-codex/terra");
+    vi.stubEnv("PENNY_RESEARCH_DEFAULT_MODEL", "openai/terra");
     await invoke(step("research"));
-    assertIdentity(captured(), "openai-codex", FIXTURE_MID_MODEL_ID);
+    assertIdentity(captured(), "openai", FIXTURE_MID_MODEL_ID);
     await invoke(step("research", "fixture-other/approved"));
     expect(boundary.options).toHaveLength(2);
     assertIdentity(captured(), "fixture-other", FIXTURE_OVERRIDE_MODEL_ID);
-    expect(process.env.PENNY_RESEARCH_DEFAULT_MODEL).toBe("openai-codex/terra");
+    expect(process.env.PENNY_RESEARCH_DEFAULT_MODEL).toBe("openai/terra");
   });
   it("does not let a matching required override omit admission/dispatch fences", async () => {
     const invocation = catalogInvocation();

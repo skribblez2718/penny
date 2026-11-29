@@ -18,6 +18,10 @@ Not every code-affecting task writes code:
 - **Recommendation/planning** identifies requirements and needed evidence without claiming
   proposed controls already exist.
 
+## Test functionality the way people use it
+
+For a feature used in Pi, start the installed `pi` in an interactive terminal and do the task as a user would. Automation can drive a pseudoterminal. Keep the normal prompts, tools, settings and approvals; check the final answer or effect. A direct model call or a passing unit test does not demonstrate that the feature works from Pi. A simulated provider can verify the terminal path offline, but live model and reasoning-level decisions need representative live sessions. For a feature outside Pi, apply the same rule to its actual entry point.
+
 ## Security is invariant-first
 
 Every code-affecting task begins with the security baseline and then reads the guides

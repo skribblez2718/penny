@@ -4,7 +4,7 @@ description: Create a complete, internally coherent specification from a bounded
 tools: read, grep, find, ls, artifact_read, knowledge_base_read
 model: sol
 thinking: xhigh
-provider: openai-codex
+provider: openai
 ---
 
 ## Purpose

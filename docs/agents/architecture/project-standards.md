@@ -75,6 +75,8 @@ Before claiming an implementation complete, verify the checks applicable to the 
 | 9   | Prompt architecture | Applicable token budgets and layer boundaries; no domain content in Cognitive Frame                                                                                 |
 | 10  | False claims audit  | Evidence, counts, coverage and qualification claims match observed checks                                                                                           |
 
+For system functionality, [test from the entry point users actually use](../coding/testing/behavior.md#functional-acceptance-starts-where-the-user-starts). For Pi-facing behavior this means the installed interactive Pi terminal, not a direct adapter request.
+
 Lifecycle E2E must exercise the real affected engine/owner path, including applicable cancellation, restart, refusal and adversarial cases. Stubs alone cannot establish that lifecycle. Deterministic model fixtures can establish engine conformance, not live-provider or deployment qualification. A localized change that leaves lifecycle contracts untouched may use focused checks, but must still run any E2E required by its feature standard and report the untested boundary. No docs-only check establishes runtime behavior.
 
 ## Constraints

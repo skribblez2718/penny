@@ -274,7 +274,9 @@ describe("active-project state upgrade", () => {
     }
     {
       using db = database(dbPath);
-      db.exec("DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; PRAGMA user_version=13;");
+      db.exec(
+        "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; PRAGMA user_version=13;"
+      );
     }
     const opts = { projectRoot, backupDirectory: backupParent, rootOptions: { env } };
     await expect(

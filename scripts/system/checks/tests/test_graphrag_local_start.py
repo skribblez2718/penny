@@ -120,11 +120,12 @@ def test_graphrag_env_template_matches_service_and_pi(deployment: ModuleType) ->
     rows = [line for line in lines if line.startswith(b"PENNY_KB_")]
     fields = dict(row.split(b"=", 1) for row in rows)
     expected = {key.encode() for key in (*m.ENV_KEYS, *m.PI_FIELDS)}
+    expected.remove(b"PENNY_KB_TERRA_PUBLIC_DOCS")  # Parse retained bindings, not new ones.
     assert set(fields) == expected and len(rows) == len(expected)
     assert fields[m.PASSWORD.encode()] == fields[m.PROJECT.encode()] == b""
     assert fields[m.PORT.encode()] == b"17474" and fields[b"PENNY_KB_PRIMARY"] == b"1"
     assert fields[b"PENNY_KB_LOCAL_SEARCH"] == b""  # Copying the template grants nothing.
-    assert fields[b"PENNY_KB_TERRA_PUBLIC_DOCS"] == b""
+    assert fields[b"PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS"] == b""
     fields[m.PASSWORD.encode()] = b"a" * 64
     fields[m.PROJECT.encode()] = b"penny-graphrag-" + b"b" * 24
     qwen = b"dengcao/Qwen3-Reranker-4B:Q8_0"
@@ -150,7 +151,9 @@ def service_packet() -> bytes:
     )
 
 
-@pytest.mark.parametrize("key", ["PENNY_KB_LOCAL_SEARCH", "PENNY_KB_TERRA_PUBLIC_DOCS"])
+@pytest.mark.parametrize(
+    "key", ["PENNY_KB_LOCAL_SEARCH", "PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS", "PENNY_KB_TERRA_PUBLIC_DOCS"]
+)
 @pytest.mark.parametrize("value", [None, b"", b"0", b"1"])
 def test_pi_opt_in_is_optional_and_never_reaches_compose(
     deployment: ModuleType,
@@ -172,7 +175,7 @@ def test_pi_opt_in_is_optional_and_never_reaches_compose(
         assert key not in compose_env
 
 
-@pytest.mark.parametrize("key", [b"PENNY_KB_LOCAL_SEARCH", b"PENNY_KB_TERRA_PUBLIC_DOCS"])
+@pytest.mark.parametrize("key", [b"PENNY_KB_LOCAL_SEARCH", b"PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS"])
 @pytest.mark.parametrize("value", [b"true", b"2", b"01", b'"1"', b" 1", b"1 "])
 def test_pi_opt_in_rejects_malformed_values(
     deployment: ModuleType, service_packet: bytes, key: bytes, value: bytes
@@ -181,7 +184,7 @@ def test_pi_opt_in_rejects_malformed_values(
         deployment.load_service(service_packet + key + b"=" + value + b"\n")
 
 
-@pytest.mark.parametrize("key", [b"PENNY_KB_LOCAL_SEARCH", b"PENNY_KB_TERRA_PUBLIC_DOCS"])
+@pytest.mark.parametrize("key", [b"PENNY_KB_LOCAL_SEARCH", b"PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS"])
 def test_pi_opt_in_rejects_duplicate_keys(
     deployment: ModuleType, service_packet: bytes, key: bytes
 ) -> None:

@@ -16,9 +16,9 @@ import { createSmokeStore } from "./integrated-graphrag-store.js";
 const TERRA = {
   modelId: "gpt-6.1-terra",
   target: {
-    provider: "openai-codex",
-    api: "openai-codex-responses",
-    baseUrl: "https://chatgpt.com/backend-api",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
   },
 };
 const QWEN = {
@@ -199,7 +199,7 @@ async function trial() {
             check(
               terraGrant.active() &&
                 terraPosts === 0 &&
-                url === `${TERRA.target.baseUrl}/codex/responses` &&
+                url === `${TERRA.target.baseUrl}/responses` &&
                 init?.method === "POST",
               "terra-dispatch-denied"
             );

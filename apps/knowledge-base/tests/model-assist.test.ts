@@ -1,9 +1,11 @@
 import {
   createAssistantMessageEventStream,
+  normalizeContext,
   type Api,
   type AssistantMessage,
   type Model,
 } from "@earendil-works/pi-ai";
+import { streamSimple as streamOpenAI } from "@earendil-works/pi-ai/api/openai-responses";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   analyzeWithModel,
@@ -366,7 +368,30 @@ describe("consent-bound model assistance", () => {
 });
 
 describe("Pi dispatch", () => {
-  const endpoint = `${PI_MODEL_ASSIST_TARGET.baseUrl}/codex/responses`;
+  const endpoint = "https://api.openai.com/v1/responses";
+
+  it("admits the pinned OpenAI serializer's request only through the bounded fetch", async () => {
+    const underlyingFetch = vi.fn<typeof fetch>(async () => new Response("{}", { status: 400 }));
+    vi.stubGlobal("fetch", underlyingFetch);
+    const { options, streamSimple } = fixture();
+    streamSimple.mockImplementation((selected, context, sdk) => {
+      if (selected.provider !== "openai" || selected.api !== "openai-responses")
+        throw new Error("Wrong provider or protocol");
+      return streamOpenAI({ ...selected, api: "openai-responses" }, normalizeContext(context), {
+        ...sdk,
+        apiKey: "fixture-not-a-real-credential",
+      });
+    });
+    await expect(rerankWithModel(graph, query, ids, options)).resolves.toEqual({
+      status: "refused",
+      reason: "provider-failed",
+    });
+    expect(underlyingFetch).toHaveBeenCalledTimes(1);
+    expect(underlyingFetch).toHaveBeenCalledWith(
+      endpoint,
+      expect.objectContaining({ method: "POST", redirect: "error" })
+    );
+  });
 
   it("refuses effective endpoint drift and enforces POST, no redirects, one dispatch and a response byte cap", async () => {
     const underlyingFetch = vi.fn<typeof fetch>(async () => new Response("é".repeat(20)));

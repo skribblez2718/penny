@@ -185,7 +185,16 @@ typecheck:
 # Opt-in Linux integration check. Native interactive Pi, synthetic fixture, no provider network.
 .PHONY: verify-routing-terminal
 verify-routing-terminal:
-	bash apps/knowledge-base/trial/test-terminal-pair.sh
+	bash benchmarks/graphrag/test-terminal-pair.sh
+
+.PHONY: verify-effort-terminal
+verify-effort-terminal:
+	bash benchmarks/effort/test-terminal.sh
+
+.PHONY: verify-effort-recovery
+verify-effort-recovery:
+	node --test benchmarks/effort/recovery.test.mjs
+	bash benchmarks/effort/recovery/test-terminal.sh
 
 .PHONY: verify-graphrag-release
 verify-graphrag-release:

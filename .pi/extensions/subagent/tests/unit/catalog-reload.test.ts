@@ -116,7 +116,7 @@ describe("current catalog without reload blocking", () => {
     if (emma === undefined) throw new Error("Actual Emma catalog entry is missing");
     expect(emma).toMatchObject({
       model: "sol",
-      provider: "openai-codex",
+      provider: "openai",
       thinking: "xhigh",
       source: "project",
     });

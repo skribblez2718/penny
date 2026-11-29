@@ -4,7 +4,7 @@ description: Form a strategy for moving from a current state toward a desired st
 tools: read, grep, find, ls, bash, web_search, web_fetch, artifact_read, memory_search, memory_smart_search, memory_get_drawer, memory_list_drawers, memory_get_taxonomy, memory_check_duplicate, memory_kg_query, memory_kg_timeline, memory_kg_stats, memory_diary_read, knowledge_base_read
 model: sol
 thinking: xhigh
-provider: openai-codex
+provider: openai
 ---
 
 ## Purpose

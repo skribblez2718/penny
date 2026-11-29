@@ -270,8 +270,11 @@ describe("penny-state command", () => {
       terminal_writes: null,
       known_protection: null,
       reclaimable_bytes: null,
-      blockers: expect.arrayContaining(["owner_evidence_requires_state_upgrade"]),
     });
+    expect(report).toHaveProperty(
+      "blockers",
+      expect.arrayContaining(["owner_evidence_requires_state_upgrade"])
+    );
     await expect(executeStateCommand(["readiness", ...args], env)).rejects.toThrow(
       "schema 13 is not current"
     );

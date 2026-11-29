@@ -4,10 +4,12 @@ Give your Pi agent this file and the path to your Penny clone. Start it with an 
 
 > Set up this checkout for the account that will run Penny. Include the supervised MemPalace hub. Use the checks below to verify each component. Stop at failures or approval boundaries and give me the decision; don't silently substitute a reduced profile or change retained data.
 
+Installing dependencies, validating the binding, and running a working Penny session are separate milestones. Use the checks below for both new installations and upgrades, except where marked fresh-only.
+
 ## Authority and failure handling
 
 - Ask whether this is a fresh installation or an existing one. For an existing installation, confirm the intended state root and hub binding. A fresh Git clone does **not** imply the machine's Penny state is fresh.
-- Get the operator's choices for paths, provider, ports and service supervision where they are not already established. Ask before privilege changes, external downloads beyond the approved dependencies, new service/resource creation, model calls with user data, or any migration, repair, deletion or trust-policy change.
+- Get the operator's choices for paths, provider, ports and service supervision where they are not already established. Ask before privilege changes, account-wide toolchain changes, external downloads beyond the approved dependencies, new services or resources, live provider smokes, or any migration, repair, deletion or trust-policy change.
 - If a command fails, report the step, exit status, safe diagnostic, what may already exist, and the smallest next decision. Prefer a read-only check to resolve uncertainty. Retry only after something relevant changes. Don't disable safety checks, rotate credentials, erase state, switch providers, or change a trust mode to turn a failed check green.
 - Treat `.env` as data, never `source` it. Do not print or paste credentials, raw service logs, provider auth files, or private corpus contents. Report safe status and component names. Read only the applicable linked runbooks; use the checked-in manifests and scripts for current pins and contracts.
 
@@ -15,11 +17,22 @@ Give your Pi agent this file and the path to your Penny clone. Start it with an 
 
 Run from the checkout root (`$PROJECT_ROOT`), as the account that will run Pi.
 
-- Use a native Linux host for the full setup. Have Git, Bash, Make, Node from [`.nvmrc`](.nvmrc), and Bun and uv available. The [TypeScript CI workflow](.github/workflows/typescript-ci.yml) records the tested Bun pin. Check Node and its bundled SQLite with `node scripts/setup/preflight.mjs node`. Python 3.12 must be available to uv; `uv python find 3.12` checks discovery. If missing, ask before using `uv python install 3.12` or the host's package manager.
+- Use a native Linux host for the full setup, with Git, Bash, Make, Node from [`.nvmrc`](.nvmrc), Bun at the pin in the [TypeScript CI workflow](.github/workflows/typescript-ci.yml), and uv. Check Node and its bundled SQLite in the **launch shell** with `node scripts/setup/preflight.mjs node`. If Bun is checkout-local, keep its bin directory on `PATH` in that shell for install, build, and launch. Python 3.12 must be available to uv; `uv python find 3.12` checks discovery. If missing, ask before using `uv python install 3.12` or the host's package manager.
 - Run `make setup-install` (locked package downloads are allowed at this step). Bun installs `node_modules` from `bun.lock`; uv creates or syncs `.venv` using `uv.lock`, without downloading an interpreter. This does not start services, initialize Penny state, or change global Pi. `make install-js` and `make install-py` are the separate entrypoints. `make setup-dev` installs the additional Python development/check/operations extras instead; a later runtime-only sync may remove those extras.
-- Put Penny's `node_modules/.bin` first on `PATH` in the **launch shell** (`export PATH="$PWD/node_modules/.bin:$PATH"` from the checkout root), so subprocesses find the same `pi`. Check the pin with `node scripts/setup/preflight.mjs javascript` in that shell. If using a matching global Pi, set `PI_PACKAGE_DIR` to that actual package path when different from the default checkout-local package path.
-- For a fresh binding only, create `.env` with `(umask 077; set -C; cat .env.example > .env)`. Verify it is ignored, operator-owned, single-link and mode `0600`. Do not overwrite an existing binding. Fill only selected settings. Nonempty process overrides can take precedence over `.env`; check for stale overrides without displaying their values. Restart Pi after configuration changes rather than relying on `/reload`.
-- The state root defaults to the Penny directory under Pi's agent directory. To isolate installations or test in `/tmp`, use an explicitly selected private `PENNY_STATE_ROOT` and a separate `PI_CODING_AGENT_DIR` or `HOME`. Do not call an existing empty-looking directory safe to replace. Verify the full root identity and use `STATE_MODE=fresh` only with the operator's approval for a genuinely fresh target.
+- Put Penny's `node_modules/.bin` first on `PATH` so subprocesses find the same `pi`. In the launch shell, record the versions and check the JavaScript prerequisites:
+
+  ```bash
+  export PATH="$PWD/node_modules/.bin:$PATH"
+  node --version
+  bun --version
+  pi --version
+  node scripts/setup/preflight.mjs javascript
+  ```
+
+  Compare Bun with the CI pin even if preflight passes. If using an approved, matching global Pi instead, set `PI_PACKAGE_DIR` to its actual package path when different from the checkout-local default.
+- Use the ignored root **`.env`**, not a file named `env`. For a fresh binding only, create it with `(umask 077; set -C; cat .env.example > .env)`. Verify it is ignored, operator-owned, a regular single-link file, and mode `0600`. For an existing binding, use [`.env.example`](.env.example) to reconcile **names**, not to replace the file. Preserve destination credentials, state and palace identities, and approved policy. Leave commented settings absent unless needed. Nonempty process overrides can take precedence; check for stale overrides without displaying their values. Restart Pi after configuration changes rather than relying on `/reload`.
+- Confirm the resolved `PENNY_STATE_ROOT` before setup, including process overrides. If unset, the default is `penny` under Pi's effective agent directory. `PI_CODING_AGENT_DIR` is a launch-shell setting; it also changes where Pi finds settings and credentials. For an isolated test, choose a separate private state root and Pi agent directory or `HOME`. Do not treat an empty-looking directory as safe to replace.
+- If observability is enabled, configure its loopback `PI_OBSERVABILITY_REST_URL` and a destination-local `PI_OBSERVABILITY_API_KEY` matching the server. An empty key disables the server's authentication check. If starting the server manually, align its bind host, port, and state root with the client binding. Do not copy credentials from another installation.
 
 ## Prepare and verify MemPalace
 
@@ -29,9 +42,9 @@ For a new installation, agree on a new absolute memory root outside the checkout
 bash scripts/setup/init-memory.sh prepare-fresh --root "$MEMORY_ROOT" --palace-id "$PALACE_ID" --port "$MEMORY_PORT"
 ```
 
-This creates a new empty MemPalace collection, private hub config and token file, but starts nothing. It does not mine files or add a drawer. It refuses an existing root; on partial failure preserve what it created. For an existing installation use the original hub configuration and service, not this command. `MEMORY_HUB_CONFIG` below is the absolute config **path**, not the token.
+This creates a new empty MemPalace collection, private hub config and token file, but starts nothing. It does not mine files or add a drawer. It refuses an existing root; on partial failure preserve what it created. For an existing installation use the original hub configuration and service, not this command. Set `MEMORY_HUB_CONFIG` below to the approved absolute path to `hub.json`, **not** the token.
 
-Set the returned endpoint, palace ID and token-file **path** in `.env`. Use only one token source. Confirm the template's custody and isolation identifiers and policy references describe the operator's actual choices, rather than treating the example labels as a backup policy. Keep memory writes and advisory log streaming disabled unless separately qualified and authorized. See [Memory integration](docs/humans/memory/integration.md) and the [write/cutover runbook](scripts/system/memory/MEM-05-MEM-06-RUNBOOK.md).
+Set the returned endpoint, palace ID and token-file **path** in `.env`. Use exactly one nonempty token source. Fill in the actual owner, principal, data-root and trust identifiers and references to real backup, migration and retention policies, even for a read-only primary. A reference does not create a backup, schedule a purge, or grant permission to migrate. Keep writes and advisory streaming disabled unless separately qualified and authorized. See [Memory integration](docs/humans/memory/integration.md) and the [write/cutover runbook](scripts/system/memory/MEM-05-MEM-06-RUNBOOK.md).
 
 Start the hub in a separate supervised session using the approved account and config, for example in a dedicated terminal:
 
@@ -45,27 +58,63 @@ This foreground session must stay up. Choose a persistent supervisor with the op
 make memory-status MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
 ```
 
-Require the `memory` component to report `ready` and a zero exit. This checks supervised, authenticated status, not a real recall. An open port alone does not establish either. An operator-approved no-memory installation requires both `PENNY_MEMORY_MODE=disabled` in the runtime binding and `MEMORY_MODE=disabled` on Make; report it as degraded, never automatic fallback.
+Require the `memory` component to report `ready` and a zero exit. This checks supervised, authenticated status, not a primary-client read. An open port alone does not establish either. An operator-approved no-memory installation requires both `PENNY_MEMORY_MODE=disabled` in the runtime binding and `MEMORY_MODE=disabled` on the Make commands (omit `MEMORY_HUB_CONFIG`); report it as degraded, never automatic fallback.
 
 ## Build and verify core Penny
 
-With the confirmed memory profile and `pi` available on `PATH`, use one of:
+With the confirmed memory profile and the verified toolchain on `PATH`, run:
+
+```bash
+make config-check MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
+```
+
+Require success. This validates the setup inputs and memory binding; it **does not initialize state** or prove that any service is running. Confirm the resolved state path and stop callers using the existing `dist` outputs before rebuilding. Run **one** of these commands:
 
 ```bash
 # Only for an approved, genuinely fresh state target:
 make setup STATE_MODE=fresh MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
-# Otherwise use the existing-only default:
-make setup MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
+# Otherwise use existing-only mode (explicit to override any exported STATE_MODE):
+make setup STATE_MODE=existing MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
 ```
 
-Setup builds orchestration and observability, then checks canonical state, checkpoints, artifacts, receipt authority, authenticated memory and provider-free extension loading. It exercises observability against disposable state; it does not leave a background observability process. Setup installs no packages and does not change account-home permissions. `make doctor` (with the same memory settings) checks without authorizing fresh state. `make state-status` checks persistence independently. `make verify-runtime` rebuilds and checks invocation state using the same checkout binding; stop callers using the existing `dist` first. For an incompatible or corrupt state, use the [schema and recovery runbook](docs/humans/state-management/state-management.md#readiness-and-schema-upgrade-runbook), not `STATE_MODE=fresh`.
+Setup builds orchestration and observability, then checks canonical state, checkpoints, artifacts, receipt authority, authenticated memory status and provider-free extension loading. It installs no packages and does not change account-home permissions. If Node fails preflight, correct Node/SQLite in the launch shell before installing. An older Bun can pass the minimum check and install the lockfile yet fail to emit `artifact-worker.meta.json` during the orchestration build. Use the CI-tested Bun and rerun the build. Do not hand-create generated files or install unrelated packages to fix extension imports from `dist`.
+
+After setup succeeds, verify in existing mode:
+
+```bash
+make state-status STATE_MODE=existing
+make doctor STATE_MODE=existing MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
+```
+
+Require zero exits and `ready` for canonical state, checkpoints, artifacts and receipt authority. `make doctor` exercises a disposable observability database and does not leave the configured server running. Its extension check uses a temporary Pi agent directory and explicitly loads the project entrypoints; it does not see account extension conflicts. `make verify-runtime` is a post-update build and readiness check, not initialization or repair; stop callers using `dist` before running it. For incompatible or damaged state, follow the [schema and recovery runbook](docs/humans/state-management/state-management.md#readiness-and-schema-upgrade-runbook). Never switch to `fresh` to fix retained state.
 
 ## Launch Pi and check requested extras
 
-Launch `pi` from `$PROJECT_ROOT` with the selected provider credentials and matching `PATH`. The operator reviews Pi's project trust decision. Use Pi's supported sign-in or credential mechanism and merge the [catalog model aliases](docs/humans/agents/model-aliases.md) into the operator's model config without replacing unrelated entries. Listing an alias is not evidence that it can make a call. For an authorized live smoke, use a harmless synthetic prompt and check one needed catalog agent and a memory taxonomy read. Never use private records as smoke data.
+### Verify extensions in the operator's Pi scope
 
-- **Browser:** `make setup-browser` downloads lockfile-matched Chromium using the installed Playwright CLI. It deliberately does not install OS libraries; use the [Browser guide](.pi/extensions/browser/README.md) and stop if host packages or a different trust/proxy configuration need approval.
-- **Web search/fetch, YouTube:** consult the [search](.pi/extensions/search/README.md) and [YouTube](.pi/extensions/youtube/README.md) requirements.
-- **Document exports:** [Word](.pi/extensions/word/README.md) and [PowerPoint](.pi/extensions/powerpoint/README.md) use the workspace packages. LibreOffice checks are separate from generation.
+After the operator's normal Pi project trust decision, launch the checkout-local `pi` from `$PROJECT_ROOT` with the ordinary account settings and intended launch options. Review startup diagnostics and compare the resolved extensions with the expected entrypoints under [`.pi/extensions/`](.pi/extensions/). Record this result separately from the project-only doctor result.
 
-Hand back the observed status of core, memory, provider access, and any requested extras. Mark unrun checks as unverified, give the first actionable blocker and decision for each incomplete component, and name any services left running. Do not claim the machine is fully set up from a build, a static test, or a partial readiness receipt.
+Check `pi list` for packages, the account and project extension directories, both scopes' explicit settings, and command-line extensions (`--extension` / `-e`). Check what each extension registers, including tools and flags; different package names can still register the same names. For example, Penny expects [the project search extension](.pi/extensions/search/README.md) to own both `web_search` and `web_fetch`.
+
+If registrations conflict, stop. Show the registration and both owners, identify which owner Penny expects, and ask which to keep. Do not remove or disable one silently. Prefer a project-scoped exclusion if the other extension is needed elsewhere (`pi config --local` starts in project scope). After an approved change, restart with the same account and intended launch options and recheck the owner and load diagnostics. If the operator keeps a different owner, report the deviation.
+
+### Verify the live binding
+
+- **Memory:** Verify that the hub is running under the configured supervisor. If boot-time startup was requested, verify that it is enabled. Require `make memory-status MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"` to return `ready` and an authenticated `memory_get_taxonomy` call from the configured **primary** Pi session to succeed. An empty palace can pass without mining files or adding a drawer. Report writes and advisory streaming as disabled when that is the policy.
+- **Observability:** If disabled by policy, record that instead of starting it. Otherwise restart Pi from the checkout after editing `.env` to exercise auto-start, or use the approved manual start if auto-start is off. Test the configured loopback origin, not the disposable doctor server:
+  1. `GET /health` must return HTTP `200`, `ok: true`, and `service: penny-observability`. Repeat the check after the starter returns.
+  2. When a key is configured, `GET /logs?limit=1` without credentials must return `401`; discard the body. Use the configured `observability_query_logs` tool with a unique synthetic component filter to verify that the authenticated query succeeds.
+  3. For an approved write/read smoke, use a local HTTP client that can supply the bearer key without exposing it in arguments or logs. Send `POST /logs` with a JSON body such as `{"level":"INFO","component":"penny-setup-<unique-id>","event":"synthetic smoke"}`. Substitute a new ID, expect `201`, then query the exact component and confirm the returned row ID. Do not print the key or real log bodies.
+
+  If startup exits at `lstat` of the observability directory, it failed before opening the database or listening. Check the state binding and provisioning receipt; do not create an empty directory or SQLite file to work around this. See the [service guide](apps/observability/README.md).
+- **Catalog routing:** Use Pi's supported sign-in or credential mechanism. Merge the [catalog model aliases](docs/humans/agents/model-aliases.md) into `models.json` in the effective Pi agent directory without replacing unrelated entries. Check the required provider and exact IDs or display names against the active catalog, including `sol` and `terra` for the default agent roster. `pi --list-models` can help locate candidates; a substring match, listing, or populated credential does not prove routing or provider access. For an approved live check, run a needed catalog agent with a synthetic prompt and confirm the intended provider/model was used.
+
+### Verify requested extras
+
+- **Browser:** `make setup-browser` downloads lockfile-matched Chromium using the installed Playwright CLI. It deliberately does not install OS libraries; use the [Browser guide](.pi/extensions/browser/README.md) and stop if host packages or a different trust/proxy configuration need approval. In the intended Pi scope, launch Chromium, navigate to a local synthetic test page permitted by the Browser policy, verify the expected text with `browser_snapshot`, then close the test page or browser.
+- **Web search/fetch and YouTube:** Consult the [search](.pi/extensions/search/README.md) and [YouTube](.pi/extensions/youtube/README.md) requirements. An extension import is provider-free. For an approved live call use only public or synthetic input; report cloud search/fetch and caption retrieval separately.
+- **Document exports:** Use [Word](.pi/extensions/word/README.md) and [PowerPoint](.pi/extensions/powerpoint/README.md) to generate a small synthetic `.docx` and `.pptx` for the requested formats. Check the generated files, not just extension imports. LibreOffice rendering checks are separate from generation.
+
+## Handoff
+
+Report what is **running**, what was **functionally tested**, what is **disabled by policy**, and what is **still unverified**. For each incomplete check give the first actionable blocker or decision. Name each supervisor and what must be restarted after a configuration change or reboot. A detached service started by Pi is not an enabled systemd unit and does not establish boot-time startup. Do not report a working installation based on package installation, a configuration check, or project-only readiness alone.

@@ -12,6 +12,12 @@ Test through a supported public boundary where possible. Keep fixtures small and
 
 Keep tests self-checking, deterministic, isolated and order-independent. Control clocks, randomness and external responses where appropriate. A fake should preserve the boundary contract it stands in for; do not make the fake conveniently ignore a constraint that matters in production. Test code needs the same readable structure and maintenance as other code.
 
+## Functional acceptance starts where the user starts
+
+For functionality used through Pi, test it by opening the installed `pi` in an actual interactive terminal (an automated PTY counts) and performing the ordinary user task. Use the usual workspace, settings, prompts, extensions, tool access and approval flow. If users invoke a skill or delegate from Pi, invoke it from that session. Do not inject a worker role, force a provider message role, remove tools, or silently substitute print mode, a direct SDK call or a reconstructed provider request. Vary only what the comparison is meant to test. For a feature normally used outside Pi, exercise its real user entry point instead.
+
+Verify the delivered answer or resulting system state, not merely that Pi opened or a tool was called. Record the case, native session ID, outcome and material departures from normal use. Keep failures in the denominator. Unit and adapter tests still belong in the fast suite; a network-isolated terminal run with a simulated model can verify the interaction path, not live model quality, latency or cost. If the real path cannot be exercised, report functional acceptance as unverified.
+
 ## Select evidence for the changed boundary
 
 Use focused unit tests for policy and transformations. Adapter tests check translation and failure behavior. Integration tests exercise real collaborators or seams; lifecycle tests exercise affected startup, recovery, cancellation, custody and delivery paths. Fast isolated checks shorten feedback but do not replace integration or lifecycle evidence required by the owning contract.
