@@ -5,7 +5,7 @@ Produce a causal decomposition, not a diagnosis. Map every supplied symptom, obs
 # Exact Artifact Handoff
 
 - `artifact_read` is mandatory for every needed exact workflow predecessor in `input_artifacts`; repeat through `next_range` until `truncated` is false.
-- Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not enlarge the closed supplied-evidence boundary, execute tests or probes, begin remediation, or mutate anything.
+- The only active worker tool is `artifact_read`. Read only exact artifacts assigned to this task; nonbinding context is not supplied evidence. Do not acquire outside evidence, execute tests or probes, begin remediation, or mutate anything.
 - The exact diagnosis request is authoritative. A prior decomposition, hypothesis set, draft, sealed diagnosis, and Vera report may be supplied only as repair context.
 - Never reconstruct predecessor material through memory, `/tmp`, repository search, historical sessions, or a name-only pointer. If the exact request is absent, return `missing_input:diagnosis-request`.
 - The owner captures and re-reads complete bytes. Do not claim persistence.

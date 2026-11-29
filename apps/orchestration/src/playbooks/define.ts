@@ -84,11 +84,8 @@ import {
   validateCompositionAssurance,
   assertSelectedSpecificationAssurance,
   assertExistingStartAssurance,
-  CompositionAssuranceCapabilityUnavailableError,
-  type CompositionAssuranceV1,
-  type CompositionAdmissionInput,
+  startCompositionAssuranceInput,
 } from "../composition-assurance.js";
-import type { StartAdmissionReadOnlyHostV1 } from "./registry.js";
 import {
   evidenceAdmissionV2Id,
   validateEvidenceAdmissionV2,
@@ -469,7 +466,7 @@ function specificationContract(input: { readonly name: string }): SkillContract 
       stopping: {
         budget_exhaustion: "incomplete",
         cancellation: "cancelled",
-        blocking_ambiguity: "incomplete",
+        blocking_ambiguity: "await_user",
       },
       escalation: { out_of_scope_effect: "non_positive", sandbox_prevention_claim: false },
       violation_terminal: "incomplete",
@@ -1071,30 +1068,6 @@ function persistDefinitionSourceManifest(
   return reread;
 }
 
-function defineAssuranceInput(
-  request: import("../contracts.js").StartRequest,
-  native: DefinitionRequest,
-  mode: CompositionAssuranceV1["mode"],
-  host: StartAdmissionReadOnlyHostV1
-): CompositionAdmissionInput {
-  if (host.assurance === undefined) throw new CompositionAssuranceCapabilityUnavailableError();
-  const specificationRefs =
-    request.input_artifacts?.artifacts
-      .map((binding) => binding.ref)
-      .filter(
-        (ref) => ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
-      ) ?? [];
-  if (specificationRefs.length > 1) throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID");
-  return {
-    ...host.assurance,
-    invocation: request.constraints,
-    request_bytes: canonicalJson(native),
-    request_schema: { schema_id: "penny.definition-request.v1", schema_version: 1 },
-    specification_ref: specificationRefs[0] ?? null,
-    mode: specificationRefs.length === 0 ? "not_applicable" : mode,
-  };
-}
-
 export const DEFINE_START_ADMISSION: StartAdmissionV1 = {
   schema_id: "penny.definition-request.v1",
   schema_version: 1,
@@ -1138,9 +1111,10 @@ export const DEFINE_START_ADMISSION: StartAdmissionV1 = {
         assurance: host.assurance?.checkpointer.runExists(request.identity.run_id)
           ? null
           : requirePreparedAssurance(
-              defineAssuranceInput(
+              startCompositionAssuranceInput(
                 request,
                 definitionRequest,
+                "penny.definition-request.v1",
                 invocation.specification_assurance,
                 host
               )
@@ -1154,9 +1128,10 @@ export const DEFINE_START_ADMISSION: StartAdmissionV1 = {
       throw new Error("Define start admission data is missing");
     const request = validateDefinitionRequest(data.native);
     const invocation = validateDefineInvocation(prepared.request.constraints);
-    const assuranceInput = defineAssuranceInput(
+    const assuranceInput = startCompositionAssuranceInput(
       prepared.request,
       request,
+      "penny.definition-request.v1",
       invocation.specification_assurance,
       host
     );

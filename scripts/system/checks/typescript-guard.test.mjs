@@ -40,7 +40,6 @@ const SCOPED_ROOTS = [
   "apps/observability",
   "apps/orchestration",
   "apps/platform-memory",
-  "apps/sca-service",
 ];
 const EXPECTED_DETECTOR_CODES = new Set([
   "ROOT_MISSING",
@@ -142,7 +141,7 @@ function buildPositiveFixture(root) {
     type: "module",
     scripts: {
       typecheck:
-        "tsc -p .pi/lib/tsconfig.json && tsc -p apps/knowledge-base/tsconfig.json && tsc -p apps/observability/tsconfig.json && tsc -p apps/orchestration/tsconfig.json && tsc -p apps/platform-memory/tsconfig.json && tsc -p apps/sca-service/tsconfig.json",
+        "tsc -p .pi/lib/tsconfig.json && tsc -p apps/knowledge-base/tsconfig.json && tsc -p apps/observability/tsconfig.json && tsc -p apps/orchestration/tsconfig.json && tsc -p apps/platform-memory/tsconfig.json",
     },
     devDependencies: {
       "@earendil-works/pi-agent-core": "0.84.2",
@@ -199,7 +198,6 @@ function buildPositiveFixture(root) {
     "observability",
     "orchestration",
     "platform-memory",
-    "sca-service",
   ]) {
     writeJson(root, `apps/${application}/tsconfig.json`, strictTsconfig());
     write(
@@ -293,13 +291,6 @@ function buildRunnerFixture(root) {
     "apps/platform-memory/tests/unit/passing.test.ts",
     "platform application layout passes"
   );
-
-  runnerPackage(root, "apps/sca-service", {
-    test: "vitest run --config vitest.config.ts",
-    "test:all": "bun run test",
-  });
-  runnerConfig(root, "apps/sca-service/vitest.config.ts", "tests/**/*.test.ts");
-  passingTest(root, "apps/sca-service/tests/passing.test.ts", "SCA service layout passes");
 }
 
 function runFocusedVitest(config, testFile, cwdRelative) {
@@ -1418,15 +1409,15 @@ try {
     const fixture = path.join(temporaryParent, "runner-format-not-tests");
     try {
       buildRunnerFixture(fixture);
-      updateJson(fixture, "apps/sca-service/package.json", (manifest) => {
+      updateJson(fixture, "apps/knowledge-base/package.json", (manifest) => {
         manifest.scripts["format:check"] = "echo prettier --check src tests vitest.config.ts";
         manifest.scripts["test:all"] = "bun run format:check && bun run test";
       });
       const target = collectTypeScriptTestTargets(fixture).find(
-        (entry) => entry.package === "apps/sca-service"
+        (entry) => entry.package === "apps/knowledge-base"
       );
       assert.equal(target?.script, "test");
-      const negative = "apps/sca-service/tests/formatter-false-green.test.ts";
+      const negative = "apps/knowledge-base/tests/formatter-false-green.test.ts";
       write(
         fixture,
         negative,
@@ -1483,7 +1474,6 @@ try {
         "apps/platform-memory/tests/unit/generated-negative.test.ts",
         "TS420_PLATFORM_RUNNER_FAILURE",
       ],
-      ["apps/sca-service/tests/generated-negative.test.ts", "TS420_SCA_RUNNER_FAILURE"],
     ];
     try {
       buildRunnerFixture(fixture);

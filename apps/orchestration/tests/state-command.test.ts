@@ -15,6 +15,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { ArtifactStore } from "../dist/artifact-store.js";
+import { Checkpointer } from "../dist/checkpointer.js";
+import { RunContext } from "../dist/context.js";
+import type { RunStatus } from "../dist/contracts.js";
+import { inspectArtifactCleanup } from "../dist/state/artifact-cleanup.js";
 import { executeStateCommand } from "../dist/state/index.js";
 import {
   initializePennyState,
@@ -26,6 +31,7 @@ const roots: string[] = [];
 
 interface DatabaseSyncBoundary extends Disposable {
   exec(sql: string): void;
+  prepare(sql: string): { run(...parameters: string[]): void };
 }
 
 interface SqliteRuntimeBoundary {
@@ -133,6 +139,170 @@ describe("penny-state command", () => {
     );
   });
 
+  it("reports artifact inventory from exact project stores without changing rows or bytes", async () => {
+    const root = sandbox();
+    const projectRoot = path.join(root, "project");
+    mkdirSync(projectRoot, { mode: 0o700 });
+    const env = { PENNY_STATE_ROOT: path.join(root, "state") };
+    const binding = initializePennyState(projectRoot, { env });
+    const clock = new Date("2026-11-27T12:00:00.000Z");
+    const checkpoint = [
+      { id: "inactive", status: "complete", at: "2026-11-26T12:00:00.000Z" },
+      { id: "recent", status: "cancelled", at: "2026-11-26T12:00:00.001Z" },
+      { id: "paused", status: "awaiting_user", at: "2026-11-26T08:00:00.000Z" },
+      { id: "invalid-time", status: "error", at: "not-a-timestamp" },
+      { id: "future-time", status: "complete", at: "2026-11-27T12:00:00.001Z" },
+    ] satisfies { id: string; status: RunStatus; at: string }[];
+    {
+      using control = Checkpointer.openExisting(binding.paths.orchestration.database, undefined, {
+        projectId: binding.projectId,
+      });
+      for (const { id, status } of checkpoint) {
+        const context = RunContext.create({
+          identity: {
+            schema_version: 2,
+            run_id: id,
+            session_id: id,
+            playbook: "assess",
+            engine_owner: "typescript",
+          },
+          goal: "synthetic inventory test",
+          constraints: {},
+          projectRoot,
+          trustProfile: "trusted-interactive",
+          maxSteps: 8,
+        });
+        context.status = status;
+        control.createRun(context, "fixture", {});
+      }
+    }
+    {
+      using db = openDatabase(binding.paths.orchestration.database);
+      // Use fixture-only timestamps to exercise both sides of the exact cutoff.
+      const update = db.prepare("UPDATE runs SET updated_at=? WHERE run_id=?");
+      for (const { id, at } of checkpoint) update.run(at, id);
+    }
+    {
+      using store = ArtifactStore.openExisting(binding.paths.artifacts.root, {
+        projectId: binding.projectId,
+      });
+      const persist = (run_id: string, operation_id: string, content: string) =>
+        store.persist({
+          metadata: {
+            schema_version: 2,
+            run_id,
+            operation_id,
+            phase: "fixture",
+            branch_id: null,
+            kind: "agent-output",
+            version: 1,
+            producer: "fixture",
+            media_type: "text/plain",
+            parent_ref: null,
+            upstream_refs: [],
+          },
+          content,
+        });
+      persist("inactive", "old-1", "old");
+      persist("inactive", "old-2", "old");
+      persist("inactive", "shared-1", "shared");
+      persist("paused", "shared-2", "shared");
+      persist("recent", "young", "recent");
+      persist("invalid-time", "bad", "bad");
+      persist("future-time", "future", "future");
+      persist("standalone-or-pruned", "other", "other");
+    }
+
+    const before = stateTreeSnapshot(env.PENNY_STATE_ROOT);
+    const report = inspectArtifactCleanup(binding, clock);
+    expect(report).toMatchObject({
+      action: "artifact-cleanup",
+      mode: "report_only",
+      project_id: binding.projectId,
+      checkpoint_age_cutoff: "2026-11-26T12:00:00.000Z",
+      manifest_refs: 8,
+      unique_manifest_digests: 6,
+      manifest_unique_content_bytes: 29,
+      shared_across_buckets_bytes: 6,
+      reclaimable_bytes: null,
+      lifecycle: {
+        retained_nonterminal: { refs: 1, exclusive_manifest_bytes: 0 },
+        retained_terminal_within_window: { refs: 1, exclusive_manifest_bytes: 6 },
+        retained_terminal_past_window_by_checkpoint: { refs: 3, exclusive_manifest_bytes: 3 },
+        missing_checkpoint: { refs: 1, exclusive_manifest_bytes: 5 },
+        unclassified_checkpoint: { refs: 2, exclusive_manifest_bytes: 9 },
+      },
+    });
+    const cli = await executeStateCommand(
+      ["artifact-cleanup", `--project-root=${projectRoot}`],
+      env
+    );
+    expect(cli).toMatchObject({
+      action: "artifact-cleanup",
+      manifest_refs: 8,
+      reclaimable_bytes: null,
+    });
+    expect(JSON.stringify(cli)).not.toMatch(
+      /standalone-or-pruned|synthetic inventory test|artifact_id/
+    );
+    expect(stateTreeSnapshot(env.PENNY_STATE_ROOT)).toEqual(before);
+  });
+
+  it("reports canonical v13 state without upgrading or claiming unavailable protections", async () => {
+    const root = sandbox();
+    const projectRoot = path.join(root, "project");
+    mkdirSync(projectRoot, { mode: 0o700 });
+    const env = { PENNY_STATE_ROOT: path.join(root, "state") };
+    const binding = initializePennyState(projectRoot, { env });
+    {
+      using db = openDatabase(binding.paths.orchestration.database);
+      db.exec(
+        "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; PRAGMA user_version=13;"
+      );
+    }
+    const before = stateTreeSnapshot(env.PENNY_STATE_ROOT);
+    const args = [`--project-root=${projectRoot}`];
+    const report = await executeStateCommand(["artifact-cleanup", ...args], env);
+    expect(report).toMatchObject({
+      mode: "report_only",
+      project_id: binding.projectId,
+      control_schema_version: 13,
+      terminal_writes: null,
+      known_protection: null,
+      reclaimable_bytes: null,
+      blockers: expect.arrayContaining(["owner_evidence_requires_state_upgrade"]),
+    });
+    await expect(executeStateCommand(["readiness", ...args], env)).rejects.toThrow(
+      "schema 13 is not current"
+    );
+    expect(stateTreeSnapshot(env.PENNY_STATE_ROOT)).toEqual(before);
+    {
+      using db = openDatabase(binding.paths.orchestration.database);
+      db.exec("CREATE TABLE unexpected (id INTEGER PRIMARY KEY)");
+    }
+    await expect(executeStateCommand(["artifact-cleanup", ...args], env)).rejects.toThrow(
+      "fingerprint is incompatible"
+    );
+  });
+
+  it("refuses apply and unregistered projects without creating state", async () => {
+    const root = sandbox();
+    const projectRoot = path.join(root, "project");
+    mkdirSync(projectRoot, { mode: 0o700 });
+    const env = { PENNY_STATE_ROOT: path.join(root, "state") };
+    const args = ["artifact-cleanup", `--project-root=${projectRoot}`];
+    await expect(executeStateCommand([...args, "--apply"], env)).rejects.toThrow("report only");
+    await expect(executeStateCommand(args, env)).rejects.toThrow("STATE_UNINITIALIZED");
+    expect(existsSync(env.PENNY_STATE_ROOT)).toBe(false);
+
+    const other = path.join(root, "other-project");
+    mkdirSync(other, { mode: 0o700 });
+    initializePennyState(other, { env });
+    const before = stateTreeSnapshot(env.PENNY_STATE_ROOT);
+    await expect(executeStateCommand(args, env)).rejects.toThrow("PROJECT_UNREGISTERED");
+    expect(stateTreeSnapshot(env.PENNY_STATE_ROOT)).toEqual(before);
+  });
+
   it("initializes and reports canonical stable paths", async () => {
     const root = sandbox();
     const projectRoot = path.join(root, "project");
@@ -231,7 +401,7 @@ describe("penny-state command", () => {
         PRAGMA foreign_keys=OFF;
         DROP TABLE runs;
         CREATE TABLE runs(run_key TEXT PRIMARY KEY);
-        PRAGMA user_version=13;
+        PRAGMA user_version=14;
       `);
     }
 
@@ -343,7 +513,7 @@ describe("penny-state command", () => {
     {
       using database = openDatabase(initialized.orchestration_database);
       database.exec(
-        "DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
+        "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
       );
     }
 
@@ -354,7 +524,7 @@ describe("penny-state command", () => {
       details: {
         component: "orchestration",
         actualSchemaVersion: 10,
-        requiredSchemaVersion: 13,
+        requiredSchemaVersion: 14,
         upgradeSupported: true,
         recoveryAction: "penny-state-upgrade",
       },
@@ -367,7 +537,7 @@ describe("penny-state command", () => {
       action: "upgrade",
       project_id: initialized.project_id,
       source_schema_version: 10,
-      target_schema_version: 13,
+      target_schema_version: 14,
       changed: true,
     });
     if (upgraded.action !== "upgrade") throw new Error("state upgrade returned wrong action");

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -243,7 +243,11 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 function discovery(result: RouteResult) {
-  if (!("freshness" in result) || result.status === "source" || result.status === "impact")
+  if (
+    !("freshness" in result) ||
+    result.freshness !== "verified-current" ||
+    result.status === "source"
+  )
     throw new Error(JSON.stringify(result));
   return result;
 }
@@ -395,11 +399,134 @@ it("discards incomplete projections, unavailable graphs, worktree drift, and hea
     status: "stale",
     stage: "recheck",
   });
-  const changed = await fixture();
-  await changed.put("docs/agents/added.md", "# New untracked guidance");
-  expect(await changed.engine.read(request)).toMatchObject({
+});
+
+it("finds only current file leads and originals while the graph lags", async () => {
+  const { root, put, engine } = await fixture();
+  const added = "docs/agents/added.md";
+  const moved = "docs/agents/moved.md";
+  const body = "# New\nA body-only keyword: oriole.\n";
+  const digest = createHash("sha256").update(body).digest("hex");
+  await put(added, body);
+  await rename(join(root, policy), join(root, moved));
+  await rm(join(root, calendar));
+  const path = await engine.read({ action: "lookup", by: "path", value: added });
+  expect(path).toMatchObject({
+    freshness: "working-copy",
+    status: "working-path",
+    path: added,
+    digest,
+  });
+  expect(path).not.toHaveProperty("identity");
+  expect(path).not.toHaveProperty("relationships");
+  const find = (query: string) => engine.read({ action: "search", query, mode: "lexical" });
+  expect(await find("oriole")).toMatchObject({
+    freshness: "working-copy",
+    status: "working-search",
+    hits: [{ path: added, digest }],
+    truncated: false,
+  });
+  expect(await find("seal")).toMatchObject({ hits: [objectContaining({ path: moved })] });
+  expect(await find("schedules")).toMatchObject({
+    status: "working-search",
+    hits: [objectContaining({ path: moved })],
+  });
+  for (const old of [policy, calendar])
+    expect(await engine.read({ action: "source", path: old })).toMatchObject({ status: "missing" });
+  expect(await engine.read({ action: "source", path: added })).toMatchObject({
+    status: "working-source",
+    digest,
+    text: body,
+  });
+  expect(await engine.read({ action: "source", path: index })).toMatchObject({
+    status: "working-source",
+    text: indexText,
+  });
+});
+
+it("binds working pages to the file, digest and session, not unrelated edits", async () => {
+  const { root, ports, put, engine } = await fixture();
+  const readLong = { action: "source", path: longPath };
+  const graphPage = source(await engine.read(readLong));
+  if (!graphPage.next) throw new Error("expected a graph continuation");
+  await put(policy, "new register");
+  expect(await engine.read(graphPage.next)).toMatchObject({ status: "stale" });
+  const page = await engine.read(readLong);
+  if (page.status !== "working-source" || !page.next)
+    throw new Error("expected a working continuation");
+  expect(page.byteEnd).toBe(8190);
+  await put(policy, original); // same bytes as longPath, wrong selector
+  expect(await engine.read({ ...page.next, path: policy })).toMatchObject({ status: "refused" });
+  expect(await createKnowledgeBaseRoute(root, ports).read(page.next)).toMatchObject({
+    status: "refused",
+  });
+  const last = await engine.read(page.next);
+  if (last.status !== "working-source") throw new Error("expected final page");
+  expect(last.complete).toBe(true);
+  expect(Buffer.from(page.text + last.text)).toEqual(Buffer.from(original));
+  await put(longPath, original + "!");
+  expect(await engine.read(page.next)).toMatchObject({ status: "stale" });
+  await put(longPath, original);
+  await put(policy, policyText);
+  expect(await engine.read(page.next)).toMatchObject({ status: "stale" });
+});
+
+it("does not substitute working files for protocol, graph or semantic evidence", async () => {
+  const { engine, put, required, reader, locate } = await fixture();
+  await put(policy, "new");
+  const allow = vi.fn(() => true);
+  const protectedRead = await engine.read(
+    { action: "source", path: protocol },
+    { allowProtocolSource: allow }
+  );
+  expect(protectedRead).toMatchObject({ status: "refused" });
+  expect(JSON.stringify(protectedRead)).not.toContain(protocolMarker);
+  expect(allow).not.toHaveBeenCalled();
+  // This term occurs only in the protected protocol, unlike the common word "only".
+  expect(await engine.read({ action: "search", query: "triggered" })).toMatchObject({
+    status: "working-search",
+    hits: [],
+  });
+  for (const [by, value] of [
+    ["backlinks", index],
+    ["section", locate(index)],
+    ["entity", "Custody Register"],
+    ["reference", required.id],
+  ]) {
+    expect(await engine.read({ action: "lookup", by, value })).toMatchObject({ status: "stale" });
+  }
+  const { host, authorize } = qwenHost();
+  expect(
+    await engine.read({ action: "search", mode: "semantic", query: "new" }, { semantic: host })
+  ).toMatchObject({ status: "stale", stage: "semantic" });
+  expect(authorize).not.toHaveBeenCalled();
+  expect(qwenRequest).not.toHaveBeenCalled();
+  expect(reader.neighbors).not.toHaveBeenCalled();
+});
+
+it("withholds working bytes on an invalid manifest or movement before delivery", async () => {
+  const bad = await fixture({ missingManifest: true });
+  await bad.put(policy, "edited");
+  expect(await bad.engine.read({ action: "source", path: policy })).toMatchObject({
+    status: "incomplete",
+    reason: "manifest-unverified",
+  });
+  const f = await fixture();
+  await f.put(policy, "edited");
+  const getItem = f.reader.getItem.bind(f.reader);
+  vi.spyOn(f.reader, "getItem").mockImplementationOnce(async (...args) => {
+    await f.put(policy, "changed during verification");
+    return getItem(...args);
+  });
+  expect(await f.engine.read({ action: "source", path: policy })).toMatchObject({
     status: "stale",
-    reason: "indexed-corpus-changed",
+    stage: "recheck",
+  });
+  const rotated = await fixture({ rotateAtFence: true });
+  await rotated.put(policy, "edited");
+  expect(await rotated.engine.read({ action: "source", path: policy })).toMatchObject({
+    status: "stale",
+    stage: "recheck",
   });
 });
 

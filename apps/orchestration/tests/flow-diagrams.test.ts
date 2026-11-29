@@ -15,7 +15,6 @@ import { ASSESS_FLOW } from "../dist/playbooks/assess.js";
 import { DECIDE_FLOW } from "../dist/playbooks/decide.js";
 import { DEFINE_FLOW } from "../dist/playbooks/define.js";
 import { DIAGNOSE_FLOW } from "../dist/playbooks/diagnose.js";
-import { IMAGEGEN_FLOW } from "../dist/playbooks/imagegen.js";
 import { PLAN_FLOW } from "../dist/playbooks/plan.js";
 import { PRODUCE_FLOW } from "../dist/playbooks/produce.js";
 import { RESEARCH_FLOW } from "../dist/playbooks/research.js";
@@ -71,7 +70,6 @@ const EXPECTED: Readonly<Record<string, ExpectedFlow>> = {
   diagnose: tupleFlow(DIAGNOSE_FLOW),
   produce: tupleFlow(PRODUCE_FLOW),
   assess: tupleFlow(ASSESS_FLOW),
-  imagegen: tupleFlow(IMAGEGEN_FLOW),
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

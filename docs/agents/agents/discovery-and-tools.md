@@ -33,12 +33,8 @@ TypeScript orchestration catalog-worker phase:
 - YAML `tools:` is required, non-empty, duplicate-free, case-sensitive, and provider-known.
 - Direct, parallel, and chain invocation always passes the exact YAML list to Pi.
 - A TypeScript orchestration `PlaybookRegistration` phase may declare exactly one explicit
-  non-empty, duplicate-free strict subset of that phase agent's YAML list. The only empty-subset
-  exception is a registration-bound guarded zero-tool provider-opening-guard phase that also
-  fixes the exact required model, carries one host-admitted inline payload/disclosure, exposes
-  zero tools, and reauthorizes
-  the complete serialized opening immediately before provider dispatch. It cannot be selected by
-  task, trust, or runtime content.
+  non-empty, duplicate-free strict subset of that phase agent's YAML list. Task, trust,
+  or runtime content cannot select the subset.
 - The canonical runtime-registration digest includes each phase's subset or explicit absence.
   The worker projects the same value into active invocation metadata. Before session creation,
   the model client re-reads YAML and rejects an empty list, duplicate, non-YAML or unavailable
@@ -51,7 +47,7 @@ TypeScript orchestration catalog-worker phase:
   behind a successfully registered YAML tool returns a typed call error; it does not hide or
   replace the tool.
 - Anonymous host-private isolated sessions use their separate typed tool matrices. They are not
-  catalog-agent invocations and this exception does not change them.
+  catalog-agent invocations.
 
 [Tool Authority](tool-profiles.md#rules) describes the static tool checks. They neither expand
 the YAML list nor choose phase subsets.
@@ -83,11 +79,9 @@ and bounded UTF-8 reads without run/consumer/expiry checks.
 - [ ] Orchestration phases without `allowed_tools` assert exact YAML equality.
 - [ ] An ordinary phase subset is accepted only from the active registration, is
       strict/non-empty/unique, is included in its canonical registration digest and invocation
-      metadata, and is passed exactly to Pi; the guarded zero-tool exception additionally proves
-      exact required-model, inline-payload/disclosure, and final-opening authorization before dispatch.
-- [ ] Added, injected, replaced, unavailable, unguarded-empty, duplicate, equality-sized,
+      metadata, and is passed exactly to Pi.
+- [ ] Added, injected, replaced, unavailable, empty, duplicate, equality-sized,
       task-selected, trust-selected, or runtime-selected subset surfaces fail before session creation.
-- [ ] Subset-absent registered phases assert exact YAML activation; strict-subset and guarded
-      zero-tool paths have separate coverage without claiming OS/process sandboxing or
+- [ ] Subset-absent registered phases assert exact YAML activation; strict subsets have separate coverage without claiming OS/process sandboxing or
       extension-code isolation.
 - [ ] Host-private isolated tool matrices remain anonymous, separate, and unchanged.

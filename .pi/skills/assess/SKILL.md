@@ -47,12 +47,14 @@ skill({
 });
 ```
 
-The request port is `penny.assessment-request.v1` v1. Accepts no caller artifacts; assess only caller-supplied evidence.
+The request port is `penny.assessment-request.v1` v1. Binding `input_artifacts` are rejected. Optional `context_artifacts` must be exact, accepted prior terminal products; they provide nonbinding context, not criteria, evidence or authority. Supply the complete request inline.
 
 ### Contract I/O
 
 - `assessment_request` — input/inline_request; schema `penny.assessment-request.v1` v1; 1..1 item(s).
 - `assessment` — output/artifact; schema `penny.assessment.v2` v2; 1..1 item(s); artifact kind semantic-core.
+
+See [Worker contract names](resources/reference.md#worker-contract-names) for phase result schemas. These are separate from caller constraints and product ports.
 
 ### Runtime constraints schema
 
@@ -73,6 +75,10 @@ The request port is `penny.assessment-request.v1` v1. Accepts no caller artifact
     "schema_version": {
       "type": "number",
       "const": 1
+    },
+    "disposition_semantics": {
+      "type": "string",
+      "const": "penny.assessment-disposition.v2"
     },
     "target": {
       "anyOf": [
@@ -242,7 +248,9 @@ Normal permitted work has no invented model-turn, phase-admission, tool-call, or
 
 The canonical semantic core is `penny.assessment.v2`. It has exactly one outcome for every criterion index; categorical verdicts and disposition; exact supplied-evidence indexes; summary; strengths; major/minor gaps; bounded advice-only improvements; assumptions; uncertainties; complete request coverage; exact source lineage; confidence; and a host-authored versioned effect-evidence graph. Each of external action, filesystem write, test execution, and task change separately records the absence policy, worker/run/phase scope, observation status/coverage/result/evidence refs, and prevention control/scope. Unsupported facts are `unknown`; host artifact persistence is explicitly outside worker-effect assurance.
 
-`complete/met:true` means the latest exact assessment product passed Vera's objective checks and the host's deterministic current-product integrity/admission checks. It does not mean the target meets the criteria: all five valid dispositions may complete. An observed policy violation blocks completion. Unknown effects may complete only with the terminal's explicit unknown-effect limitation. Even bounded no-violation evidence is scoped evidence, not full filesystem or process confinement. Exhausted, stalled, malformed, stale, or missing-exact-input work terminates honestly as `incomplete`; cancellation is `cancelled`.
+The default uses the five historical disposition rules. To opt in to the new rules, set `constraints.disposition_semantics` to `"penny.assessment-disposition.v2"`. The exact product then carries that selector. Use its summary and linked gaps alongside the disposition: `meets_requirements_with_major_advisory_gaps` is required-only success with a major caveat, and `advisory_only` means no criteria were required, not that all were met.
+
+`complete/met:true` means the latest exact assessment product passed Vera's objective checks and the host's deterministic current-product integrity/admission checks. It does not mean the target meets the criteria: any valid disposition may complete. An observed policy violation blocks completion. Unknown effects may complete only with the terminal's explicit unknown-effect limitation. Even bounded no-violation evidence is scoped evidence, not full filesystem or process confinement. Exhausted, stalled, malformed, stale, or missing-exact-input work terminates honestly as `incomplete`; cancellation is `cancelled`.
 
 ## Recovery and Consequence Boundary
 

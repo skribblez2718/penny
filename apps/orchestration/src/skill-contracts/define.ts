@@ -3206,9 +3206,9 @@ export function specificationDraftPromptContract(): string {
     draft_keys:
       "Assign a stable draft_key to every semantic item. Keep each collection's keys unique and unchanged across corrections. Use objective_keys, requirement_keys, standard_key, and {kind,draft_key} replacement refs; never derive or renumber array indexes. Draft keys are temporary authoring identities and never claim canonical Specification item IDs.",
     source_ordinals:
-      "source_item_indexes and source_coverage.source_item_index remain the exact immutable DefinitionSourceManifest ordinals.",
+      "source_item_indexes and source_coverage.source_item_index remain the exact immutable DefinitionSourceManifest ordinals. Do not author product_item_ids; the host derives them from the item-side links.",
     support:
-      "Use only ordered support_slots from EvidenceAdmission. Each claim names its exact question or standard_key target and exact selectors. Material unresolved questions require blocked disposition and a blocking open question.",
+      "Use only ordered support_slots from EvidenceAdmission. Question claims name the exact question target and carry status and rationale; standard claims target standard_key and carry neither. Every standard requires evidence_artifact_slots: []. A satisfied_with_evidence standard cites exact admitted evidence only via its target-specific support_claims[].support; other standard claims use support: []. Material unresolved questions require blocked disposition and a blocking open question.",
     revision:
       "Create emits no prior-item supersession; revise is a complete replacement using only the imported prior Specification.",
     summary: {

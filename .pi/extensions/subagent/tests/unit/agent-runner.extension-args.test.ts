@@ -4,7 +4,7 @@
  * Verifies resolveAgentExtensionArgs(): agents force-load Penny's full extension
  * set via `--no-extensions -e <path> ...` (independent of the agent cwd/trust),
  * so tool-providing extensions (memory, search, ...) are always available. This
- * fixes external-target agents (sca/jsa) that previously loaded zero project
+ * fixes agents in external targets that previously loaded zero project
  * extensions because pi's cwd-based, trust-gated discovery found none.
  *
  * fs is mocked so the extensions directory layout is deterministic.

@@ -182,6 +182,11 @@ lint:
 typecheck:
 	bun run typecheck
 
+# Opt-in Linux integration check. Native interactive Pi, synthetic fixture, no provider network.
+.PHONY: verify-routing-terminal
+verify-routing-terminal:
+	bash apps/knowledge-base/trial/test-terminal-pair.sh
+
 .PHONY: verify-graphrag-release
 verify-graphrag-release:
 	cd .pi/extensions/knowledge-base && PENNY_KB_RELEASE_ACCEPTANCE=1 bun --no-env-file run test:unit
@@ -190,7 +195,6 @@ verify-graphrag-release:
 # stages, commits, contacts a Git remote, or enables the live-model cohort.
 verify-publication: setup-dev
 	bun --no-env-file run build:observability
-	bun --no-env-file run build:sca-service
 	$(MAKE) verify-graphrag-release
 	bun run format:check
 	bun run lint

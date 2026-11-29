@@ -1,8 +1,15 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { ArtifactStore, encodeCanonicalPng, initializePennyState } from "@penny/orchestration";
+import {
+  ArtifactStore,
+  encodeCanonicalPng,
+  executeStateCommand,
+  initializePennyState,
+} from "@penny/orchestration";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { executeArtifactRead, loadArtifactRuntimeConfig } from "../../artifact-runtime.js";
@@ -28,7 +35,7 @@ function fixture(
   using store = new ArtifactStore(state.paths.artifacts.root, { projectId: state.projectId });
   const ref = store.persist({ metadata: outputMetadata(metadataOverrides), content });
   const config = loadArtifactRuntimeConfig(projectRoot, env);
-  return { root: state.paths.artifacts.root, ref, config, content };
+  return { root: state.paths.artifacts.root, ref, config, content, state, projectRoot, env };
 }
 
 interface ArtifactReadPayload {
@@ -70,6 +77,81 @@ describe("artifact_read direct ID communication", () => {
     expect(body.artifact_ref.schema_version).toBe(2);
     expect(body.artifact_ref).not.toHaveProperty("consumer_scope");
     expect(body.next_range).toBeNull();
+  });
+
+  it("commits a hold before returning a range and withholds an unresolved handoff index", async () => {
+    const item = fixture("text for a resumed read");
+    const inventory = () =>
+      executeStateCommand(["artifact-cleanup", `--project-root=${item.projectRoot}`], item.env);
+    const part = await executeArtifactRead(item.config, {
+      artifact: item.ref.artifact_id,
+      range: { start: 0, end: 4 },
+    });
+    expect(payload(part).content).toBe("text");
+    expect(await inventory()).toMatchObject({ known_protection: { protected_refs: 2 } });
+
+    const badIndex = (() => {
+      using store = ArtifactStore.openExisting(item.root, { projectId: item.state.projectId });
+      return store.persist({
+        metadata: {
+          ...outputMetadata({ media_type: "application/json" }),
+          operation_id: "legacy-fixture-index",
+          kind: "handoff-index",
+          producer: "extension:compaction",
+        },
+        content: JSON.stringify({
+          schema_version: 1,
+          records: [{ artifact_id: `art_${"a".repeat(64)}`, digest: "0".repeat(64) }],
+        }),
+      });
+    })();
+    const rejected = await executeArtifactRead(item.config, { artifact: badIndex.artifact_id });
+    expect(rejected.code).toBe("ARTIFACT_RECOVERY_HOLD_FAILED");
+    expect(rejected.result.isError).toBe(true);
+    expect(await inventory()).toMatchObject({
+      manifest_refs: 3,
+      known_protection: { protected_refs: 2 },
+    });
+  });
+
+  it("reports maintenance as retryable without misreporting a retained artifact as missing", async () => {
+    const item = fixture();
+    const lockFile = join(
+      item.state.state.locks,
+      `artifact-maintenance-${item.state.projectId}.lock`
+    );
+    const processHoldingLock = spawn(
+      "/usr/bin/flock",
+      [
+        "--exclusive",
+        "--nonblock",
+        "--no-fork",
+        lockFile,
+        process.execPath,
+        "-e",
+        "process.stdout.write('held'); process.stdin.resume();",
+      ],
+      { stdio: ["pipe", "pipe", "inherit"] }
+    );
+    const closed = once(processHoldingLock, "close");
+    const params = { artifact: item.ref.artifact_id };
+    try {
+      const signal: unknown = (
+        await Promise.race([once(processHoldingLock.stdout, "data"), closed])
+      ).at(0);
+      expect(Buffer.isBuffer(signal) && signal.toString()).toBe("held");
+      const failure = await executeArtifactRead(item.config, params);
+      expect(failure.code).toBe("STATE_MAINTENANCE_BUSY");
+      const first = failure.result.content[0];
+      if (first?.type !== "text") throw new Error("expected structured maintenance error");
+      expect(JSON.parse(first.text)).toMatchObject({
+        error: { code: "STATE_MAINTENANCE_BUSY", retryable: true },
+      });
+    } finally {
+      processHoldingLock.stdin.end();
+      await closed;
+    }
+    expect(payload(await executeArtifactRead(item.config, params)).content).toBe(item.content);
   });
 
   it("returns exact canonical PNG bytes only in a Pi image block with bounded metadata", async () => {

@@ -1,0 +1,16 @@
+[Unit]
+Description=Penny artifact retirement of explicitly released IDs
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/penny/artifact-retirement.env
+UnsetEnvironment=NODE_OPTIONS NODE_PATH
+ExecStartPre=/usr/bin/test -d ${PENNY_STATE_ROOT}
+ExecStartPre=/usr/bin/test -x ${PENNY_NODE}
+ExecStartPre=/usr/bin/test -f ${PENNY_STATE_CLI}
+ExecStart=/usr/bin/env -- ${PENNY_NODE} ${PENNY_STATE_CLI} artifact-cleanup-apply --project-root=${PENNY_PROJECT_ROOT}
+TimeoutStartSec=2min
+NoNewPrivileges=yes
+UMask=0077
+StandardOutput=journal
+StandardError=journal

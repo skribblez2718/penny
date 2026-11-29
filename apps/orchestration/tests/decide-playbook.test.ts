@@ -38,7 +38,11 @@ import {
   decisionRequest,
   persistedDecisionDraft,
 } from "./fixtures/decision-fixtures.js";
-import { decideCurrentSealDiagnosticRef } from "../dist/playbooks/decide.js";
+import { DECIDE_SEAL_POLICY, decideCurrentSealDiagnosticRef } from "../dist/playbooks/decide.js";
+import {
+  validateSealDiagnostic,
+  validateSealDiagnosticsProjection,
+} from "../dist/skill-contracts/sealing.js";
 import { persistEvidenceContext } from "./helpers/evidence-context.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -137,13 +141,14 @@ function analysisPass(label = "All alternatives mapped."): string {
   });
 }
 
-function analysisEvidenceGap(): string {
+function analysisEvidenceGap(lead = "Final quote in the supplied rate sheet"): string {
   return summary({
     analysis_complete: false,
     gap_kind: "evidence_gap",
     repair_owner: "echo",
     findings: ["The admitted quote evidence must be inspected."],
     strategy_delta: "Inspect the exact admitted quote source only.",
+    acquisition: { fact: "Option B's final quote", lead },
   });
 }
 
@@ -803,6 +808,118 @@ describe("orchestrated decide workflow", () => {
     ).toBe("unresolved");
   });
 
+  it.each(["same lead", "changed availability"] as const)(
+    "re-evaluates an earlier acquisition after gate interruption: %s",
+    async (scenario) => {
+      const env = environment();
+      const runId = `run-decide-acquisition-${++sequence}`;
+      const repeated = scenario === "same lead";
+      const initial = new ScriptedDecideClient([
+        analysisEvidenceGap(),
+        evidencePacket(),
+        persistedDecisionDraft("selected"),
+        veraGap("evidence_gap"),
+        (repeated
+          ? analysisEvidenceGap()
+          : analysisEvidenceGap("Rate sheet now includes the renewal appendix")
+        ).replace(
+          "Inspect the exact admitted quote source only.",
+          "Look again with the reviewer’s finding in mind."
+        ),
+      ]);
+      let admissions = 0;
+      const registration: PlaybookRegistration = {
+        ...DECIDE_PLAYBOOK_REGISTRATION,
+        construct: (options) =>
+          new DecidePlaybook(
+            options.artifactRevisions,
+            options.artifactStore,
+            options.checkpointer,
+            (point) => {
+              if (point === "decision_evidence_gate:admission-persistence" && ++admissions === 2) {
+                throw new Error("interrupted after repeat gate decision");
+              }
+            }
+          ),
+      };
+      {
+        using first = new OrchestrationService({
+          projectRoot: PROJECT_ROOT,
+          env,
+          modelClient: initial,
+          playbookRegistration: registration,
+        });
+        await expect(first.execute(start(runId))).rejects.toThrow(
+          "interrupted after repeat gate decision"
+        );
+        expect(first.checkpointer.loadRunById(runId)?.stateId).toBe("decision_evidence_gate");
+        expect(first.checkpointer.completionAdmission(runId)).toBeUndefined();
+      }
+      const client = new ScriptedDecideClient([
+        ...(repeated
+          ? []
+          : [
+              summary({
+                evidence_complete: true,
+                findings: ["The renewal appendix contains the final quote."],
+                unresolved: [],
+              }),
+            ]),
+        persistedDecisionDraft(repeated ? "unresolved" : "ranked"),
+        veraPass(),
+        carrenApprove(),
+      ]);
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env,
+        modelClient: client,
+        playbookRegistration: DECIDE_PLAYBOOK_REGISTRATION,
+      });
+      const recovery = {
+        schema_version: 2 as const,
+        action: "recover" as const,
+        identity: identity(runId),
+      };
+      const terminal = completeDirective(await service.execute(recovery));
+      expect(client.invocations.map((entry) => entry.stateId)).toEqual([
+        ...(repeated ? [] : ["gathering_decision_evidence"]),
+        "deciding",
+        "verifying_decision",
+        "critiquing_decision",
+      ]);
+      const context = service.checkpointer.loadRunById(runId);
+      const attempts =
+        context?.selectedArtifacts.filter(
+          (ref) => ref.phase === "gathering_decision_evidence" && ref.kind === "agent-output"
+        ) ?? [];
+      expect(attempts).toHaveLength(repeated ? 1 : 2);
+      const prior = attempts[0];
+      if (prior === undefined) throw new Error("prior accepted evidence attempt absent");
+      const admissionsRead = service.checkpointer
+        .events(runId)
+        .filter((event) => event.eventType === "decide_evidence_admission_persisted");
+      const gate = admissionsRead.at(-1)?.payload;
+      expect(gate).toMatchObject({
+        evidence_required: !repeated,
+        repeated_attempt_artifact_id: repeated ? prior.artifact_id : null,
+      });
+      const admission = terminal.artifacts.find(
+        (ref) => ref.artifact_id === gate?.admission_artifact_id
+      );
+      if (admission === undefined) throw new Error("latest evidence admission absent");
+      expect(service.artifacts.metadata(admission).upstream_refs).toHaveLength(repeated ? 2 : 1);
+      if (repeated)
+        expect(service.artifacts.metadata(admission).upstream_refs).toContainEqual(prior);
+      expect(client.invocations[0]?.inputArtifacts).toContainEqual(prior);
+      expect(
+        validateDecision(readJson(service, String(outputRef(terminal).artifact_id))).outcome
+      ).toBe(repeated ? "unresolved" : "ranked");
+      const calls = client.invocations.length;
+      expect(await service.execute(recovery)).toEqual(terminal);
+      expect(client.invocations).toHaveLength(calls);
+    }
+  );
+
   it("routes Vera product_gap to Demetri, reseals a distinct product, and re-verifies before Carren", async () => {
     const env = environment();
     const client = new ScriptedDecideClient([
@@ -922,6 +1039,48 @@ describe("orchestrated decide workflow", () => {
     expect(
       client.invocations.some((invocation) => invocation.executionPurpose === "routing_repair")
     ).toBe(false);
+  });
+
+  it("does not repair or upgrade Carren’s minor-only NEEDS_REVISION to approval", async () => {
+    const env = environment();
+    const runId = `run-decide-minor-revision-${++sequence}`;
+    const client = new ScriptedDecideClient([
+      analysisPass(),
+      persistedDecisionDraft("selected"),
+      veraPass(),
+      summary({
+        verdict: "NEEDS_REVISION",
+        gap_kind: "product_gap",
+        repair_owner: "demetri",
+        findings: [{ severity: "minor", message: "One phrase could be shorter." }],
+        evidence: ["The heading could be shortened without changing its meaning."],
+        strategy_delta: "Shorten the heading.",
+      }),
+      routingOnly(carrenApprove(true)),
+    ]);
+    using service = new OrchestrationService({
+      projectRoot: PROJECT_ROOT,
+      env,
+      modelClient: client,
+      playbookRegistration: DECIDE_PLAYBOOK_REGISTRATION,
+    });
+    const terminal = await service.execute(start(runId));
+    expect(terminal).toMatchObject({ action: "incomplete", met: false });
+    expect(client.invocations.map((entry) => entry.stateId)).toEqual([
+      "analyzing_decision",
+      "deciding",
+      "verifying_decision",
+      "critiquing_decision",
+    ]);
+    if (terminal.action !== "incomplete") throw new Error("minor-only refusal absent");
+    expect(terminal.artifacts).not.toContainEqual(
+      expect.objectContaining({ kind: "review-receipt", branch_id: "quality" })
+    );
+    expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
+    expect(
+      await service.execute({ schema_version: 2, action: "recover", identity: identity(runId) })
+    ).toEqual(terminal);
+    expect(client.invocations).toHaveLength(4);
   });
 
   it("keeps request and orchestration refs out of semantic basis namespaces", async () => {
@@ -1069,6 +1228,123 @@ describe("orchestrated decide workflow", () => {
     });
     expect(() => decideCurrentSealDiagnosticRef(context)).toThrow(/wrong schema identity/u);
   });
+
+  it.each(["first product", "review replacement", "interrupted final diagnostic"] as const)(
+    "stops an identical seal rejection without another correction: %s",
+    async (scenario) => {
+      const env = environment();
+      const priorProduct = scenario === "review replacement";
+      const interrupted = scenario === "interrupted final diagnostic";
+      const invalid = persistedDecisionDraft("selected").replace("DECISION_CORE:", "BROKEN_CORE:");
+      const client = new ScriptedDecideClient([
+        analysisPass(),
+        ...(priorProduct ? [persistedDecisionDraft("selected"), veraGap("product_gap")] : []),
+        invalid,
+        invalid,
+      ]);
+      let rejections = 0;
+      const registration: PlaybookRegistration = interrupted
+        ? {
+            ...DECIDE_PLAYBOOK_REGISTRATION,
+            construct: (options) =>
+              new DecidePlaybook(
+                options.artifactRevisions,
+                options.artifactStore,
+                options.checkpointer,
+                (point) => {
+                  if (point === "sealing_decision:feedback-persistence" && ++rejections === 2)
+                    throw new Error("interrupted after stalled diagnostic persistence");
+                }
+              ),
+          }
+        : DECIDE_PLAYBOOK_REGISTRATION;
+      const runId = `run-decide-seal-stall-${++sequence}`;
+      const recover = { schema_version: 2, action: "recover", identity: identity(runId) } as const;
+      let observed: Directive | undefined;
+      {
+        using first = new OrchestrationService({
+          projectRoot: PROJECT_ROOT,
+          env,
+          modelClient: client,
+          playbookRegistration: registration,
+        });
+        if (interrupted) {
+          await expect(first.execute(start(runId))).rejects.toThrow(
+            /interrupted after stalled diagnostic persistence/u
+          );
+          expect(first.checkpointer.loadRunById(runId)?.stateId).toBe("sealing_decision");
+        } else {
+          observed = await first.execute(start(runId));
+        }
+      }
+      expect(client.invocations.map(({ stateId }) => stateId)).toEqual([
+        "analyzing_decision",
+        ...(priorProduct ? ["deciding", "verifying_decision"] : []),
+        "deciding",
+        "deciding",
+      ]);
+      const noMoreWorkers = new ScriptedDecideClient([]);
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env,
+        modelClient: noMoreWorkers,
+        playbookRegistration: DECIDE_PLAYBOOK_REGISTRATION,
+      });
+      const terminal = await service.execute(recover);
+      if (!interrupted) expect(terminal).toEqual(observed);
+      if (terminal.action !== "incomplete") throw new Error("seal stall terminal absent");
+      expect(terminal).toMatchObject({
+        met: false,
+        result: {
+          incomplete_reason: "seal_repair_stalled",
+          stalled: true,
+          stall_reason: "identical_rejected_digest",
+          execution_started: false,
+          execution_authorized: false,
+          seal_diagnostics: { corrections_used: 1, correction_limit: null, disposition: "stalled" },
+        },
+      });
+      const diagnostics = validateSealDiagnosticsProjection(terminal.result.seal_diagnostics);
+      const context = service.checkpointer.loadRunById(runId);
+      if (context === undefined) throw new Error("missing seal stall checkpoint");
+      const selectedDiagnostics = context.selectedArtifacts.filter(
+        (ref) => ref.kind === "seal-diagnostic"
+      );
+      expect(selectedDiagnostics).toHaveLength(2);
+      const [firstRef, finalRef] = selectedDiagnostics;
+      if (firstRef === undefined || finalRef === undefined)
+        throw new Error("missing draft-addressed seal diagnostics");
+      expect(finalRef).toEqual(diagnostics.latest_diagnostic_ref);
+      const firstDiagnostic = validateSealDiagnostic(
+        readJson(service, firstRef.artifact_id),
+        DECIDE_SEAL_POLICY
+      );
+      const finalDiagnostic = validateSealDiagnostic(
+        readJson(service, finalRef.artifact_id),
+        DECIDE_SEAL_POLICY
+      );
+      expect(finalDiagnostic).toMatchObject({
+        rejected_draft_ref: diagnostics.rejected_draft_ref,
+        previous_diagnostic_ref: firstRef,
+        rejection_ordinal: 2,
+        rejection_basis_sha256: firstDiagnostic.rejection_basis_sha256,
+      });
+      expect(firstDiagnostic.rejected_draft_ref.artifact_id).not.toBe(
+        diagnostics.rejected_draft_ref.artifact_id
+      );
+      expect(service.artifacts.read(diagnostics.rejected_draft_ref)).toEqual(
+        service.artifacts.read(firstDiagnostic.rejected_draft_ref)
+      );
+      const sealed = context.selectedArtifacts.filter((ref) => ref.kind === "semantic-core");
+      expect(sealed).toHaveLength(priorProduct ? 1 : 0);
+      expect(diagnostics.epoch_anchor_ref).toEqual(sealed[0] ?? null);
+      expect(terminal.result.output_artifact_ref).toEqual(sealed[0] ?? null);
+      expect(terminal.result.best_partial_artifact_refs).toEqual(sealed);
+      expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
+      expect(await service.execute(recover)).toEqual(terminal);
+      expect(noMoreWorkers.invocations).toHaveLength(0);
+    }
+  );
 
   it("adopts an interrupted first diagnostic before dispatching its only correction", async () => {
     const env = environment();
@@ -1964,6 +2240,88 @@ describe("orchestrated decide workflow", () => {
     }
   );
 
+  it.each(["verifying_decision", "critiquing_decision"] as const)(
+    "only treats a paraphrase as recurrence for the same grounded blocking check at %s",
+    async (reviewer) => {
+      const critique = reviewer === "critiquing_decision";
+      for (const variant of [
+        "same check",
+        "different observation",
+        "changed rationale",
+        "changed evidence",
+        "unanchored",
+      ] as const) {
+        const env = environment();
+        const runId = `run-decide-blocking-check-${++sequence}`;
+        const report = (second: boolean) => {
+          const message = second
+            ? "The renewal quote is still described as confirmed."
+            : "The draft incorrectly treats a pending quote as final.";
+          return summary({
+            verdict: critique ? "NEEDS_REVISION" : "FAIL",
+            gap_kind: "product_gap",
+            repair_owner: "demetri",
+            findings: [critique ? { severity: "major", message } : message],
+            evidence: [
+              second && variant === "changed evidence"
+                ? "Renewal appendix, quote status row."
+                : "Supplied rate sheet, quote status row.",
+            ],
+            strategy_delta: second
+              ? "Change the qualification in the summary."
+              : "Qualify the pending quote.",
+            blocking_check: {
+              subject_id: variant === "unanchored" ? "made_up_id" : "alt_b",
+              requirement: "Do not present estimates as confirmed quotes.",
+              observed:
+                second && variant === "different observation"
+                  ? "The annual total is also presented as final."
+                  : "The renewal quote is presented as final.",
+              needed_change: "Qualify the price as provisional in the rationale.",
+            },
+          });
+        };
+        const draft = persistedDecisionDraft("selected");
+        const client = new ScriptedDecideClient([
+          analysisPass(),
+          draft,
+          ...(critique ? [veraPass()] : []),
+          report(false),
+          variant === "changed rationale"
+            ? `Clarify the scope of the assumed cost. ${draft}`
+            : draft,
+          ...(critique ? [veraPass()] : []),
+          report(true),
+          persistedDecisionDraft("unresolved"),
+          veraPass(),
+          carrenApprove(),
+        ]);
+        using service = new OrchestrationService({
+          projectRoot: PROJECT_ROOT,
+          env,
+          modelClient: client,
+          playbookRegistration: DECIDE_PLAYBOOK_REGISTRATION,
+        });
+        const terminal = await service.execute(start(runId));
+        const stopped = variant === "same check";
+        expect(terminal, variant).toMatchObject(
+          stopped
+            ? {
+                action: "incomplete",
+                met: false,
+                result: { incomplete_reason: "repair_stalled" },
+              }
+            : { action: "complete", met: true }
+        );
+        expect(
+          client.invocations.filter((entry) => entry.stateId === "deciding"),
+          variant
+        ).toHaveLength(stopped ? 2 : 3);
+        if (stopped) expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
+      }
+    }
+  );
+
   it.each(["verifying_decision", "critiquing_decision"])(
     "continues changed candidates but detects A/B/A recurrence at %s",
     async (reviewer) => {
@@ -2137,8 +2495,9 @@ describe("orchestrated decide workflow", () => {
       const env = environment();
       const runId = `run-decide-upstream-${++sequence}`;
       const gap = reviewer === "verifying_decision" ? veraGap(kind) : carrenGap(kind);
-      // Only substantive report prose changes. Routing fields, draft and failed checks stay exact.
-      const reports = (changed: boolean) =>
+      // The substantive report prose changes once. Each Echo attempt uses a different
+      // acquisition lead, which by itself does not change the review measurement.
+      const reports = (changed: boolean, lead?: string) =>
         kind === "analysis_gap"
           ? [
               analysisPass().replace(
@@ -2149,7 +2508,7 @@ describe("orchestrated decide workflow", () => {
               ),
             ]
           : [
-              analysisEvidenceGap(),
+              analysisEvidenceGap(lead),
               evidencePacket().replace(
                 "Report body.",
                 changed
@@ -2157,8 +2516,8 @@ describe("orchestrated decide workflow", () => {
                   : "The first source does not establish the missing fact."
               ),
             ];
-      const cycle = (changed: boolean) => [
-        ...reports(changed),
+      const cycle = (changed: boolean, lead?: string) => [
+        ...reports(changed, lead),
         persistedDecisionDraft("selected"),
         ...(reviewer === "critiquing_decision" ? [veraPass()] : []),
         gap,
@@ -2182,7 +2541,10 @@ describe("orchestrated decide workflow", () => {
           })
         ).toMatchObject({ action: "invoke_agent", state_id: "analyzing_decision" });
       }
-      const client = new ScriptedDecideClient([...cycle(true), ...cycle(true)]);
+      const client = new ScriptedDecideClient([
+        ...cycle(true, "Renewal appendix"),
+        ...cycle(true, "Supplier's formal quote notice"),
+      ]);
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,

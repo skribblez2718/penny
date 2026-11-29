@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -31,6 +31,24 @@ describe("installed Pi default extension resource lifecycle", () => {
     sandboxes.push(root);
     const skillsDir = path.join(root, ".pi", "skills");
     cpSync(path.join(repository, ".pi", "skills"), skillsDir, { recursive: true });
+    const hiddenName = "fixture-hidden";
+    const hiddenDir = path.join(skillsDir, hiddenName);
+    const hiddenManifest = path.join(hiddenDir, "SKILL.md");
+    mkdirSync(hiddenDir);
+    writeFileSync(
+      hiddenManifest,
+      [
+        "---",
+        `name: ${hiddenName}`,
+        "description: Hidden discovery fixture. Use only to test native skill expansion.",
+        "disable-model-invocation: true",
+        "---",
+        "",
+        "This fixture does not dispatch a workflow.",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
     const extensionDir = path.join(root, ".pi", "extensions");
     mkdirSync(extensionDir, { recursive: true });
     // Default directory discovery, not --extension/--skill or a replacement factory.
@@ -96,9 +114,8 @@ describe("installed Pi default extension resource lifecycle", () => {
       .map((skill) => skill.filePath)
       .sort();
     expect(visibleBefore).toContain("research");
-    expect(visibleBefore).not.toContain("videogen");
-    expect(hiddenBefore).toContain(path.join(skillsDir, "videogen", "SKILL.md"));
-    expect(hiddenBefore).toContain(path.join(skillsDir, "imagegen", "SKILL.md"));
+    expect(visibleBefore).not.toContain(hiddenName);
+    expect(hiddenBefore).toContain(hiddenManifest);
     const faux = fauxProvider({
       tokensPerSecond: 0,
       models: [{ id: "native-resources", contextWindow: 131072, maxTokens: 8192 }],
@@ -139,7 +156,7 @@ describe("installed Pi default extension resource lifecycle", () => {
             .sort()
         ).toEqual(hiddenBefore);
         expect(new Set(loaded.map((skill) => skill.name)).size).toBe(loaded.length);
-        expect(loaded.find((skill) => skill.name === "videogen")).toMatchObject({
+        expect(loaded.find((skill) => skill.name === hiddenName)).toMatchObject({
           disableModelInvocation: true,
         });
         const advertising = formatSkillsForPrompt(loaded);
@@ -161,8 +178,8 @@ describe("installed Pi default extension resource lifecycle", () => {
       expect(prompts.at(-1)).toContain('<skill name="research"');
       expect(prompts.at(-1)).toMatch(/<\/skill>\n\nsupplied visible description$/u);
       faux.setResponses([fauxAssistantMessage("Hidden command fixture only; no dispatch.")]);
-      await session.prompt("/skill:videogen supplied hidden description");
-      expect(prompts.at(-1)).toContain('<skill name="videogen"');
+      await session.prompt(`/skill:${hiddenName} supplied hidden description`);
+      expect(prompts.at(-1)).toContain(`<skill name="${hiddenName}"`);
       expect(prompts.at(-1)).toMatch(/<\/skill>\n\nsupplied hidden description$/u);
       expect(errors).toEqual([]);
       expect(globalThis.fetch).not.toHaveBeenCalled();

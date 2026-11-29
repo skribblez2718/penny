@@ -1,6 +1,8 @@
 import {
+  ArtifactExpiredError,
   ArtifactStore,
   PngMediaError,
+  ProjectStateBusyError,
   canonicalPngImageContent,
   isSqliteCorruption,
   resolvePngMediaLimits,
@@ -92,7 +94,7 @@ function errorExecution(
       schema_version: ARTIFACT_SCHEMA_VERSION,
       ok: false,
       type: "artifact_error",
-      error: { code, message, retryable: false },
+      error: { code, message, retryable: code === "STATE_MAINTENANCE_BUSY" },
     },
     { isError: true }
   );
@@ -111,6 +113,10 @@ function errorExecution(
 
 function mapStoreError(error: unknown): ArtifactReadError {
   if (error instanceof ArtifactReadError) return error;
+  if (error instanceof ArtifactExpiredError)
+    return new ArtifactReadError(error.code, error.message);
+  if (error instanceof ProjectStateBusyError)
+    return new ArtifactReadError(error.code, error.message);
   if (error instanceof PngMediaError) {
     if (error.code === "PNG_NOT_CANONICAL") {
       return new ArtifactReadError("ARTIFACT_IMAGE_NOT_CANONICAL", error.message);
@@ -175,6 +181,20 @@ function isTextualMediaType(mediaType: string): boolean {
   );
 }
 
+function retainReadForPi(
+  store: ArtifactStore,
+  ref: { readonly artifact_id: string; readonly content_digest: string }
+): void {
+  try {
+    store.retainForPiRecovery([{ artifact_id: ref.artifact_id, digest: ref.content_digest }]);
+  } catch {
+    throw new ArtifactReadError(
+      "ARTIFACT_RECOVERY_HOLD_FAILED",
+      "The artifact result was withheld because its recovery hold could not be committed."
+    );
+  }
+}
+
 export async function executeArtifactRead(
   config: ArtifactRuntimeConfig,
   params: ArtifactReadParams,
@@ -227,6 +247,7 @@ export async function executeArtifactRead(
       const result = {
         content: [...metadataResult.content, image.content],
       };
+      retainReadForPi(store, ref);
       telemetry?.info("artifact_read_succeeded", {
         artifactId,
         runId: ref.run_id,
@@ -282,6 +303,7 @@ export async function executeArtifactRead(
           next_range: truncated ? { start: returnedEnd, end: range.end } : null,
         }),
     });
+    retainReadForPi(store, ref);
     telemetry?.info("artifact_read_succeeded", {
       artifactId,
       runId: ref.run_id,

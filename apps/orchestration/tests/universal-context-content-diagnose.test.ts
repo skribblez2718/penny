@@ -108,7 +108,7 @@ async function observedDiagnosis(
   const { terminal, client } = await runContentDiagnose(host, runId, script);
   const output = acceptedContentProduct(terminal);
   const diagnosis = validateCanonicalDiagnosisBytes(host.artifacts.read(output), output);
-  expect(output.content_schema).toEqual({ schema_id: "penny.diagnosis.v1", schema_version: 1 });
+  expect(output.content_schema).toEqual({ schema_id: "penny.diagnosis.v2", schema_version: 2 });
   expect(client.invocations.map((invocation) => invocation.stateId)).toEqual([
     "decomposing_causes",
     "generating_hypotheses",
@@ -122,7 +122,7 @@ async function observedDiagnosis(
     "vera",
   ]);
   for (const invocation of client.invocations) {
-    expect(invocation.registration.allowed_tools).toBeUndefined();
+    expect(invocation.registration.allowed_tools).toEqual(["artifact_read"]);
     if (script !== undefined) {
       expect(invocation.inputArtifacts).toContainEqual(script.source);
       expect(invocation.task).toContain("NONBINDING context slot");

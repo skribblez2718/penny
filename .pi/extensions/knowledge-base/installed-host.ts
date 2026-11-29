@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { readMaintenanceConfig } from "../../../apps/knowledge-base/src/config.js";
-import { createNeo4jReader } from "../../../apps/knowledge-base/src/neo4j.js";
+import { createNeo4jReader, Neo4jError } from "../../../apps/knowledge-base/src/neo4j.js";
 import { createNeo4jRouteReader } from "../../../apps/knowledge-base/src/route.js";
 import {
   enrichKnowledgeBase,
@@ -10,13 +10,16 @@ import {
 import { PI_MODEL_ASSIST_TARGET } from "../../../apps/knowledge-base/src/model-assist.js";
 import { QWEN_MODEL_ID, QWEN_TARGET } from "../../../apps/knowledge-base/src/qwen-rerank.js";
 import {
-  APPROVAL_MS,
   authorizeEnrichment,
   modelRuntime,
-  preview,
+  reviewPublication,
   TERRA_MODEL_ID,
 } from "./approval.js";
-import { createMaintenancePorts, registerKnowledgeBaseMaintenance } from "./maintenance.js";
+import {
+  createMaintenancePorts,
+  KNOWLEDGE_BASE_MAINTAIN,
+  registerKnowledgeBaseMaintenance,
+} from "./maintenance.js";
 import { exactLocalQwenInstalled } from "./nomic-http.js";
 import { installedDenseSeeds } from "./installed-dense.js";
 import type { KnowledgeBaseReadBinding } from "./index.js";
@@ -146,22 +149,16 @@ export function installedKnowledgeBase(
     registerKnowledgeBaseMaintenance(pi, root, {
       ports,
       signal: () => lifetime.signal,
-      allow: async ({ ctx: callCtx, signal, action }) => {
-        if (!primary(callCtx, root)) return false;
-        const operation = AbortSignal.any([
-          signal ?? lifetime.signal,
-          lifetime.signal,
-          AbortSignal.timeout(APPROVAL_MS),
-        ]);
-        const approved = await callCtx.ui.select(
-          `KB ${action}: ${preview(root)}\nDerived graph only; publication rotates retained history and replaces any model-derived rows.`,
-          ["Cancel", `Approve ${action} once`],
-          { signal: operation }
-        );
-        return (
-          !operation.aborted && primary(callCtx, root) && approved === `Approve ${action} once`
-        );
-      },
+      allow: ({ ctx: callCtx }) => primary(callCtx, root),
+      isCurrent: ({ ctx: callCtx }) => primary(callCtx, root),
+      reviewChanges: ({ ctx: callCtx, signal, action }, changes) =>
+        reviewPublication(
+          callCtx,
+          root,
+          { action, changes },
+          () => primary(callCtx, root) && pi.getActiveTools().includes(KNOWLEDGE_BASE_MAINTAIN),
+          signal
+        ),
       acquire,
     });
     pi.registerCommand("kb-enrich", {
@@ -204,38 +201,74 @@ export function installedKnowledgeBase(
         if (!release) return;
         const ids = args.trim().split(/\s+/u);
         try {
-          const result = await enrichKnowledgeBase(root, ports, ids, {
-            runtime,
-            signal,
-            authorize: (scope, disclosure) =>
-              authorizeEnrichment(
-                commandCtx,
-                root,
-                model,
-                ids,
-                standing,
-                scope,
-                disclosure,
-                permitted,
-                signal
-              ),
-            authorizePublication: async (summary) => {
-              if (!permitted()) return false;
-              const review = AbortSignal.any([signal, AbortSignal.timeout(APPROVAL_MS)]);
-              const choice = await commandCtx.ui.select(
-                `Publish KB enrichment for ${preview(root)}?\n${JSON.stringify(summary)}\nReplaces the derived graph and any existing model-derived rows if changed; does not edit Markdown.`,
-                ["Cancel", "Publish checked batch once"],
-                { signal: review }
-              );
-              return !review.aborted && permitted() && choice === "Publish checked batch once";
+          let approved = false;
+          const result = await enrichKnowledgeBase(
+            root,
+            {
+              reader: ports.reader,
+              publisher: (worktreeId) => ({
+                publish(expected, candidate, publishSignal) {
+                  if (signal.aborted || publishSignal?.aborted) throw new Neo4jError("cancelled");
+                  if (!approved || !permitted()) throw new Neo4jError("refused");
+                  return ports.publisher(worktreeId).publish(expected, candidate, publishSignal);
+                },
+              }),
             },
-          });
+            ids,
+            {
+              runtime,
+              signal,
+              authorize: (scope, disclosure) =>
+                authorizeEnrichment(
+                  commandCtx,
+                  root,
+                  model,
+                  ids,
+                  standing,
+                  scope,
+                  disclosure,
+                  permitted,
+                  signal
+                ),
+              authorizePublication: async (summary) => {
+                approved = await reviewPublication(
+                  commandCtx,
+                  root,
+                  { action: "enrich", summary },
+                  permitted,
+                  signal
+                );
+                return approved;
+              },
+            }
+          );
+          let receipt: unknown = result;
+          if ("summary" in result) {
+            const {
+              summary: { selected, admitted, rejected, ignored, changes },
+              ...outcome
+            } = result;
+            receipt = {
+              ...outcome,
+              summary: {
+                selected,
+                admitted,
+                rejected,
+                ignored,
+                changes: {
+                  added: changes.added.length,
+                  retained: changes.retained.length,
+                  removed: changes.removed.length,
+                },
+              },
+            };
+          }
           const message =
             result.kind === "publication" && result.result.kind === "unknown"
               ? " (inspect the proposed generation before retrying)"
               : "";
           commandCtx.ui.notify(
-            `KB enrichment: ${JSON.stringify(result)}${message}`,
+            `KB enrichment: ${JSON.stringify(receipt)}${message}`,
             result.kind === "publication" &&
               (result.result.kind === "unchanged" ||
                 (result.result.kind === "published" && result.result.freshness === "current"))

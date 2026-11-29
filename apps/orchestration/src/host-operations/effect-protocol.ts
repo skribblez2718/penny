@@ -1,4 +1,3 @@
-import { VideogenHostOperationKindSchema } from "../videogen/foundation-contracts.js";
 import { Type, type Static, type TSchema } from "typebox";
 import { ArtifactStore, type ArtifactReader } from "../artifact-store.js";
 import { canonicalJson, sha256 } from "../canonical-json.js";
@@ -15,6 +14,9 @@ import { MAX_HOST_OPERATION_RECORD_BYTES, type HostOperationCallRecordV1 } from 
 
 const closed = { additionalProperties: false } as const;
 const positive = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
+const intentSchemaId = "penny.host-effect-intent.v1";
+const intentKind = "host-effect-intent";
+
 /** Identity deliberately excludes future request/intent digests. Scope and predecessor are exact
  * existing owner-selected refs, so a request change conflicts at the same logical operation. */
 export function hostEffectOperationId(value: HostEffectLogicalIdentityV1): string {
@@ -22,9 +24,9 @@ export function hostEffectOperationId(value: HostEffectLogicalIdentityV1): strin
 }
 export const HostEffectIntentV1Schema = Type.Object(
   {
-    schema_id: Type.Literal("penny.videogen-effect-intent.v1"),
+    schema_id: Type.Literal(intentSchemaId),
     schema_version: Type.Literal(1),
-    kind: VideogenHostOperationKindSchema,
+    kind: Id,
     run_id: Id,
     project_id: Id,
     state_id: Id,
@@ -91,10 +93,10 @@ export function verifyHostEffectBinding(
   if (ref === undefined) return undefined;
   if (
     ref.media_type !== "application/json" ||
-    ref.content_schema?.schema_id !== "penny.videogen-effect-intent.v1" ||
+    ref.content_schema?.schema_id !== intentSchemaId ||
     ref.content_schema.schema_version !== 1 ||
     ref.run_id !== directive.identity.run_id ||
-    ref.kind !== "videogen-effect-intent" ||
+    ref.kind !== intentKind ||
     ref.producer !== "host:host-effect-preparation" ||
     ref.phase !== directive.state_id
   )
@@ -176,7 +178,6 @@ export function prepareHostEffectArtifacts(input: {
     "effect identity"
   );
   input.store.assertBoundProject(identity.project_id);
-  validateSkillSchema(VideogenHostOperationKindSchema, identity.kind, "effect kind");
   const operationId = hostEffectOperationId(identity);
   if (
     (input.request.operation_id !== undefined && input.request.operation_id !== operationId) ||
@@ -231,7 +232,7 @@ export function prepareHostEffectArtifacts(input: {
     identity.run_id,
     identity.state_id,
     null,
-    "videogen-effect-intent",
+    intentKind,
     `${operationId}:intent`,
     1
   );
@@ -265,7 +266,7 @@ export function prepareHostEffectArtifacts(input: {
   const intent = validateSkillSchema(
     HostEffectIntentV1Schema,
     {
-      schema_id: "penny.videogen-effect-intent.v1",
+      schema_id: intentSchemaId,
       schema_version: 1,
       kind: identity.kind,
       run_id: identity.run_id,
@@ -292,9 +293,9 @@ export function prepareHostEffectArtifacts(input: {
     input.store.persist({
       metadata: {
         ...coordinates,
-        kind: "videogen-effect-intent",
+        kind: intentKind,
         operation_id: `${operationId}:intent`,
-        content_schema: { schema_id: "penny.videogen-effect-intent.v1", schema_version: 1 },
+        content_schema: { schema_id: intentSchemaId, schema_version: 1 },
         parent_ref: null,
         upstream_refs: [requestRef, identity.scope_ref],
       },

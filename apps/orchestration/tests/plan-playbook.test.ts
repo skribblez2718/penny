@@ -1,5 +1,5 @@
 import { explicitSealPolicy } from "./helpers/explicit-cycle-policy.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -26,6 +26,7 @@ import {
   validateStrategyProductIntegrity,
   type AgentCompletion,
   type AgentInvocation,
+  type ArtifactRef,
   type Directive,
   type InputArtifacts,
   type JsonValue,
@@ -40,6 +41,12 @@ import {
   persistedSpecificationDraft,
 } from "./fixtures/define-fixtures.js";
 import { definitionRequestConstraints } from "../dist/skill-contracts/define.js";
+import {
+  buildAgentOpening,
+  parseSsotTools,
+  resolveDomainGuidancePath,
+} from "../dist/model-client.js";
+import { InputArtifactBindingSchema } from "../dist/contracts.js";
 import { planCurrentSealDiagnosticRef } from "../dist/playbooks/plan.js";
 import { persistEvidenceContext } from "./helpers/evidence-context.js";
 
@@ -332,6 +339,104 @@ function carrenGap(
     evidence: ["The exact latest product has a material quality defect."],
     strategy_delta: `Repair the ${kind} before another complete review cycle.`,
   });
+}
+
+const REVIEW_SOURCES_MARKER = "PLAN_REVIEW_SOURCES:";
+const REVIEW_STATES = ["verifying_strategy", "critiquing_strategy"] as const;
+const PRODUCT_EXCERPT = "Transition readiness is established.";
+
+function strategyBlocker(sourceSlot: "product" | "latest-strategy") {
+  return { ...reviewBlocker(), source_slot: sourceSlot, excerpt: PRODUCT_EXCERPT };
+}
+
+function reviewSourcesLine(text: string): string {
+  const lines = text
+    .split("\n")
+    .filter((line) => line.trimStart().startsWith(REVIEW_SOURCES_MARKER));
+  const [line] = lines;
+  expect(lines).toHaveLength(1);
+  if (line === undefined || !line.startsWith(REVIEW_SOURCES_MARKER)) {
+    throw new Error("missing line-start Plan review source table");
+  }
+  return line;
+}
+
+function expectPlanReviewOpenings(
+  invocations: readonly AgentInvocation[],
+  extraSources: readonly { slot: string; ref: ArtifactRef }[] = []
+): void {
+  const reviews = invocations.filter((invocation) =>
+    REVIEW_STATES.some((state) => state === invocation.stateId)
+  );
+  expect(reviews.map((invocation) => invocation.stateId)).toEqual(REVIEW_STATES);
+  for (const invocation of invocations) {
+    if (!reviews.includes(invocation)) expect(invocation.task).not.toContain(REVIEW_SOURCES_MARKER);
+  }
+  for (const invocation of reviews) {
+    const registration = invocation.registration;
+    if (registration === undefined) throw new Error("review opening registration absent");
+    const agentGuidance = readFileSync(
+      path.join(invocation.projectRoot, ".pi", "agents", `${invocation.agent}.md`),
+      "utf8"
+    );
+    const domainGuidance = readFileSync(
+      resolveDomainGuidancePath({
+        projectRoot: invocation.projectRoot,
+        agent: invocation.agent,
+        stateId: registration.guidance_state_id ?? invocation.stateId,
+        guidance: registration.guidance,
+      }),
+      "utf8"
+    );
+    const opening = buildAgentOpening({
+      invocation,
+      registration,
+      agentGuidance,
+      domainGuidance,
+      activeToolNames:
+        registration.allowed_tools ?? parseSsotTools(agentGuidance, invocation.agent),
+    });
+    const line = reviewSourcesLine(opening);
+    expect(line).toBe(reviewSourcesLine(invocation.task));
+    const payload = line.slice(REVIEW_SOURCES_MARKER.length);
+    const parsed: unknown = JSON.parse(payload);
+    expect(payload).toBe(canonicalJson(parsed));
+
+    const required = (
+      [
+        ["plan-request", "intake", "plan-request"],
+        ["latest-strategy-orientation", "orienting_strategy", "agent-output"],
+        ["latest-strategy-draft", "strategizing", "strategy-draft"],
+        ["latest-strategy", "sealing_strategy", "strategy"],
+      ] as const
+    ).map(([slot, phase, kind]) => {
+      const refs = invocation.inputArtifacts.filter(
+        (ref) => ref.phase === phase && ref.kind === kind
+      );
+      const [ref] = refs;
+      if (ref === undefined) throw new Error(`missing citable fixture: ${phase}`);
+      expect(refs).toHaveLength(1);
+      return { slot, ref };
+    });
+    // This is the complete allowlist, not a projection of every task input. Even when
+    // attached, the source index, assurance, admission, reports and receipts aren't citable.
+    const citable = [...required, ...extraSources];
+    expect(parsed).toHaveLength(citable.length);
+    expect(parsed).toEqual(
+      expect.arrayContaining(
+        citable.map(({ slot, ref }) => ({ source_slot: slot, artifact_id: ref.artifact_id }))
+      )
+    );
+    const artifactBlock = opening.split("INPUT ARTIFACTS:\n")[1]?.split("\nRead each needed ID")[0];
+    if (artifactBlock === undefined) throw new Error("missing opening input artifacts");
+    const visibleBindings = artifactBlock
+      .split("\n")
+      .map((line) =>
+        validateContract(InputArtifactBindingSchema, JSON.parse(line), "opening input binding")
+      );
+    for (const binding of citable) expect(visibleBindings).toContainEqual(binding);
+    expect(visibleBindings.map((binding) => binding.ref)).toEqual(invocation.inputArtifacts);
+  }
 }
 
 function readJson(service: OrchestrationService, artifactId: string): unknown {
@@ -819,6 +924,7 @@ describe("provider-free orchestrated plan workflow", () => {
         "vera",
         "carren",
       ]);
+      expectPlanReviewOpenings(client.invocations);
       expect(client.invocations[1]?.inputArtifacts.map((artifact) => artifact.phase)).toEqual(
         expect.arrayContaining(["intake", "orienting_strategy"])
       );
@@ -979,6 +1085,9 @@ describe("provider-free orchestrated plan workflow", () => {
       (ref) => ref.kind === "plan-specification-source-index"
     );
     if (sourceIndexRef === undefined) throw new Error("exact source index is absent");
+    expectPlanReviewOpenings(client.invocations, [
+      { slot: "prior-specification", ref: specificationRef },
+    ]);
     for (const invocation of client.invocations) {
       expect(invocation.inputArtifacts).toContainEqual(sourceIndexRef);
       expect(invocation.task).toContain(
@@ -1152,6 +1261,13 @@ describe("provider-free orchestrated plan workflow", () => {
     );
     const admission = terminal.artifacts.find((artifact) => artifact.kind === "evidence-admission");
     if (admission === undefined) throw new Error("strategy evidence admission is absent");
+    const evidence = terminal.artifacts.find(
+      (ref) => ref.kind === "agent-output" && ref.phase === "gathering_strategy_evidence"
+    );
+    if (evidence === undefined) throw new Error("exact Echo evidence is absent");
+    expectPlanReviewOpenings(client.invocations, [
+      { slot: "latest-strategy-evidence", ref: evidence },
+    ]);
     expect(validateEvidenceAdmission(readJson(service, admission.artifact_id))).toMatchObject({
       classification: "strategy_blocking_evidence_gap",
       evidence_required: true,
@@ -1163,40 +1279,103 @@ describe("provider-free orchestrated plan workflow", () => {
     ).toBe("blocked");
   });
 
-  it("routes Vera product_gap to Piper, reseals a distinct product, and re-verifies before Carren", async () => {
-    const client = new ScriptedPlanClient([
-      orientationPass(),
-      persistedStrategy(core("ready")),
-      veraGap("product_gap"),
-      persistedStrategy(core("blocked")),
-      veraPass(),
-      carrenApprove(),
-    ]);
-    using service = new OrchestrationService({
-      projectRoot: PROJECT_ROOT,
-      env: environment(),
-      modelClient: client,
-      playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
-    });
-    sequence += 1;
-    const terminal = completeDirective(
-      await service.execute(start(`run-plan-vera-product-gap-${sequence}`))
-    );
-    expect(client.invocations.map((invocation) => invocation.stateId)).toEqual([
-      "orienting_strategy",
-      "strategizing",
-      "verifying_strategy",
-      "strategizing",
-      "verifying_strategy",
-      "critiquing_strategy",
-    ]);
-    expect(outputRef(terminal)).toMatchObject({ version: 1 });
-    expect(
-      validateStrategy(readJson(service, String(outputRef(terminal).artifact_id)), {
-        strictSourceValidation: true,
-      }).disposition
-    ).toBe("blocked");
-  });
+  it.each(
+    REVIEW_STATES.flatMap((state) =>
+      (["product", "latest-strategy"] as const).map((slot) => [state, slot] as const)
+    )
+  )(
+    "repairs a %s blocker citing %s, then admits only the freshly reviewed replacement",
+    async (reviewer, sourceSlot) => {
+      // A matching record does not establish that a failed check succeeded. This
+      // exercises the reported contingency defect without using a downstream artifact.
+      const excerpt = "If the recorded version matches, repeat the failed acceptance check.";
+      const blocker = {
+        ...strategyBlocker(sourceSlot),
+        check: "contingencies",
+        excerpt,
+        material_impact:
+          "Retrying solely because the version matches can indefinitely defer recovery.",
+      };
+      const critique = reviewer === "critiquing_strategy";
+      const report = critique
+        ? carrenGap("product_gap", blocker, [
+            { severity: "major", message: blocker.material_impact },
+          ])
+        : veraGap("product_gap", blocker);
+      const client = new ScriptedPlanClient([
+        orientationPass(),
+        `${excerpt}\n${persistedStrategy(core("ready"))}`,
+        ...(critique ? [veraPass()] : []),
+        report,
+        `A failed acceptance check requires recovery before another verification attempt.\n${persistedStrategy(core("blocked"))}`,
+        veraPass(),
+        carrenApprove(),
+      ]);
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env: environment(),
+        modelClient: client,
+        playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
+      });
+      const runId = `run-plan-${reviewer}-product-gap-${++sequence}`;
+      const terminal = completeDirective(await service.execute(start(runId)));
+      expect(client.invocations.map((invocation) => invocation.stateId)).toEqual([
+        "orienting_strategy",
+        "strategizing",
+        "verifying_strategy",
+        ...(critique ? [reviewer] : []),
+        "strategizing",
+        "verifying_strategy",
+        "critiquing_strategy",
+      ]);
+      const [firstReview, repair, freshVera, freshCarren] = client.invocations.slice(-4);
+      if (!firstReview || !repair || !freshVera || !freshCarren) {
+        throw new Error("review repair cycle is incomplete");
+      }
+      const original = firstReview.inputArtifacts.find((ref) => ref.kind === "strategy");
+      const replacement = freshVera.inputArtifacts.find((ref) => ref.kind === "strategy");
+      const feedback = repair.inputArtifacts.find(
+        (ref) => ref.phase === reviewer && ref.kind === "agent-output"
+      );
+      if (!original || !replacement || !feedback)
+        throw new Error("repair subject or report absent");
+      expect(replacement.artifact_id).not.toBe(original.artifact_id);
+      expect(repair.inputArtifacts).toContainEqual(original);
+      expect(service.artifacts.readById(feedback.artifact_id).toString("utf8")).toBe(report);
+      expect(freshCarren.inputArtifacts).toContainEqual(replacement);
+      for (const [invocation, ref] of [
+        [firstReview, original],
+        [freshVera, replacement],
+        [freshCarren, replacement],
+      ] as const) {
+        const line = reviewSourcesLine(invocation.task);
+        expect(line).toContain(
+          canonicalJson({ source_slot: "latest-strategy", artifact_id: ref.artifact_id })
+        );
+        expect(line).not.toContain('"source_slot":"product"');
+        if (ref === replacement) expect(line).not.toContain(original.artifact_id);
+      }
+      expect(outputRef(terminal)).toEqual(replacement);
+      expect(replacement.version).toBe(1);
+      expect(
+        validateStrategy(readJson(service, replacement.artifact_id), {
+          strictSourceValidation: true,
+        }).disposition
+      ).toBe("blocked");
+      const receipts = terminal.artifacts.filter((ref) => ref.kind === "review-receipt");
+      // The terminal selects the current receipt pair, not all historical receipts.
+      expect(receipts).toHaveLength(2);
+      const currentReceipts = receipts.map((ref) =>
+        validateReviewReceipt(readJson(service, ref.artifact_id))
+      );
+      expect(currentReceipts.map((receipt) => receipt.verdict).sort()).toEqual(["APPROVE", "PASS"]);
+      for (const receipt of currentReceipts) {
+        expect(receipt.subject.product_ref).toEqual(replacement);
+        expect(receipt.review_report_ref).not.toEqual(feedback);
+      }
+      expect(service.checkpointer.completionAdmission(runId)).toBeDefined();
+    }
+  );
 
   it("routes Carren analysis_gap to Piper orientation and invalidates the prior receipt chain", async () => {
     const client = new ScriptedPlanClient([
@@ -1284,6 +1463,72 @@ describe("provider-free orchestrated plan workflow", () => {
     ).toBe(false);
   });
 
+  it.each(["stale manifest ref", "corrupt stored bytes"] as const)(
+    "does not accept a blocker whose cited Echo evidence has %s at use time",
+    async (fault) => {
+      const report = veraGap("product_gap", {
+        ...reviewBlocker(),
+        source_slot: "latest-strategy-evidence",
+        excerpt: "Rollback access remains unavailable.",
+      });
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env: environment(),
+        modelClient: new ScriptedPlanClient([
+          orientationEvidenceGap(),
+          evidencePacket(),
+          persistedStrategy(core("blocked")),
+          report,
+        ]),
+        playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
+      });
+      const runId = `run-plan-unverified-review-source-${++sequence}`;
+      const pending = await reachState(service, runId, "verifying_strategy");
+      if (pending.action !== "invoke_agent") throw new Error("pending review absent");
+      const evidence = pending.input_artifacts.artifacts.find(
+        ({ slot }) => slot === "latest-strategy-evidence"
+      )?.ref;
+      if (evidence === undefined) throw new Error("cited evidence absent");
+      const [result] = await service.workers.execute(pending);
+      if (result === undefined) throw new Error("signed review result absent");
+      const readById = service.artifacts.readById.bind(service.artifacts);
+      const original = readById(evidence.artifact_id);
+      // Simulate loss of custody after successful dispatch and exact report capture.
+      if (fault === "stale manifest ref") {
+        const refById = service.artifacts.refById.bind(service.artifacts);
+        vi.spyOn(service.artifacts, "refById").mockImplementation((id) =>
+          id === evidence.artifact_id ? { ...evidence, version: evidence.version + 1 } : refById(id)
+        );
+      } else {
+        // Leave the cited sentence and byte length intact so only custody can reject it.
+        const corrupted = Buffer.from(
+          original.toString("utf8").replace("Report body.", "Edited body.")
+        );
+        expect(corrupted.length).toBe(original.length);
+        expect(corrupted.equals(original)).toBe(false);
+        vi.spyOn(service.artifacts, "readById").mockImplementation((id) =>
+          id === evidence.artifact_id ? corrupted : readById(id)
+        );
+      }
+      const terminal = service.engine.handle({
+        schema_version: 2,
+        action: "step",
+        identity: identity(runId),
+        result,
+      });
+      expect(terminal).toMatchObject({
+        action: "incomplete",
+        met: false,
+        result: {
+          incomplete_reason: "review_blocker_unsubstantiated",
+          review_blocker_reason: "source_unverified",
+          feedback_report_refs: [result.output_artifact],
+        },
+      });
+      expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
+    }
+  );
+
   it.each([
     [
       "minor-only critique",
@@ -1291,7 +1536,7 @@ describe("provider-free orchestrated plan workflow", () => {
         { severity: "minor", message: "A heading could be more concise." },
       ]),
       true,
-      "review_blocker_unsubstantiated",
+      "finding_not_material",
     ],
     [
       "citation of a minor note despite an uncited major finding",
@@ -1300,19 +1545,47 @@ describe("provider-free orchestrated plan workflow", () => {
         { severity: "major", message: "A different issue is asserted without support." },
       ]),
       true,
-      "review_blocker_unsubstantiated",
+      "finding_not_material",
     ],
     [
       "absent source slot",
       veraGap("product_gap", { ...reviewBlocker(), source_slot: "prior-specification" }),
       false,
-      "review_blocker_unsubstantiated",
+      "unknown_source_slot",
+    ],
+    [
+      "case-changed product alias",
+      veraGap("product_gap", { ...strategyBlocker("product"), source_slot: "Product" }),
+      false,
+      "unknown_source_slot",
+    ],
+    [
+      "product alias with trailing whitespace",
+      veraGap("product_gap", { ...strategyBlocker("product"), source_slot: "product " }),
+      false,
+      "unknown_source_slot",
     ],
     [
       "fabricated excerpt",
       veraGap("product_gap", { ...reviewBlocker(), excerpt: "Not present in the request." }),
       false,
-      "review_blocker_unsubstantiated",
+      "excerpt_not_found",
+    ],
+    [
+      "excerpt in the product but not the named request",
+      veraGap("product_gap", { ...reviewBlocker(), excerpt: PRODUCT_EXCERPT }),
+      false,
+      "excerpt_not_found",
+    ],
+    [
+      "excerpt repeated in the named orientation",
+      veraGap("product_gap", {
+        ...reviewBlocker(),
+        source_slot: "latest-strategy-orientation",
+        excerpt: "Report body.",
+      }),
+      false,
+      "excerpt_not_unique",
     ],
     [
       "missing support",
@@ -1335,13 +1608,13 @@ describe("provider-free orchestrated plan workflow", () => {
         excerpt: "Report body.",
       }),
       true,
-      "review_blocker_unsubstantiated",
+      "unknown_source_slot",
     ],
   ] as const)(
     "does not send an unsupported %s back for repair",
     async (_label, review, critique, reason) => {
       const client = new ScriptedPlanClient([
-        orientationPass(),
+        reason === "excerpt_not_unique" ? orientationPass("Report body.") : orientationPass(),
         persistedStrategy(core()),
         ...(critique ? [veraPass()] : []),
         review,
@@ -1360,7 +1633,10 @@ describe("provider-free orchestrated plan workflow", () => {
         result: {
           ...(reason === "source_summary_unpreservable"
             ? { reason_code: reason }
-            : { incomplete_reason: reason }),
+            : {
+                incomplete_reason: "review_blocker_unsubstantiated",
+                review_blocker_reason: reason,
+              }),
         },
       });
       const context = service.checkpointer.loadRunById(runId);
@@ -1524,6 +1800,8 @@ describe("provider-free orchestrated plan workflow", () => {
     if (terminal.action !== "incomplete") throw new Error("negative terminal absent");
     expect(terminal.result).toMatchObject({
       met: false,
+      incomplete_reason: "seal_repair_exhausted",
+      output_artifact_ref: { kind: "strategy-draft" },
       output_artifact_label: "rejected draft (not a sealed product)",
       seal_diagnostics: { corrections_used: 1, correction_limit: 1, disposition: "exhausted" },
     });
@@ -1990,7 +2268,12 @@ describe("provider-free orchestrated plan workflow", () => {
             (ref) => ref.phase === "verifying_strategy" && ref.kind === "agent-output"
           )
         ).toBe(true);
-        expect(terminal.result.best_partial_artifact_refs).toHaveLength(1);
+        const sealed = terminal.artifacts.find((ref) => ref.kind === "strategy");
+        if (sealed === undefined) throw new Error("sealed best partial absent");
+        expect(terminal.result.output_artifact_ref).toEqual(sealed);
+        expect(terminal.result.best_partial_artifact_refs).toEqual([sealed]);
+        expect(terminal.result).not.toHaveProperty("output_artifact_label");
+        expect(terminal.result).not.toHaveProperty("seal_diagnostics");
         const context = service.checkpointer.loadRunById(runId);
         if (context === undefined) throw new Error("durable run absent");
         expect(context.selectedArtifacts.some((ref) => ref.kind === "review-receipt")).toBe(false);
@@ -2292,18 +2575,20 @@ describe("provider-free orchestrated plan workflow", () => {
   );
 
   it.each(["verifying_strategy", "critiquing_strategy"])(
-    "stalls the same supported blocker through reviewer rewording at %s across restart",
+    "stalls the same blocker after rewording and switching between product and latest-strategy at %s across restart",
     async (reviewer) => {
       const env = environment();
       const runId = `run-plan-stall-${++sequence}`;
-      const gap =
-        reviewer === "verifying_strategy" ? veraGap("product_gap") : carrenGap("product_gap");
+      const gap = reviewer === "verifying_strategy" ? veraGap : carrenGap;
+      const firstSlot = reviewer === "verifying_strategy" ? "product" : "latest-strategy";
+      const repeatedSlot = firstSlot === "product" ? "latest-strategy" : "product";
+      const firstReport = gap("product_gap", strategyBlocker(firstSlot));
       {
         const client = new ScriptedPlanClient([
           orientationPass(),
           persistedStrategy(core()),
           ...(reviewer === "critiquing_strategy" ? [veraPass()] : []),
-          gap,
+          firstReport,
         ]);
         using service = new OrchestrationService({
           projectRoot: PROJECT_ROOT,
@@ -2325,7 +2610,7 @@ describe("provider-free orchestrated plan workflow", () => {
       }
       // New bytes, new raw digest and product identities do not make a new semantic candidate.
       const same = persistedStrategy(core()).replace("CORE:{", "CORE:{ ");
-      const repeated = gap
+      const repeated = gap("product_gap", strategyBlocker(repeatedSlot))
         .replace("Vera found a product_gap.", "The rollback prerequisite is missing.")
         .replace("Carren found a product_gap.", "The rollback prerequisite is missing.")
         .replace("Exact latest product check failed.", "Review found the same rollback omission.")
@@ -2430,6 +2715,105 @@ describe("provider-free orchestrated plan workflow", () => {
     }
   );
 
+  it.each(
+    REVIEW_STATES.flatMap((reviewer) =>
+      (["intact", "missing", "altered", "duplicate", "wrong slot", "wrong ref"] as const).map(
+        (mode) => [reviewer, mode] as const
+      )
+    )
+  )(
+    "recovers %s only with its exact review source table and bindings (%s)",
+    async (reviewer, mode) => {
+      const env = environment();
+      const runId = `run-plan-review-source-recovery-${++sequence}`;
+      let original: Extract<Directive, { action: "invoke_agent" }>;
+      {
+        using service = new OrchestrationService({
+          projectRoot: PROJECT_ROOT,
+          env,
+          modelClient: new ScriptedPlanClient(happyOutputs()),
+          playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
+        });
+        const pending = await reachState(service, runId, reviewer);
+        if (pending.action !== "invoke_agent") throw new Error("pending review absent");
+        original = structuredClone(pending);
+        const line = reviewSourcesLine(original.task);
+        const product = pending.input_artifacts.artifacts.find(
+          ({ slot }) => slot === "latest-strategy"
+        );
+        const orientation = pending.input_artifacts.artifacts.find(
+          ({ slot }) => slot === "latest-strategy-orientation"
+        );
+        if (product === undefined || orientation === undefined)
+          throw new Error("review operands absent");
+        if (mode !== "intact") {
+          const context = service.checkpointer.loadRunById(runId);
+          const frozen = context?.pendingDirective;
+          if (context === undefined || frozen?.action !== "invoke_agent") {
+            throw new Error("frozen review absent");
+          }
+          switch (mode) {
+            case "missing":
+              frozen.task = frozen.task.replace(line, "");
+              break;
+            case "altered":
+              frozen.task = frozen.task.replace(
+                line,
+                line.replace('"latest-strategy"', '"product"')
+              );
+              break;
+            case "duplicate":
+              frozen.task += `\n${line}`;
+              break;
+            case "wrong slot":
+            case "wrong ref":
+              frozen.input_artifacts.artifacts = frozen.input_artifacts.artifacts.map((binding) =>
+                binding.slot !== product.slot
+                  ? binding
+                  : mode === "wrong slot"
+                    ? { ...binding, slot: "product" }
+                    : { ...binding, ref: orientation.ref }
+              );
+              break;
+          }
+          expect(frozen).not.toEqual(original);
+          service.checkpointer.saveRun(context, "fixture_frozen_review_sources_changed", {});
+        }
+      }
+      const client = new ScriptedPlanClient(
+        reviewer === "verifying_strategy" ? [veraPass(), carrenApprove()] : [carrenApprove()]
+      );
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env,
+        modelClient: client,
+        playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
+      });
+      const recover = { schema_version: 2, action: "recover", identity: identity(runId) } as const;
+      const next = service.engine.handle(recover);
+      if (mode === "intact") {
+        expect(next).toMatchObject({
+          action: "invoke_agent",
+          state_id: reviewer,
+          task: original.task,
+          input_artifacts: original.input_artifacts,
+        });
+        expect(completeDirective(await service.execute(recover)).met).toBe(true);
+        expect(client.invocations[0]?.task).toBe(original.task);
+        expect(service.checkpointer.completionAdmission(runId)).toBeDefined();
+      } else {
+        expect(next).toMatchObject({
+          action: "incomplete",
+          met: false,
+          result: { incomplete_reason: "review_sources_unverified" },
+        });
+        expect(await service.execute(recover)).toEqual(next);
+        expect(client.invocations).toHaveLength(0);
+        expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
+      }
+    }
+  );
+
   it.each([
     "intact",
     "changed",
@@ -2472,6 +2856,7 @@ describe("provider-free orchestrated plan workflow", () => {
         if (pending.action !== "invoke_agent")
           throw new Error("pending contextual verifier absent");
         original = structuredClone(pending);
+        expect(reviewSourcesLine(pending.task)).not.toContain(contextRef.artifact_id);
         const statement = pending.task
           .split("\n")
           .find((line) => line.startsWith("HOST_MECHANICAL_CHECKS:"));

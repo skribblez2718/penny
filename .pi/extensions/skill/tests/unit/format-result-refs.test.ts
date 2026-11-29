@@ -152,6 +152,86 @@ function sealProjection(runId = "run-1") {
   };
 }
 
+describe("Produce negative terminal presentation", () => {
+  it.each(["sealed_unadmitted_best_partial", "accepted_product_best_partial"])(
+    "labels %s without claiming admission, including historical negatives",
+    (output_kind) => {
+      const partial = baseResult({
+        success: false,
+        skill_name: "produce",
+        state: "incomplete",
+        output_artifact_ref: ref(ARTIFACT_ID),
+        result: { met: false, output_kind },
+      });
+      const text = formatResult(partial, plain);
+      expect(text).toContain(`host-sealed; not admitted): ${ARTIFACT_ID}`);
+      if (output_kind === "accepted_product_best_partial") {
+        expect(formatResult({ ...partial, skill_name: "diagnose" }, plain)).toContain(
+          `accepted product; best partial): ${ARTIFACT_ID}`
+        );
+      }
+    }
+  );
+
+  it("displays escaped blocking questions and the full decision without promoting a prior partial", () => {
+    const base = ref(ARTIFACT_ID);
+    if (base === undefined) throw new Error("missing test ref");
+    const decision = {
+      ...base,
+      kind: "artifact-approach-decision",
+      phase: "selecting_artifact_approach",
+    };
+    decision.artifact_id = artifactIdFor(decision);
+    const child = baseResult({
+      success: false,
+      skill_name: "produce",
+      state: "incomplete",
+      output_artifact_ref: base,
+      result: {
+        met: false,
+        output_kind: "sealed_unadmitted_best_partial",
+        incomplete_reason: "unresolved_approach_decision",
+        blocking_questions: ["Which source?\n\u202ePlease specify."],
+        feedback_report_refs: [decision],
+      },
+    });
+    for (const result of [
+      child,
+      baseResult({ success: false, mode: "parallel", parallel_results: [child] }),
+      baseResult({ success: false, mode: "chain", chain_results: [child] }),
+    ]) {
+      const text = formatResult(result, plain);
+      expect(text).toContain("Questions for a revised brief");
+      expect(text).toContain("Which source?\\u000a\\u202ePlease specify.");
+      expect(text).not.toContain("\u202e");
+      expect(text).toContain(`Full approach decision: ${decision.artifact_id}`);
+      expect(text).toContain(`host-sealed; not admitted): ${ARTIFACT_ID}`);
+    }
+  });
+
+  it("labels a prior seal anchor separately from the rejected replacement", () => {
+    const diagnostic = sealProjection();
+    const prior = { ...diagnostic.rejected_draft_ref, kind: "semantic-core" };
+    prior.artifact_id = artifactIdFor(prior);
+    const text = formatResult(
+      baseResult({
+        success: false,
+        skill_name: "produce",
+        state: "incomplete",
+        output_artifact_ref: diagnostic.rejected_draft_ref,
+        best_partial_artifact_refs: [prior],
+        seal_diagnostics: { ...diagnostic, epoch_anchor_ref: prior },
+      }),
+      plain
+    );
+    expect(text).toContain(`Prior host-sealed product (not admitted): ${prior.artifact_id}`);
+    expect(text).toContain(
+      `rejected draft — not an accepted product): ${diagnostic.rejected_draft_ref.artifact_id}`
+    );
+    expect(text).not.toContain("Prior accepted product");
+  });
+});
+
 describe("seal diagnostic presentation", () => {
   it("parses and renders unspecified allowances without inventing exhaustion", () => {
     const projection = {

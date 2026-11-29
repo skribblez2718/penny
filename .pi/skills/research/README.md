@@ -7,10 +7,10 @@ Quick / Standard / Deep evidence research that returns one authoritative `Ground
 `ResearchPlaybook` in `apps/orchestration/src/playbooks/research.ts` is the sole runtime. This directory contains only the manifest, prompts, and resources.
 
 - Node SQLite checkpoints are keyed by exact `run_id`.
-- `RunContext` stores refs, never product or private context bodies.
+- `RunContext` stores refs rather than product or private external context bodies. Caller `output_shape_guidance` carries inline `content`, which the runtime also projects into durable `report_format`.
 - Owner persistence and exact-byte re-read precede routing.
 - Restart, clarification, fan recovery, cancellation, and best-partial delivery are memory-independent.
-- Selected-agent tools remain exactly YAML under both trust profiles and every context mode.
+- Context does not change the registration-selected tools. Echo's `researching` phase uses `ECHO_WORKFLOW_TOOLS`, a fixed subset of its YAML tools.
 - `sealing_core` and `rendering` are deterministic host states; they add no model turns, agents, or tools.
 
 ## P3 topology
@@ -18,7 +18,7 @@ Quick / Standard / Deep evidence research that returns one authoritative `Ground
 | State               | Owner    | Role                                                                                                                                 |
 | ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `planning`          | Piper    | Decompose evidence need and declare mode when unset.                                                                                 |
-| `critiquing_plan`   | Carren   | Optional evidence-gated deep-plan critique.                                                                                          |
+| `critiquing_plan`   | Carren   | Optional plan critique before evidence gathering.                                                                                          |
 | `researching`       | Echo × N | Bounded dynamic evidence fan.                                                                                                        |
 | `synthesizing`      | Synthia  | Emit a closed typed semantic draft over exact findings and review feedback.                                                          |
 | `sealing_core`      | host     | Deterministically resolve indexes, verify excerpt containment/hashes and exact lineage, then persist canonical immutable core bytes. |
@@ -26,7 +26,9 @@ Quick / Standard / Deep evidence research that returns one authoritative `Ground
 | `critiquing_report` | Carren   | Optional report-quality critique after Vera PASS.                                                                                    |
 | `rendering`         | host     | Persist receipts/renders/envelope, atomically materialize files, enforce DoD.                                                        |
 
-Quick skips planning; Standard plans; Deep adds plan and report critique. Every route from Echo or Synthia reaches `synthesizing → sealing_core → validating`. A Carren quality defect reaches `synthesizing → sealing_core → validating → critiquing_report`; there is no fix-to-render edge.
+Explicit caller-selected Quick skips intake planning. Standard and Deep plan; if Piper selects Quick because the caller left mode unset, that planning still happened. By default, Quick and Standard skip both critique stages and Deep enables both. The admitted `critique_passes` overrides the default: `0` enables neither, `1` enables report critique only, and `2` enables plan critique if planning ran plus report critique. These values select stages, not iteration counts.
+
+Successful evidence gathering and synthesis proceed through `synthesizing → sealing_core → validating`. A Carren quality defect routes to Synthia for repair, then back through sealing, Vera, and report critique; there is no fix-to-render edge.
 
 ## Request, context, and compatibility
 
@@ -84,7 +86,7 @@ Vera and both Carren phases preserve the complete original SUMMARY judgment and 
 
 - latest exact canonical core with request/context/Echo-evidence/Synthia lineage and host-verified excerpt hashes;
 - no unsupported claim, blocking gap/uncertainty, or unresolved contradiction;
-- same-core Vera PASS and same-core Carren PASS when quality critique is enabled;
+- same-core Vera `PASS` and, when report critique is enabled, same-core Carren `APPROVE` recorded by the host as a `quality_critique` receipt with verdict `PASS`;
 - no exhausted actual operator limit, unresolved required critique/verification/repair, measured protocol failure, inactivity expiry or cancellation;
 - exactly three render artifacts and matching files;
 - host deterministic-product PASS and exact envelope graph;
@@ -93,12 +95,13 @@ Vera and both Carren phases preserve the complete original SUMMARY judgment and 
 
 Fully disclosed non-blocking uncertainty may be `qualified:true`; failed evidence or budget may not. Non-positive outcomes preserve the best exact partial and create no complete envelope.
 
-Deterministic PG3 does not claim live-model reliability or golden-template certification. See [Qualification evidence](resources/reference.md#qualification-evidence) for the historical result and evidence limits; it is not fresh or current qualification. See the [normative claim map](resources/reference.md#normative-current-truth-map) and `resources/flow.html` for current contracts and the exact graph mirror.
+Deterministic PG3 does not claim live-model reliability or golden-template certification. See [Qualification evidence](resources/reference.md#qualification-evidence) for the historical result and evidence limits; it is not fresh or current qualification. See the [normative claim map](resources/reference.md#normative-current-truth-map) for current contracts and `resources/flow.html` for the descriptor mirror and notes on omitted or collapsed runtime routes.
 
 ## Flow diagram
 
 `resources/flow.html` is the strict-JSON visual mirror of `RESEARCH_FLOW`. It
 uses the shared flow template and passes the descriptor drift test plus
 `bun .pi/extensions/browser/scripts/validate-flow-html.ts --skill research`.
-The footer documents the intentionally omitted uniform cancellation/abort seams
-and out-of-band error outcome; it does not add them to the descriptor graph.
+The footer documents omitted direct clarification transitions, collapsed reviewer
+repair exhaustion through `rendering`, and the omitted cancellation/abort and
+engine-fault routes. These notes do not add edges to the descriptor graph.

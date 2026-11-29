@@ -31,9 +31,8 @@ describe("compaction source guard", () => {
 
   it("uses an exact, read-only run-id query instead of a pending-run scan", () => {
     const source = readFileSync(join(extensionRoot, "checkpointer.ts"), "utf8");
-    expect(source).toContain(
-      "new sqliteRuntime.DatabaseSync(configured.databasePath, { readOnly: true })"
-    );
+    expect(source).toContain("new sqliteRuntime.DatabaseSync(databasePath, { readOnly: true })");
+    expect(source).toContain("resources.use(acquireProjectStateAccess(binding))");
     expect(source).toContain("isSqliteRuntimeBoundary(sqliteRuntime)");
     expect(source).toContain('database.exec("PRAGMA query_only = ON")');
     expect(source).toContain("FROM runs WHERE run_id IN");

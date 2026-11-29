@@ -77,7 +77,7 @@ function replaceFirstPhaseTools(
 }
 
 describe("universal registration tool authority", () => {
-  it("keeps direct Echo at its exact YAML maximum and narrows only the five Echo phases", () => {
+  it("keeps direct Echo at its exact YAML maximum and pins all registered phase subsets", () => {
     expect(EXPECTED_ECHO_WORKFLOW_TOOLS).toHaveLength(49);
     expect(declaredTools("echo")).toEqual([...EXPECTED_ECHO_WORKFLOW_TOOLS, KB_READ]);
     const pinned: string[] = [];
@@ -89,12 +89,9 @@ describe("universal registration tool authority", () => {
       "decide",
       "define",
       "diagnose",
-      "imagegen",
       "plan",
       "produce",
       "research",
-      // Hidden from model discovery, but still a catalog worker with exact YAML authority.
-      "videogen",
     ]);
     for (const registration of catalogRegistrations) {
       if (registration.worker.kind !== "catalog-agent") throw new Error("catalog worker missing");
@@ -103,11 +100,7 @@ describe("universal registration tool authority", () => {
         const label = `${registration.name}/${state}`;
         const yamlTools = declaredTools(phase.agent);
         expect(yamlTools, label).toContain(KB_READ);
-        if (registration.name === "imagegen") {
-          expect(phase.allowed_tools, label).toEqual(["artifact_read"]);
-          expect(yamlTools, label).toContain("artifact_read");
-          expect(yamlTools.length, label).toBeGreaterThan(phase.allowed_tools?.length ?? 0);
-        } else if (phase.agent === "echo") {
+        if (phase.agent === "echo") {
           pinned.push(label);
           expect(phase.allowed_tools, label).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
           const bound = bindGenericChildYamlAuthority(registration, PROJECT_ROOT);
@@ -116,16 +109,16 @@ describe("universal registration tool authority", () => {
           expect(bound.worker.phases.get(state)?.allowed_tools, label).toEqual(
             EXPECTED_ECHO_WORKFLOW_TOOLS
           );
-          if (registration.name !== "videogen") {
-            expect(
-              bound.generic_child?.provider.phases.find((entry) => entry.state_id === state)
-                ?.tool_authority,
-              label
-            ).toEqual({
-              carrier: "registration_strict_subset",
-              allowed_tools: EXPECTED_ECHO_WORKFLOW_TOOLS,
-            });
-          }
+          expect(
+            bound.generic_child?.provider.phases.find((entry) => entry.state_id === state)
+              ?.tool_authority,
+            label
+          ).toEqual({
+            carrier: "registration_strict_subset",
+            allowed_tools: EXPECTED_ECHO_WORKFLOW_TOOLS,
+          });
+        } else if (registration.name === "diagnose" || registration.name === "produce") {
+          expect(phase.allowed_tools, label).toEqual(["artifact_read"]);
         } else {
           expect(phase, label).not.toHaveProperty("allowed_tools");
           expect(phase.allowed_tools ?? yamlTools, label).toEqual(yamlTools);
@@ -137,14 +130,19 @@ describe("universal registration tool authority", () => {
     );
   });
 
-  it("keeps browser policy absent and other ordinary phases on exact YAML", () => {
+  it("keeps browser policy absent and preserves exact YAML in subset-absent phases", () => {
     for (const registration of UNIVERSAL_REGISTRATIONS) {
       expect(registration.worker.kind).toBe("catalog-agent");
       if (registration.worker.kind !== "catalog-agent") continue;
       expect(registration.worker.phases.size).toBeGreaterThan(0);
       for (const phase of registration.worker.phases.values()) {
         expect(phase).not.toHaveProperty("browser_network_allowlist");
-        if (phase.agent === "echo") continue;
+        if (
+          phase.agent === "echo" ||
+          registration.name === "diagnose" ||
+          registration.name === "produce"
+        )
+          continue;
         expect(phase).not.toHaveProperty("allowed_tools");
         const yamlTools = declaredTools(phase.agent);
         expect(yamlTools.length).toBeGreaterThan(1);
@@ -153,6 +151,42 @@ describe("universal registration tool authority", () => {
       }
     }
   });
+
+  it.each([
+    ["diagnose", 4],
+    ["produce", 5],
+  ] as const)(
+    "binds every %s phase to an artifact-only subset in direct and child-provider dispatch",
+    (name, phaseCount) => {
+      const base = PLAYBOOK_REGISTRY.get(name);
+      if (base === undefined) throw new Error(`${name} is not registered`);
+      const registration = bindGenericChildYamlAuthority(base, PROJECT_ROOT);
+      if (
+        registration.worker.kind !== "catalog-agent" ||
+        registration.generic_child === undefined
+      ) {
+        throw new Error(`${name} catalog or child provider registration is unavailable`);
+      }
+      expect(registration.contract.behavior.side_effects.external_reads).toBe("host_policy_only");
+      expect(registration.worker.phases.size).toBe(phaseCount);
+      expect(registration.generic_child.provider.phases).toHaveLength(phaseCount);
+      for (const [state, phase] of registration.worker.phases) {
+        const yamlTools = declaredTools(phase.agent);
+        expect(yamlTools).toContain("artifact_read");
+        expect(yamlTools.length).toBeGreaterThan(1);
+        expect(phase.allowed_tools).toEqual(["artifact_read"]);
+        expect(
+          registration.generic_child.provider.phases.find((item) => item.state_id === state)
+        ).toMatchObject({
+          tool_authority: {
+            carrier: "registration_strict_subset",
+            allowed_tools: ["artifact_read"],
+          },
+          browser_network_allowlist: null,
+        });
+      }
+    }
+  );
 
   it("gives ordinary execution calibrated progress leases without inventing correction allowances", () => {
     for (const policy of UNIVERSAL_LIVENESS_POLICIES) {

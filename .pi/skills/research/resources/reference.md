@@ -15,7 +15,7 @@ The research skill is a registered TypeScript playbook. `OrchestrationService` c
 | `RSC-005` | New V3 ordinary work has no phase/model/tool/external count or total elapsed-work quota; calibrated renewable worker and host-operation inactivity leases, cancellation, malformed/protocol protection, actual operator repair policy, and non-aborting exact V1/V2 duration telemetry apply; current runtime qualification must be checked separately. [Qualification evidence](#qualification-evidence) owns the separate historical scope. | `SKILL.md`; `README.md`; this reference   | `liveness-budget.test.ts`; `worker-cancellation.test.ts`              |
 | `RSC-006` | A `caller_input` context binding in `output_shape_guidance` supplies caller-owned guidance to the three declared cognitive consumers.                                                                                                                                                                                                                                                                                                                        | `SKILL.md`; phase prompts; this reference | `research-context.test.ts`; `prompt-guidance-contract.test.ts`        |
 | `RSC-007` | `rigor_escalation` is rejected and new terminal projections omit decoder-only `rigor_escalated`.                                                                                                                                                                                                                                                                                                                                              | `SKILL.md`; this reference                | `research-request-admission.test.ts`; `research-parity.test.ts`       |
-| `RSC-008` | Context/product metadata never alter exact selected-agent YAML tools, and private KB bodies never enter the product graph.                                                                                                                                                                                                                                                                                                                    | `SKILL.md`; this reference                | `worker-tool-surface-matrix.test.ts`; `worker-registration.test.ts`   |
+| `RSC-008` | Context/product metadata do not alter registration-selected tools, and private KB bodies never enter the product graph.                                                                                                                                                                                                                                                                                                                    | `SKILL.md`; this reference                | `worker-tool-surface-matrix.test.ts`; `worker-registration.test.ts`   |
 
 ## Qualification evidence
 
@@ -42,13 +42,15 @@ Before a new run row or model session, owner code normalizes goal, scope, curren
 
 ## Presets and frozen liveness
 
-| Mode     | Plan critique | Quality critique |
-| -------- | ------------- | ---------------- |
-| Quick    | no            | no               |
-| Standard | no            | no               |
-| Deep     | yes           | yes              |
+| Mode     | Intake planning                         | Default `critique_passes` | Default critique stages |
+| -------- | --------------------------------------- | ------------------------- | ----------------------- |
+| Quick    | Skipped only for caller-selected Quick | `0`                       | Neither                 |
+| Standard | Runs                                    | `0`                       | Neither                 |
+| Deep     | Runs                                    | `2`                       | Plan and report         |
 
-Derive values from actual operator policy, not test constants or model guesses. Modes select workflow/rigor, not mandatory round, evaluator, semantic-repair or seal-correction counts. Unspecified controls remain optional; actual operator-supplied limits and finite decomposition/output bounds still apply.
+When the caller leaves mode unset, Piper runs and may select Quick; that does not undo planning. Vera validates the sealed core in every mode. The admitted `critique_passes` overrides the mode default: `0` enables neither stage, `1` enables report critique only, and `2` enables plan critique if planning ran plus report critique. These are stage selectors, not iteration counts.
+
+Derive limits from actual operator policy, not test constants or model guesses. Unspecified controls remain optional; actual operator-supplied limits and finite decomposition/output bounds still apply.
 
 Effective breadth remains `min(max_sub_queries, max_fan_width)`. Synthesis task metadata maps stable local history slots to exact artifact IDs, not duplicated full refs. All collected Echo history, including earlier revisions, is retained and supplied to synthesis and review within existing transport bounds. The core's unchanged 64-artifact bound applies only to distinct artifacts actually cited by draft evidence slots, not to total considered history; a 64→65 repair can cite old slot 0 and new slot 64. No arbitrary historical truncation or unlimited partitioning is performed. V3 replaces ordinary active-work/run-duration termination with calibrated renewable inactivity leases while retaining malformed/protocol, cancellation, and routing-repair containment; counters remain durable telemetry. Bound V1/V2 records retain exact historical policy fields; they are not defaults for new runs. Verify replay enforcement against the active runtime. Duration fields remain non-aborting telemetry. Host `sealing_core`/`rendering` work consumes no model turns or model-visible tools.
 
@@ -64,9 +66,9 @@ Preserving history is not automatic proof of semantic coverage. Synthia must pre
 
 ## Owner-resolved context
 
-Bindings carry identifiers and expected digests—not paths, grants, tokens, TTLs, model-selected providers, or arbitrary KB queries. The owner supports versioned documents, exact already-approved KB results, and caller output shape.
+External bindings carry metadata for versioned documents or exact already-approved KB results, including identifiers and expected digests—not paths, grants, tokens, TTLs, model-selected providers, or arbitrary KB queries. The `caller_input` binding for `output_shape_guidance` carries inline `content`, which the runtime also projects into durable `report_format`.
 
-Current resolver-v2 admission persists canonical `ContextSourceRef` artifacts; retained `ContextSourceRef` envelopes remain an exact legacy read path. Both record metadata only: source identity, slot, role, scope, content digest/length/media, revision, freshness, upstream locators, provider eligibility evidence, verification/conflict disposition, and exact cognitive consumers. Before model use, owner code re-resolves content and verifies the exact envelope, digest, length, freshness, approval, conflict, and consumer state. Private KB bodies do not enter checkpoints, telemetry, generic result bodies, semantic cores, receipts, renders, or envelopes. Context does not select/filter tools.
+Current resolver-v2 admission persists canonical `ContextSourceRef` artifacts; retained `ContextSourceRef` envelopes remain an exact legacy read path. Both record metadata only: source identity, slot, role, scope, content digest/length/media, revision, freshness, upstream locators, provider eligibility evidence, verification/conflict disposition, and exact cognitive consumers. Before model use, owner code re-resolves content and verifies the exact envelope, digest, length, freshness, approval, conflict, and consumer state. Private KB bodies do not enter checkpoints, telemetry, generic result bodies, semantic cores, receipts, renders, or envelopes. Context does not change registration-selected tools. Echo's `researching` phase uses the fixed `ECHO_WORKFLOW_TOOLS` subset of its YAML tools.
 
 Consumer equality remains frozen:
 
@@ -96,7 +98,7 @@ Routing laws:
 - Every scope-dependent worker, including Piper, plan Carren, and every Echo branch, receives the exact admitted request for its question and include/exclude scope.
 - Vera evidence gaps route to Echo with the exact reviewed latest sealed core; synthesis/core defects route to Synthia. Seal corrections receive the current epoch's exact diagnostic and rejected draft. Earlier epoch diagnostics remain history, not current instructions.
 - Carren quality defects route to Synthia, then host projection/sealing, Vera, and Carren again.
-- Every Echo/Synthia route reaches typed drafting and host projection/sealing before Vera.
+- Successful Echo/Synthia work proceeds through typed drafting and host projection/sealing before Vera.
 - No changed core routes directly to Carren, rendering, or completion.
 - Core-draft rejections use actual operator correction policy after the current same-run core, with no invented finite default. Every rejection, including the last, persists an exact `SealDiagnostic` tied to its draft, policy and core epoch. `seal_product` and `seal_diagnostic` use separate draft-addressed version-1 operations; recovery adopts exact bytes rather than allocating another artifact version. A negative terminal's `seal_diagnostics` labels the rejected draft separately from any earlier accepted best partial core and from semantic `repair_diagnostics`. Changed message wording alone is not progress and cannot override actual operator policy. Custody, persistence, and unexpected host faults are not Synthia corrections.
 - Reviewer FAIL/NEEDS_REVISION routes through the engine's actual operator semantic-repair policy and `exact_fingerprint_v1`. The host replays native projection/custody validators, fingerprints semantic draft content, resolved evidence bodies (including considered uncited history), and complete failed structured details, excluding strategy wording, footer framing, and artifact/revision/slot identities. Exact candidate/evidence-plus-failure recurrence ends `incomplete/met:false` with `incomplete_reason:"repair_stalled"`, current feedback and latest core retained; it does not charge another repair. Changed candidate or evidence permits another attempt, not a claim of proven improvement. No keyword/paraphrase equivalence, new counter, or time cap is used. Plan-critique discovery/history semantics remain separate.
@@ -144,7 +146,7 @@ A positive terminal requires:
 2. exact request/context/evidence/synthesis lineage;
 3. no unsupported claim, blocking gap/uncertainty, or unresolved contradiction;
 4. same-core Vera PASS;
-5. same-core Carren PASS when quality critique is enabled;
+5. when report critique is enabled, same-core Carren `APPROVE` and the host-produced `quality_critique` receipt with verdict `PASS`;
 6. no exhausted required critique/verification/repair/liveness budget;
 7. exactly three latest-core renders and matching files;
 8. host deterministic-product PASS;
@@ -153,3 +155,18 @@ A positive terminal requires:
 11. central completion admission from `rendering` with zero unresolved blockers.
 
 `complete/met:true/qualified:true` is allowed only for disclosed non-blocking uncertainty with every ordinary predicate still passing. Non-positive runs preserve the best exact partial and create no complete envelope. Decoder-only historical `rigor_escalated:false` is not projected in new results.
+
+<!-- PENNY:GENERATED-WORKER-VOCABULARY:START -->
+
+## Worker contract names
+
+Generated from the active registration. Each row names a worker phase, agent, result schema ID, and its top-level detail keys across all branches. These are not caller parameters or a template: the linked prompt and closed schema determine which keys apply together. `confidence` travels alongside the details. See [Invocation](../SKILL.md#invocation) for request and product ports.
+
+- [`planning`](../assets/prompts/piper-planning.md) · piper · `penny.research.planning-summary` (version 1): `clarifying_questions`, `mode`, `needs_clarification`, `plan_complete`, `plan_steps`.
+- [`critiquing_plan`](../assets/prompts/carren-critiquing_plan.md) · carren · `penny.research.critiquing-plan-summary` (version 1): `clarifying_questions`, `evidence`, `issues`, `needs_clarification`, `verdict`.
+- [`researching`](../assets/prompts/echo-researching.md) · echo · `penny.research.researching-summary` (version 1): `clarifying_questions`, `explore_complete`, `needs_clarification`.
+- [`synthesizing`](../assets/prompts/synthia-synthesizing.md) · synthia · `penny.research.synthesizing-summary` (version 1): `clarifying_questions`, `needs_clarification`, `synthesis_complete`.
+- [`critiquing_report`](../assets/prompts/carren-critiquing_report.md) · carren · `penny.research.critiquing-report-summary` (version 1): `clarifying_questions`, `evidence`, `issues`, `needs_clarification`, `verdict`.
+- [`validating`](../assets/prompts/vera-validating.md) · vera · `penny.research.validating-summary` (version 1): `clarifying_questions`, `evidence`, `evidence_needed`, `gap_kind`, `needs_clarification`, `repair_owner`, `unsupported_claims`, `verdict`.
+
+<!-- PENNY:GENERATED-WORKER-VOCABULARY:END -->

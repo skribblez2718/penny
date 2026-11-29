@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
-  constants as fsConstants,
   existsSync,
   fsyncSync,
   lstatSync,
@@ -13,6 +12,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -27,8 +27,18 @@ import {
   type OutputArtifactMetadata,
   validateContract,
 } from "./contracts.js";
-import { pathExistsNoFollow } from "./state/custody.js";
+import {
+  assertOwnerDirectory,
+  assertOwnerFile,
+  fsyncDirectory,
+  pathExistsNoFollow,
+} from "./state/custody.js";
 import { PENNY_STATE_LAYOUT_VERSION, PROJECT_ID_PATTERN } from "./state/paths.js";
+import {
+  acquireCanonicalStoreAccess,
+  assertProjectMaintenanceLease,
+} from "./state/project-maintenance.js";
+import { beginColdSqliteCutover, finishColdSqliteCutover } from "./state/sqlite-cutover.js";
 import {
   assertSqliteHealthy,
   openReadOnlySqliteDatabase,
@@ -87,6 +97,37 @@ export interface ArtifactWriteAdmissionSnapshot {
   readonly objects: readonly CurrentArtifactRef[];
 }
 
+/** Body-free inventory over one verified, read-only manifest snapshot. */
+export interface ArtifactCleanupManifestGroup {
+  readonly runId: string;
+  readonly digest: string;
+  readonly bytes: number;
+  readonly refs: number;
+}
+
+export interface ArtifactCleanupProtection {
+  readonly protected_refs: number;
+  readonly protected_digests: number;
+  readonly protected_manifest_bytes: number;
+  readonly unresolved_refs: number;
+  readonly coverage_limited: boolean;
+}
+
+// Bound the read-only graph walk independently of the aggregate manifest scan.
+const PROTECTION_EDGE_SCAN_LIMIT = 200_000;
+const PI_RECOVERY_HOLD_RUN = "state:pi-recovery-holds";
+const PI_RECOVERY_HOLD_KIND = "pi-recovery-hold";
+const PI_RECOVERY_HOLD_CONTENT = '{"schema_version":1}';
+// Handoff indexes are structured recovery input, not arbitrary prose. Bound indexing
+// work independently from the body of the underlying artifact being recovered.
+const PI_RECOVERY_INDEX_MAX_BYTES = 8 * 1024 * 1024;
+const PI_RECOVERY_EDGE_LIMIT = 10_000;
+
+export interface PiArtifactRecoveryRef {
+  readonly artifact_id: string;
+  readonly digest: string;
+}
+
 type CurrentOutputArtifactMetadata = Extract<OutputArtifactMetadata, { schema_version: 2 }>;
 
 interface ArtifactRow {
@@ -117,6 +158,44 @@ interface SqliteModule {
 const ARTIFACT_ID_PATTERN = /^art_[a-f0-9]{64}$/;
 export const ARTIFACT_MANIFEST_SCHEMA_VERSION = 1 as const;
 const CURRENT_MANIFEST_NAME = "manifest.db";
+const RETIREMENT_MANIFEST_VERSION = 2;
+const RETIREMENT_TABLE = "locked_artifacts";
+const RETIREMENT_BATCH = 32;
+const DIGEST_PATTERN = /^[a-f0-9]{64}$/u;
+// Read conservatively before commit; this also bounds synchronous checksum work per pass.
+const RETIREMENT_VERIFY_BYTES = 64 * 1024 * 1024;
+const RETIREMENT_DDL = `
+  CREATE TABLE artifact_release (
+    artifact_id TEXT PRIMARY KEY NOT NULL REFERENCES locked_artifacts(artifact_id),
+    status TEXT NOT NULL CHECK(status IN ('enrolled', 'released', 'pending', 'complete')),
+    released_digest TEXT CHECK(released_digest IS NULL OR
+      (length(released_digest) = 64 AND released_digest NOT GLOB '*[^0-9a-f]*')),
+    released_at TEXT,
+    CHECK((status = 'enrolled' AND released_digest IS NULL AND released_at IS NULL) OR
+      (status <> 'enrolled' AND released_digest IS NOT NULL AND released_at IS NOT NULL))
+  ) STRICT;
+  CREATE INDEX artifact_release_status ON artifact_release(status, artifact_id);
+  CREATE INDEX locked_artifacts_digest ON locked_artifacts(content_digest);
+  CREATE TRIGGER artifact_retirement_enroll AFTER INSERT ON locked_artifacts BEGIN
+    INSERT INTO artifact_release(artifact_id, status) VALUES(NEW.artifact_id, 'enrolled');
+  END;
+`;
+
+export class ArtifactExpiredError extends Error {
+  readonly code = "ARTIFACT_EXPIRED";
+  constructor() {
+    super("The exact artifact reference was deliberately retired.");
+    this.name = "ArtifactExpiredError";
+  }
+}
+
+interface RetirementRoots {
+  readonly refs: Iterable<string | ArtifactRef>;
+  readonly runIds: Iterable<string>;
+}
+
+/** Only shared-lock holders write here; neither exact reader nor legacy writers use it. */
+export const ARTIFACT_WRITE_STAGING_DIRECTORY = ".penny-locked-writes-v1";
 const REQUIRED_MANIFEST_TABLES = ["artifacts", "artifact_selections", "store_metadata"] as const;
 const REQUIRED_MANIFEST_COLUMNS = {
   artifacts: [
@@ -148,7 +227,7 @@ const REQUIRED_MANIFEST_COLUMNS = {
 } as const;
 const REQUIRED_MANIFEST_TRIGGERS = ["artifacts_no_delete", "artifacts_no_update"] as const;
 
-type ArtifactStoreOpenMode = "provision" | "existing" | "verify";
+type ArtifactStoreOpenMode = "provision" | "existing" | "verify" | "retirement" | "cutover";
 
 export interface ArtifactStoreOptions {
   readonly projectId?: string;
@@ -430,6 +509,10 @@ export function previewArtifactRef(input: PersistArtifactInput): CurrentArtifact
 export class ArtifactStore implements Disposable {
   readonly root: string;
   private readonly db: DatabaseSync;
+  private readonly resources: DisposableStack;
+  private readonly hasCanonicalAccess: boolean;
+  private readonly artifactTable: "artifacts" | typeof RETIREMENT_TABLE;
+  private readonly maintenanceLease: Disposable | undefined;
   private readonly requiredWriteAdmissions = new Set<string>();
   private readonly writeAdmissions = new Map<
     string,
@@ -451,12 +534,452 @@ export class ArtifactStore implements Disposable {
     using _store = new ArtifactStore(root, options, "verify");
   }
 
+  /** Commit the fencing schema while a cold SQLite lease excludes even legacy clients. */
+  static cutoverRetirement(
+    root: string,
+    projectId: string,
+    lease: Disposable,
+    fenceControl: () => void
+  ): boolean {
+    using store = new ArtifactStore(root, { projectId }, "cutover", lease);
+    const changed = store.artifactTable === "artifacts";
+    if (changed) {
+      // The old name is intentionally NOT a view: even cached v1 handles must not
+      // access the manifest with old SQL after cutover.
+      store.db.exec(`ALTER TABLE artifacts RENAME TO ${RETIREMENT_TABLE};
+        ${RETIREMENT_DDL}
+        PRAGMA user_version=${RETIREMENT_MANIFEST_VERSION};`);
+      store.assertRetirementSchema();
+    }
+    fenceControl();
+    store.db.exec("COMMIT");
+    return changed;
+  }
+
+  static withRetirement<T>(
+    root: string,
+    projectId: string,
+    lease: Disposable,
+    operation: (store: ArtifactStore) => T
+  ): T {
+    using store = new ArtifactStore(root, { projectId }, "retirement", lease);
+    store.requireRetirementLease();
+    return operation(store);
+  }
+
+  private requireRetirementLease(): void {
+    if (this.maintenanceLease === undefined || this.artifactTable !== RETIREMENT_TABLE) {
+      throw new Error(
+        "published artifact retirement requires the exclusive lock and completed manifest cutover"
+      );
+    }
+    assertProjectMaintenanceLease(this.maintenanceLease, this.root, "artifacts");
+  }
+
+  private manifestVersion(): number {
+    const row = sqliteRow(
+      this.db.prepare("PRAGMA user_version").get(),
+      "artifact manifest user_version"
+    );
+    return sqliteInteger(row, "user_version", "artifact manifest user_version");
+  }
+
+  private assertRetirementSchema(): void {
+    const incompatible = this.db
+      .prepare("SELECT 1 FROM sqlite_schema WHERE lower(name) = 'artifacts'")
+      .get();
+    if (incompatible !== undefined)
+      throw new Error("legacy artifact manifest name is still reachable");
+    for (const sql of RETIREMENT_DDL.trim().split(/\n {2}(?=CREATE )/u)) {
+      const name = /^CREATE (?:TABLE|INDEX|TRIGGER) (\w+)/u.exec(sql)?.[1];
+      if (name === undefined) throw new Error("invalid canonical retirement schema definition");
+      const definition = this.db.prepare("SELECT sql FROM sqlite_schema WHERE name = ?").get(name);
+      const canonical = (value: string) => value.trim().replace(/;$/u, "").replace(/\s+/gu, " ");
+      if (typeof definition?.sql !== "string" || canonical(definition.sql) !== canonical(sql)) {
+        throw new Error("artifact retirement schema differs from its canonical definition");
+      }
+    }
+  }
+
+  private liveRows(): string {
+    return this.artifactTable === RETIREMENT_TABLE ? `WHERE ${this.liveCondition()}` : "";
+  }
+
+  private livePredicate(): string {
+    return this.artifactTable === RETIREMENT_TABLE ? `AND ${this.liveCondition()}` : "";
+  }
+
+  private liveCondition(): string {
+    return `NOT EXISTS (SELECT 1 FROM artifact_release r WHERE r.artifact_id = ${this.artifactTable}.artifact_id AND r.status IN ('pending','complete'))`;
+  }
+
+  private assertNotExpired(id: string): void {
+    if (
+      this.artifactTable === RETIREMENT_TABLE &&
+      this.db
+        .prepare(
+          "SELECT 1 FROM artifact_release WHERE artifact_id = ? AND status IN ('pending','complete')"
+        )
+        .get(id) !== undefined
+    )
+      throw new ArtifactExpiredError();
+  }
+
+  private retirementBlockers(roots: RetirementRoots, ids: ReadonlySet<string>): Set<string> {
+    const blocked = new Set<string>();
+    const seen = new Set<string>();
+    const coverage = this.cleanupProtection(roots.refs, roots.runIds, seen);
+    if (coverage.unresolved_refs !== 0 || coverage.coverage_limited) {
+      throw new Error("cannot retire artifacts with unresolved or incomplete recovery roots");
+    }
+    for (const id of ids) if (seen.has(id)) blocked.add(id);
+    for (const row of this.db.prepare("SELECT artifact_id FROM artifact_selections").iterate()) {
+      const id = sqliteText(row, "artifact_id", "artifact selection");
+      if (ids.has(id)) blocked.add(id);
+    }
+    // Every *live* immutable artifact is an independent inbound-lineage source,
+    // not only selected outputs. A same-batch descendant protects its ancestors
+    // until the next pass. A malformed or truncated scan authorizes nothing.
+    let scanned = 0;
+    for (const row of this.db
+      .prepare(`SELECT artifact_id FROM ${RETIREMENT_TABLE} ${this.liveRows()}`)
+      .iterate()) {
+      if (++scanned > PROTECTION_EDGE_SCAN_LIMIT)
+        throw new Error("artifact lineage scan limit exceeded");
+      const ref = this.refById(sqliteText(row, "artifact_id", "live artifact"));
+      if (ref === undefined) throw new Error("live artifact is absent from the manifest");
+      const metadata = this.metadata(ref);
+      if (artifactIdFor(metadata) !== ref.artifact_id)
+        throw new Error("live artifact lineage identity differs");
+      for (const target of [metadata.parent_ref, ...metadata.upstream_refs]) {
+        if (++scanned > PROTECTION_EDGE_SCAN_LIMIT)
+          throw new Error("artifact lineage scan limit exceeded");
+        if (target !== null && ids.has(target.artifact_id)) blocked.add(target.artifact_id);
+      }
+    }
+    return blocked;
+  }
+
+  /** The canonical local state owner attests release of all obligations for this exact ID/digest. */
+  recordExactRelease(id: string, digest: string, roots: RetirementRoots): boolean {
+    this.requireRetirementLease();
+    if (!ARTIFACT_ID_PATTERN.test(id) || !DIGEST_PATTERN.test(digest))
+      throw new Error("exact release requires a canonical artifact ID and digest");
+    const ref = this.refById(id);
+    if (ref === undefined || ref.content_digest !== digest)
+      throw new Error("release does not match the exact manifest ID and digest");
+    const release = this.db
+      .prepare("SELECT status, released_digest FROM artifact_release WHERE artifact_id = ?")
+      .get(id);
+    if (release === undefined)
+      throw new Error("pre-cutover artifacts are not eligible for retirement");
+    if (this.retirementBlockers(roots, new Set([id])).has(id))
+      throw new Error("artifact is protected and cannot be released");
+    if (ref.byte_length > RETIREMENT_VERIFY_BYTES)
+      throw new Error("artifact exceeds the first rollout verification budget");
+    this.verifyRetirementObject(digest, ref.byte_length, false);
+    if (release.status === "released" && release.released_digest === digest) return false;
+    const result = this.db
+      .prepare(
+        `UPDATE artifact_release SET status='released', released_digest=?, released_at=?
+      WHERE artifact_id=? AND status='enrolled'`
+      )
+      .run(digest, new Date().toISOString(), id);
+    if (Number(result.changes) !== 1)
+      throw new Error("artifact release did not match an enrolled artifact");
+    return true;
+  }
+
+  /** Commit logical retirement first, then recheck the live digest census before each unlink. */
+  applyExactReleases(loadRoots: () => RetirementRoots): {
+    retired: number;
+    reclaimed: number;
+    blocked: number;
+  } {
+    this.requireRetirementLease();
+    // Finish older journal entries first. A writer may have reused a digest since
+    // interruption; retry always repeats the last-live-reference test.
+    const older = this.reclaimPending();
+    if (older.processed !== 0) return { retired: 0, reclaimed: older.reclaimed, blocked: 0 };
+    const candidates = this.db
+      .prepare(
+        "SELECT artifact_id, released_digest FROM artifact_release WHERE status='released' ORDER BY artifact_id LIMIT ?"
+      )
+      .all(RETIREMENT_BATCH);
+    if (candidates.length === 0) return { retired: 0, reclaimed: 0, blocked: 0 };
+    const ids = new Set(
+      candidates.map((row) => sqliteText(row, "artifact_id", "artifact release"))
+    );
+    const blocked = this.retirementBlockers(loadRoots(), ids);
+    const retiring: string[] = [];
+    let bytes = 0;
+    for (const row of candidates) {
+      const id = sqliteText(row, "artifact_id", "artifact release");
+      if (blocked.has(id)) continue;
+      const ref = this.refById(id);
+      if (
+        ref === undefined ||
+        ref.content_digest !== sqliteText(row, "released_digest", "artifact release")
+      ) {
+        throw new Error("recorded release does not match its immutable manifest row");
+      }
+      if (ref.byte_length > RETIREMENT_VERIFY_BYTES)
+        throw new Error("released artifact exceeds the verification budget");
+      if (bytes + ref.byte_length > RETIREMENT_VERIFY_BYTES) break;
+      bytes += ref.byte_length;
+      this.verifyRetirementObject(ref.content_digest, ref.byte_length, false);
+      retiring.push(id);
+    }
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const update = this.db.prepare(
+        "UPDATE artifact_release SET status='pending' WHERE artifact_id=? AND status='released'"
+      );
+      for (const id of retiring)
+        if (Number(update.run(id).changes) !== 1)
+          throw new Error("artifact release changed during retirement");
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    const { reclaimed } = this.reclaimPending();
+    return { retired: retiring.length, reclaimed, blocked: blocked.size };
+  }
+
+  private reclaimPending(): { processed: number; reclaimed: number } {
+    const pending = this.db
+      .prepare(
+        `SELECT r.artifact_id, r.released_digest, a.content_digest, a.byte_length
+      FROM artifact_release r JOIN ${RETIREMENT_TABLE} a ON a.artifact_id = r.artifact_id
+      WHERE r.status='pending' ORDER BY r.artifact_id LIMIT ?`
+      )
+      .all(RETIREMENT_BATCH);
+    const live = this.db.prepare(
+      `SELECT 1 FROM ${RETIREMENT_TABLE} WHERE content_digest=? ${this.livePredicate()} LIMIT 1`
+    );
+    const complete = this.db.prepare(
+      "UPDATE artifact_release SET status='complete' WHERE artifact_id=? AND status='pending'"
+    );
+    let bytes = 0;
+    let reclaimed = 0;
+    let processed = 0;
+    for (const row of pending) {
+      const label = "pending artifact retirement";
+      const id = sqliteText(row, "artifact_id", label);
+      const digest = sqliteText(row, "released_digest", label);
+      const length = sqliteInteger(row, "byte_length", label);
+      if (
+        !ARTIFACT_ID_PATTERN.test(id) ||
+        !DIGEST_PATTERN.test(digest) ||
+        digest !== row.content_digest ||
+        length < 0 ||
+        length > RETIREMENT_VERIFY_BYTES
+      ) {
+        throw new Error("invalid pending artifact retirement identity");
+      }
+      if (live.get(digest) === undefined) {
+        if (bytes + length > RETIREMENT_VERIFY_BYTES) break;
+        bytes += length;
+        const { file, exists } = this.verifyRetirementObject(digest, length, true);
+        if (exists) {
+          unlinkSync(file);
+          reclaimed++;
+        }
+        // An already-absent file can be a crash between unlink and fsync.
+        fsyncDirectory(path.dirname(file));
+      }
+      if (Number(complete.run(id).changes) !== 1)
+        throw new Error("pending retirement changed during recovery");
+      processed++;
+    }
+    return { processed, reclaimed };
+  }
+
+  private verifyRetirementObject(
+    digest: string,
+    length: number,
+    allowMissing: boolean
+  ): { file: string; exists: boolean } {
+    if (!DIGEST_PATTERN.test(digest)) throw new Error("invalid artifact retirement digest");
+    const objects = path.join(this.root, "objects");
+    const sha = path.join(objects, "sha256");
+    const shard = path.join(sha, digest.slice(0, 2));
+    for (const dir of [this.root, objects, sha, shard])
+      assertOwnerDirectory(dir, "artifact retirement directory");
+    const file = path.join(shard, digest.slice(2));
+    if (allowMissing && !pathExistsNoFollow(file)) return { file, exists: false };
+    assertOwnerFile(file, "artifact retirement object");
+    if (lstatSync(file).size !== length || sha256(readFileSync(file)) !== digest) {
+      throw new Error("artifact retirement object did not match its exact bytes");
+    }
+    return { file, exists: true };
+  }
+
+  /** Share one verified manifest snapshot across inventory and lineage protection. */
+  static inspectCleanupSnapshot<T>(
+    root: string,
+    options: Required<ArtifactStoreOptions>,
+    inspect: (
+      groups: Iterable<ArtifactCleanupManifestGroup>,
+      protection: (
+        roots: Iterable<string | ArtifactRef>,
+        protectedRunIds: Iterable<string>
+      ) => ArtifactCleanupProtection
+    ) => T
+  ): T {
+    using store = new ArtifactStore(root, options, "verify");
+    return inspect(store.cleanupManifestGroups(), (ids, runs) =>
+      store.cleanupProtection(ids, runs)
+    );
+  }
+
+  /** Sorted by digest so reporting counts each content object once without loading bodies. */
+  private *cleanupManifestGroups(): Generator<ArtifactCleanupManifestGroup, void> {
+    const rows = this.db.prepare(`
+      SELECT content_digest, run_id, COUNT(*) AS refs,
+        MIN(byte_length) AS min_bytes, MAX(byte_length) AS max_bytes
+      FROM ${this.artifactTable} ${this.liveRows()} GROUP BY content_digest, run_id ORDER BY content_digest, run_id
+    `);
+    for (const row of rows.iterate()) {
+      const label = "artifact cleanup manifest group";
+      const digest = sqliteText(row, "content_digest", label);
+      const bytes = sqliteInteger(row, "max_bytes", label);
+      const refs = sqliteInteger(row, "refs", label);
+      if (
+        !/^[a-f0-9]{64}$/u.test(digest) ||
+        bytes < 0 ||
+        refs < 1 ||
+        bytes !== sqliteInteger(row, "min_bytes", label)
+      ) {
+        throw new Error("artifact cleanup manifest contains invalid digest or length metadata");
+      }
+      yield { runId: sqliteText(row, "run_id", label), digest, bytes, refs };
+    }
+  }
+
+  /** Verify root correspondence and transitive manifest lineage. No object reads. */
+  private cleanupProtection(
+    roots: Iterable<string | ArtifactRef>,
+    protectedRunIds: Iterable<string>,
+    seen?: Set<string>
+  ): ArtifactCleanupProtection {
+    const refs = new Map<string, CurrentArtifactRef | undefined>();
+    const queue: CurrentArtifactRef[] = [];
+    const digests = new Map<string, number>();
+    const unresolved = new Set<string>();
+    let edges = 0;
+    const visit = (id: string, expected?: CurrentArtifactRef): boolean => {
+      if (++edges > PROTECTION_EDGE_SCAN_LIMIT) return false;
+      if (!refs.has(id)) {
+        const ref = this.refById(id);
+        refs.set(id, ref);
+        if (ref !== undefined) {
+          queue.push(ref);
+          seen?.add(id);
+        }
+      }
+      const ref = refs.get(id);
+      if (
+        ref === undefined ||
+        (expected !== undefined && canonicalJson(ref) !== canonicalJson(expected))
+      ) {
+        unresolved.add(id);
+      }
+      return true;
+    };
+    const walk = (): boolean => {
+      // These owner-written roots survive sessions, process death, and run pruning.
+      // They are distinct from operator pins; operator unpin cannot release them.
+      for (const row of this.db
+        .prepare(
+          `SELECT artifact_id FROM ${this.artifactTable} WHERE run_id = ? ${this.livePredicate()}`
+        )
+        .iterate(PI_RECOVERY_HOLD_RUN)) {
+        if (!visit(sqliteText(row, "artifact_id", "Pi recovery hold"))) return false;
+      }
+      for (const root of roots) {
+        if (!(typeof root === "string" ? visit(root) : visit(root.artifact_id, root))) {
+          return false;
+        }
+      }
+      const runRefs = this.db.prepare(
+        `SELECT artifact_id FROM ${this.artifactTable} WHERE run_id = ? ${this.livePredicate()}`
+      );
+      for (const run of protectedRunIds) {
+        if (++edges > PROTECTION_EDGE_SCAN_LIMIT) return false;
+        for (const row of runRefs.iterate(run)) {
+          if (!visit(sqliteText(row, "artifact_id", "protected run artifact"))) return false;
+        }
+      }
+      for (const ref of queue) {
+        const metadata = this.metadata(ref);
+        if (
+          artifactIdFor(metadata) !== ref.artifact_id ||
+          metadata.producer !== ref.producer ||
+          metadata.media_type !== ref.media_type ||
+          canonicalJson(metadata.content_schema ?? null) !==
+            canonicalJson(ref.content_schema ?? null)
+        )
+          throw new Error("artifact cleanup found inconsistent lineage metadata");
+        if (
+          metadata.parent_ref !== null &&
+          !visit(metadata.parent_ref.artifact_id, metadata.parent_ref)
+        )
+          return false;
+        if (
+          metadata.domain_revision_parent_ref &&
+          !visit(
+            metadata.domain_revision_parent_ref.artifact_id,
+            metadata.domain_revision_parent_ref
+          )
+        )
+          return false;
+        for (const upstream of metadata.upstream_refs)
+          if (!visit(upstream.artifact_id, upstream)) return false;
+      }
+      return true;
+    };
+    const complete = walk();
+    let bytes = 0;
+    for (const { content_digest, byte_length } of queue) {
+      const prior = digests.get(content_digest);
+      if (prior !== undefined) {
+        if (prior !== byte_length)
+          throw new Error("artifact cleanup found inconsistent digest lengths");
+        continue;
+      }
+      digests.set(content_digest, byte_length);
+      bytes += byte_length;
+    }
+    if (!Number.isSafeInteger(bytes))
+      throw new Error("artifact protection totals exceed reporting precision");
+    return {
+      protected_refs: queue.length,
+      protected_digests: digests.size,
+      protected_manifest_bytes: bytes,
+      unresolved_refs: unresolved.size,
+      coverage_limited: !complete,
+    };
+  }
+
   constructor(
     root: string,
     options: ArtifactStoreOptions = {},
-    mode: ArtifactStoreOpenMode = "provision"
+    mode: ArtifactStoreOpenMode = "provision",
+    lease?: Disposable
   ) {
     this.root = path.resolve(root);
+    using resources = new DisposableStack();
+    if (mode === "retirement" || mode === "cutover") {
+      if (lease === undefined) throw new Error("artifact maintenance requires its exclusive lease");
+      assertProjectMaintenanceLease(lease, this.root, "artifacts");
+      this.maintenanceLease = lease;
+      this.hasCanonicalAccess = true;
+    } else {
+      if (lease !== undefined) throw new Error("unexpected artifact maintenance lease");
+      this.hasCanonicalAccess = resources.use(acquireCanonicalStoreAccess(this.root)) !== undefined;
+    }
     const objects = path.join(this.root, "objects");
     const shaRoot = path.join(objects, "sha256");
     const manifest = path.join(this.root, CURRENT_MANIFEST_NAME);
@@ -480,29 +1003,125 @@ export class ArtifactStore implements Disposable {
       mode === "verify"
         ? openReadOnlySqliteDatabase(manifest, "Penny artifact manifest", DatabaseSync)
         : new DatabaseSync(manifest);
+    resources.adopt(this.db, (db) => db.close());
     if (mode !== "verify") {
       this.db.exec(
         mode === "provision"
-          ? "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
-          : "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
+          ? "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
+          : "PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
       );
     }
-    try {
-      if (mode === "provision") {
-        this.provisionSchema();
-        if (options.projectId !== undefined) this.ensureProjectBinding(options.projectId);
-        if (!manifestExists) this.chmodManifestFiles();
-      } else {
-        this.assertExistingSchema(options.projectId, mode === "verify");
+    if (mode === "cutover") {
+      beginColdSqliteCutover(this.db);
+      resources.defer(() => finishColdSqliteCutover(this.db));
+    }
+    this.artifactTable =
+      this.manifestVersion() === RETIREMENT_MANIFEST_VERSION ? RETIREMENT_TABLE : "artifacts";
+    if (mode === "provision" && this.artifactTable === "artifacts") {
+      this.provisionSchema();
+      if (options.projectId !== undefined) this.ensureProjectBinding(options.projectId);
+      if (!manifestExists) this.chmodManifestFiles();
+    } else {
+      this.assertExistingSchema(
+        options.projectId,
+        mode !== "existing" && mode !== "provision",
+        mode === "cutover"
+      );
+    }
+    this.resources = resources.move();
+  }
+
+  /**
+   * Bind exact references before returning a Pi result. Publication may occur after the
+   * shared lock is released. Holds are never released on tool return or session shutdown.
+   */
+  retainForPiRecovery(roots: readonly PiArtifactRecoveryRef[]): void {
+    if (roots.length > PI_RECOVERY_EDGE_LIMIT)
+      throw new Error("Pi artifact recovery references exceed the supported bound");
+    const verified = new Map<string, CurrentArtifactRef>();
+    const pending = [...roots];
+    let indexBytes = 0;
+    for (let i = 0; i < pending.length; i++) {
+      const candidate = pending[i];
+      if (candidate === undefined) throw new Error("invalid Pi artifact recovery reference");
+      const prior = verified.get(candidate.artifact_id);
+      const stored = prior ?? this.refById(candidate.artifact_id);
+      if (stored === undefined || stored.content_digest !== candidate.digest)
+        throw new Error("Pi recovery artifact does not match its exact manifest reference");
+      if (prior !== undefined) continue;
+      if (stored.run_id === PI_RECOVERY_HOLD_RUN) continue; // The hold is already a root.
+      verified.set(stored.artifact_id, stored);
+      if (stored.kind === "handoff-index" && stored.producer === "extension:compaction") {
+        // Older index metadata had no typed edges. Verify the exact bytes and protect
+        // every member before publishing a result that points to this index again.
+        if (stored.byte_length > PI_RECOVERY_INDEX_MAX_BYTES - indexBytes)
+          throw new Error("Pi recovery indexes exceed the supported byte bound");
+        indexBytes += stored.byte_length;
+        const bytes = this.readObject(stored);
+        let index: unknown;
+        try {
+          index = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+        } catch {
+          // Native parse errors can quote data from the artifact; do not expose it.
+          throw new Error("invalid Pi recovery handoff index encoding");
+        }
+        if (!isUnknownRecord(index) || index.schema_version !== 1 || !Array.isArray(index.records))
+          throw new Error("invalid Pi recovery handoff index");
+        if (index.records.length > PI_RECOVERY_EDGE_LIMIT - pending.length)
+          throw new Error("Pi artifact recovery references exceed the supported bound");
+        for (const entry of index.records) {
+          if (
+            !isUnknownRecord(entry) ||
+            typeof entry.artifact_id !== "string" ||
+            typeof entry.digest !== "string"
+          )
+            throw new Error("invalid Pi recovery handoff member");
+          pending.push({ artifact_id: entry.artifact_id, digest: entry.digest });
+        }
       }
+    }
+    if (verified.size === 0) return;
+    const bytes = Buffer.from(PI_RECOVERY_HOLD_CONTENT);
+    this.writeObject(sha256(bytes), bytes);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const timestamp = new Date().toISOString();
+      for (const ref of verified.values()) {
+        const hold = previewArtifactInput({
+          metadata: {
+            schema_version: 2,
+            run_id: PI_RECOVERY_HOLD_RUN,
+            phase: "hold",
+            branch_id: null,
+            kind: PI_RECOVERY_HOLD_KIND,
+            operation_id: ref.artifact_id,
+            version: 1,
+            producer: "state:artifact-store",
+            media_type: "application/json",
+            parent_ref: null,
+            upstream_refs: [ref],
+          },
+          content: bytes,
+        });
+        this.insertVerified(hold.ref, hold.metadata, timestamp);
+      }
+      this.db.exec("COMMIT");
     } catch (error) {
-      this.db.close();
+      this.db.exec("ROLLBACK");
       throw error;
     }
   }
 
   persist(input: PersistArtifactInput): CurrentArtifactRef {
     const preview = previewArtifactInput(input);
+    this.assertNotExpired(preview.ref.artifact_id);
+    if (this.artifactTable === RETIREMENT_TABLE) {
+      for (const ref of [preview.metadata.parent_ref, ...preview.metadata.upstream_refs]) {
+        if (ref !== null) this.assertNotExpired(ref.artifact_id);
+      }
+    }
+    if (preview.ref.run_id === PI_RECOVERY_HOLD_RUN)
+      throw new Error("Pi recovery hold run is reserved for the artifact store");
     const admission = this.writeAdmissions.get(preview.ref.run_id);
     const marker = this.refFor(
       preview.ref.run_id,
@@ -544,7 +1163,7 @@ export class ArtifactStore implements Disposable {
       legacyKinds.length === 0 ? "0" : `kind IN (${legacyKinds.map(() => "?").join(",")})`;
     return this.db
       .prepare(
-        `SELECT DISTINCT run_id FROM artifacts WHERE (${legacyPredicate}) OR (phase = 'storage_admission'
+        `SELECT DISTINCT run_id FROM ${this.artifactTable} WHERE (${legacyPredicate}) OR (phase = 'storage_admission'
          AND kind = 'artifact-write-admission' AND operation_id = 'artifact-write-admission'
          AND branch_key = '' AND version = 1)`
       )
@@ -560,7 +1179,9 @@ export class ArtifactStore implements Disposable {
           1
         );
         const objects = this.db
-          .prepare("SELECT artifact_id FROM artifacts WHERE run_id = ?")
+          .prepare(
+            `SELECT artifact_id FROM ${this.artifactTable} WHERE run_id = ? ${this.livePredicate()}`
+          )
           .all(runId)
           .map((object) => {
             const ref = this.refById(sqliteText(object, "artifact_id", "guarded artifact"));
@@ -606,7 +1227,8 @@ export class ArtifactStore implements Disposable {
       throw new Error("artifact write admission binding drift");
     if (
       marker === null &&
-      this.db.prepare("SELECT 1 FROM artifacts WHERE run_id = ? LIMIT 1").get(runId) !== undefined
+      this.db.prepare(`SELECT 1 FROM ${this.artifactTable} WHERE run_id = ? LIMIT 1`).get(runId) !==
+        undefined
     )
       throw new Error("retained unguarded artifact run requires explicit storage reconciliation");
     this.writeAdmissions.set(runId, { binding, admit });
@@ -620,16 +1242,17 @@ export class ArtifactStore implements Disposable {
     }
   }
 
-  /** Indexed direct lookup. No caller, run, consumer, grant, or expiry state participates. */
+  /** Indexed direct lookup. Deliberately retired IDs remain distinguishable from unknown IDs. */
   refById(artifactId: string): CurrentArtifactRef | undefined {
     if (!ARTIFACT_ID_PATTERN.test(artifactId)) {
       throw new Error("artifact id is invalid");
     }
+    this.assertNotExpired(artifactId);
     const stored = this.db
       .prepare(
         `SELECT artifact_id,run_id,phase,branch_key,kind,operation_id,version,
                 producer,content_digest,byte_length,store_ref,ref_json
-         FROM artifacts WHERE artifact_id = ?`
+         FROM ${this.artifactTable} WHERE artifact_id = ?`
       )
       .get(artifactId);
     if (stored === undefined) return undefined;
@@ -690,7 +1313,7 @@ export class ArtifactStore implements Disposable {
     const row = sqliteRow(
       this.db
         .prepare(
-          `SELECT MAX(version) AS v FROM artifacts
+          `SELECT MAX(version) AS v FROM ${this.artifactTable}
            WHERE run_id = ? AND phase = ? AND branch_key = ? AND kind = ? AND operation_id = ?`
         )
         .get(runId, phase, branchKey(branchId), kind, operationId),
@@ -711,7 +1334,7 @@ export class ArtifactStore implements Disposable {
     const artifactId = optionalSqliteText(
       this.db
         .prepare(
-          `SELECT artifact_id FROM artifacts
+          `SELECT artifact_id FROM ${this.artifactTable}
            WHERE run_id = ? AND phase = ? AND branch_key = ? AND kind = ? AND operation_id = ? AND version = ?`
         )
         .get(runId, phase, branchKey(branchId), kind, operationId, version),
@@ -844,7 +1467,7 @@ export class ArtifactStore implements Disposable {
       this.db
         .prepare(
           `SELECT a.artifact_id FROM artifact_selections s
-           JOIN artifacts a ON a.artifact_id=s.artifact_id
+           JOIN ${this.artifactTable} a ON a.artifact_id=s.artifact_id
            WHERE s.run_id=? AND s.phase=? AND s.branch_key=? AND s.kind=?`
         )
         .get(runId, phase, branchKey(branchId), kind),
@@ -871,9 +1494,10 @@ export class ArtifactStore implements Disposable {
 
   metadata(ref: ArtifactRef): CurrentOutputArtifactMetadata {
     const normalized = currentArtifactRef(ref);
+    this.assertNotExpired(normalized.artifact_id);
     const metadataJson = optionalSqliteText(
       this.db
-        .prepare("SELECT metadata_json FROM artifacts WHERE artifact_id = ?")
+        .prepare(`SELECT metadata_json FROM ${this.artifactTable} WHERE artifact_id = ?`)
         .get(normalized.artifact_id),
       "metadata_json",
       "artifact metadata projection"
@@ -886,7 +1510,7 @@ export class ArtifactStore implements Disposable {
   }
 
   close(): void {
-    this.db.close();
+    this.resources.dispose();
   }
 
   [Symbol.dispose](): void {
@@ -948,23 +1572,27 @@ export class ArtifactStore implements Disposable {
     `);
   }
 
-  private assertExistingSchema(projectId: string | undefined, fullHealthCheck: boolean): void {
+  private assertExistingSchema(
+    projectId: string | undefined,
+    fullHealthCheck: boolean,
+    cutover = false
+  ): void {
     const journalRow = sqliteRow(
       this.db.prepare("PRAGMA journal_mode").get(),
       "artifact manifest journal mode"
     );
     if (
       sqliteText(journalRow, "journal_mode", "artifact manifest journal mode").toLowerCase() !==
-      "wal"
+      (cutover ? "delete" : "wal")
     ) {
-      throw new Error("artifact manifest is not configured for WAL mode");
+      throw new Error("artifact manifest has an unexpected journal mode");
     }
     const versionRow = sqliteRow(
       this.db.prepare("PRAGMA user_version").get(),
       "artifact manifest user_version"
     );
     const version = sqliteInteger(versionRow, "user_version", "artifact manifest user_version");
-    if (version !== ARTIFACT_MANIFEST_SCHEMA_VERSION) {
+    if (version !== ARTIFACT_MANIFEST_SCHEMA_VERSION && version !== RETIREMENT_MANIFEST_VERSION) {
       throw new Error(
         `artifact manifest schema ${version} is not current; run explicit penny-state init or migration`
       );
@@ -983,7 +1611,7 @@ export class ArtifactStore implements Disposable {
         .map((row) => sqliteText(row, "name", "artifact manifest schema"))
     );
     for (const table of REQUIRED_MANIFEST_TABLES) {
-      if (!tables.has(table))
+      if (!tables.has(table === "artifacts" ? this.artifactTable : table))
         throw new Error(`artifact manifest is missing required table '${table}'`);
     }
     for (const trigger of REQUIRED_MANIFEST_TRIGGERS) {
@@ -1008,7 +1636,7 @@ export class ArtifactStore implements Disposable {
     for (const [table, requiredColumns] of Object.entries(REQUIRED_MANIFEST_COLUMNS)) {
       const columns = new Set(
         this.db
-          .prepare(`PRAGMA table_info(${table})`)
+          .prepare(`PRAGMA table_info(${table === "artifacts" ? this.artifactTable : table})`)
           .all()
           .map((row) => sqliteText(row, "name", `${table} table metadata`))
       );
@@ -1026,12 +1654,13 @@ export class ArtifactStore implements Disposable {
     if (
       !artifactSelectionForeignKeys.some(
         (row) =>
-          sqliteText(row, "table", "artifact selection foreign key") === "artifacts" &&
+          sqliteText(row, "table", "artifact selection foreign key") === this.artifactTable &&
           sqliteText(row, "from", "artifact selection foreign key") === "artifact_id"
       )
     ) {
       throw new Error("artifact manifest selection foreign key is missing");
     }
+    if (this.artifactTable === RETIREMENT_TABLE) this.assertRetirementSchema();
     if (fullHealthCheck) assertSqliteHealthy(this.db, "artifact manifest");
     this.assertProjectBinding(projectId);
   }
@@ -1095,7 +1724,9 @@ export class ArtifactStore implements Disposable {
     const metadataJson = canonicalJson(metadata);
     const existing = artifactRow(
       this.db
-        .prepare("SELECT artifact_id, ref_json, metadata_json FROM artifacts WHERE artifact_id = ?")
+        .prepare(
+          `SELECT artifact_id, ref_json, metadata_json FROM ${this.artifactTable} WHERE artifact_id = ?`
+        )
         .get(ref.artifact_id),
       "existing artifact projection"
     );
@@ -1117,7 +1748,7 @@ export class ArtifactStore implements Disposable {
     }
     this.db
       .prepare(
-        `INSERT INTO artifacts(
+        `INSERT INTO ${this.artifactTable}(
           artifact_id, run_id, phase, branch_key, kind, operation_id, version,
           producer, content_digest, byte_length, store_ref, metadata_json,
           ref_json, created_at
@@ -1188,6 +1819,8 @@ export class ArtifactStore implements Disposable {
     for (const directory of [this.root, objectsRoot, shaRoot, shard]) {
       assertOwnerOnly(directory, "directory");
     }
+    // Durably link the shard itself before any manifest row can reference it.
+    if (this.artifactTable === RETIREMENT_TABLE) fsyncDirectory(shaRoot);
     const destination = path.join(shard, digest.slice(2));
     if (existsSync(destination)) {
       assertOwnerOnly(destination, "file");
@@ -1197,26 +1830,31 @@ export class ArtifactStore implements Disposable {
       }
       return;
     }
-    const temporary = path.join(shard, `.${digest}.${process.pid}.${randomUUID()}.tmp`);
+    // Only a store holding canonical shared access can use the sweepable namespace.
+    // Keep staging within the destination shard so publication is an atomic rename.
+    const staging = this.hasCanonicalAccess
+      ? path.join(shard, ARTIFACT_WRITE_STAGING_DIRECTORY)
+      : shard;
+    if (staging !== shard) {
+      mkdirSync(staging, { mode: 0o700, recursive: true });
+      assertOwnerDirectory(staging, "artifact staging directory");
+    }
+    const temporary = path.join(
+      staging,
+      staging === shard ? `.${digest}.${process.pid}.${randomUUID()}.tmp` : `${randomUUID()}.tmp`
+    );
+    const handle = openSync(temporary, "wx", 0o600);
     try {
-      writeFileSync(temporary, bytes, { mode: 0o600, flag: "wx" });
-      const temporaryHandle = openSync(temporary, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
       try {
-        fsyncSync(temporaryHandle);
+        writeFileSync(handle, bytes);
+        fsyncSync(handle);
       } finally {
-        closeSync(temporaryHandle);
+        closeSync(handle);
       }
       renameSync(temporary, destination);
       chmodSync(destination, 0o600);
-      const shardHandle = openSync(
-        shard,
-        fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW
-      );
-      try {
-        fsyncSync(shardHandle);
-      } finally {
-        closeSync(shardHandle);
-      }
+      fsyncDirectory(shard);
+      if (staging !== shard) fsyncDirectory(staging);
     } finally {
       rmSync(temporary, { force: true });
     }

@@ -43,7 +43,7 @@ describe("subagent model-visible artifact refs", () => {
   it("single mode appends the exact output ref to model-visible content", () => {
     const block = sliceBetween(
       indexSource,
-      "artifactRunId = `subagent-single:",
+      "if (params.agent && params.task) {",
       "const available = agents.map"
     );
     expect(block).toContain("exactOutputBlock(result.outputArtifactRef)");
@@ -54,7 +54,7 @@ describe("subagent model-visible artifact refs", () => {
   it("parallel mode names each agent's exact ref inline with its preview", () => {
     const block = sliceBetween(
       indexSource,
-      "artifactRunId = `subagent-parallel:",
+      "if (params.tasks && params.tasks.length > 0) {",
       "if (params.agent && params.task)"
     );
     expect(block).toContain("inlineArtifactMarker(result.outputArtifactRef)");

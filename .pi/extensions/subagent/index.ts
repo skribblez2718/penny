@@ -1,4 +1,4 @@
-import { registerTool } from "../../lib/pi-tool-registration.js";
+import { registerTool, type ProjectToolResult } from "../../lib/pi-tool-registration.js";
 /**
  * Subagent Tool - Delegate tasks to specialized agents
  *
@@ -14,6 +14,14 @@ import { registerTool } from "../../lib/pi-tool-registration.js";
  */
 
 import { randomUUID } from "node:crypto";
+import {
+  acquireProjectStateAccess,
+  Checkpointer,
+  PennyStateResolutionError,
+  ProjectStateBusyError,
+  resolvePennyProjectState,
+  resolvePennyRuntimeState,
+} from "@penny/orchestration";
 import {
   requestBrowserDispatcher,
   type BrowserDispatcher,
@@ -650,6 +658,59 @@ export default function (pi: ExtensionAPI) {
           };
         };
 
+      const statePreflightFailure = (
+        error: unknown,
+        stateFailure?: NonNullable<SingleResult["stateFailure"]>
+      ): ProjectToolResult<SubagentDetails> => {
+        const blocked = params.agent
+          ? [{ agent: params.agent, task: params.task ?? "" }]
+          : params.tasks && params.tasks.length > 0
+            ? params.tasks
+            : (params.chain?.slice(0, 1) ?? []);
+        const results = blocked.map((item, index) =>
+          createStatePreflightFailureResult({
+            agent: item.agent,
+            agentSource:
+              agents.find((candidate) => candidate.name === item.agent)?.source ?? "unknown",
+            task: item.task,
+            error,
+            ...(stateFailure === undefined ? {} : { stateFailure }),
+            ...(requestedMode === "chain" ? { step: index } : {}),
+          })
+        );
+        const outcome = summarizeWorkerResults(results);
+        return {
+          content: [
+            {
+              type: "text",
+              text: [
+                `Parent outcome: ${formatWorkerOutcomeSummaryBoundary(outcome)}`,
+                "Delegation did not start because retained state is unavailable.",
+                ...results.map((result) => `Diagnostic: ${formatWorkerDiagnostics(result)}`),
+              ].join("\n"),
+            },
+          ],
+          details: makeDetails(requestedMode)(results),
+          isError: true,
+        };
+      };
+
+      // Fence input verification through durable hold admission and result delivery.
+      // The persisted hold, not this temporary lock, protects the handoff afterwards.
+      using projectAccess = new DisposableStack();
+      if (modeCount === 1) {
+        try {
+          projectAccess.use(
+            acquireProjectStateAccess(resolvePennyProjectState(ctx.cwd, { env: ownerEnvironment }))
+          );
+        } catch (error) {
+          if (error instanceof ProjectStateBusyError)
+            return statePreflightFailure(error, { code: error.code, details: {} });
+          // Preserve existing unregistered/invalid-state diagnostics from input and owner preflight.
+          if (!(error instanceof PennyStateResolutionError)) return statePreflightFailure(error);
+        }
+      }
+
       // Resolve every requested exact ID and every declared provider before any
       // model usage. Cross-run and multi-source fan-in are intentionally valid.
       let singleHandoff: Awaited<ReturnType<typeof buildInputArtifactHandoff>>;
@@ -675,37 +736,7 @@ export default function (pi: ExtensionAPI) {
         );
       } catch (error) {
         if (error instanceof InputArtifactError && error.stateFailure !== undefined) {
-          const blocked = params.agent
-            ? [{ agent: params.agent, task: params.task ?? "" }]
-            : params.tasks && params.tasks.length > 0
-              ? params.tasks
-              : (params.chain?.slice(0, 1) ?? []);
-          const results = blocked.map((item, index) =>
-            createStatePreflightFailureResult({
-              agent: item.agent,
-              agentSource:
-                agents.find((candidate) => candidate.name === item.agent)?.source ?? "unknown",
-              task: item.task,
-              error,
-              stateFailure: error.stateFailure,
-              ...(requestedMode === "chain" ? { step: index } : {}),
-            })
-          );
-          const outcome = summarizeWorkerResults(results);
-          return {
-            content: [
-              {
-                type: "text",
-                text: [
-                  `Parent outcome: ${formatWorkerOutcomeSummaryBoundary(outcome)}`,
-                  "Delegation did not start because retained state is unavailable.",
-                  ...results.map((result) => `Diagnostic: ${formatWorkerDiagnostics(result)}`),
-                ].join("\n"),
-              },
-            ],
-            details: makeDetails(requestedMode)(results),
-            isError: true,
-          };
+          return statePreflightFailure(error, error.stateFailure);
         }
         if (!(error instanceof InputArtifactError)) throw error;
         return {
@@ -758,9 +789,52 @@ export default function (pi: ExtensionAPI) {
         }
       }
 
+      if (
+        requestedMode === "parallel" &&
+        params.tasks &&
+        params.tasks.length > MAX_PARALLEL_TASKS
+      ) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Too many parallel tasks (${params.tasks.length}). Max is ${MAX_PARALLEL_TASKS}.`,
+            },
+          ],
+          details: makeDetails("parallel")([]),
+        };
+      }
+
+      // The owner holds all outputs of this invocation, even if it crashes after persisting an
+      // output but before putting it into a tool result. Returning the result does not release it.
+      try {
+        const binding = resolvePennyRuntimeState(ctx.cwd, { env: ownerEnvironment });
+        projectAccess.use(acquireProjectStateAccess(binding));
+        using checkpointer = Checkpointer.openExisting(
+          binding.paths.orchestration.database,
+          undefined,
+          { projectId: binding.projectId }
+        );
+        const runId = `subagent-${requestedMode}:${randomUUID()}`;
+        const inputHandoffs =
+          requestedMode === "chain"
+            ? chainHandoffs
+            : requestedMode === "parallel"
+              ? taskHandoffs
+              : [singleHandoff];
+        checkpointer.beginDirectArtifactHandoff(
+          runId,
+          inputHandoffs.flatMap(
+            (handoff) => handoff?.input.artifacts.map(({ ref }) => ref.artifact_id) ?? []
+          )
+        );
+        artifactRunId = runId;
+      } catch (error) {
+        return statePreflightFailure(error);
+      }
+
       if (params.chain && params.chain.length > 0) {
         const results: SingleResult[] = [];
-        artifactRunId = `subagent-chain:${randomUUID()}`;
         let previousRef: ArtifactRef | undefined;
 
         for (let i = 0; i < params.chain.length; i++) {
@@ -919,17 +993,6 @@ export default function (pi: ExtensionAPI) {
       }
 
       if (params.tasks && params.tasks.length > 0) {
-        if (params.tasks.length > MAX_PARALLEL_TASKS)
-          return {
-            content: [
-              {
-                type: "text",
-                text: `Too many parallel tasks (${params.tasks.length}). Max is ${MAX_PARALLEL_TASKS}.`,
-              },
-            ],
-            details: makeDetails("parallel")([]),
-          };
-
         // Required output delivery is pending from admission through owner persistence,
         // so a final execution update cannot transiently claim end-to-end success.
         const allResults = params.tasks.map((task) => {
@@ -1013,7 +1076,6 @@ export default function (pi: ExtensionAPI) {
           }
         );
 
-        artifactRunId = `subagent-parallel:${randomUUID()}`;
         await attachOwnerArtifacts({
           results,
           runId: artifactRunId,
@@ -1088,7 +1150,6 @@ export default function (pi: ExtensionAPI) {
         );
         // Persist successful and failed partial output alike. Persistence is a
         // separate delivery dimension and cannot rewrite terminal worker truth.
-        artifactRunId = `subagent-single:${randomUUID()}`;
         await attachOwnerArtifacts({
           results: [result],
           runId: artifactRunId,

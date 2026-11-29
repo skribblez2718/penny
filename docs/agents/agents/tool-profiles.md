@@ -10,7 +10,7 @@
   observation and content reveal (for example, clicking a tab). No catalog role may use
   browser tracing or unsafe Node execution tools.
 - Runtime selection follows the [binding runtime rule](discovery-and-tools.md#binding-runtime-rule).
-  Only registered phases can narrow the list, including the guarded zero-tool exception.
+  Only registered phases can narrow the list.
   Neither static checks nor task content can choose tools for a phase.
 
 ## What tool visibility does not guarantee
@@ -25,7 +25,7 @@ sandbox other interfaces, reduce process permissions, or prevent extensions from
 
 Direct invocations and phases that inherit YAML include `knowledge_base_read`, not graph
 maintenance. Treat graph results as leads and read the applicable current originals.
-Explicit Echo subsets, artifact-only phases, and guarded zero-tool phases do not gain the
+Explicit Echo subsets and artifact-only phases do not gain the
 reader. A missing backing service returns a call error; it does not silently erase a tool.
 
 Deploy catalog, extensions, and matching orchestration build together. Stop or finish

@@ -329,7 +329,6 @@ async function fixture(options: FixtureOptions = {}) {
     "word",
     "powerpoint",
     "browser",
-    "sca",
   ])
     expect(
       loader

@@ -75,6 +75,27 @@ afterAll(async () => {
   if (sandbox) await rm(sandbox, { recursive: true, force: true });
 });
 
+it("pins both native terminal roots and full byte lengths, not the host bootstrap", async () => {
+  const fixture = join(sandbox, "native-inputs");
+  execFileSync("git", ["init", "-q", fixture]);
+  await mkdir(join(fixture, "docs/agents"), { recursive: true });
+  const inputs = {
+    "AGENTS.document.md": "# Document\n",
+    "AGENTS.graph.md": "# Graph\n",
+    "docs/agents/guide.md": "🧪\r\n",
+  };
+  await writeFile(join(fixture, "AGENTS.md"), "host-only");
+  await expect(run(["terminal-inputs", fixture])).rejects.toThrow();
+  for (const [path, body] of Object.entries(inputs)) await writeFile(join(fixture, path), body);
+  expect(await run(["terminal-inputs", fixture])).toEqual(
+    Object.entries(inputs).map(([path, text]) => ({
+      path,
+      digest: sha(text),
+      bytes: Buffer.byteLength(text),
+    }))
+  );
+});
+
 describe("public challenger draft", () => {
   it("maps root prose and derives direct independently checked scopes, not a replacement tree", () => {
     const security = draftClaim("docs/agents/coding/security/security-invariants.md");

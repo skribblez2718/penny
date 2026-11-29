@@ -18,9 +18,7 @@ admission, recovery, and observability. Skill directories contain no executable 
 5. Apply its exact final-text capture, readback-before-SUMMARY, fan-in, and failure semantics.
 6. Keep payload bytes out of `RunContext`; retain exact selected refs.
 7. Require active-registration guidance; reject unknown playbook/state/agent bindings before input
-   reads or session work. Apply the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule),
-   including the guarded zero-tool exception's registered exact model, admitted payload/disclosure,
-   and final-opening authorization. Profiles own static maxima; host-private matrices remain separate.
+   reads or session work. Apply the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule). Profiles own static maxima; host-private matrices remain separate.
 8. Use branch IDs—not completion order—for fan-in and partial recovery.
 9. Workers and skill drivers receive no workflow-memory transport.
 10. Route structurally valid domain gaps with `EvaluationResult` plus registered state-aware
@@ -101,13 +99,6 @@ waiting and captured-terminal recovery preserve frozen registration/operand bind
 cancellation fences consumption even between preparation and commit. Linked control/receipt/session
 cohorts stay together through retention, including consumed-but-quarantined host effects; immutable
 artifact bytes are preserved rather than garbage-collected.
-
-Imagegen reuse is a separate opt-in `imagegen_child` registration policy plus concrete host asset
-and runtime owners, not an eighth ordinary peer or a larger ordinary call allowance. It permits
-only explicitly scoped serial asset calls and rechecks current G1/rights and native dual-review
-lineage at import. See the [engine protocol](../orchestration/overview.md) for exact projected-response,
-activation and recovery boundaries. Neither this support nor provider-free tests promote a provider,
-activate videogen, qualify a deployment, or finish the proposed host request/intent/wrapper protocol.
 
 ## Deterministic host continuation
 

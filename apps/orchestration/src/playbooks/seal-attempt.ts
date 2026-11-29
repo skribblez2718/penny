@@ -29,6 +29,8 @@ export type SealProjectionV1 =
       readonly status: "rejected";
       readonly failure_class: SealDiagnosticV1["failure_class"];
       readonly issues: readonly SealIssueV1[];
+      /** Exact-only policy: host digest of validation operands and full deterministic failure. */
+      readonly rejection_basis_sha256?: string;
     };
 
 export type SealAttemptResultV1 =
@@ -152,6 +154,7 @@ export function sealAttempt(input: SealAttemptInputV1): SealAttemptResultV1 {
   let draftBytes: Buffer;
   let policy: SealPolicyV1;
   let previousDiagnostic: SealDiagnosticV1 | undefined;
+  let previousDraftBytes: Buffer | undefined;
   try {
     policy = validateSealPolicy(input.policy);
     if (input.registered_policy_sha256 !== sealPolicySha256(policy)) {
@@ -209,6 +212,21 @@ export function sealAttempt(input: SealAttemptInputV1): SealAttemptResultV1 {
       )
         return { status: "fault", code: "SEAL_INPUT_FAULT" };
       previousDiagnostic = prior;
+      const rejected = prior.rejected_draft_ref;
+      if (
+        policy.stall_on_identical_rejection === true &&
+        (policy.correction_limit === null || input.rejection_ordinal < policy.correction_limit) &&
+        rejected.content_digest === draft.content_digest &&
+        rejected.artifact_id !== draft.artifact_id
+      ) {
+        if (
+          rejected.branch_id !== draft.branch_id ||
+          !same(input.store.refById(rejected.artifact_id), rejected)
+        ) {
+          return { status: "fault", code: "SEAL_INPUT_FAULT" };
+        }
+        previousDraftBytes = input.store.readById(rejected.artifact_id);
+      }
     }
     draftBytes = input.store.readById(draft.artifact_id);
   } catch {
@@ -342,19 +360,33 @@ export function sealAttempt(input: SealAttemptInputV1): SealAttemptResultV1 {
       return left < right ? -1 : left > right ? 1 : 0;
     });
     const used = input.rejection_ordinal;
-    const stallReason =
-      policy.stall_on_unchanged_rejection === true &&
-      previousDiagnostic !== undefined &&
-      (policy.correction_limit === null || used < policy.correction_limit)
-        ? previousDiagnostic.rejected_draft_ref.content_digest === input.draft_ref.content_digest
-          ? ("identical_rejected_digest" as const)
-          : previousDiagnostic.failure_class === projection.failure_class &&
-              previousDiagnostic.issues_complete &&
-              previousDiagnostic.issue_count === projection.issues.length &&
-              same(previousDiagnostic.issues, issues)
-            ? ("unchanged_diagnostics" as const)
-            : undefined
-        : undefined;
+    const correctionsAvailable = policy.correction_limit === null || used < policy.correction_limit;
+    let stallReason: SealDiagnosticV1["stall_reason"];
+    if (previousDiagnostic !== undefined && correctionsAvailable) {
+      if (policy.stall_on_identical_rejection === true) {
+        if (
+          projection.rejection_basis_sha256 !== undefined &&
+          previousDiagnostic.rejection_basis_sha256 === projection.rejection_basis_sha256 &&
+          previousDiagnostic.failure_class === projection.failure_class &&
+          previousDraftBytes?.equals(draftBytes)
+        ) {
+          stallReason = "identical_rejected_digest";
+        }
+      } else if (policy.stall_on_unchanged_rejection === true) {
+        if (
+          previousDiagnostic.rejected_draft_ref.content_digest === input.draft_ref.content_digest
+        ) {
+          stallReason = "identical_rejected_digest";
+        } else if (
+          previousDiagnostic.failure_class === projection.failure_class &&
+          previousDiagnostic.issues_complete &&
+          previousDiagnostic.issue_count === projection.issues.length &&
+          same(previousDiagnostic.issues, issues)
+        ) {
+          stallReason = "unchanged_diagnostics";
+        }
+      }
+    }
     const candidate = {
       schema_id: "penny.seal-diagnostic.v1",
       schema_version: 1,
@@ -366,6 +398,9 @@ export function sealAttempt(input: SealAttemptInputV1): SealAttemptResultV1 {
       epoch_anchor_ref: input.epoch_anchor_ref,
       rejection_ordinal: used + 1,
       previous_diagnostic_ref: input.previous_diagnostic_ref,
+      ...(projection.rejection_basis_sha256 === undefined
+        ? {}
+        : { rejection_basis_sha256: projection.rejection_basis_sha256 }),
       failure_class: projection.failure_class,
       issues,
       issue_count: projection.issues.length,
@@ -374,7 +409,7 @@ export function sealAttempt(input: SealAttemptInputV1): SealAttemptResultV1 {
       correction_limit: policy.correction_limit,
       disposition:
         stallReason === undefined
-          ? policy.correction_limit === null || used < policy.correction_limit
+          ? correctionsAvailable
             ? ("correction_offered" as const)
             : ("exhausted" as const)
           : ("stalled" as const),

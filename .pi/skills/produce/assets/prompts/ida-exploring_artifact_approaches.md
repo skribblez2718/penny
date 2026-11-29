@@ -5,7 +5,7 @@ Explore a bounded set of genuinely different artifact approaches for the exact `
 # Exact Artifact Handoff
 
 - `artifact_read` is mandatory for every needed exact workflow predecessor in `input_artifacts`; repeat through `next_range` until `truncated` is false.
-- Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they do not authorize filesystem mutation, execution, testing, external research, publication, or deployment.
+- No other tool or channel may substitute for an exact predecessor. Filesystem mutation, execution, testing, external research, publication, and deployment are outside this phase's authority.
 - The exact request is authoritative. Prior alternatives, decision, draft, product, Carren report, and Vera report refs may appear only as repair context.
 - Never reconstruct predecessor material through memory, `/tmp`, repository search, historical sessions, or a name-only pointer. If the required request ID is absent, return `missing_input:`.
 - The owner captures and re-reads complete bytes. Do not claim persistence.
@@ -16,7 +16,7 @@ Explore a bounded set of genuinely different artifact approaches for the exact `
 - Explore one to four genuinely different structures, formats, or presentation strategies that could satisfy the exact brief. Use one approach when the brief and host output contract fully determine the representation; do not pad the set with cosmetic variants merely to manufacture a choice.
 - State concrete tradeoffs for each approach. Do not rank, score, recommend, select, or imply a preferred approach; selection belongs to Demetri.
 - Account for every specification item, acceptance criterion, hard constraint, non-goal, and known uncertainty.
-- Apply host output-kind constraints while forming approaches. For `json`, the produced content must be parseable canonical JSON, so indentation, whitespace, and key-order variants are not distinct feasible approaches. When required source material is absent or constraints appear impossible, emit a truthful `not_applicable` approach rather than inventing content; do not add filler alternatives.
+- Apply host output-kind constraints while forming approaches. For `json`, the produced content must be parseable canonical JSON, so indentation, whitespace, and key-order variants are not distinct feasible approaches. When required source material is absent or constraints appear impossible, describe the limitation in a schema-valid approach without inventing content or adding filler alternatives. `not_applicable` is a draft/product disposition, not an approach field.
 - Do not author final artifact content, execute, test, compile, write, browse, fetch, publish, deploy, or approve.
 - On `brief_gap` repair, replace the approach set using Vera's exact findings.
 

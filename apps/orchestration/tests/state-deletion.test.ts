@@ -40,7 +40,7 @@ function fixture() {
   }
   const source = new sqlite.DatabaseSync(database);
   source.exec(
-    "DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; DROP TABLE store_metadata; PRAGMA user_version=9"
+    "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; DROP TABLE store_metadata; PRAGMA user_version=9"
   );
   source.close();
   const key = path.join(legacy, "receipt-key");

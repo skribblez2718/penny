@@ -91,17 +91,18 @@ jobs:
       - name: Build observability and orchestration
         run: bun run build:observability
 
-      - name: Build SCA service
-        run: bun run build:sca-service
-
       - name: Validate workflow YAML and regression policy
         run: |
           bunx prettier --check ".github/workflows/*.{yml,yaml,mjs}"
           ruby -e 'require "yaml"; Dir[".github/workflows/*.{yml,yaml}"].sort.each { |path| YAML.parse_file(path); puts "Parsed #{path}" }'
           node .github/workflows/validate-workflows.mjs
 
-      - name: Root format check
+      - name: Root code and JSON format check
         run: bun run format:check
+
+      - name: Markdown style (advisory)
+        continue-on-error: true
+        run: bun run format:check:markdown
 
       - name: Root lint
         run: bun run lint

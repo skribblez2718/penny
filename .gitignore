@@ -13,12 +13,9 @@
 # Static local candidate enablement (never runtime-created or committed)
 .pi/candidate-enablement.json
 
-# Locally provisioned WSA rules and provenance; not distributed with Penny.
-# Keep the legacy JSA path ignored as well.
-/.pi/skills/jsa/resources/semgrep-rules/
-/.pi/skills/jsa/resources/secret-rules/
-/.pi/skills/wsa/resources/semgrep-rules/
-/.pi/skills/wsa/resources/secret-rules/
+# Private per-skill rule collections and provenance; not distributed with Penny.
+/.pi/skills/*/resources/semgrep-rules/
+/.pi/skills/*/resources/secret-rules/
 
 # Environment & Secrets
 .env
@@ -290,3 +287,7 @@ auth.json
 .pi/settings.json
 .pi/agent/settings.json
 **/agent/settings.json
+
+# Per-skill model lineups are private. Only the copyable example ships.
+/.pi/skills/*/resources/profiles/*
+!/.pi/skills/*/resources/profiles/example.profile

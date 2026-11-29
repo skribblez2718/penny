@@ -1,14 +1,14 @@
 import { RunContext } from "../dist/context.js";
 import { Checkpointer } from "../dist/checkpointer.js";
-import { OrchestrationService } from "../dist/service.js";
-import { initializePennyState } from "../dist/state/index.js";
-import { initializeVideogenOwnerSelection } from "../dist/videogen/owner-selection.js";
-import { assertImageAssetOwners } from "../dist/imagegen/asset-authority.js";
-import { skillContractSha256, runtimeRegistrationSha256 } from "../dist/playbooks/registry.js";
+import {
+  bindGenericChildYamlAuthority,
+  runtimeRegistrationSha256,
+  skillContractSha256,
+  validateRegistrationContract,
+} from "../dist/playbooks/registry.js";
 import { describe, expect, it, vi } from "vitest";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { canonicalJson, sha256 } from "../dist/canonical-json.js";
+import { canonicalJson } from "../dist/canonical-json.js";
 import { validateDirective } from "../dist/contracts.js";
 import { validateSkillSchema } from "../dist/skill-contracts/common.js";
 import {
@@ -29,29 +29,18 @@ import {
   HostOperationStateOwner,
   type HostOperationFaultPointV1,
 } from "../dist/host-operations/owner.js";
-import { createRawMediaDecodeAdapter } from "../dist/videogen/media-decode.js";
-import {
-  RAW_MEDIA_REQUEST_CONTRACT,
-  RAW_MEDIA_RESULT_CONTRACT,
-  RawMediaDecodeRequestV1Schema,
-  MEDIA_FRAME_CONTRACT,
-  MEDIA_PCM_CONTRACT,
-} from "../dist/videogen/media-contracts.js";
-import { ConfinedMediaRunner } from "../dist/host-operations/confined-media-runner.js";
-import { MediaEvidenceCustody } from "../dist/videogen/media-evidence.js";
-import {
-  MEDIA_LIMITS,
-  MEDIA_POLICY,
-  MEDIA_SELECTION,
-  pcmAsset,
-  required,
-} from "./helpers/videogen-media-fixtures.js";
+import { HostOperationArtifactCustody } from "../dist/host-operations/storage.js";
+import { parseJson, requireValue } from "./helpers/narrowing.js";
 import {
   EFFECT_REQUEST_SCHEMA,
   HostEffectFixture,
   effectAdapter,
   effectDeclaration,
 } from "./helpers/host-effect-fixture.js";
+
+function required<T>(value: T | null | undefined): T {
+  return requireValue(value, "host-effect fixture value");
+}
 
 function preparation(f: HostEffectFixture) {
   return {
@@ -84,7 +73,7 @@ describe("host request-intent and post-receipt recovery", () => {
       return persist(value);
     });
     const prepared = prepareHostEffectArtifacts(input);
-    expect(writes).toEqual(["effect-fixture-request", "videogen-effect-intent"]);
+    expect(writes).toEqual(["effect-fixture-request", "host-effect-intent"]);
     const request: unknown = JSON.parse(f.store.read(prepared.request_ref).toString("utf8"));
     expect(request).toEqual({
       ...input.request,
@@ -104,12 +93,57 @@ describe("host request-intent and post-receipt recovery", () => {
     ).toThrow(/conflict/u);
     observed.mockRestore();
   });
+  it.each(["ref", "body"] as const)(
+    "refuses the wrong effect intent schema in the %s before journal or adapter",
+    async (where) => {
+      using f = new HostEffectFixture();
+      const prepared = f.prepare();
+      const ref = prepared.effect_intent_ref;
+      const intent = validateSkillSchema(
+        HostEffectIntentV1Schema,
+        parseJson(f.store.read(ref).toString("utf8")),
+        "fixture intent"
+      );
+      const schema_id = "penny.other-effect-intent.v1";
+      const wrongRef = f.store.persist({
+        metadata: {
+          ...f.store.metadata(ref),
+          branch_id: "wrong-schema",
+          ...(where === "ref" ? { content_schema: { schema_id, schema_version: 1 } } : {}),
+        },
+        content: canonicalJson(where === "body" ? { ...intent, schema_id } : intent),
+      });
+      const directive = f.start({ ...prepared, effect_intent_ref: wrongRef });
+      const count = counter();
+      await expect(f.owner(effectAdapter(count)).dispatch(f.engine, directive)).rejects.toThrow(
+        where === "ref" ? "effect intent ref identity mismatch" : "effect intent failed validation"
+      );
+      expect(count).toEqual(counter());
+      expect(f.checkpointer.hostOperationCallsForRun(f.runId)).toHaveLength(0);
+    }
+  );
+  it("refuses an undeclared operation even with an exact request and intent", async () => {
+    using f = new HostEffectFixture();
+    const kind = "fixture_undeclared";
+    const prepared = f.prepare({ identity: { ...f.identity(), kind } });
+    const directive = { ...f.start(prepared), operation_kind: kind };
+    const context = f.checkpointer.loadRun(directive.identity);
+    context.pendingDirective = directive;
+    f.checkpointer.saveRun(context, "fixture_undeclared_operation", {});
+    expect(verifyHostEffectBinding(f.store, f.projectId, directive)).toMatchObject({ kind });
+    const count = counter();
+    await expect(f.owner(effectAdapter(count)).dispatch(f.engine, directive)).rejects.toThrow(
+      `host operation '${kind}' is not registered`
+    );
+    expect(count).toEqual(counter());
+    expect(f.checkpointer.hostOperationCallsForRun(f.runId)).toHaveLength(0);
+  });
   it("refuses an orphan request after a request-before-intent crash, including reopened stores", () => {
     using f = new HostEffectFixture();
     const input = preparation(f);
     const persist = f.store.persist.bind(f.store);
     const crash = vi.spyOn(f.store, "persist").mockImplementation((value) => {
-      if (value.metadata.kind === "videogen-effect-intent")
+      if (value.metadata.kind === "host-effect-intent")
         throw new Error("injected request/intent crash");
       return persist(value);
     });
@@ -305,180 +339,80 @@ describe("host request-intent and post-receipt recovery", () => {
     expect(f.checkpointer.loadRun(d.identity).playbookData.revoked).toBe(true);
     expect(count.submitted).toBe(1);
   });
-  it("runs the retained raw-decode adapter through the real protocol, recovering its post-receipt result without re-decoding", async () => {
-    const declaration = {
-      ...effectDeclaration(),
-      request: RAW_MEDIA_REQUEST_CONTRACT,
-      result: RAW_MEDIA_RESULT_CONTRACT,
-      output_contracts: [MEDIA_FRAME_CONTRACT, MEDIA_PCM_CONTRACT],
-      max_input_bytes: MEDIA_POLICY.max_input_bytes + 65_536,
-      max_output_bytes: MEDIA_POLICY.max_output_bytes,
-      recovery_semantics: "disposable_v1" as const,
-      cancellation_semantics: "local_abort_only_v1" as const,
+  it("retains exact binary fixture output and its receipt after a post-receipt crash", async () => {
+    const output = {
+      ...effectDeclaration().result,
+      port_name: "copy",
+      artifact_kind: "effect-fixture-copy",
+      schema_id: "penny.effect-fixture-copy.v1",
     };
-    using f = new HostEffectFixture(declaration);
-    const scratch = join(f.root, "scratch");
-    mkdirSync(scratch, { mode: 0o700 });
-    const runner = new ConfinedMediaRunner({
-      scratch_root: scratch,
-      max_runtime_bytes: 65_536,
-      bubblewrap: { path: "/fixture-not-executed", sha256: sha256("fixture") },
-      prlimit: { path: "/fixture-not-executed", sha256: sha256("fixture") },
-      ffmpeg: { source: "/fixture-not-executed", target: "/bin/ffmpeg", sha256: sha256("fixture") },
-      ffprobe: {
-        source: "/fixture-not-executed",
-        target: "/bin/ffprobe",
-        sha256: sha256("fixture"),
-      },
-      runtime_files: [],
-    });
-    const wav = pcmAsset(),
-      pcm = wav.subarray(44);
-    let subprocessCalls = 0;
-    const processBoundary = vi.spyOn(runner, "run").mockImplementation(async ({ verb }) => {
-      subprocessCalls++;
-      if (verb === "probe")
-        return {
-          stderr: Buffer.alloc(0),
-          stdout: Buffer.from(
-            canonicalJson({
-              streams: [
-                {
-                  index: 0,
-                  codec_type: "audio",
-                  codec_name: "pcm_s16le",
-                  sample_rate: "8000",
-                  channels: 1,
-                  time_base: "1/8000",
-                },
-              ],
-              packets: [
-                { stream_index: 0, pts: 0, dts: 0, duration: 8000, pos: "44", size: "16000" },
-              ],
-              format: { format_name: "wav" },
-            })
-          ),
-        };
-      if (verb === "audio_s16le") return { stderr: Buffer.alloc(0), stdout: pcm };
-      throw new Error("unexpected decoder verb");
-    });
-    const media = f.ref(wav, "penny.effect-fixture-media.v1", "raw-media", "audio/wav"),
-      policy = f.ref(MEDIA_POLICY, MEDIA_POLICY.schema_id),
-      selection = f.ref(MEDIA_SELECTION, MEDIA_SELECTION.schema_id);
-    const inputs = [
-      { slot: "media", ref: media },
-      { slot: "decode-policy", ref: policy },
-      { slot: "frame-selection", ref: selection },
-    ];
-    const prepared = f.prepare({
-      request_schema: RawMediaDecodeRequestV1Schema,
-      request: {
-        schema_id: RAW_MEDIA_REQUEST_CONTRACT.schema_id,
-        schema_version: 1,
-        media_ref: media,
-        decode_policy_ref: policy,
-        frame_selection_ref: selection,
-        audio_policy: "measure_pcm",
-        required_spans: [
-          { start: { numerator: 0, denominator: 1 }, end: { numerator: 1, denominator: 1 } },
-        ],
-      },
-      input_refs: inputs.map((x) => x.ref),
-    });
-    const d = f.start(prepared, inputs);
-    const adapter = createRawMediaDecodeAdapter({
-      adapter_id: declaration.adapter_id,
-      backend_binding_id: declaration.backend_binding_id,
-      backend_key_sha256: f.backend,
-      policy: MEDIA_POLICY,
-      policy_ref: policy,
-      limits: MEDIA_LIMITS,
-      runner,
-    });
+    using f = new HostEffectFixture({ ...effectDeclaration(), output_contracts: [output] });
+    const bytes = Buffer.from([0, 9, 127, 255]);
+    const source = f.ref(
+      bytes,
+      "penny.effect-fixture-bytes.v1",
+      "fixture-bytes",
+      "application/octet-stream"
+    );
+    const inputs = [{ slot: "source", ref: source }];
+    const directive = f.start(f.prepare({ input_refs: [source] }), inputs);
+    const count = counter();
+    const adapter = effectAdapter(count, { slot: "source", contract: output });
     await expect(
       f
         .owner(adapter, (point) => {
           if (point === "after_receipt") throw new HostOperationSimulatedCrashError(point);
         })
-        .dispatch(f.engine, d, new AbortController().signal)
-    ).rejects.toThrow(HostOperationSimulatedCrashError);
-    expect(subprocessCalls).toBe(2);
+        .dispatch(f.engine, directive)
+    ).rejects.toBeInstanceOf(HostOperationSimulatedCrashError);
+    const prior = required(f.checkpointer.hostOperationCallsForRun(f.runId)[0]);
     f.reopen();
-    await f.owner(adapter).dispatch(f.engine, d, new AbortController().signal);
-    expect(subprocessCalls).toBe(2);
+    await f.owner(adapter).dispatch(f.engine, directive);
     const record = required(f.checkpointer.hostOperationCallsForRun(f.runId)[0]);
-    expect(record.disposition?.outcome).toBe("completed");
+    expect(count).toEqual({ submitted: 1, runs: 1, recoveries: 0 });
+    expect(record.lifecycle).toBe("consumed");
+    expect(record.host_receipt_ref).toEqual(required(prior.host_receipt_ref));
+    expect(record.output_artifacts).toEqual(prior.output_artifacts);
+    expect(f.store.read(required(record.output_artifacts[0]))).toEqual(bytes);
     verifyHostResultWrapper(f.store, record);
-    const evidence = new MediaEvidenceCustody({
-      project_id: f.projectId,
-      store: f.store,
-      checkpointer: f.checkpointer,
-      leases: f.leases,
-      limits: MEDIA_LIMITS,
-      declaration,
-      registration_sha256: d.registration_sha256,
-      backend_key_sha256: f.backend,
-      policy_ref: policy,
-    });
-    expect(
-      evidence.verifySettled(record.operation_record_id, RAW_MEDIA_RESULT_CONTRACT).record
-        .host_receipt_ref
-    ).toEqual(record.host_receipt_ref);
-    processBoundary.mockRestore();
+  });
+});
+
+describe("runtime registration shape", () => {
+  it("refuses unknown top-level fields at binding, validation and hashing", () => {
+    using f = new HostEffectFixture();
+    const registration = { ...f.registration, unexpected_policy: undefined };
+    expect(() => bindGenericChildYamlAuthority(registration, f.root)).toThrow(
+      "registration declares an unsupported field"
+    );
+    expect(() => validateRegistrationContract(registration)).toThrow(
+      "registration declares an unsupported field"
+    );
+    expect(() => runtimeRegistrationSha256(registration)).toThrow(
+      "registration declares an unsupported field"
+    );
+  });
+
+  it("refuses inherited registration fields", () => {
+    using f = new HostEffectFixture();
+    const registration = { ...f.registration };
+    Object.setPrototypeOf(registration, { unexpected_policy: true });
+    expect(() => validateRegistrationContract(registration)).toThrow("plain object");
+    expect(() => runtimeRegistrationSha256(registration)).toThrow("plain object");
   });
 });
 
 describe("durable owner composition and dependency retention", () => {
-  it("constructs image authority only from the service's actual selected run, without enabling a workflow or calling a model", () => {
+  it("accepts exact retained call artifacts only from their owning project store", async () => {
     using f = new HostEffectFixture();
-    const env = { PENNY_STATE_ROOT: join(f.root, "service-state") };
-    initializePennyState(f.root, { env });
-    let models = 0;
-    using service = new OrchestrationService({
-      projectRoot: f.root,
-      env,
-      modelClient: {
-        async runAgent() {
-          models++;
-          throw new Error("no provider in this fixture");
-        },
-      },
-    });
-    expect(() => service.imageAssetAuthorityForRun("absent")).toThrow(/missing/u);
-    const registration = service.engine.registration;
-    const c = RunContext.create({
-      identity: {
-        schema_version: 2,
-        run_id: "service-owner",
-        session_id: "service-owner",
-        playbook: registration.name,
-        engine_owner: "typescript",
-      },
-      goal: "service owner composition",
-      constraints: {},
-      projectRoot: f.root,
-      trustProfile: "trusted-interactive",
-      maxSteps: 20,
-      registrationContractBinding: {
-        schema_version: 1,
-        registration_name: registration.name,
-        contract_sha256: skillContractSha256(registration.contract),
-        registration_sha256: runtimeRegistrationSha256(registration),
-      },
-    });
-    initializeVideogenOwnerSelection(c, {
-      project_id: service.config.projectId,
-      limits: MEDIA_LIMITS,
-      admitted_destination_id: "fixture-local",
-      territory: "fixture",
-    });
-    service.checkpointer.createRun(c, "fixture_owner_initialized", {});
-    const authority = service.imageAssetAuthorityForRun(c.identity.run_id);
-    expect(() =>
-      assertImageAssetOwners(authority, service.artifacts, service.checkpointer)
-    ).not.toThrow();
-    expect(() => assertImageAssetOwners(authority, f.store, f.checkpointer)).toThrow();
-    expect(models).toBe(0);
+    using foreign = new HostEffectFixture();
+    const directive = f.start();
+    await f.owner(effectAdapter(counter())).dispatch(f.engine, directive);
+    const record = required(f.checkpointer.hostOperationCallsForRun(f.runId)[0]);
+    const custody = HostOperationArtifactCustody.fromArtifactStore(f.store);
+    expect(custody.verifyForProject(f.projectId, record)).toEqual(record);
+    const foreignCustody = HostOperationArtifactCustody.fromArtifactStore(foreign.store);
+    expect(() => foreignCustody.verifyForProject(f.projectId, record)).toThrow();
   });
   it("pins an older producer while an active consumer retains its exact handoff, then prunes both after settlement", () => {
     using f = new HostEffectFixture();

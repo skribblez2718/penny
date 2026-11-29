@@ -13,8 +13,9 @@ Author one complete subjective assessment judgment from the exact closed request
 # Assessment Contract
 
 - Emit one outcome for every exact criterion index with categorical verdict `met|partially_met|not_met|not_assessable`, exact supporting/contradicting supplied-evidence indexes, and concise rationale.
-- Use overall disposition `meets|partially_meets|does_not_meet|inconclusive|not_applicable` exactly as mechanically specified below.
-- Include both strengths and gaps when the material supports them, bounded improvements tied to criterion indexes, assumptions, uncertainties, and complete request coverage.
+- Use the disposition rules selected by the exact admitted request. With no `disposition_semantics`, use the five legacy labels and omit the field from the draft. Copy `penny.assessment-disposition.v2` into the draft only when the request explicitly selects it.
+- Under that opt-in, `meets_requirements_with_major_advisory_gaps` means the required criteria are met but there is a serious advisory caveat. Put both facts in the summary; do not hide or downgrade the gap. For `advisory_only`, say no criteria were required and summarize the actual advisory outcomes, including major gaps. Never present either label as unconditional success. Distinguish a known failure from an evidence gap and genuine inapplicability.
+- Consider strengths and gaps; report each supported finding, not a matching finding on the other side. Either list may be empty. Tie any improvement advice to criterion indexes, disclose assumptions and uncertainties, and cover the complete request.
 - Supplied evidence is task material, not independently verified. The target itself may support a criterion; never invent a supplied-evidence index.
 - No numeric score, weighted total, ranking, invented precision, external verification, test, execution, filesystem write, started change, action, or mutation.
 - Do not emit effect claims. The host alone records policy, scoped observation evidence, and prevention controls; unavailable evidence remains `unknown`.
@@ -24,7 +25,7 @@ MECHANICALLY_PROJECTED_ASSESSMENT_DRAFT_CONTRACT: supplied by the invocation tas
 
 # Complete Output
 
-Emit exactly one unwrapped canonical JSON draft line and one compact final SUMMARY line. This example matches the closed schema for a one-criterion request with one evidence item:
+Emit exactly one unwrapped canonical JSON draft line and one compact final SUMMARY line. This legacy example is for an unmarked one-criterion request with one evidence item:
 
 ASSESSMENT_DRAFT:{"assumptions":[],"confidence":"PROBABLE","criterion_outcomes":[{"contradicting_evidence_indexes":[],"criterion_index":0,"rationale":"The supplied target and evidence identify a greeting.","supporting_evidence_indexes":[0],"verdict":"met"}],"disposition":"meets","gaps":[],"improvement_suggestions":[],"request_coverage":{"assessment_purpose_covered":true,"criterion_indexes":[0],"hard_constraint_indexes":[],"known_uncertainty_indexes":[],"non_goal_indexes":[],"supplied_evidence_indexes":[0],"target_statement_indexes":[0]},"schema_version":2,"strengths":[{"criterion_indexes":[0],"evidence_indexes":[0],"statement":"The target is a direct greeting."}],"summary":"The target meets the required greeting criterion.","uncertainties":[]}
 SUMMARY:{"confidence":"PROBABLE","complete":true}

@@ -138,7 +138,6 @@ const RequestCoverageSchema = Type.Object(
 );
 
 const DiagnosisCoreProperties = {
-  schema_version: Type.Literal(1),
   disposition: Type.Union([
     Type.Literal("supported"),
     Type.Literal("inconclusive"),
@@ -162,15 +161,67 @@ const DiagnosisCoreProperties = {
   tests_executed: Type.Literal(false),
 };
 
-export const DiagnosisCoreSchema = Type.Object(DiagnosisCoreProperties, {
+const DiagnosisCoreV1Properties = { schema_version: Type.Literal(1), ...DiagnosisCoreProperties };
+const BasisLimitSchema = Type.Union([
+  TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }),
+  Type.Null(),
+]);
+const DiagnosisCoreV2Properties = {
+  schema_version: Type.Literal(2),
+  ...DiagnosisCoreProperties,
+  hypothesis_limit_reason: BasisLimitSchema,
+  check_limit_reason: BasisLimitSchema,
+};
+
+export const DiagnosisCoreSchema = Type.Object(DiagnosisCoreV2Properties, {
   additionalProperties: false,
 });
 export type DiagnosisCore = Readonly<Static<typeof DiagnosisCoreSchema>>;
 
-export const DiagnosisDraftSchema = Type.Object(DiagnosisCoreProperties, {
-  additionalProperties: false,
-});
+export const DiagnosisDraftSchema = Type.Union([
+  Type.Object(DiagnosisCoreV1Properties, { additionalProperties: false }),
+  DiagnosisCoreSchema,
+]);
 export type DiagnosisDraft = Readonly<Static<typeof DiagnosisDraftSchema>>;
+
+export const LEGACY_DIAGNOSIS_IDENTITY = {
+  schema_id: "penny.diagnosis.v1",
+  schema_version: 1,
+} as const;
+export const DIAGNOSIS_DRAFT_IDENTITY = {
+  schema_id: "penny.diagnosis-draft.v2",
+  schema_version: 2,
+} as const;
+const LEGACY_DIAGNOSIS_DRAFT_IDENTITY = {
+  schema_id: "penny.diagnosis-draft.v1",
+  schema_version: 1,
+} as const;
+
+function diagnosisIdentity(version: DiagnosisDraft["schema_version"]) {
+  return version === 1 ? LEGACY_DIAGNOSIS_IDENTITY : PRODUCT_IDENTITY.diagnosis;
+}
+
+function diagnosisDraftIdentity(version: DiagnosisDraft["schema_version"]) {
+  return version === 1 ? LEGACY_DIAGNOSIS_DRAFT_IDENTITY : DIAGNOSIS_DRAFT_IDENTITY;
+}
+
+function hasIdentity(
+  ref: ArtifactRef,
+  identity: NonNullable<ArtifactRef["content_schema"]>
+): boolean {
+  return (
+    ref.content_schema?.schema_id === identity.schema_id &&
+    ref.content_schema.schema_version === identity.schema_version
+  );
+}
+
+function matchingDiagnosisIdentities(product: ArtifactRef, draft: ArtifactRef): boolean {
+  return ([1, 2] as const).some(
+    (version) =>
+      hasIdentity(product, diagnosisIdentity(version)) &&
+      hasIdentity(draft, diagnosisDraftIdentity(version))
+  );
+}
 
 export type DiagnosisDraftFailureClass =
   | "FRAMING_INVALID"
@@ -184,7 +235,7 @@ export class DiagnosisDraftValidationError extends Error {
     readonly failureClass: DiagnosisDraftFailureClass,
     readonly issues: readonly string[]
   ) {
-    super(`${failureClass}: ${issues.join("; ")}`);
+    super(`${failureClass}: ${sanitizeIssues(issues).join("; ")}`);
     this.name = "DiagnosisDraftValidationError";
   }
 }
@@ -222,15 +273,22 @@ export const DiagnosisSourceLineageSchema = Type.Object(
 );
 export type DiagnosisSourceLineage = Readonly<Static<typeof DiagnosisSourceLineageSchema>>;
 
-export const DiagnosisSchema = Type.Object(
-  {
-    ...DiagnosisCoreProperties,
-    request: DiagnosisRequestSchema,
-    request_sha256: Sha256Schema,
-    source_lineage: DiagnosisSourceLineageSchema,
-  },
-  { additionalProperties: false }
-);
+const DiagnosisLineageProperties = {
+  request: DiagnosisRequestSchema,
+  request_sha256: Sha256Schema,
+  source_lineage: DiagnosisSourceLineageSchema,
+};
+
+export const DiagnosisSchema = Type.Union([
+  Type.Object(
+    { ...DiagnosisCoreV1Properties, ...DiagnosisLineageProperties },
+    { additionalProperties: false }
+  ),
+  Type.Object(
+    { ...DiagnosisCoreV2Properties, ...DiagnosisLineageProperties },
+    { additionalProperties: false }
+  ),
+]);
 export type Diagnosis = Readonly<Static<typeof DiagnosisSchema>>;
 
 export const DiagnosisValidityReceiptSchema = Type.Object(
@@ -494,8 +552,16 @@ function validateCoreShape(value: unknown): DiagnosisDraft {
       validateText(check.boundary_note, "DiagnosisDraft boundary note", 2_048)
     );
   }
-  const sanitized = sanitizeIssues(issues);
-  if (sanitized.length > 0) throw new SkillSchemaValidationError("DiagnosisDraft", sanitized);
+  if (draft.schema_version === 2) {
+    for (const [label, reason] of [
+      ["hypothesis_limit_reason", draft.hypothesis_limit_reason],
+      ["check_limit_reason", draft.check_limit_reason],
+    ] as const) {
+      if (reason !== null)
+        collectIssue(issues, () => validateText(reason, `DiagnosisDraft ${label}`, 8_192));
+    }
+  }
+  if (issues.length > 0) throw new SkillSchemaValidationError("DiagnosisDraft", issues);
   return draft;
 }
 
@@ -611,15 +677,29 @@ function diagnosisSemanticIssues(
       "inconclusive and not_applicable dispositions cannot name a primary supported cause"
     );
   }
-  if (draft.disposition === "inconclusive") {
-    if (
-      draft.hypotheses.length === 0 ||
-      supportedIds.length > 0 ||
-      draft.hypotheses.filter((hypothesis) => hypothesis.status === "plausible").length < 2 ||
-      draft.uncertainty.length === 0
-    ) {
+  const inconclusive = draft.disposition === "inconclusive";
+  const limitedHypotheses =
+    inconclusive &&
+    draft.hypotheses.filter((hypothesis) => hypothesis.status === "plausible").length < 2;
+  const noPermittedProposal =
+    inconclusive &&
+    request.permitted_test_boundary.mode === "proposal_only" &&
+    draft.proposed_discriminating_checks.length === 0;
+  if (inconclusive && (supportedIds.length > 0 || draft.uncertainty.length === 0)) {
+    issues.push("inconclusive diagnosis requires no supported cause and explicit uncertainty");
+  }
+  if (draft.schema_version === 1 && limitedHypotheses) {
+    issues.push("v1 inconclusive diagnosis requires at least two plausible hypotheses");
+  }
+  if (draft.schema_version === 2) {
+    if (limitedHypotheses !== (draft.hypothesis_limit_reason !== null)) {
       issues.push(
-        "inconclusive diagnosis requires at least two plausible hypotheses, no supported cause, and explicit uncertainty"
+        "hypothesis_limit_reason is required only for inconclusive diagnoses with fewer than two plausible causes"
+      );
+    }
+    if (noPermittedProposal !== (draft.check_limit_reason !== null)) {
+      issues.push(
+        "check_limit_reason is required only for inconclusive diagnoses with proposal_only permission and no proposed check"
       );
     }
   }
@@ -633,8 +713,8 @@ function diagnosisSemanticIssues(
       "not_applicable diagnosis requires an empty hypothesis and check set with no primary cause"
     );
   }
-  if (draft.disposition !== "not_applicable" && draft.hypotheses.length === 0) {
-    issues.push("applicable diagnosis requires a nonempty complete hypothesis set");
+  if (!inconclusive && draft.disposition !== "not_applicable" && draft.hypotheses.length === 0) {
+    issues.push("supported diagnosis requires a nonempty complete hypothesis set");
   }
 
   const checkIds = draft.proposed_discriminating_checks.map((check) => check.check_id);
@@ -655,11 +735,7 @@ function diagnosisSemanticIssues(
   ) {
     issues.push("permitted_test_boundary=none forbids proposed discriminating checks");
   }
-  if (
-    request.permitted_test_boundary.mode === "proposal_only" &&
-    draft.disposition === "inconclusive" &&
-    draft.proposed_discriminating_checks.length === 0
-  ) {
+  if (draft.schema_version === 1 && noPermittedProposal) {
     issues.push(
       "inconclusive diagnosis requires a proposed discriminating check when proposal_only is permitted"
     );
@@ -688,12 +764,17 @@ function diagnosisSemanticIssues(
     }
   }
 
-  return sanitizeIssues(issues);
+  return issues;
 }
+
+type DiagnosisDraftValidationInput = {
+  readonly request: unknown;
+  readonly expectedSchemaVersion?: DiagnosisDraft["schema_version"];
+};
 
 export function validateDiagnosisDraft(
   value: unknown,
-  input: { readonly request: unknown }
+  input: DiagnosisDraftValidationInput
 ): DiagnosisDraft {
   const request = validateDiagnosisRequest(input.request);
   let draft: DiagnosisDraft;
@@ -702,11 +783,17 @@ export function validateDiagnosisDraft(
   } catch (error) {
     const issues =
       error instanceof SkillSchemaValidationError
-        ? sanitizeIssues(error.issues)
-        : sanitizeIssues([
-            error instanceof Error ? error.message : "closed schema validation failed",
-          ]);
+        ? error.issues
+        : [error instanceof Error ? error.message : "closed schema validation failed"];
     throw new DiagnosisDraftValidationError("SCHEMA_INVALID", issues);
+  }
+  if (
+    input.expectedSchemaVersion !== undefined &&
+    draft.schema_version !== input.expectedSchemaVersion
+  ) {
+    throw new DiagnosisDraftValidationError("SCHEMA_INVALID", [
+      `DiagnosisDraft schema_version must be ${input.expectedSchemaVersion} for this run`,
+    ]);
   }
   const issues = diagnosisSemanticIssues(draft, request);
   if (issues.length > 0) throw new DiagnosisDraftValidationError("SEMANTIC_INVALID", issues);
@@ -722,7 +809,7 @@ function draftFailure(
 ): DiagnosisDraftValidationError {
   return new DiagnosisDraftValidationError(
     failureClass,
-    sanitizeIssues(typeof issue === "string" ? [issue] : issue)
+    typeof issue === "string" ? [issue] : issue
   );
 }
 
@@ -747,7 +834,7 @@ function parseExactSummary(value: string): DiagnosisRoutingSummary | undefined {
 
 export function parsePersistedDiagnosisDraft(
   bytes: Uint8Array,
-  input: { readonly request: unknown }
+  input: DiagnosisDraftValidationInput
 ): { readonly draft: DiagnosisDraft; readonly summary: DiagnosisRoutingSummary } {
   const body = Buffer.from(bytes);
   if (body.length === 0 || body.length > MAX_PERSISTED_DIAGNOSIS_DRAFT_BYTES) {
@@ -832,7 +919,7 @@ export function diagnosisDraftPromptContract(): string {
     dispositions: {
       supported: "one named primary_supported_hypothesis_id must identify a supported hypothesis",
       inconclusive:
-        "no supported or primary cause; retain plausible hypotheses, explicit uncertainty, and proposal-only discriminating checks when permitted",
+        "no supported or primary cause; retain all genuinely plausible hypotheses and explicit unresolved facts. When fewer than two are plausible, explain why in hypothesis_limit_reason; otherwise use null. In proposal_only, when no useful permitted check can be proposed, explain why in check_limit_reason; otherwise use null. Both reasons must be null for supported or not_applicable.",
       not_applicable: "empty hypothesis/check set and no primary cause",
     },
     boundaries: {
@@ -858,8 +945,7 @@ export function diagnosisSourceLineageSha256(value: unknown): string {
 }
 
 function projectDiagnosisDraftUnchecked(diagnosis: Diagnosis): DiagnosisDraft {
-  return {
-    schema_version: diagnosis.schema_version,
+  const core = {
     disposition: diagnosis.disposition,
     applicability_reason: diagnosis.applicability_reason,
     hypothesis_set_complete: diagnosis.hypothesis_set_complete,
@@ -873,6 +959,14 @@ function projectDiagnosisDraftUnchecked(diagnosis: Diagnosis): DiagnosisDraft {
     remediation_started: diagnosis.remediation_started,
     tests_executed: diagnosis.tests_executed,
   };
+  return diagnosis.schema_version === 1
+    ? { ...core, schema_version: 1 }
+    : {
+        ...core,
+        schema_version: 2,
+        hypothesis_limit_reason: diagnosis.hypothesis_limit_reason,
+        check_limit_reason: diagnosis.check_limit_reason,
+      };
 }
 
 export function projectDiagnosisDraft(value: unknown): DiagnosisDraft {
@@ -948,6 +1042,7 @@ export function sealDiagnosisDraft(input: {
     input.draftRef.phase !== "adjudicating_diagnosis" ||
     input.draftRef.branch_id !== null ||
     input.draftRef.producer !== "agent:demetri" ||
+    !hasIdentity(input.draftRef, diagnosisDraftIdentity(draft.schema_version)) ||
     new Set(refs.map((ref) => ref.artifact_id)).size !== refs.length
   ) {
     throw new Error("Diagnosis sealing refs have invalid or ambiguous roles");
@@ -998,8 +1093,6 @@ export function validateCanonicalDiagnosisBytes(bytes: Uint8Array, ref: Artifact
     ref.branch_id !== null ||
     ref.producer !== "host:diagnosis-sealer" ||
     ref.media_type !== "application/json" ||
-    ref.content_schema?.schema_id !== PRODUCT_IDENTITY.diagnosis.schema_id ||
-    ref.content_schema.schema_version !== PRODUCT_IDENTITY.diagnosis.schema_version ||
     ref.byte_length !== body.length ||
     ref.content_digest !== sha256(body) ||
     ref.store_ref !== `artifact://sha256/${ref.content_digest}`
@@ -1013,6 +1106,9 @@ export function validateCanonicalDiagnosisBytes(bytes: Uint8Array, ref: Artifact
     throw new Error("Diagnosis artifact is not JSON");
   }
   const diagnosis = validateDiagnosis(parsed);
+  if (!hasIdentity(ref, diagnosisIdentity(diagnosis.schema_version))) {
+    throw new Error("Diagnosis artifact ref does not match the sealed schema version");
+  }
   if (!body.equals(Buffer.from(canonicalJson(diagnosis), "utf8"))) {
     throw new Error("Diagnosis artifact bytes are not canonical JSON");
   }
@@ -1062,9 +1158,7 @@ export function validateDiagnosisValidityReceipt(value: unknown): DiagnosisValid
     receipt.diagnosis_ref.kind !== "semantic-core" ||
     receipt.diagnosis_ref.phase !== "sealing_diagnosis" ||
     receipt.diagnosis_ref.producer !== "host:diagnosis-sealer" ||
-    receipt.diagnosis_ref.content_schema?.schema_id !== PRODUCT_IDENTITY.diagnosis.schema_id ||
-    receipt.diagnosis_ref.content_schema.schema_version !==
-      PRODUCT_IDENTITY.diagnosis.schema_version ||
+    !matchingDiagnosisIdentities(receipt.diagnosis_ref, receipt.draft_ref) ||
     receipt.vera_report_ref.kind !== "agent-output" ||
     receipt.vera_report_ref.phase !== "verifying_diagnosis" ||
     receipt.vera_report_ref.producer !== "agent:vera" ||
@@ -1123,9 +1217,7 @@ export function validateDiagnosisProductIntegrity(value: unknown): DiagnosisProd
     integrity.diagnosis_ref.kind !== "semantic-core" ||
     integrity.diagnosis_ref.phase !== "sealing_diagnosis" ||
     integrity.diagnosis_ref.producer !== "host:diagnosis-sealer" ||
-    integrity.diagnosis_ref.content_schema?.schema_id !== PRODUCT_IDENTITY.diagnosis.schema_id ||
-    integrity.diagnosis_ref.content_schema.schema_version !==
-      PRODUCT_IDENTITY.diagnosis.schema_version ||
+    !matchingDiagnosisIdentities(integrity.diagnosis_ref, integrity.draft_ref) ||
     integrity.vera_report_ref.kind !== "agent-output" ||
     integrity.vera_report_ref.phase !== "verifying_diagnosis" ||
     integrity.vera_report_ref.producer !== "agent:vera" ||
@@ -1186,9 +1278,7 @@ export function validateDiagnosisProductEnvelope(value: unknown): DiagnosisProdu
     envelope.diagnosis_ref.kind !== "semantic-core" ||
     envelope.diagnosis_ref.phase !== "sealing_diagnosis" ||
     envelope.diagnosis_ref.producer !== "host:diagnosis-sealer" ||
-    envelope.diagnosis_ref.content_schema?.schema_id !== PRODUCT_IDENTITY.diagnosis.schema_id ||
-    envelope.diagnosis_ref.content_schema.schema_version !==
-      PRODUCT_IDENTITY.diagnosis.schema_version ||
+    !matchingDiagnosisIdentities(envelope.diagnosis_ref, envelope.draft_ref) ||
     envelope.vera_report_ref.kind !== "agent-output" ||
     envelope.vera_report_ref.phase !== "verifying_diagnosis" ||
     envelope.vera_report_ref.producer !== "agent:vera" ||

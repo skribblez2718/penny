@@ -1,5 +1,4 @@
 import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
-import { validateImagegenChildPolicy } from "../child-workflows/imagegen-policy.js";
 import { validatePhaseResultProjector } from "../phase-result-projection.js";
 /**
  * W2 — Playbook registry (Foundation stage, workstream 1 of 3).
@@ -51,6 +50,7 @@ import {
 import {
   ChildWorkflowBudgetAllocationV1Schema,
   ChildWorkflowOutputContractV1Schema,
+  CompletionGateSchema,
   JsonValueSchema,
   SkillContractSchema,
   validateContract,
@@ -71,7 +71,6 @@ import type {
   ArtifactStore,
 } from "../artifact-store.js";
 import type { ResearchContextOwner } from "../research-context.js";
-import type { ImagegenStartAdmissionProvidersV1 } from "../imagegen/types.js";
 import {
   canonicalizeResearchRequest,
   ResearchCallerConstraintsSchema,
@@ -120,6 +119,7 @@ import {
 import { planRequestConstraints, validatePlanRequest } from "../skill-contracts/plan.js";
 import { produceRequestConstraints, validateProduceRequest } from "../skill-contracts/produce.js";
 import type { CompletionReceiptPredicateV1, Playbook } from "./playbook.js";
+import { assertRegistrationKeys } from "./runtime-registration-digest.js";
 import {
   AGENT_BY_STATE,
   RESEARCH_COMPLETION_RECEIPT_PREDICATES,
@@ -132,11 +132,8 @@ import { ASSESS_PLAYBOOK_REGISTRATION, AssessPlaybook } from "./assess.js";
 import { DECIDE_PLAYBOOK_REGISTRATION, DecidePlaybook } from "./decide.js";
 import { DIAGNOSE_PLAYBOOK_REGISTRATION, DiagnosePlaybook } from "./diagnose.js";
 import { DEFINE_PLAYBOOK_REGISTRATION, DefinePlaybook } from "./define.js";
-import { VIDEOGEN_PLAYBOOK_REGISTRATION } from "./videogen-unconfigured.js";
-import { IMAGEGEN_PLAYBOOK_REGISTRATION } from "./imagegen.js";
 import { PLAN_PLAYBOOK_REGISTRATION, PlanPlaybook } from "./plan.js";
 import { PRODUCE_PLAYBOOK_REGISTRATION, ProducePlaybook } from "./produce.js";
-import type { ScaP02ComponentValidationAuthorityV1 } from "../sca/p02-contracts.js";
 
 export interface OrdinaryHostFaultPointV1 {
   readonly skill: GenericChildWorkflowName;
@@ -160,11 +157,8 @@ export interface PlaybookConstructionOptions {
   /** Trusted host clock for deterministic gate evaluation; never caller- or model-selected. */
   readonly trustedClock?: () => Date;
   /** Host-owned P02 component admission authority; absence is deny-by-default. */
-  readonly scaP02ComponentValidationAuthority?: ScaP02ComponentValidationAuthorityV1;
   /** Optional trusted, immutable effect-trace snapshot provider for scoped admission. */
   readonly effectEvidenceProvider?: EffectEvidenceProviderV1;
-  /** Private imagegen owner dependencies; absent is a fail-closed construction posture. */
-  readonly imagegen?: ImagegenStartAdmissionProvidersV1;
   /**
    * Optional custody seam for private start inputs (§5.6): playbooks whose start
    * actions carry private request bodies in host-allocated files read them back
@@ -207,14 +201,6 @@ export type WorkerRegistrationV1 =
           readonly allowed_tools?: readonly string[];
           /** Registration-owned exact model identity; directives and observed sessions must match. */
           readonly required_model?: RequiredModelIdentityV1;
-          /** Closed final-opening authorization policy. It requires an explicit zero-tool phase. */
-          readonly provider_opening_guard?:
-            | "sca_p04_payload_disclosure_v1"
-            | "sca_p05_payload_disclosure_v1"
-            | "sca_p06_payload_disclosure_v1"
-            | "sca_p08_payload_disclosure_v1"
-            | "sca_p10_payload_disclosure_v1"
-            | "sca_p11_payload_disclosure_v1";
           /**
            * Optional immutable, canonical browser destination policy owned only by this phase.
            * Absence preserves ordinary browser behavior; an explicitly empty list denies all.
@@ -271,8 +257,6 @@ export interface StartAdmissionReadOnlyHostV1 {
     readonly historicalDefineReview?: import("../receipts.js").ExecutionReceiptVerifier;
   };
   readonly researchContext?: ResearchContextOwner;
-  /** Private host-owned profile, export, and storage registries; absent is deny-by-default. */
-  readonly imagegen?: ImagegenStartAdmissionProvidersV1;
 }
 
 export interface StartAdmissionArtifactHostV1 extends StartAdmissionReadOnlyHostV1 {
@@ -452,10 +436,6 @@ export interface PlaybookRegistration {
    * Every ordinary registration in PLAYBOOK_REGISTRY carries the explicit static projection.
    */
   readonly generic_child?: GenericChildAuthority;
-  /** Separate explicit parent-only authority; never projects this workflow as a provider. */
-  readonly information_child?: InformationChildAuthorityV1;
-  /** Explicit asset-only child authority. Absence does not grant imagegen composition. */
-  readonly imagegen_child?: import("../child-workflows/imagegen-policy.js").ImagegenChildPolicyV1;
   /** Opt-in only; legacy/other registrations retain their exact existing digest. */
   readonly seal_policy?: SealPolicyV1;
   /** Optional registered asynchronous host-operation authority. Absence is deny-by-default. */
@@ -463,54 +443,14 @@ export interface PlaybookRegistration {
   /** Opt-in exact recurrence measurement; requires both repair-progress playbook methods.
    * Version changes when the host's semantic fingerprint basis changes. Absence is unchanged. */
   readonly repair_progress_policy?: "exact_fingerprint_v1";
+  /** Replay-only prior gate for a versioned artifact product; never admits work or context. */
+  readonly historical_completion_gate?: SkillContract["completion_gate"];
   /** W7: host-owned predicates named by the closed completion gate. */
   readonly completionReceiptPredicates: ReadonlyMap<string, CompletionReceiptPredicateV1>;
   construct(options: PlaybookConstructionOptions): Playbook;
 }
 
-export interface InformationChildAuthorityV1 {
-  readonly schema_version: 1;
-  readonly authorization_id: "operator.videogen-information-child.v1";
-  readonly parent_states: readonly ["child_call"];
-  readonly parent_policy: Omit<GenericChildParentPolicyV2, "authorization_id" | "max_calls"> & {
-    readonly authorization_id: "operator.videogen-information-child.v1";
-    readonly max_calls: number;
-  };
-}
 export type PlaybookRegistry = ReadonlyMap<string, PlaybookRegistration>;
-
-function validateInformationChildAuthority(registration: PlaybookRegistration): void {
-  const a = registration.information_child;
-  if (a === undefined) return;
-  const p = a.parent_policy;
-  if (
-    registration.name !== "videogen" ||
-    registration.ingress !== "skill" ||
-    registration.generic_child !== undefined ||
-    a.schema_version !== 1 ||
-    a.authorization_id !== "operator.videogen-information-child.v1" ||
-    canonicalJson(a.parent_states) !== canonicalJson(["child_call"]) ||
-    p.schema_version !== 2 ||
-    p.authorization_id !== a.authorization_id ||
-    canonicalJson(p.request_envelope) !==
-      canonicalJson({ schema_id: "penny.child-workflow-request.v1", schema_version: 1 }) ||
-    p.max_nesting_depth !== 1 ||
-    p.max_active_children !== 1 ||
-    p.project_concurrency_limit !== 1 ||
-    !Number.isSafeInteger(p.max_calls) ||
-    p.max_calls < 1 ||
-    p.max_calls > 6 ||
-    p.targets.length < 1 ||
-    p.targets.length > 7 ||
-    new Set(p.targets.map((t) => t.child_name)).size !== p.targets.length
-  )
-    throw new Error("invalid explicit videogen information-child authority");
-  for (const t of p.targets) {
-    const ordinary = GENERIC_CHILD_PARENT_POLICY.targets.find((x) => x.child_name === t.child_name);
-    if (ordinary === undefined || canonicalJson(t) !== canonicalJson(ordinary))
-      throw new Error("information child must bind an unchanged ordinary native provider target");
-  }
-}
 
 export const GENERIC_CHILD_WORKFLOW_NAMES = Object.freeze([
   "assess",
@@ -1338,6 +1278,7 @@ export function bindGenericChildYamlAuthority(
   if (!path.isAbsolute(catalogProjectRoot)) {
     throw new Error("generic child catalog project root must be absolute");
   }
+  assertRegistrationKeys(registration);
   // Preserve the policy for alternate constructors using the same native admission owner.
   if (
     ORDINARY_BASE_REGISTRATIONS.some(
@@ -1455,13 +1396,9 @@ export const PLAYBOOK_REGISTRY: PlaybookRegistry = new Map([
   ["decide", activeOrdinaryRegistration("decide")],
   ["define", activeOrdinaryRegistration("define")],
   ["diagnose", activeOrdinaryRegistration("diagnose")],
-  // Hidden, model-invisible, explicitly invocable. It carries no generic-child authority, and
-  // every new start still passes the host-owned activation gate before any effect.
-  [IMAGEGEN_PLAYBOOK_REGISTRATION.name, IMAGEGEN_PLAYBOOK_REGISTRATION],
   ["plan", activeOrdinaryRegistration("plan")],
   ["produce", activeOrdinaryRegistration("produce")],
   [DEFAULT_PLAYBOOK_NAME, activeOrdinaryRegistration(DEFAULT_PLAYBOOK_NAME)],
-  [VIDEOGEN_PLAYBOOK_REGISTRATION.name, VIDEOGEN_PLAYBOOK_REGISTRATION],
 ]);
 
 export function skillContractSha256(contractValue: SkillContract): string {
@@ -1641,9 +1578,9 @@ export function isGenericChildWorkflowEligible(
   const parent = registry.get(parentName);
   const child = registry.get(childName);
   if (
-    (parent?.generic_child === undefined && parent?.information_child === undefined) ||
+    parent?.generic_child === undefined ||
     child?.generic_child === undefined ||
-    (!isGenericChildWorkflowName(parentName) && parentName !== "videogen") ||
+    !isGenericChildWorkflowName(parentName) ||
     !isGenericChildWorkflowName(childName)
   ) {
     return false;
@@ -1651,9 +1588,9 @@ export function isGenericChildWorkflowEligible(
   try {
     validateRegistrationContract(parent, catalogProjectRoot);
     validateRegistrationContract(child, catalogProjectRoot);
-    const target = (
-      parent.generic_child?.parent_policy ?? parent.information_child?.parent_policy
-    )?.targets.find((candidate) => candidate.child_name === childName);
+    const target = parent.generic_child.parent_policy.targets.find(
+      (candidate) => candidate.child_name === childName
+    );
     return target !== undefined && targetMatchesProvider(target, child.generic_child.provider);
   } catch {
     return false;
@@ -1823,6 +1760,7 @@ export function validateRegistrationContract(
   registration: PlaybookRegistration,
   catalogProjectRoot?: string
 ): SkillContract {
+  assertRegistrationKeys(registration);
   if (
     registration.contextual_inputs !== undefined &&
     (registration.contextual_inputs !== "accepted_terminal_products_v1" ||
@@ -1834,8 +1772,6 @@ export function validateRegistrationContract(
     registration.repair_progress_policy !== "exact_fingerprint_v1"
   )
     throw new Error("invalid repair progress policy");
-  if (registration.imagegen_child !== undefined)
-    validateImagegenChildPolicy(registration.imagegen_child);
   const contract = validateContract(
     SkillContractSchema,
     registration.contract,
@@ -1907,6 +1843,26 @@ export function validateRegistrationContract(
   }
   const duplicate = (values: readonly string[]): string | undefined =>
     values.find((value, index) => values.indexOf(value) !== index);
+  if (registration.historical_completion_gate !== undefined) {
+    const historical = validateContract(
+      CompletionGateSchema,
+      registration.historical_completion_gate,
+      `historical completion gate for '${registration.name}'`
+    );
+    const oldProduct = historical.latest_product;
+    const currentProduct = contract.completion_gate.latest_product;
+    if (
+      oldProduct.selector !== "terminal_artifact" ||
+      currentProduct.selector !== "terminal_artifact" ||
+      oldProduct.artifact_kind !== currentProduct.artifact_kind ||
+      oldProduct.producing_state !== currentProduct.producing_state ||
+      oldProduct.product_schema_version >= currentProduct.product_schema_version ||
+      canonicalJson({ ...historical, latest_product: currentProduct }) !==
+        canonicalJson(contract.completion_gate)
+    ) {
+      throw new Error("historical completion gate must differ only by an older artifact schema");
+    }
+  }
   const duplicateOrigin = duplicate(contract.completion_gate.allowed_terminal_origins);
   const duplicateVisit = duplicate(contract.completion_gate.required_visited_states);
   const duplicatePredicate = duplicate(contract.completion_gate.required_receipt_predicates);
@@ -2044,8 +2000,8 @@ export function validateRegistrationContract(
           resultSchemaId: phase.result_schema_id,
           resultSchemaVersion: phase.result_schema_version,
         });
-        if (phase.provider_opening_guard !== undefined || phase.directive_state_id !== undefined) {
-          throw new Error("phase result projection cannot override guarded or aliased transport");
+        if (phase.directive_state_id !== undefined) {
+          throw new Error("phase result projection cannot override aliased transport");
         }
       }
       // Structural validation belongs to the registration. PiAgentClient revalidates exact
@@ -2054,36 +2010,12 @@ export function validateRegistrationContract(
         if (
           phase.allowed_tools.some((tool) => !/^[a-z][a-z0-9_]*$/u.test(tool)) ||
           new Set(phase.allowed_tools).size !== phase.allowed_tools.length ||
-          (phase.allowed_tools.length === 0 && phase.provider_opening_guard === undefined)
+          phase.allowed_tools.length === 0
         ) {
           throw new Error(
             `catalog worker phase '${registration.name}:${state}' has an invalid exact tool subset`
           );
         }
-      }
-      const openingGuardMatchesRegistration =
-        phase.provider_opening_guard === undefined ||
-        (phase.provider_opening_guard === "sca_p04_payload_disclosure_v1" &&
-          registration.name === "sca-p04-candidate") ||
-        (phase.provider_opening_guard === "sca_p05_payload_disclosure_v1" &&
-          registration.name === "sca-p05-candidate") ||
-        (phase.provider_opening_guard === "sca_p06_payload_disclosure_v1" &&
-          registration.name === "sca-p06-candidate") ||
-        (phase.provider_opening_guard === "sca_p08_payload_disclosure_v1" &&
-          registration.name === "sca-p08-candidate") ||
-        (phase.provider_opening_guard === "sca_p10_payload_disclosure_v1" &&
-          registration.name === "sca-p10-candidate") ||
-        (phase.provider_opening_guard === "sca_p11_payload_disclosure_v1" &&
-          registration.name === "sca-p11-candidate");
-      if (
-        phase.provider_opening_guard !== undefined &&
-        (!openingGuardMatchesRegistration ||
-          phase.allowed_tools?.length !== 0 ||
-          phase.required_model === undefined)
-      ) {
-        throw new Error(
-          `catalog worker phase '${registration.name}:${state}' has an invalid provider opening guard`
-        );
       }
       if (phase.required_model !== undefined) {
         validateRequiredModelIdentity(
@@ -2100,7 +2032,6 @@ export function validateRegistrationContract(
     }
   }
   validateGenericChildAuthority(registration, catalogProjectRoot);
-  validateInformationChildAuthority(registration);
   if (registration.seal_policy !== undefined) {
     const policy = validateSealPolicy(registration.seal_policy);
     if (policy.skill !== registration.name) {
@@ -2169,11 +2100,9 @@ export const AUTHORIZED_PLAYBOOK_NAMES: readonly string[] = [
   "decide",
   "define",
   "diagnose",
-  "imagegen",
   "plan",
   "produce",
   DEFAULT_PLAYBOOK_NAME,
-  "videogen",
 ];
 
 /**

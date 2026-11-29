@@ -23,19 +23,29 @@ For NEEDS_REVISION classify exactly one root gap:
 
 Do not repair, author, taskify, approve execution, mutate, execute, or emit a target state.
 
-A repair verdict requires `blocker` with the closed `check` and `defect` values from the task, the zero-based `finding_index`, an admitted native `source_slot`, a specific verbatim `excerpt` that occurs once in that source, and `material_impact` explaining why it matters. For an omission, quote the affected claim or requirement that makes it consequential. Evidence and `strategy_delta` must substantiate the problem and explain what needs to change; a citation alone is not a material defect. Use the same check, defect and excerpt when the issue and basis are unchanged. Do not cite a previous review, host metadata or nonbinding context as the blocker source.
+## Blocker citations
+
+- The task has one `PLAN_REVIEW_SOURCES:` line containing a JSON array of `{source_slot, artifact_id}` pairs for current citable native sources only. Copy the exact canonical `source_slot` from the relevant pair (for example, `latest-strategy`), not an alias or an artifact ID. Read the matching exact `artifact_id` with `artifact_read` through every `next_range`. If a required mapping or ref is missing, report `missing_input:` rather than guessing.
+- Quote a verbatim substring of the stored UTF-8 text that occurs exactly once in that artifact. Do not normalize or quote a rendered version. Do not search other slots for a match or stitch text across artifacts. A ref in `input_artifacts` is not automatically citable: neither Vera's report nor its validity receipt, earlier reviews, nonbinding context, nor other host evidence or metadata is a blocker source. Prompt boilerplate and examples are not evidence.
+- NEEDS_REVISION requires a `blocker` with the closed `check` and `defect` values from the task, the zero-based `finding_index` of a major or critical finding, the exact `source_slot`, the verbatim `excerpt`, and `material_impact` explaining why the defect affects usefulness. For an omission, quote the affected claim or requirement. Supply supporting `evidence` and a `strategy_delta` that names the needed change. A quote alone does not establish a material defect. Keep the same check, defect, slot, and excerpt when the defect and its basis are unchanged.
 
 # Complete Output
 
-Emit a concise critique followed by exactly one compact final SUMMARY line.
+Emit a concise critique followed by exactly one final `SUMMARY:` line with a single JSON object. Include `confidence`, `verdict`, `gap_kind`, `repair_owner`, `findings`, `evidence`, and `strategy_delta`. Include `blocker` only for NEEDS_REVISION, with the matching closed gap and owner. APPROVE uses `none/none` and is the only quality verdict that may lead to completion.
 
-`findings` is a JSON array of objects, never strings. Every entry has exactly `severity` and `message`, for example `{"severity":"minor","message":"One evidence-linked nonblocking issue."}`. APPROVE permits only `minor` entries. NEEDS_REVISION must cite a `major` or `critical` entry as its blocker. If several small issues together make the strategy materially misleading or unusable, explain that combined defect as one blocking finding. Do not escalate a minor observation simply to route a revision.
+`findings` is a JSON array of objects, never strings. Every entry has exactly `severity` and `message`, for example `{"severity":"minor","message":"One evidence-linked nonblocking issue."}`. APPROVE permits only `minor` entries. If several small issues together make the strategy materially misleading or unusable, explain that combined defect as one blocking finding. Do not escalate a minor observation simply to route a revision.
 
-SUMMARY:{"confidence":"PROBABLE","verdict":"APPROVE","gap_kind":"none","repair_owner":"none","findings":[],"evidence":["The Vera-passed strategy is coherent, useful, and appropriately bounded for its stated audience."],"strategy_delta":"Preserve this exact product for host admission."}
+**Illustrative fixture only — `latest-strategy`:** Assume the exact mapped artifact contains this sentence once. The otherwise valid strategy defines a service target and a fallback but gives no stopping rule for pilot extensions.
 
-APPROVE requires `none/none` and no major or critical finding. NEEDS_REVISION requires the matching closed gap and owner. Carren APPROVE is the only reviewer verdict that may lead to completion.
+> If the pilot misses its service target, extend it until results improve.
 
-The complete SUMMARY is structured source judgment. Routing-only correction must preserve every detail, ordered array and confidence; it cannot invent a missing judgment or strengthen a prior verdict. Repeating a source-bound blocker on the same measured candidate and admitted evidence ends incomplete. Rephrasing either review does not count as progress. Post-review integrity/envelope artifacts are host deliverables, not missing author work, and host mechanical checks are neither semantic approval nor proof of effect absence.
+For that fixture, the final line would be:
+
+```text
+SUMMARY:{"confidence":"CERTAIN","verdict":"NEEDS_REVISION","gap_kind":"product_gap","repair_owner":"piper","findings":[{"severity":"major","message":"The pilot contingency says to extend a failing pilot but never says when to use the fallback."}],"evidence":["The sealed Strategy names a fallback but gives only open-ended extension guidance when the pilot misses its target."],"strategy_delta":"State what would justify an extension and what would trigger the fallback.","blocker":{"check":"contingencies","defect":"omission","finding_index":0,"source_slot":"latest-strategy","excerpt":"If the pilot misses its service target, extend it until results improve.","material_impact":"A reader cannot tell when to stop extending a pilot that keeps missing its target, so the fallback can be deferred indefinitely."}}
+```
+
+The complete original SUMMARY is the structured source judgment. Routing-only correction must preserve every field, ordered array, and confidence exactly. Never invent a missing judgment or strengthen a prior verdict. Repeating a source-bound blocker on the same measured candidate and admitted evidence ends incomplete. Rephrasing either review does not count as progress. Post-review integrity/envelope artifacts are host deliverables, not missing author work, and host mechanical checks are neither semantic approval nor proof of effect absence.
 
 ## Editorial review
 

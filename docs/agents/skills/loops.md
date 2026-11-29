@@ -87,17 +87,18 @@ identity changes. Current ordinary skills use different measurements:
 
 | Skill    | Measured candidate/evidence boundary                                                                                                                                      |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Assess   | Parsed assessment draft on product-gap routes only, while every selected historical analysis has identical bytes.                                                         |
+| Assess   | Parsed assessment draft on product-gap routes within each uninterrupted stretch of verified identical analysis bytes.                                                     |
 | Diagnose | Parsed diagnosis draft with hypothesis/check IDs normalized to relationships, on product-gap routes only, while decomposition and hypothesis prose remain byte-identical. |
 | Decide   | Parsed decision draft plus verified analysis/evidence content and admission classification; critique also includes the validity report's content.                         |
 | Plan     | Parsed strategy draft plus verified orientation/evidence content and admission classification; critique also includes the validity report's content.                      |
 | Define   | V3 specification/support claims and admitted evidence content/answer inventory after trace replay; unsupported draft versions are unmeasurable.                           |
-| Produce  | Authored V2 draft plus bound failed-review details, after native mechanical and review-core validation.                                                                   |
+| Produce  | Authored V2 draft, normalized approach and selection, and bound failed-review details, after native mechanical and review-core validation.                                                                   |
 | Research | Typed semantic draft with evidence slots replaced by captured-body hashes, plus considered evidence content and failed review details.                                    |
 
-Assess and Diagnose return `null` for analysis/evidence gaps. Any upstream prose byte change
-also disables their product-gap measurement for the rest of that run, even if it changes only
-metadata. Decide/Plan decline measurement when upstream report content cannot be verified;
+Assess and Diagnose return `null` for analysis/evidence gaps. For an Assess product gap,
+changed analysis bytes start a new comparison, even when returning from B to A. Identical
+bytes on a new ref do not reset it. Diagnose stops measuring product gaps for the rest of
+the run after an upstream prose change. Decide/Plan decline measurement when upstream report content cannot be verified;
 a new artifact ID alone is not new evidence.
 
 The engine persists fingerprints in `feedback_route_evidence_v1.repair_progress_v1` atomically

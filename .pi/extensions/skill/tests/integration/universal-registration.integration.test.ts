@@ -8,7 +8,6 @@ import { resolveSkillIngress } from "../../skill-ingress.js";
 import {
   checkSkillPackage,
   discoverSkillsFromDirectory,
-  modelInvocableSkills,
   validateUnifiedSkillRegistryPackages,
 } from "../../skill-discovery.js";
 
@@ -71,15 +70,5 @@ describe("unified production skill registration", () => {
         ok: true,
       });
     }
-  });
-
-  it("does not discover or admit the retired SCA skill", () => {
-    const discovered = discoverSkillsFromDirectory(SKILLS_DIR);
-    expect(discovered.map((skill) => skill.name)).not.toContain("sca");
-    expect(modelInvocableSkills(discovered).map((skill) => skill.name)).not.toContain("sca");
-    expect(PLAYBOOK_REGISTRY.has("sca")).toBe(false);
-    expect(
-      resolveSkillIngress({ projectRoot: PROJECT_ROOT, skillsDir: SKILLS_DIR, name: "sca" })
-    ).toMatchObject({ ok: false });
   });
 });

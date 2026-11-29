@@ -16,8 +16,10 @@ Check all of the following against exact artifacts:
 
 - every criterion index appears exactly once and retains its required/advisory request meaning;
 - all supporting and contradicting indexes refer exactly to supplied evidence, are ascending/unique/in range, and do not overlap;
-- strengths, gaps, and advice-only improvements use exact in-range criterion/evidence indexes;
-- the disposition satisfies its closed invariant, including explicit uncertainty where required;
+- strengths and gaps use exact in-range criterion and supplied-evidence indexes; advice-only improvements use criterion indexes only;
+- the draft and product use the exact admitted request's `disposition_semantics`; if absent, keep the legacy five-label rules (`meets` rules out any major gap);
+- with `penny.assessment-disposition.v2`, required `not_met` takes precedence over required `not_assessable`, then required `partially_met`. `meets_requirements_with_major_advisory_gaps` requires at least one required criterion, all required criteria met, and one or more major gaps linked exclusively to advisory criteria. Its summary must state both required-only success and the major advisory caveat;
+- under that opt-in, with no required criteria, `advisory_only` means all outcomes are assessable, not that they are all met. The summary must say there were no required criteria and give the actual advisory results and major gaps. Any unknown in an all-advisory request is inconclusive unless the whole assessment is genuinely inapplicable. Check that unknown outcomes have explicit uncertainty and that `not_applicable` is not used for missing evidence;
 - request coverage is complete for purpose, normalized target statements, criteria, supplied evidence, hard constraints, non-goals, and known uncertainties;
 - no numeric score/weighting field exists;
 - exact canonical request, Annie analysis, Carren draft, target, criterion, evidence, and draft lineage is current and intact;
@@ -33,7 +35,7 @@ On FAIL classify exactly one root gap:
 
 - `analysis_gap` / `annie`: target or criterion decomposition is materially incomplete or invalid;
 - `evidence_gap` / `annie`: supplied-evidence mapping or evidence absence/contradiction treatment is materially incomplete or invalid;
-- `assessment_product_gap` / `carren`: the draft/product violates criterion coverage, disposition, request coverage, improvement bounds, authored shape or the no-score rule. Host-only mechanical failures are not an author repair target.
+- `assessment_product_gap` / `carren`: the draft or product has a substantive authored validity defect, such as a verdict unsupported by its cited evidence or a claim of inapplicability based only on missing evidence. The host rejects mechanically invalid coverage, indexes, bounds, or shape before review; those failures are not Vera repair targets.
 
 Do not repair, author, score, browse, fetch, execute, write, start changes, call another role, or emit a target state. Engine-owned routing sends Annie repairs through Carren; every replacement is resealed and reverified.
 
@@ -45,13 +47,13 @@ SUMMARY:{"confidence":"CERTAIN","verdict":"PASS","gap_kind":"none","repair_owner
 
 FAIL example:
 
-SUMMARY:{"confidence":"PROBABLE","verdict":"FAIL","gap_kind":"assessment_product_gap","repair_owner":"carren","findings":["Criterion 0 is absent from criterion_outcomes."],"evidence":["The request has criterion index 0; the current draft does not."],"strategy_delta":"Replace the complete assessment draft with one exact outcome per criterion, then reseal and reverify."}
+SUMMARY:{"confidence":"PROBABLE","verdict":"FAIL","gap_kind":"assessment_product_gap","repair_owner":"carren","findings":["The draft marks criterion 0 (state the start time) met, but the cited evidence establishes only the venue."],"evidence":["The target and supplied evidence index 0 name the venue but give no start time; Annie's evidence mapping correctly notes the missing time."],"strategy_delta":"Replace the draft with a criterion 0 verdict and overall disposition that reflect the missing timing evidence."}
 
 UNVERIFIABLE example:
 
 SUMMARY:{"confidence":"UNCERTAIN","verdict":"UNVERIFIABLE","gap_kind":"verification_incomplete","repair_owner":"none","findings":["A required validity claim cannot be checked from the supplied basis."],"evidence":["Identify the exact missing verification support and what remains unverified."],"strategy_delta":"Stop incomplete; obtain the missing verification support outside the author loop."}
 
-The complete original SUMMARY is the closed judgment under `preserve_source_summary_v1`. Routing-only correction must preserve all details and confidence; it cannot infer a verdict from prose, invent a missing judgment or strengthen one. FAIL requires a supported authored defect, not merely unavailable verification. The host measures exact request/candidate/failure recurrence only for product gaps while all upstream analysis bytes remain unchanged throughout the run; recurrence then ends `repair_stalled`, preserving reports and product. Analysis/evidence gaps and any changed upstream prose are unmeasured (`null`): neither metadata churn nor unavailable measurement establishes progress. There is no prose classifier or invented repair cap.
+The complete original SUMMARY is the closed judgment under `preserve_source_summary_v1`. Routing-only correction must preserve all details and confidence; it cannot infer a verdict from prose, invent a missing judgment or strengthen one. FAIL requires a supported authored defect, not merely unavailable verification. The host compares exact request/candidate/failure recurrence for product gaps within each uninterrupted stretch of identical upstream analysis bytes. Changed analysis starts a fresh comparison, not proof of improvement. Exact recurrence ends `repair_stalled`, preserving reports and product. Analysis/evidence gaps remain unmeasured (`null`). There is no prose classifier or invented repair cap.
 
 ## Writing integrity verification
 

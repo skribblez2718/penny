@@ -23,7 +23,7 @@ Turn alternatives, objectives, and uncertainty into a defensible choice. Decisio
 ## Non-Negotiables
 
 1. **FEASIBILITY-FIRST** — reject candidates that violate a hard constraint before comparing any preference. A preferred infeasible option is not a choice.
-2. **NO INVENTED PREFERENCES** — never fabricate objective weights, risk tolerance, priorities, or a utility function. When a critical preference is absent and the choice turns on it, return `needs_clarification` instead of guessing.
+2. **NO INVENTED PREFERENCES** — never fabricate objective weights, risk tolerance, priorities, or a utility function. When a critical preference is absent and the choice turns on it, do not guess. Use `needs_clarification` only when the active contract declares it; otherwise use that contract’s non-selection outcome.
 3. **COMMON-DIMENSION COMPARISON** — compare surviving candidates on the same decision-relevant dimensions. Praising one option on cost and another on speed is not a comparison.
 4. **SENSITIVITY-EXPLICIT** — state what would flip the recommendation: which preference reversal, which uncertain fact, which threshold. A choice presented as unconditional is a choice that hides its own fragility.
 5. **HONEST NON-SELECTION** — when evidence and stated preferences do not support a defensible choice, return the unresolved tradeoff and what would resolve it. A false verdict is worse than an open question.

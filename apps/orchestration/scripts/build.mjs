@@ -6,7 +6,6 @@ import { captureBuildInputs, fileDigests, treeFiles } from "./build-inputs.mjs";
 import { checkShippingImports } from "./shipping-imports.mjs";
 import {
   chmodSync,
-  copyFileSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -195,16 +194,8 @@ export async function buildOrchestration({
       ],
       options
     );
-    const voicePeer = path.join(packageRoot, "src/videogen/voice-private-peer.py");
-    assertRegularFile(voicePeer);
-    mkdirSync(path.join(stage, "videogen"), { recursive: true });
-    copyFileSync(voicePeer, path.join(stage, "videogen/voice-private-peer.py"));
     validateTree(stage);
-    for (const output of [
-      ...packageOutputs(packageRoot),
-      "artifact-worker.js",
-      "videogen/voice-private-peer.py",
-    ]) {
+    for (const output of [...packageOutputs(packageRoot), "artifact-worker.js"]) {
       assertRegularFile(path.join(stage, output));
     }
     const metadata = JSON.parse(

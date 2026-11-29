@@ -1,6 +1,11 @@
 import { explicitSealPolicy } from "./helpers/explicit-cycle-policy.js";
 import { RunContext } from "../dist/context.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { parsePersistedRoutingSummary } from "../dist/phase-result-projection.js";
+import { mkdtempSync, rmSync, unlinkSync } from "node:fs";
+import {
+  copyAdmissionPromptCatalog,
+  defineAuthorPrompt,
+} from "./helpers/admission-prompt-catalog.js";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -42,7 +47,7 @@ const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
 let sequence = 0;
 
-function environment(): NodeJS.ProcessEnv {
+function environment(projectRoot = PROJECT_ROOT): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-assess-playbook-"));
   roots.push(root);
   const env: NodeJS.ProcessEnv = {
@@ -51,7 +56,7 @@ function environment(): NodeJS.ProcessEnv {
     PI_OBSERVABILITY_AUTO_START: "false",
     PI_OBSERVABILITY_ENABLED: "false",
   };
-  initializePennyState(PROJECT_ROOT, { env });
+  initializePennyState(projectRoot, { env });
   return env;
 }
 
@@ -87,7 +92,7 @@ function identity(runId: string) {
   };
 }
 
-function start(runId: string) {
+function start(runId: string, projectRoot = PROJECT_ROOT) {
   const value = request();
   const { assessment_purpose: goal, ...constraints } = value;
   return {
@@ -96,7 +101,7 @@ function start(runId: string) {
     identity: identity(runId),
     goal,
     constraints,
-    project_root: PROJECT_ROOT,
+    project_root: projectRoot,
     trust_profile: "hardened-untrusted" as const,
   };
 }
@@ -222,7 +227,7 @@ async function toVera(
   contextualRef?: ArtifactRef
 ): Promise<Extract<Directive, { action: "invoke_agent" }>> {
   let directive = service.handle({
-    ...start(runId),
+    ...start(runId, service.config.projectRoot),
     ...(contextualRef === undefined
       ? {}
       : {
@@ -363,7 +368,7 @@ describe("orchestrated assess workflow", () => {
     ).toMatchObject({ action: "error", result: { code: "REGISTRATION_CONTRACT_MISMATCH" } });
   });
 
-  it("rejects every caller artifact envelope before model work", async () => {
+  it("rejects binding caller artifacts before model work", async () => {
     const client = new ScriptedAssessClient([]);
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
@@ -377,7 +382,7 @@ describe("orchestrated assess workflow", () => {
         ...start(`run-assess-artifact-reject-${sequence}`),
         input_artifacts: { schema_version: 2, artifacts: [] },
       })
-    ).rejects.toThrow(/accepts a closed inline target and no caller artifact inputs/u);
+    ).rejects.toThrow(/rejects binding caller artifact inputs/u);
     expect(client.invocations).toEqual([]);
   });
 
@@ -632,54 +637,79 @@ describe("orchestrated assess workflow", () => {
     expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
   });
 
-  it("recovers frozen mechanical evidence with owner-enriched contextual guidance intact", async () => {
-    const env = environment();
-    const client = new ScriptedAssessClient([
-      stageComplete("Producer analysis."),
-      persistedDraft(meetsDraft()),
-      veraPass(),
-      stageComplete("Consumer analysis."),
-      persistedDraft(meetsDraft()),
-    ]);
-    sequence += 1;
-    const runId = `run-assess-context-recovery-${sequence}`;
-    let pending: Extract<Directive, { action: "invoke_agent" }>;
-    {
-      using service = new OrchestrationService({
-        projectRoot: PROJECT_ROOT,
+  it.each(["present", "missing"])(
+    "completes Assess and recovers exact nonbinding context with the Define author prompt %s",
+    async (prompt) => {
+      const projectRoot = mkdtempSync(path.join(tmpdir(), "penny-assess-catalog-"));
+      roots.push(projectRoot);
+      copyAdmissionPromptCatalog(PROJECT_ROOT, projectRoot);
+      if (prompt === "missing") unlinkSync(path.join(projectRoot, defineAuthorPrompt));
+      const env = environment(projectRoot);
+      const client = new ScriptedAssessClient([
+        stageComplete("Producer analysis."),
+        persistedDraft(inconclusiveDraft()),
+        veraPass(),
+        stageComplete("Consumer analysis."),
+        persistedDraft(meetsDraft()),
+      ]);
+      sequence += 1;
+      const runId = `run-assess-context-recovery-${sequence}`;
+      let pending: Extract<Directive, { action: "invoke_agent" }>;
+      {
+        using service = new OrchestrationService({
+          projectRoot,
+          env,
+          modelClient: client,
+          playbookName: ASSESS_PLAYBOOK_NAME,
+        });
+        const producerId = `${runId}-producer`;
+        const producer = complete(await service.execute(start(producerId, projectRoot)));
+        const product = producer.artifacts.find((ref) => ref.kind === "semantic-core");
+        if (product === undefined) throw new Error("producer product absent");
+        expect(producer.result.output_artifact_ref).toEqual(product);
+        expect(validateAssessment(readJson(service, product.artifact_id))).toMatchObject({
+          disposition: "inconclusive",
+          effect_evidence: { assurance: "unknown" },
+        });
+        expect(service.checkpointer.completionAdmission(producerId)).toBeDefined();
+        const bindingId = `${runId}-binding`;
+        expect(() =>
+          service.handle({
+            ...start(bindingId, projectRoot),
+            input_artifacts: {
+              schema_version: 2,
+              artifacts: [{ slot: "native-input", ref: product }],
+            },
+          })
+        ).toThrow("rejects binding caller artifact inputs");
+        expect(service.checkpointer.runExists(bindingId)).toBe(false);
+        pending = await toVera(service, runId, product);
+        expect(pending.task).toContain("NONBINDING exact contextual artifacts");
+        expect(pending.input_artifacts.artifacts).toContainEqual(
+          expect.objectContaining({ designation: "context", ref: product })
+        );
+      }
+      const recoveredClient = new ScriptedAssessClient([]);
+      using recovered = new OrchestrationService({
+        projectRoot,
         env,
-        modelClient: client,
+        modelClient: recoveredClient,
         playbookName: ASSESS_PLAYBOOK_NAME,
       });
-      const producer = complete(await service.execute(start(`${runId}-producer`)));
-      const product = producer.artifacts.find((ref) => ref.kind === "semantic-core");
-      if (product === undefined) throw new Error("producer product absent");
-      pending = await toVera(service, runId, product);
-      expect(pending.task).toContain("NONBINDING exact contextual artifacts");
-      expect(pending.input_artifacts.artifacts).toContainEqual(
-        expect.objectContaining({ designation: "context", ref: product })
-      );
+      expect(
+        recovered.handle({ schema_version: 2, action: "recover", identity: identity(runId) })
+      ).toEqual(pending);
+      expect(recoveredClient.invocations).toEqual([]);
+      expect(
+        recovered.handle({
+          schema_version: 2,
+          action: "cancel",
+          identity: identity(runId),
+          reason: "fixture end",
+        })
+      ).toMatchObject({ action: "cancelled", met: false });
     }
-    const recoveredClient = new ScriptedAssessClient([]);
-    using recovered = new OrchestrationService({
-      projectRoot: PROJECT_ROOT,
-      env,
-      modelClient: recoveredClient,
-      playbookName: ASSESS_PLAYBOOK_NAME,
-    });
-    expect(
-      recovered.handle({ schema_version: 2, action: "recover", identity: identity(runId) })
-    ).toEqual(pending);
-    expect(recoveredClient.invocations).toEqual([]);
-    expect(
-      recovered.handle({
-        schema_version: 2,
-        action: "cancel",
-        identity: identity(runId),
-        reason: "fixture end",
-      })
-    ).toMatchObject({ action: "cancelled", met: false });
-  });
+  );
 
   it("rejects a signed review made against a tampered host-check task", async () => {
     const client = new ScriptedAssessClient([
@@ -870,7 +900,7 @@ describe("orchestrated assess workflow", () => {
         replacement,
         draft,
         gap,
-        ...(change === "same_bytes" ? [] : [draft, gap, draft, veraPass()]),
+        ...(change === "same_bytes" ? [] : [draft, gap]),
       ]);
       using service = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
@@ -881,13 +911,13 @@ describe("orchestrated assess workflow", () => {
       sequence += 1;
       const runId = `run-assess-product-basis-${sequence}`;
       const terminal = await service.execute(start(runId));
-      expect(terminal).toMatchObject(
-        change === "same_bytes"
-          ? { action: "incomplete", met: false, result: { incomplete_reason: "repair_stalled" } }
-          : { action: "complete", met: true }
-      );
+      expect(terminal).toMatchObject({
+        action: "incomplete",
+        met: false,
+        result: { incomplete_reason: "repair_stalled" },
+      });
       const reviews = client.invocations.filter((item) => item.agent === "vera");
-      expect(reviews).toHaveLength(change === "same_bytes" ? 3 : 5);
+      expect(reviews).toHaveLength(change === "same_bytes" ? 3 : 4);
       const before = exactInput(reviews[0], "analyzing_assessment", "agent-output");
       const after = exactInput(reviews[2], "analyzing_assessment", "agent-output");
       expect(after.artifact_id).not.toBe(before.artifact_id);
@@ -901,6 +931,13 @@ describe("orchestrated assess workflow", () => {
         return route === undefined ? [] : [route];
       });
       const firstRoute = validateContract(FeedbackRouteEvidenceV1Schema, routes[0], "first repair");
+      const review = parsePersistedRoutingSummary(gap);
+      if (!review) throw new Error("invalid scripted review");
+      const { strategy_delta: _strategy, ...failure } = review.details;
+      const legacyFingerprint = sha256(
+        canonicalJson({ request: request(), candidate: meetsDraft(), failure })
+      );
+      expect(firstRoute.repair_progress_v1?.fingerprint).not.toBe(legacyFingerprint);
       if (firstRoute.repair_progress_v1 === undefined) throw new Error("progress evidence absent");
       expect(firstRoute.disposition).toBe("repair");
       expect(firstRoute.repair_progress_v1.fingerprint).toMatch(/^[a-f0-9]{64}$/u);
@@ -908,19 +945,92 @@ describe("orchestrated assess workflow", () => {
         disposition: "repair",
         repair_progress_v1: { fingerprint: null },
       });
-      expect(routes[2]).toMatchObject(
-        change === "same_bytes"
-          ? { disposition: "stalled" }
-          : { disposition: "repair", repair_progress_v1: { fingerprint: null } }
+      const onReplacement = validateContract(
+        FeedbackRouteEvidenceV1Schema,
+        routes[2],
+        "replacement basis"
       );
+      const fingerprint = onReplacement.repair_progress_v1?.fingerprint;
+      expect(fingerprint).toMatch(/^[a-f0-9]{64}$/u);
+      expect(fingerprint === firstRoute.repair_progress_v1.fingerprint).toBe(
+        change === "same_bytes"
+      );
+      expect(onReplacement.disposition).toBe(change === "same_bytes" ? "stalled" : "repair");
       if (change !== "same_bytes") {
         expect(routes[3]).toMatchObject({
-          disposition: "repair",
-          repair_progress_v1: { fingerprint: null },
+          disposition: "stalled",
+          repair_progress_v1: { fingerprint },
         });
       }
     }
   );
+
+  it("starts a new comparison on A→B→A and stalls only a repeat on the returned basis after restart", async () => {
+    const a = stageComplete("Original analysis.");
+    const b = stageComplete("Revised analysis.");
+    const draft = persistedDraft(meetsDraft());
+    const gap = veraGap("assessment_product_gap");
+    const revise = veraGap("analysis_gap");
+    const env = environment();
+    const runId = `run-assess-returned-basis-${++sequence}`;
+    const options = {
+      projectRoot: PROJECT_ROOT,
+      env,
+      playbookRegistration: ASSESS_PLAYBOOK_REGISTRATION,
+    };
+    const script = [a, draft, gap, draft, revise, b, draft, gap, draft, revise, a, draft, gap];
+    {
+      using first = new OrchestrationService({
+        ...options,
+        modelClient: new ScriptedAssessClient(script),
+      });
+      let directive = first.handle(start(runId));
+      for (let i = 0; i < script.length; i++) {
+        expect(directive.action).toBe("invoke_agent");
+        const [result] = await first.workers.execute(directive);
+        if (result === undefined) throw new Error("missing worker result");
+        directive = first.handle({
+          schema_version: 2,
+          action: "step",
+          identity: identity(runId),
+          result,
+        });
+      }
+      expect(directive).toMatchObject({ action: "invoke_agent", state_id: "authoring_assessment" });
+    }
+    // An equivalent footer is still stored verbatim; its key order is not progress.
+    const reordered = draft.replace(
+      'SUMMARY:{"confidence":"PROBABLE","complete":true}',
+      'SUMMARY:{"complete":true,"confidence":"PROBABLE"}'
+    );
+    expect(reordered).not.toEqual(draft);
+    const client = new ScriptedAssessClient([reordered, gap]);
+    using resumed = new OrchestrationService({ ...options, modelClient: client });
+    const recover = { schema_version: 2, action: "recover", identity: identity(runId) } as const;
+    const terminal = await resumed.execute(recover);
+    expect(terminal).toMatchObject({
+      action: "incomplete",
+      met: false,
+      result: { incomplete_reason: "repair_stalled" },
+    });
+    expect(client.invocations.map((i) => i.agent)).toEqual(["carren", "vera"]);
+    const ref = exactInput(client.invocations[1], "authoring_assessment", "assessment-draft");
+    expect(resumed.artifacts.readById(ref.artifact_id)).toEqual(Buffer.from(reordered));
+    const measured = resumed.checkpointer.events(runId).flatMap(({ payload }) => {
+      if (!payload.feedback_route_evidence_v1) return [];
+      const route = validateContract(
+        FeedbackRouteEvidenceV1Schema,
+        payload.feedback_route_evidence_v1,
+        "returned basis"
+      );
+      const fingerprint = route.repair_progress_v1?.fingerprint;
+      return typeof fingerprint === "string" ? [fingerprint] : [];
+    });
+    expect(measured).toHaveLength(4);
+    expect(new Set(measured.slice(0, 3)).size).toBe(3);
+    expect(measured[3]).toBe(measured[2]);
+    expect(await resumed.execute(recover)).toEqual(terminal);
+  });
 
   it("stalls an identical semantic candidate and failure despite new revisions and strategy prose", async () => {
     const env = environment();
@@ -1419,13 +1529,14 @@ describe("orchestrated assess workflow", () => {
     }
   });
   it("gives a reviewer replacement a fresh seal correction, without stale diagnostic input", async () => {
+    const invalid = stageComplete("Broken draft.");
     const client = new ScriptedAssessClient([
       stageComplete("First analysis."),
-      `ASSESSMENT_DRAFT:${canonicalJson({ ...meetsDraft("bad first"), external_actions_performed: true })}\nSUMMARY:{"confidence":"PROBABLE","complete":true}`,
+      invalid,
       persistedDraft(meetsDraft("first corrected")),
       veraGap("analysis_gap"),
       stageComplete("Fresh analysis."),
-      `ASSESSMENT_DRAFT:${canonicalJson({ ...meetsDraft("bad second"), external_actions_performed: true })}\nSUMMARY:{"confidence":"PROBABLE","complete":true}`,
+      invalid,
       persistedDraft(meetsDraft("second corrected")),
       veraPass(),
     ]);
@@ -1486,12 +1597,133 @@ describe("orchestrated assess workflow", () => {
     expect(terminal.result.seal_diagnostics).toBeUndefined();
   });
 
-  it("persists the final rejection as an exact, replayable diagnostic, not a product", async () => {
-    const client = new ScriptedAssessClient([
-      stageComplete("First analysis."),
-      `ASSESSMENT_DRAFT:${canonicalJson({ ...meetsDraft("first invalid"), external_actions_performed: true })}\nSUMMARY:{"confidence":"PROBABLE","complete":true}`,
-      `ASSESSMENT_DRAFT:${canonicalJson({ ...meetsDraft("second invalid"), external_actions_performed: true })}\nSUMMARY:{"confidence":"PROBABLE","complete":true}`,
+  it("re-adopts the exact stall diagnostic after an interrupted write, with no prior product", async () => {
+    const env = environment();
+    sequence += 1;
+    const runId = `run-assess-stall-replay-${sequence}`;
+    const recover = { schema_version: 2, action: "recover", identity: identity(runId) } as const;
+    const invalid = stageComplete("Broken draft.");
+    const client = new ScriptedAssessClient([stageComplete("Analysis."), invalid, invalid]);
+    let writes = 0;
+    let persisted: ArtifactRef;
+    let prior: ArtifactRef;
+    {
+      using first = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env,
+        modelClient: client,
+        playbookRegistration: ASSESS_PLAYBOOK_REGISTRATION,
+        hostFault: (event) => {
+          if (event.point === "sealing_assessment:feedback-persistence" && ++writes === 2) {
+            throw new Error("injected stall diagnostic interruption");
+          }
+        },
+      });
+      await expect(first.execute(start(runId))).rejects.toThrow(
+        "injected stall diagnostic interruption"
+      );
+      const context = first.checkpointer.loadRunById(runId);
+      if (context === undefined) throw new Error("stall checkpoint absent");
+      expect(context.stateId).toBe("sealing_assessment");
+      const diagnostics = context.selectedArtifacts.filter((ref) => ref.kind === "seal-diagnostic");
+      const previous = diagnostics[0];
+      if (previous === undefined) throw new Error("prior diagnostic not checkpointed");
+      expect(diagnostics).toEqual([previous]);
+      prior = previous;
+      const { sealOperationId } = await import("../dist/playbooks/seal-attempt.js");
+      const { sealPolicySha256 } = await import("../dist/skill-contracts/sealing.js");
+      const policy = ASSESS_PLAYBOOK_REGISTRATION.seal_policy;
+      const draft = context.selectedArtifacts
+        .filter((ref) => ref.kind === "assessment-draft")
+        .at(-1);
+      if (policy === undefined || draft === undefined) throw new Error("seal operands absent");
+      const operation = sealOperationId({
+        operation: "seal_diagnostic",
+        run_id: runId,
+        branch_id: null,
+        phase: "sealing_assessment",
+        epoch_anchor_ref: null,
+        draft_ref: draft,
+        policy_sha256: sealPolicySha256(policy),
+      });
+      const current = first.artifacts.refFor(
+        runId,
+        "sealing_assessment",
+        null,
+        "seal-diagnostic",
+        operation,
+        1
+      );
+      if (current === null) throw new Error("stall diagnostic not persisted");
+      persisted = current;
+    }
+    expect(client.invocations.map((invocation) => invocation.stateId)).toEqual([
+      "analyzing_assessment",
+      "authoring_assessment",
+      "authoring_assessment",
     ]);
+    expect(client.invocations[2]?.inputArtifacts).toContainEqual(prior);
+    const idle = new ScriptedAssessClient([]);
+    {
+      using recovered = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env,
+        modelClient: idle,
+        playbookRegistration: ASSESS_PLAYBOOK_REGISTRATION,
+      });
+      const terminal = await recovered.execute(recover);
+      if (terminal.action !== "incomplete") throw new Error("seal stall did not stop incomplete");
+      const selection = recovered.checkpointer.loadRunById(runId)?.selectedArtifacts;
+      const drafts = selection?.filter((ref) => ref.kind === "assessment-draft");
+      const firstDraft = drafts?.[0];
+      const lastDraft = drafts?.[1];
+      if (firstDraft === undefined || lastDraft === undefined)
+        throw new Error("rejected drafts absent");
+      expect(firstDraft.artifact_id).not.toBe(lastDraft.artifact_id);
+      expect(recovered.artifacts.readById(firstDraft.artifact_id)).toEqual(Buffer.from(invalid));
+      expect(recovered.artifacts.readById(lastDraft.artifact_id)).toEqual(Buffer.from(invalid));
+      expect(selection?.filter((ref) => ref.kind === "seal-diagnostic")).toEqual([
+        prior,
+        persisted,
+      ]);
+      expect(readJson(recovered, prior.artifact_id)).toMatchObject({
+        disposition: "correction_offered",
+        rejected_draft_ref: firstDraft,
+        previous_diagnostic_ref: null,
+      });
+      expect(readJson(recovered, persisted.artifact_id)).toMatchObject({
+        disposition: "stalled",
+        stall_reason: "identical_rejected_digest",
+        rejection_ordinal: 2,
+        rejected_draft_ref: lastDraft,
+        previous_diagnostic_ref: prior,
+      });
+      expect(terminal.met).toBe(false);
+      expect(terminal.result).toMatchObject({
+        incomplete_reason: "seal_repair_stalled",
+        stalled: true,
+        stall_reason: "identical_rejected_digest",
+        output_artifact_ref: null,
+        best_partial_artifact_refs: [],
+        seal_diagnostics: {
+          latest_diagnostic_ref: persisted,
+          rejected_draft_ref: lastDraft,
+          epoch_anchor_ref: null,
+          corrections_used: 1,
+          correction_limit: null,
+          disposition: "stalled",
+        },
+      });
+      expect(terminal.result.exhausted).toBeUndefined();
+      expect(recovered.checkpointer.completionAdmission(runId)).toBeUndefined();
+      expect(await recovered.execute(recover)).toEqual(terminal);
+    }
+    expect(idle.invocations).toHaveLength(0);
+  });
+
+  it("persists an identical final rejection as exhausted when the operator limit is reached", async () => {
+    const invalid = stageComplete("Broken draft.");
+    const client = new ScriptedAssessClient([stageComplete("First analysis."), invalid, invalid]);
     using service = new OrchestrationService({
       projectRoot: PROJECT_ROOT,
       env: environment(),
@@ -1666,53 +1898,67 @@ describe("orchestrated assess workflow", () => {
     expect(terminal.met).toBe(true);
   });
 
-  it("keeps the last sealed product separate from an exhausted rejected replacement", async () => {
-    const client = new ScriptedAssessClient([
-      stageComplete("Analysis."),
-      persistedDraft(meetsDraft()),
-      veraGap("analysis_gap"),
-      stageComplete("Reanalysis."),
-      `ASSESSMENT_DRAFT:${canonicalJson({ ...meetsDraft("bad replacement"), external_actions_performed: true })}\nSUMMARY:{"confidence":"PROBABLE","complete":true}`,
-      `ASSESSMENT_DRAFT:${canonicalJson({ ...meetsDraft("bad correction"), external_actions_performed: true })}\nSUMMARY:{"confidence":"PROBABLE","complete":true}`,
-    ]);
-    using service = new OrchestrationService({
-      projectRoot: PROJECT_ROOT,
-      env: environment(),
-      modelClient: client,
-      playbookRegistration: explicitSealPolicy(ASSESS_PLAYBOOK_REGISTRATION, 1),
-    });
-    sequence += 1;
-    const runId = `run-assess-second-epoch-exhausted-${sequence}`;
-    const terminal = await service.execute(start(runId));
-    expect(terminal).toMatchObject({
-      action: "incomplete",
-      met: false,
-      result: {
-        incomplete_reason: "seal_repair_exhausted",
-        output_kind: "rejected_draft",
-        seal_diagnostics: {
-          correction_limit: 1,
-          corrections_used: 1,
-          disposition: "exhausted",
-          epoch_anchor_ref: { kind: "semantic-core", run_id: runId },
+  it.each(["stalled", "exhausted"])(
+    "keeps the last sealed product separate when seal repair is %s",
+    async (disposition) => {
+      const stalled = disposition === "stalled";
+      const invalid = stageComplete("Bad replacement.");
+      const client = new ScriptedAssessClient([
+        stageComplete("Analysis."),
+        persistedDraft(meetsDraft()),
+        veraGap("analysis_gap"),
+        stageComplete("Reanalysis."),
+        invalid,
+        stalled ? invalid : stageComplete("Different invalid replacement."),
+      ]);
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env: environment(),
+        modelClient: client,
+        playbookRegistration: stalled
+          ? ASSESS_PLAYBOOK_REGISTRATION
+          : explicitSealPolicy(ASSESS_PLAYBOOK_REGISTRATION, 1),
+      });
+      sequence += 1;
+      const runId = `run-assess-second-epoch-${disposition}-${sequence}`;
+      const terminal = await service.execute(start(runId));
+      expect(terminal).toMatchObject({
+        action: "incomplete",
+        met: false,
+        result: {
+          incomplete_reason: `seal_repair_${disposition}`,
+          output_kind: stalled ? "sealed_product_best_partial" : "rejected_draft",
+          seal_diagnostics: {
+            correction_limit: stalled ? null : 1,
+            corrections_used: 1,
+            disposition,
+            epoch_anchor_ref: { kind: "semantic-core", run_id: runId },
+          },
         },
-      },
-    });
-    if (terminal.action !== "incomplete") throw new Error("final rejection must be incomplete");
-    const context = service.checkpointer.loadRunById(runId);
-    const anchor = context?.selectedArtifacts.find((ref) => ref.kind === "semantic-core");
-    if (anchor === undefined) throw new Error("first sealed product is absent");
-    expect(terminal.result.output_artifact_ref).not.toMatchObject({
-      artifact_id: anchor.artifact_id,
-    });
-    expect(terminal.result.seal_diagnostics).toMatchObject({
-      epoch_anchor_ref: { artifact_id: anchor.artifact_id },
-      rejected_draft_ref: terminal.result.output_artifact_ref,
-    });
-    expect(
-      await service.execute({ schema_version: 2, action: "recover", identity: identity(runId) })
-    ).toEqual(terminal);
-  });
+      });
+      if (terminal.action !== "incomplete") throw new Error("final rejection must be incomplete");
+      const context = service.checkpointer.loadRunById(runId);
+      const anchor = context?.selectedArtifacts.find((ref) => ref.kind === "semantic-core");
+      if (anchor === undefined) throw new Error("first sealed product is absent");
+      const rejected = context?.selectedArtifacts
+        .filter((ref) => ref.kind === "assessment-draft")
+        .at(-1);
+      if (rejected === undefined) throw new Error("rejected replacement is absent");
+      expect(terminal.result.output_artifact_ref).toEqual(stalled ? anchor : rejected);
+      expect(terminal.result.best_partial_artifact_refs).toEqual([stalled ? anchor : rejected]);
+      expect(terminal.result.seal_diagnostics).toMatchObject({
+        epoch_anchor_ref: anchor,
+        rejected_draft_ref: rejected,
+      });
+      expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
+      expect(
+        client.invocations.filter((invocation) => invocation.stateId === "verifying_assessment")
+      ).toHaveLength(1);
+      expect(
+        await service.execute({ schema_version: 2, action: "recover", identity: identity(runId) })
+      ).toEqual(terminal);
+    }
+  );
   it("refuses a corrupted selected diagnostic before another author dispatch", async () => {
     const client = new ScriptedAssessClient([
       stageComplete("Analysis."),

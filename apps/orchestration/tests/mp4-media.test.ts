@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { validateMp4Video } from "../dist/mp4-media.js";
 
-const FIXTURE = readFileSync(new URL("./fixtures/videogen/tiny-h264.mp4", import.meta.url));
+const FIXTURE = readFileSync(new URL("./fixtures/media/tiny-h264.mp4", import.meta.url));
 const EXPECTED = { width: 64, height: 64, frame_count: 3, fps: 3, max_bytes: 1_048_576 };
 
 describe("bounded MP4 media admission", () => {

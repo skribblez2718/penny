@@ -52,7 +52,7 @@ async function environment(): Promise<NodeJS.ProcessEnv> {
   {
     using database = new sqlite.DatabaseSync(initialized.paths.orchestration.database);
     database.exec(
-      "DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
+      "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
     );
   }
   mkdirSync(backupRoot, { mode: 0o700 });

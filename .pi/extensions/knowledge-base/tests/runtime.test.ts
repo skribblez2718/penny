@@ -4,11 +4,12 @@ import { PassThrough } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { chmod, link, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import os, { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   createAssistantMessageEventStream,
   type Api,
   type Model,
+  type TranscriptContext,
   InMemoryCredentialStore,
   InMemoryModelsStore,
   fauxAssistantMessage,
@@ -26,7 +27,15 @@ import {
   type ExtensionUIContext,
 } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, vi } from "vitest";
-import { isRecord } from "../../../lib/tests/test-narrowers.js";
+import {
+  isRecord,
+  parseJson,
+  requireArray,
+  requireArrayElement,
+  requireDefined,
+  requireRecord,
+  requireString,
+} from "../../../lib/tests/test-narrowers.js";
 import {
   PI_MODEL_ASSIST_TARGET,
   type PiModelRuntime,
@@ -38,6 +47,7 @@ import {
 } from "../../../../apps/knowledge-base/src/prepared-vector-pack.js";
 import { captureCorpus } from "../../../../apps/knowledge-base/src/corpus.js";
 import { buildProjection } from "../../../../apps/knowledge-base/src/projection.js";
+import { buildProvenanceGraph } from "../../../../apps/knowledge-base/src/provenance.js";
 import { readProjectionMetadata } from "../../../../apps/knowledge-base/src/projection-metadata.js";
 import { Neo4jError } from "../../../../apps/knowledge-base/src/neo4j.js";
 import type { RouteReader, RouteSemanticHost } from "../../../../apps/knowledge-base/src/route.js";
@@ -46,9 +56,11 @@ import { generation } from "../../../../apps/knowledge-base/src/neo4j-model.js";
 import * as cypher from "../../../../apps/knowledge-base/src/neo4j-cypher.js";
 import knowledgeBase, {
   createKnowledgeBaseExtension,
+  type MaintenanceBinding,
   KNOWLEDGE_BASE_MAINTAIN,
   KNOWLEDGE_BASE_READ,
 } from "../index.js";
+import { compactSearchText } from "../search-format.js";
 
 type ReceiveReply = (reply: PassThrough) => void;
 const { queryWire, rerankWire, nomicWire } = vi.hoisted(() => ({
@@ -90,14 +102,40 @@ async function sandbox() {
   roots.push(root);
   return root;
 }
-async function fixture() {
+async function fixture(enriched = false, additionalSources: Readonly<Record<string, string>> = {}) {
   const projectRoot = await sandbox();
   execFileSync("git", ["init", "--quiet", projectRoot]);
-  await mkdir(join(projectRoot, "docs/agents"), { recursive: true });
-  await writeFile(join(projectRoot, path), original);
+  for (const [relativePath, text] of Object.entries({ [path]: original, ...additionalSources })) {
+    const target = join(projectRoot, relativePath);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, text);
+  }
   const corpus = await captureCorpus(projectRoot);
-  const built = buildProjection(corpus);
-  if (built.kind !== "ready") throw new Error("fixture projection refused");
+  const doc = corpus.documents.find((doc) => doc.path === path);
+  if (!doc) throw new Error("Missing fixture source");
+  const quote = "Complete source";
+  const start = doc.text.indexOf(quote);
+  const built = buildProjection(
+    corpus,
+    enriched
+      ? {
+          snapshotDigest: buildProvenanceGraph(corpus.documents, undefined, corpus.missingTargets)
+            .snapshotDigest,
+          modelId: "fixture",
+          approvedModelIds: ["fixture"],
+          maxBytes: 8192,
+          maxItems: 1,
+          proposalsJson: JSON.stringify([
+            {
+              kind: "span",
+              evidence: { path, digest: doc.digest, start, end: start + quote.length, quote },
+            },
+          ]),
+        }
+      : undefined
+  );
+  if (built.kind !== "ready" || (enriched && built.changes.added.length !== 1))
+    throw new Error("fixture projection refused");
   let { generation } = built;
   let head = { generationId: randomUUID(), indexIdentity: generation.indexIdentity };
   const reader: RouteReader = {
@@ -122,8 +160,10 @@ async function fixture() {
         ) ?? null
       );
     },
-    async neighbors() {
-      return { items: [], nextAfter: null };
+    async neighbors(_selection, id, { limit }) {
+      const edges = generation.edges.filter((edge) => edge.to === id || edge.from === id);
+      const items = edges.slice(0, limit);
+      return { items, nextAfter: edges.length > limit ? (items.at(-1)?.id ?? null) : null };
     },
     async candidates() {
       return { items: generation.chunks.map(({ id }) => ({ id, score: 1 })), nextAfter: null };
@@ -147,7 +187,7 @@ async function fixture() {
       return { kind: "published", generation: head };
     },
   }));
-  return { projectRoot, read, publisher };
+  return { projectRoot, read, reader, publisher };
 }
 
 function observed(event: AgentSessionEvent) {
@@ -167,10 +207,11 @@ function observed(event: AgentSessionEvent) {
 interface RuntimeOptions {
   cwd?: string;
   docsPrompts?: boolean;
-  ui?: Pick<ExtensionUIContext, "select" | "notify">;
+  ui?: Pick<ExtensionUIContext, "select" | "notify"> & Partial<Pick<ExtensionUIContext, "confirm">>;
   mode?: "tui" | "rpc" | "print";
   projectTrusted?: boolean;
   configureModel?(modelRuntime: ModelRuntime): void;
+  observeProvider?(context: TranscriptContext, toolCallId: string): void;
 }
 async function runtime(
   tools: string[] | undefined,
@@ -254,11 +295,13 @@ async function runtime(
     setProjectTrusted: (trusted: boolean) => settingsManager.setProjectTrusted(trusted),
     async call(tool: string, args: Parameters<typeof fauxToolCall>[1], prompt?: string) {
       const before = outcomes.length;
+      const id = `kb-call-${++i}`;
       faux.setResponses([
-        fauxAssistantMessage(fauxToolCall(tool, args, { id: `kb-call-${++i}` }), {
-          stopReason: "toolUse",
-        }),
-        fauxAssistantMessage("fixture done"),
+        fauxAssistantMessage(fauxToolCall(tool, args, { id }), { stopReason: "toolUse" }),
+        (context) => {
+          options.observeProvider?.(context, id);
+          return fauxAssistantMessage("fixture done");
+        },
       ]);
       await session.prompt(prompt ?? "Run an offline documentation check.", {
         expandPromptTemplates: prompt !== undefined,
@@ -308,6 +351,229 @@ it("direct catalog SDK session receives complete original bytes from the host ro
     expect(malformed.texts.join(" ")).not.toContain(original);
     expect(f.read).toHaveBeenCalledTimes(1);
     expect(f.publisher).not.toHaveBeenCalled();
+  } finally {
+    handle.session.dispose();
+  }
+});
+
+it("opts in only at search display: provider ABI, exact detail, original pages and denials retain parity", async () => {
+  const gatedPath = "docs/penny/gated.md";
+  const longPath = "docs/agents/long-fixture.md";
+  const longOriginal = `# Long fixture\r\n- [Fixture](fixture.md#fixture): MUST READ FOR fixture parity — test guidance.\r\n${"Ω 🧪 original\r\n".repeat(600)}`;
+  const f = await fixture(false, {
+    [gatedPath]: "# Non-disclosable heading\nNon-disclosable body.\n",
+    [longPath]: longOriginal,
+  });
+  let allowRead = true;
+  const binding = {
+    audience: "catalog" as const,
+    projectRoot: f.projectRoot,
+    ports: { reader: f.read },
+    allowRead: () => allowRead,
+  };
+  const full = await runtime([KNOWLEDGE_BASE_READ], [createKnowledgeBaseExtension(binding)]);
+  function providerView(context: TranscriptContext, toolCallId: string) {
+    const schemas = context.messages.flatMap((message) =>
+      message.role === "system" ? (message.toolsAdded ?? []) : []
+    );
+    const tool = requireDefined(schemas.find(({ name }) => name === KNOWLEDGE_BASE_READ));
+    const result = context.messages.find(
+      (message) => message.role === "toolResult" && message.toolCallId === toolCallId
+    );
+    if (result?.role !== "toolResult") throw new Error("Provider did not receive the tool result");
+    return { tool, content: result.content };
+  }
+  const compactView = vi.fn(providerView);
+  const explicitFullView = vi.fn(providerView);
+  const init = (searchResultFormat: "full" | "compact", observeProvider: typeof providerView) =>
+    runtime(
+      [KNOWLEDGE_BASE_READ],
+      [createKnowledgeBaseExtension({ ...binding, searchResultFormat })],
+      [],
+      { observeProvider }
+    );
+  const compact = await init("compact", compactView);
+  const explicitFull = await init("full", explicitFullView);
+  const call = (handle: typeof full, request: Parameters<typeof fauxToolCall>[1]) =>
+    handle.call(KNOWLEDGE_BASE_READ, { request });
+  const search = { action: "search", query: "fixture" };
+  const json = (text: string) => requireRecord(parseJson(text.slice(text.indexOf("\n") + 1)));
+  async function parity(request: Parameters<typeof fauxToolCall>[1]) {
+    const original = await call(full, request);
+    expect(await call(compact, request)).toEqual(original);
+    return original;
+  }
+  try {
+    const baseline = await call(full, search);
+    expect(await call(explicitFull, search)).toEqual(baseline);
+    const actual = await call(compact, search);
+    expect(baseline).toMatchObject({
+      isError: false,
+      texts: [expect.stringContaining('"locator":')],
+    });
+    expect(actual).toMatchObject({
+      isError: false,
+      texts: [expect.stringContaining('"closure":"not-evaluated"')],
+    });
+    const sourceText = requireArrayElement(baseline.texts, 0);
+    const compactText = requireArrayElement(actual.texts, 0);
+    expect(actual.texts).toEqual([compactSearchText(sourceText)]);
+    expect(Buffer.byteLength(compactText)).toBeLessThan(Buffer.byteLength(sourceText));
+    const fullOnProvider = providerView(...requireDefined(explicitFullView.mock.lastCall));
+    const compactOnProvider = providerView(...requireDefined(compactView.mock.lastCall));
+    expect(compactOnProvider.tool).toEqual(fullOnProvider.tool);
+    expect(compactOnProvider.content).toEqual([{ type: "text", text: compactText }]);
+    expect(fullOnProvider.content).toEqual([{ type: "text", text: sourceText }]);
+    const fullHits = requireArray(json(sourceText).hits).map((item) => requireRecord(item));
+    const compactHits = requireArray(json(compactText).hits).map((item) => requireRecord(item));
+    expect(compactHits).toHaveLength(fullHits.length);
+    for (const [index, hit] of compactHits.entries()) {
+      const expected = requireArrayElement(fullHits, index);
+      const locator = requireRecord(expected.locator);
+      expect(hit).toMatchObject({
+        id: expected.id,
+        path: locator.path,
+        digest: locator.digest,
+        heading: expected.heading,
+        reason: expected.reason,
+        trigger: expected.trigger,
+      });
+      expect(hit).not.toHaveProperty("locator");
+    }
+    expect(compactHits).toContainEqual(
+      expect.objectContaining({
+        path: gatedPath,
+        heading: null,
+        trigger: "not-verified-by-discovery",
+      })
+    );
+    expect(compactText).not.toContain("Non-disclosable");
+    const longHit = requireDefined(compactHits.find((hit) => hit.path === longPath));
+    const detail = await parity({
+      action: "lookup",
+      by: "section",
+      value: requireString(longHit.id),
+    });
+    expect(detail.texts[0]).toContain('"locator":');
+    expect(detail.texts[0]).toContain('"quotation":');
+    expect(detail.texts[0]).not.toContain("Compact leads");
+    expect((await parity({ action: "source", path })).texts[1]).toBe(original);
+    const readLong = async (handle: typeof full) => {
+      const first = await call(handle, { action: "source", path: longPath });
+      const metadata = json(requireArrayElement(first.texts, 0));
+      expect(metadata).toMatchObject({ complete: false, freshness: "verified-current" });
+      const continuation = requireString(requireRecord(metadata.next).continuation);
+      const next = { action: "source", path: longPath, continuation };
+      expect(metadata.next).toEqual(next);
+      const second = await call(handle, next);
+      expect(json(requireArrayElement(second.texts, 0))).toMatchObject({ complete: true });
+      return requireArrayElement(first.texts, 1) + requireArrayElement(second.texts, 1);
+    };
+    for (const handle of [full, compact]) expect(await readLong(handle)).toBe(longOriginal);
+    expect(await parity({ action: "source", path: gatedPath })).toMatchObject({
+      isError: true,
+      texts: [expect.stringContaining("trusted-trigger-not-verified")],
+    });
+
+    const partial = await call(full, { ...search, limit: 1 });
+    const partialText = requireArrayElement(partial.texts, 0);
+    const partialCompact = requireArrayElement(
+      (await call(compact, { ...search, limit: 1 })).texts,
+      0
+    );
+    expect(partialCompact).toBe(compactSearchText(partialText));
+    expect(partialCompact).not.toBe(partialText);
+    expect(json(partialCompact)).toMatchObject({ status: "partial", closure: "not-evaluated" });
+    vi.spyOn(f.reader, "candidates")
+      .mockResolvedValueOnce({ items: [], nextAfter: null })
+      .mockResolvedValueOnce({ items: [], nextAfter: null });
+    const empty = await parity(search);
+    expect(json(requireArrayElement(empty.texts, 0))).toMatchObject({
+      status: "no-match",
+      hits: [],
+    });
+    expect(await parity({ ...search, mode: "semantic" })).toMatchObject({
+      isError: true,
+      texts: [expect.stringContaining("semantic-disabled")],
+    });
+    expect(await parity({ ...search, searchResultFormat: "compact" })).toMatchObject({
+      isError: true,
+    });
+    allowRead = false;
+    expect(await parity(search)).toMatchObject({
+      isError: true,
+      texts: [expect.stringContaining("read grant unavailable")],
+    });
+    allowRead = true;
+    await writeFile(join(f.projectRoot, path), "# Revised fixture\nChanged source.\n");
+    const stale = await parity({
+      action: "lookup",
+      by: "section",
+      value: requireString(longHit.id),
+    });
+    expect(stale).toMatchObject({
+      isError: true,
+      texts: [expect.stringContaining("indexed-corpus-changed")],
+    });
+    expect(await parity(search)).toMatchObject({
+      isError: false,
+      texts: [expect.stringContaining('"freshness":"working-copy"')],
+    });
+    expect((await parity({ action: "source", path })).texts[1]).toBe(
+      "# Revised fixture\nChanged source.\n"
+    );
+    expect(f.publisher).not.toHaveBeenCalled();
+  } finally {
+    for (const handle of [full, compact, explicitFull]) handle.session.dispose();
+  }
+});
+
+it("labels working-file reads separately until an approved deterministic refresh", async () => {
+  const f = await fixture();
+  const body = "# Revised guidance\nRead the violet register.\n";
+  await writeFile(join(f.projectRoot, path), body);
+  const handle = await runtime(
+    [KNOWLEDGE_BASE_READ, KNOWLEDGE_BASE_MAINTAIN],
+    [
+      createKnowledgeBaseExtension({
+        audience: "primary",
+        projectRoot: f.projectRoot,
+        ports: { reader: f.read },
+        maintenance: {
+          ports: { reader: f.read, publisher: f.publisher },
+          allow: ({ action }) => action === "refresh",
+        },
+      }),
+    ]
+  );
+  try {
+    const read = () => handle.call(KNOWLEDGE_BASE_READ, { request: { action: "source", path } });
+    expect(await read()).toMatchObject({
+      isError: false,
+      texts: [expect.stringContaining('"freshness":"working-copy"'), body],
+    });
+    const located = await handle.call(KNOWLEDGE_BASE_READ, {
+      request: { action: "lookup", by: "path", value: path },
+    });
+    const searched = await handle.call(KNOWLEDGE_BASE_READ, {
+      request: { action: "search", mode: "lexical", query: "violet" },
+    });
+    for (const found of [located, searched]) {
+      expect(found.isError).toBe(false);
+      expect(found.texts.join()).toContain('"freshness":"working-copy"');
+      expect(found.texts.join()).toContain(path);
+      expect(found.texts.join()).not.toContain("Verified current");
+    }
+    expect(f.publisher).not.toHaveBeenCalled();
+    const refreshed = await handle.call(KNOWLEDGE_BASE_MAINTAIN, { action: "refresh" });
+    expect(refreshed).toMatchObject({
+      isError: false,
+      texts: [expect.stringContaining('"freshness":"current"')],
+    });
+    expect(await read()).toMatchObject({
+      isError: false,
+      texts: [expect.stringContaining('"freshness":"verified-current"'), body],
+    });
   } finally {
     handle.session.dispose();
   }
@@ -386,6 +652,71 @@ it("allows primary maintenance only after the trusted action-specific gate, and 
   }
 });
 
+it.each(["missing", "declines", "aborted", "approves"] as const)(
+  "does not substitute SDK action approval for exact removal review (%s callback)",
+  async (decision) => {
+    const f = await fixture(true);
+    await writeFile(join(f.projectRoot, path), "# Fixture\nNew source.\n");
+    const allow = vi.fn<MaintenanceBinding["allow"]>(() => true);
+    const lifetime = new AbortController();
+    const reviewChanges = vi.fn<NonNullable<MaintenanceBinding["reviewChanges"]>>(async () => {
+      if (decision === "aborted") lifetime.abort();
+      return decision !== "declines";
+    });
+    const handle = await runtime(
+      [KNOWLEDGE_BASE_MAINTAIN],
+      [
+        createKnowledgeBaseExtension({
+          audience: "primary",
+          projectRoot: f.projectRoot,
+          ports: { reader: f.read },
+          maintenance: {
+            ports: { reader: f.read, publisher: f.publisher },
+            allow,
+            signal: () => lifetime.signal,
+            ...(decision === "missing" ? {} : { reviewChanges }),
+          },
+        }),
+      ]
+    );
+    try {
+      const outcome = await handle.call(KNOWLEDGE_BASE_MAINTAIN, { action: "refresh" });
+      expect(allow).toHaveBeenCalledTimes(1);
+      expect(allow).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectRoot: f.projectRoot,
+          action: "refresh",
+        })
+      );
+      if (decision === "missing") {
+        expect(reviewChanges).not.toHaveBeenCalled();
+        expect(outcome.texts.join()).toContain("enrichment-removal-review-required");
+      } else {
+        expect(reviewChanges).toHaveBeenCalledTimes(1);
+        expect(reviewChanges).toHaveBeenCalledWith(allow.mock.calls[0]?.[0], {
+          added: [],
+          retained: [],
+          removed: [
+            expect.stringMatching(/Complete source.*source section or context no longer matches/u),
+          ],
+        });
+        expect(outcome.texts.join()).toContain(
+          {
+            declines: "enrichment-review-declined",
+            aborted: '"kind":"interrupted"',
+            approves: '"freshness":"current"',
+          }[decision]
+        );
+      }
+      expect(outcome.isError).toBe(decision !== "approves");
+      expect(outcome.texts.join()).not.toContain("Complete source");
+      expect(f.publisher).toHaveBeenCalledTimes(decision === "approves" ? 1 : 0);
+    } finally {
+      handle.session.dispose();
+    }
+  }
+);
+
 it("loads the conventional file entry through the installed SDK and never registers ambient maintenance", async () => {
   vi.stubEnv("PENNY_KB_NEO4J_PASSWORD", undefined);
   const handle = await runtime(
@@ -409,101 +740,114 @@ it("loads the conventional file entry through the installed SDK and never regist
   }
 });
 
-it("gates SDK semantic ranking on per-request consent and forwards final model usage", async () => {
-  const f = await fixture();
-  const tokens = { input: 27, output: 3, cacheRead: 0, cacheWrite: 0 };
-  const model: Model<Api> = {
-    ...PI_MODEL_ASSIST_TARGET,
-    id: "fixture",
-    name: "Offline fixture",
-    input: ["text"],
-    reasoning: false,
-    contextWindow: 16000,
-    maxTokens: 100,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-  };
-  const usage = { ...tokens, totalTokens: 30, cost: { ...model.cost, total: 0 } };
-  const streamSimple = vi.fn<PiModelRuntime["streamSimple"]>(() => {
-    const stream = createAssistantMessageEventStream();
-    stream.push({
-      type: "done",
-      reason: "stop",
-      message: {
-        role: "assistant",
-        provider: model.provider,
-        api: model.api,
-        model: model.id,
-        content: [{ type: "text", text: '["s1"]' }],
-        stopReason: "stop",
-        timestamp: 0,
-        usage,
-      },
-    });
-    return stream;
-  });
-  let consent = false;
-  const authorize = vi.fn<RouteSemanticHost["authorize"]>((scope, disclosure) => {
-    expect(disclosure.excerpts.map(({ text }) => text)).toEqual([original]);
-    return consent
-      ? {
-          requestDigest: scope.requestDigest,
-          dataClass: "synthetic",
+it.each(["full", "compact"] as const)(
+  "gates SDK semantic ranking and forwards model usage in %s format",
+  async (searchResultFormat) => {
+    const f = await fixture();
+    const tokens = { input: 27, output: 3, cacheRead: 0, cacheWrite: 0 };
+    const model: Model<Api> = {
+      ...PI_MODEL_ASSIST_TARGET,
+      id: "fixture",
+      name: "Offline fixture",
+      input: ["text"],
+      reasoning: false,
+      contextWindow: 16000,
+      maxTokens: 100,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
+    const usage = { ...tokens, totalTokens: 30, cost: { ...model.cost, total: 0 } };
+    const streamSimple = vi.fn<PiModelRuntime["streamSimple"]>(() => {
+      const stream = createAssistantMessageEventStream();
+      stream.push({
+        type: "done",
+        reason: "stop",
+        message: {
+          role: "assistant",
           provider: model.provider,
-          modelId: model.id,
-          expiresAt: Date.now() + 1000,
-        }
-      : undefined;
-  });
-  const semantic = vi.fn(() => ({
-    authorize,
-    runtime: { streamSimple, getPhysicalModel: () => model },
-  }));
-  vi.stubEnv("PENNY_KB_PRIMARY", "1");
-  vi.stubEnv("PENNY_KB_RERANK_MODEL_ID", QWEN_MODEL_ID);
-  const handle = await runtime(
-    [KNOWLEDGE_BASE_READ],
-    [
-      createKnowledgeBaseExtension({
-        audience: "catalog",
-        projectRoot: f.projectRoot,
-        ports: { reader: f.read },
-        semantic,
-      }),
-    ]
-  );
-  try {
-    const search = { action: "search", query: "Fixture source" };
-    expect(await handle.call(KNOWLEDGE_BASE_READ, { request: search })).toMatchObject({
-      isError: false,
-      texts: [expect.stringContaining('"mode":"lexical"')],
+          api: model.api,
+          model: model.id,
+          content: [{ type: "text", text: '["s1"]' }],
+          stopReason: "stop",
+          timestamp: 0,
+          usage,
+        },
+      });
+      return stream;
     });
-    expect(semantic).not.toHaveBeenCalled();
-    const request = { request: { ...search, mode: "semantic" } };
-    expect(await handle.call(KNOWLEDGE_BASE_READ, request)).toMatchObject({
-      isError: true,
-      texts: [expect.stringContaining("grant-denied")],
+    let consent = false;
+    const authorize = vi.fn<RouteSemanticHost["authorize"]>((scope, disclosure) => {
+      expect(disclosure.excerpts.map(({ text }) => text)).toEqual([original]);
+      return consent
+        ? {
+            requestDigest: scope.requestDigest,
+            dataClass: "synthetic",
+            provider: model.provider,
+            modelId: model.id,
+            expiresAt: Date.now() + 1000,
+          }
+        : undefined;
     });
-    expect(streamSimple).not.toHaveBeenCalled();
-    consent = true;
-    const result = await handle.call(KNOWLEDGE_BASE_READ, request);
-    expect(result).toMatchObject({
-      isError: false,
-      texts: [expect.stringContaining('"reason":"model-ranked candidate"')],
-      usage,
-    });
-    expect(authorize).toHaveBeenCalledTimes(2);
-  } finally {
-    handle.session.dispose();
+    const semantic = vi.fn(() => ({
+      authorize,
+      runtime: { streamSimple, getPhysicalModel: () => model },
+    }));
+    vi.stubEnv("PENNY_KB_PRIMARY", "1");
+    vi.stubEnv("PENNY_KB_RERANK_MODEL_ID", QWEN_MODEL_ID);
+    const handle = await runtime(
+      [KNOWLEDGE_BASE_READ],
+      [
+        createKnowledgeBaseExtension({
+          audience: "catalog",
+          projectRoot: f.projectRoot,
+          ports: { reader: f.read },
+          searchResultFormat,
+          semantic,
+        }),
+      ]
+    );
+    try {
+      const search = { action: "search", query: "Fixture source" };
+      expect(await handle.call(KNOWLEDGE_BASE_READ, { request: search })).toMatchObject({
+        isError: false,
+        texts: [expect.stringContaining('"mode":"lexical"')],
+      });
+      expect(semantic).not.toHaveBeenCalled();
+      const request = { request: { ...search, mode: "semantic" } };
+      expect(await handle.call(KNOWLEDGE_BASE_READ, request)).toMatchObject({
+        isError: true,
+        texts: [expect.stringContaining("grant-denied")],
+      });
+      expect(streamSimple).not.toHaveBeenCalled();
+      consent = true;
+      const result = await handle.call(KNOWLEDGE_BASE_READ, request);
+      expect(result).toMatchObject({
+        isError: false,
+        texts: [expect.stringContaining('"reason":"model-ranked candidate"')],
+        usage,
+      });
+      const text = requireArrayElement(result.texts, 0);
+      expect(text).toContain('"basis":"lexical-seeded-sdk-chat"');
+      if (searchResultFormat === "compact") {
+        expect(text).toContain("Compact leads");
+        expect(text).not.toContain('"locator":');
+      } else {
+        expect(text).toContain('"locator":');
+        expect(text).not.toContain("Compact leads");
+      }
+      expect(authorize).toHaveBeenCalledTimes(2);
+    } finally {
+      handle.session.dispose();
+    }
   }
-});
+);
 
-async function installedFixture() {
+async function installedFixture(paper = "Paper form 🧾 only.") {
   const { projectRoot } = await fixture();
   const home = await sandbox();
   const account = { ...os.userInfo(), homedir: home };
   vi.spyOn(os, "userInfo").mockReturnValue(account);
   const depending = "docs/agents/dependent.md";
-  const old = "# Fixture\r\nPaper form 🧾 only.\r\n";
+  const old = `# Fixture\r\n${paper}\r\n`;
   const updated = "# Fixture\r\nPortal form 🧾 only.\r\n";
   await writeFile(join(projectRoot, path), old);
   await writeFile(
@@ -689,6 +1033,7 @@ async function installedFixture() {
       await writeFile(denseFile, JSON.stringify(pack), { mode: 0o600 });
     },
     gatedId: idFor("docs/penny/gated.md"),
+    dependentId: idFor(depending),
     keepOnlyLexicalFixture() {
       lexicalOnlyId = section.id;
     },
@@ -718,9 +1063,12 @@ function terminal() {
   const select = vi.fn<ExtensionUIContext["select"]>(async (_title, options) =>
     (options.includes("Publish checked batch once") ? publish : allow) ? options.at(-1) : options[0]
   );
+  const confirm = vi.fn<ExtensionUIContext["confirm"]>(async (title) =>
+    title.startsWith("KB disclosure review") ? allow : true
+  );
   const notify = vi.fn<ExtensionUIContext["notify"]>();
   return {
-    ui: { select, notify },
+    ui: { select, confirm, notify },
     allow: () => {
       allow = true;
     },
@@ -766,7 +1114,14 @@ it("runs the installed primary refresh and impact entrypoints with native templa
     expect(JSON.stringify(user)).not.toContain("$ARGUMENTS");
     await f.edit();
     const refused = await handle.call(KNOWLEDGE_BASE_MAINTAIN, { action: "refresh" });
-    expect(refused.texts.join()).toContain("No active trusted authorization");
+    expect(refused).toMatchObject({
+      isError: true,
+      texts: [expect.stringContaining('"kind":"refused"')],
+    });
+    expect(t.ui.select.mock.calls.map(([, options]) => options)).toEqual([
+      ["Cancel", "Approve refresh once"],
+    ]);
+    expect(t.ui.confirm).not.toHaveBeenCalled();
     expect(f.publish).not.toHaveBeenCalled();
     expect(
       (
@@ -780,6 +1135,8 @@ it("runs the installed primary refresh and impact entrypoints with native templa
     t.allow();
     const refreshed = await handle.call(KNOWLEDGE_BASE_MAINTAIN, { action: "refresh" });
     expect(refreshed.texts.join()).toContain('"freshness":"current"');
+    expect(t.ui.select).toHaveBeenCalledTimes(2);
+    expect(t.ui.confirm).not.toHaveBeenCalled();
     expect(f.publish).toHaveBeenCalledTimes(1);
     const request = {
       action: "impact",
@@ -930,6 +1287,7 @@ function modelCalls() {
 }
 
 function installedModels(enrichmentId = TERRA_MODEL_ID) {
+  let quote = "Paper form 🧾 only.";
   const terra: Model<Api> = {
     ...PI_MODEL_ASSIST_TARGET,
     id: enrichmentId,
@@ -955,6 +1313,9 @@ function installedModels(enrichmentId = TERRA_MODEL_ID) {
     qwen,
     lookups,
     dispatched,
+    quote: (value: string) => {
+      quote = value;
+    },
     setQwenEntry(entry: Model<Api> | undefined) {
       qwenEntry = entry;
     },
@@ -990,7 +1351,10 @@ function installedModels(enrichmentId = TERRA_MODEL_ID) {
             content: [
               {
                 type: "text",
-                text: '[{"kind":"span","evidence":{"id":"s1","quote":"Paper form 🧾 only."}},{"kind":"span","evidence":{"id":"s1","quote":"invented text"}}]',
+                text: JSON.stringify([
+                  { kind: "span", evidence: { id: "s1", quote } },
+                  { kind: "span", evidence: { id: "s1", quote: "invented text" } },
+                ]),
               },
             ],
             stopReason: "stop",
@@ -1072,9 +1436,9 @@ it("uses only the enrichment setting for Terra, with separate disclosure and che
       kind: "model-span",
       evidence: { sectionId: f.sectionId, locator: { path, start, end: start + quote.length } },
     });
-    expect(
-      t.ui.select.mock.calls.map(([title]) => title.split("\n").slice(1).join("\n")).join("")
-    ).toContain(`openai-codex/${TERRA_MODEL_ID}`);
+    expect(t.ui.confirm.mock.calls.map(([, body]) => body).join("\n")).toContain(
+      `openai-codex/${TERRA_MODEL_ID}`
+    );
   } finally {
     handle.session.dispose();
   }
@@ -1114,6 +1478,202 @@ it("sends only selected public sections to Terra without disclosure dialogs; pub
   }
 });
 
+it("pages the exact enrichment candidate before one approval and keeps quotes out of automatic output", async () => {
+  const controls = [String.fromCodePoint(0x202e), String.fromCodePoint(0x1b)];
+  const oldQuote = `Paper form 🧾${controls[0]} only.${controls[1]}`;
+  const newQuote = "Portal form 🧾 only.";
+  const retainedQuote = "See the [form guidance]";
+  const f = await installedFixture(oldQuote);
+  vi.stubEnv("PENNY_KB_TERRA_PUBLIC_DOCS", "1");
+  const t = terminal();
+  t.approvePublication();
+  const models = installedModels();
+  const promptEvents = vi.fn<(title: string | undefined) => void>();
+  const audit: ExtensionFactory = (pi) => {
+    pi.on("ui_prompt_start", (event) => {
+      promptEvents(event.title);
+    });
+  };
+  const handle = await runtime(undefined, [knowledgeBase, audit], [], {
+    cwd: f.projectRoot,
+    mode: "tui",
+    ui: t.ui,
+    configureModel: models.configureModel,
+  });
+  try {
+    models.quote(oldQuote);
+    await handle.session.prompt(`/kb-enrich ${f.sectionId}`);
+    models.quote(retainedQuote);
+    await handle.session.prompt(`/kb-enrich ${f.dependentId}`);
+    expect(f.publish).toHaveBeenCalledTimes(2);
+    await f.edit();
+    models.quote(newQuote);
+    t.ui.select.mockClear();
+    t.ui.confirm.mockClear();
+    t.ui.notify.mockClear();
+    promptEvents.mockClear();
+    const before = f.current().ref;
+    t.ui.select.mockResolvedValueOnce("Cancel");
+    await handle.session.prompt(`/kb-enrich ${f.sectionId}`);
+    expect(f.current().ref).toEqual(before);
+    expect(f.publish).toHaveBeenCalledTimes(2);
+    expect(t.ui.select).toHaveBeenCalledTimes(1);
+    expect(t.ui.select).toHaveBeenCalledWith(
+      "KB enrich publication review",
+      ["Cancel", "Publish checked batch once"],
+      expect.anything()
+    );
+    const pages = t.ui.confirm.mock.calls;
+    expect(pages.length).toBeGreaterThan(1);
+    for (const [index, [title, body]] of pages.entries()) {
+      expect(title).toContain(`(${index + 1}/${pages.length})`);
+      expect(Array.from(body).length).toBeLessThanOrEqual(420);
+      for (const control of controls) expect(body).not.toContain(control);
+    }
+    const display = pages.map(([, body]) => body).join("\n");
+    expect(display).toContain("Added: 1 · Retained: 1 · Removed: 1");
+    expect(display).toContain("Checked batch: 1 selected, 1 admitted, 0 rejected, 1 ignored.");
+    expect(display).toMatch(/Added[^\n]*\n[^\n]*Portal form 🧾 only\./u);
+    expect(display).toMatch(/Retained[^\n]*\n[^\n]*See the \[form guidance\]/u);
+    expect(display).toMatch(
+      /Removed[^\n]*\n[^\n]*Paper form 🧾\\u\{202e\} only\.\\u001b.*source section or context no longer matches/u
+    );
+    expect(t.ui.notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("publication-denied"),
+      "warning"
+    );
+
+    await handle.session.prompt(`/kb-enrich ${f.sectionId}`);
+    expect(t.ui.select).toHaveBeenCalledTimes(2);
+    expect(f.publish).toHaveBeenCalledTimes(3);
+    expect(f.current().data.edges.filter(({ kind }) => kind === "model-span")).toHaveLength(2);
+    expect(t.ui.notify).toHaveBeenLastCalledWith(
+      expect.stringContaining('"freshness":"current"'),
+      "info"
+    );
+    expect(promptEvents).toHaveBeenCalled();
+    expect(
+      JSON.stringify([t.ui.notify.mock.calls, promptEvents.mock.calls, handle.session.messages])
+    ).not.toMatch(
+      /Portal form|Paper form|form guidance|source section or context no longer matches/u
+    );
+  } finally {
+    handle.session.dispose();
+  }
+});
+
+it.each(["refresh", "rebuild"] as const)(
+  "reviews removals in the actual installed %s, without sending a batch",
+  async (action) => {
+    const { f, handle, models, t } = await enrichmentFixture("1");
+    try {
+      t.approvePublication();
+      await handle.session.prompt(`/kb-enrich ${f.sectionId}`);
+      await f.edit();
+      t.ui.select.mockClear();
+      t.ui.confirm.mockClear();
+      const maintain = () => handle.call(KNOWLEDGE_BASE_MAINTAIN, { action });
+      const before = f.current().ref;
+      const declined = await maintain();
+      expect(declined).toMatchObject({
+        isError: true,
+        texts: [expect.stringContaining("enrichment-review-declined")],
+      });
+      expect(f.current().ref).toEqual(before);
+      expect(f.publish).toHaveBeenCalledTimes(1);
+      const display = t.ui.confirm.mock.calls.map(([, body]) => body).join("\n");
+      expect(display).toContain("Added: 0 · Retained: 0 · Removed: 1");
+      expect(display).toContain("Paper form 🧾 only.");
+      expect(display).toContain("source section or context no longer matches");
+      t.allow();
+      const accepted = await maintain();
+      expect(accepted).toMatchObject({
+        isError: false,
+        texts: [expect.stringContaining('"freshness":"current"')],
+      });
+      expect(t.ui.select.mock.calls.map(([title, options]) => [title, options])).toEqual(
+        Array.from({ length: 2 }, () => [
+          `KB ${action} publication review`,
+          ["Cancel", `Approve ${action} once`],
+        ])
+      );
+      expect(declined.texts.join() + accepted.texts.join()).not.toMatch(
+        /Paper form|source section or context no longer matches/u
+      );
+      expect(f.publish).toHaveBeenCalledTimes(2);
+      expect(f.current().data.edges.some(({ kind }) => kind === "model-span")).toBe(false);
+      expect(models.dispatched).toHaveBeenCalledTimes(1);
+    } finally {
+      handle.session.dispose();
+    }
+  }
+);
+
+it("rechecks the deterministic candidate after the installed approval and skips the dialog on no-op", async () => {
+  const { f, handle, models, t } = await enrichmentFixture("1");
+  try {
+    const refresh = () => handle.call(KNOWLEDGE_BASE_MAINTAIN, { action: "refresh" });
+    expect(await refresh()).toMatchObject({
+      isError: false,
+      texts: [expect.stringContaining('"kind":"unchanged"')],
+    });
+    expect(t.ui.select).not.toHaveBeenCalled();
+    await f.edit();
+    t.ui.select.mockImplementationOnce(async (_title, options) => {
+      await writeFile(join(f.projectRoot, path), "# Fixture\nNew edit while reviewing.\n");
+      return options.at(-1);
+    });
+    expect(await refresh()).toMatchObject({
+      isError: true,
+      texts: [expect.stringContaining('"kind":"stale"')],
+    });
+    expect(t.ui.select).toHaveBeenCalledTimes(1);
+    expect(f.publish).not.toHaveBeenCalled();
+    expect(models.dispatched).not.toHaveBeenCalled();
+  } finally {
+    handle.session.dispose();
+  }
+});
+
+it.each(["cancel page", "wrong action", "head moved", "trust revoked"] as const)(
+  "withholds an installed rebuild during diff review when %s",
+  async (scenario) => {
+    const { f, handle, models, t } = await enrichmentFixture("1");
+    try {
+      t.approvePublication();
+      await handle.session.prompt(`/kb-enrich ${f.sectionId}`);
+      t.ui.select.mockClear();
+      t.ui.confirm.mockClear();
+      if (scenario === "cancel page") {
+        t.ui.confirm.mockResolvedValueOnce(false);
+      } else {
+        t.ui.select.mockImplementationOnce(async (_title, options) => {
+          if (scenario === "head moved") f.moveHead();
+          if (scenario === "trust revoked") handle.setProjectTrusted(false);
+          return scenario === "wrong action" ? "Approve refresh once" : options.at(-1);
+        });
+      }
+      const result = await handle.call(KNOWLEDGE_BASE_MAINTAIN, { action: "rebuild" });
+      expect(result).toMatchObject({
+        isError: true,
+        texts: [
+          expect.stringContaining(
+            scenario === "head moved" ? '"kind":"conflict"' : "enrichment-review-declined"
+          ),
+        ],
+      });
+      expect(t.ui.confirm.mock.calls.map(([, body]) => body).join("\n")).toContain(
+        "Added: 0 · Retained: 1 · Removed: 0"
+      );
+      expect(t.ui.select).toHaveBeenCalledTimes(scenario === "cancel page" ? 0 : 1);
+      expect(f.publish).toHaveBeenCalledTimes(1);
+      expect(models.dispatched).toHaveBeenCalledTimes(1);
+    } finally {
+      handle.session.dispose();
+    }
+  }
+);
+
 async function enrichmentFixture(flag: string, modelId = TERRA_MODEL_ID) {
   const f = await installedFixture();
   vi.stubEnv("PENNY_KB_ENRICHMENT_MODEL_ID", modelId);
@@ -1139,7 +1699,8 @@ it.each([
     const { f, handle, models, t } = await enrichmentFixture(flag, modelId);
     try {
       await handle.session.prompt(`/kb-enrich ${f.sectionId}`);
-      expect(t.ui.select.mock.calls[0]?.[0]).toContain("KB disclosure review");
+      expect(t.ui.confirm.mock.calls[0]?.[0]).toContain("KB disclosure review");
+      expect(t.ui.select).not.toHaveBeenCalled();
       expect(models.dispatched).not.toHaveBeenCalled();
       expect(f.publish).not.toHaveBeenCalled();
     } finally {
@@ -1158,6 +1719,7 @@ it("withholds publication if standing authority is revoked in flight", async () 
     await handle.session.prompt(`/kb-enrich ${f.sectionId}`);
     expect(models.dispatched).toHaveBeenCalledTimes(1);
     expect(t.ui.select).not.toHaveBeenCalled();
+    expect(t.ui.confirm).not.toHaveBeenCalled();
     expect(f.publish).not.toHaveBeenCalled();
   } finally {
     handle.session.dispose();
@@ -1586,8 +2148,14 @@ it("runs independent installed dense search without dialogs and sends Nomic only
     await f.writePack(f.pack);
     const result = await handle.call(KNOWLEDGE_BASE_READ, searchRequest);
     expect(result.isError).toBe(false);
-    expect(result.texts.join()).toContain('"basis":"hybrid-rrf-qwen"');
+    const fullText = requireArrayElement(result.texts, 0);
+    expect(fullText).toContain('"basis":"hybrid-rrf-qwen"');
+    expect(fullText).not.toContain("Compact leads");
+    const replay = compactSearchText(fullText);
+    expect(Buffer.byteLength(replay)).toBeLessThan(Buffer.byteLength(fullText));
+    expect(replay).toContain('"basis":"hybrid-rrf-qwen"');
     const denseId = f.pack.vectors[0].id;
+    expect(replay).toContain(`{"id":"${denseId}","denseRank":1}`);
     expect(result.texts.join()).toContain(`{"id":"${denseId}","denseRank":1}`);
     expect(result.texts.join()).toContain(f.sectionId);
     expect(ollama.embed).toHaveBeenCalledTimes(1);

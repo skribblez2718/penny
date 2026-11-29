@@ -26,8 +26,8 @@ describe("registration-owned phase result projection", () => {
       ).toThrow();
   });
 
-  it("leaves SCA and ordinary unopted phase transport declarations untouched", () => {
-    for (const name of ["research", "plan", "sca"]) {
+  it("leaves ordinary unopted phase transport declarations untouched", () => {
+    for (const name of ["research", "plan"]) {
       const registration = resolvePlaybook(name);
       if (registration === undefined || registration.worker.kind !== "catalog-agent")
         throw new Error("catalog registration absent");
@@ -45,7 +45,7 @@ describe("registration-owned phase result projection", () => {
     "wrong_registration",
     "wrong_schema",
     "extra_declaration",
-    "guarded",
+    "aliased",
   ])("refuses %s projection authority before worker execution", (mode) => {
     const base = PRODUCE_PLAYBOOK_REGISTRATION;
     if (base.worker.kind !== "catalog-agent") throw new Error("catalog worker absent");
@@ -68,9 +68,7 @@ describe("registration-owned phase result projection", () => {
     phases.set("verifying_artifact", {
       ...phase,
       result_projection: projector,
-      ...(mode === "guarded"
-        ? { provider_opening_guard: "sca_p04_payload_disclosure_v1" as const }
-        : {}),
+      ...(mode === "aliased" ? { directive_state_id: "critiquing_artifact" } : {}),
     });
     const changed: PlaybookRegistration = { ...base, worker: { ...base.worker, phases } };
     expect(() => validateRegistrationContract(changed)).toThrow();

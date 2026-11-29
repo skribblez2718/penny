@@ -69,8 +69,8 @@ runner-signal/concurrent durable parent-cancel propagation. Version-2 projected 
 waiting/captured-terminal recovery and linked control/gate/receipt/session retention are implemented
 under frozen registration/operand and cancellation/selection fences. They are distinct from the
 storage seam and from provider promotion/live qualification; Gate 2 remains `not_run`. Follow the
-[engine status owner](../orchestration/overview.md#child-workflow-feature-status) for exact boundaries,
-including opt-in imagegen reuse and preservation rather than garbage collection of artifact bytes.
+[engine status owner](../orchestration/overview.md#child-workflow-feature-status) for exact boundaries.
+Retention preserves immutable artifact bytes; it does not garbage-collect them.
 
 ## Testing
 

@@ -9,7 +9,7 @@
    canonical contract digest.
 5. Resume verifies checkpoint identity, registration/digest, and every exact ref before advancing;
    legacy checkpoints without a digest fail closed.
-6. Tool selection follows the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule): direct catalog paths and subset-absent orchestration use exact YAML; otherwise orchestration may use only its registered strict subset or the guarded zero-tool exception with its required model, host-admitted payload/disclosure and final-opening authorization. Modes, tasks, trust and optional-service availability cannot choose authority. [Tool Profiles](../agents/tool-profiles.md) owns static YAML expansion, not phase selection; these controls are not OS/process or extension-code isolation.
+6. Tool selection follows the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule): direct catalog paths and subset-absent orchestration use exact YAML; otherwise orchestration may use only its registered strict subset. Modes, tasks, trust and optional-service availability cannot choose authority. [Tool Profiles](../agents/tool-profiles.md) owns static YAML expansion, not phase selection; these controls are not OS/process or extension-code isolation.
 7. [Agent Invocation](../agents/invocation.md) owns exact communication and capture. Every stage output is persisted and re-read before routing or continuation; no mode substitutes previews or memory for exact refs.
 
 ## Modes
@@ -35,7 +35,7 @@ Payload bytes and durable memory are never control transport.
 - [ ] Every successful producer/stage has a readable exact output ID.
 - [ ] Direct/parallel/chain ordinary agent paths prove exact YAML equality.
 - [ ] Orchestration proves absent-subset YAML equality and only registration-bound strict
-      subsets or the closed guarded zero-tool exception; unguarded-empty/duplicate/equality-sized/
+      subsets; empty/duplicate/equality-sized/
       non-YAML or dynamic declarations fail before session creation, and active removal/addition/
       replacement fails before the model prompt.
 - [ ] Ordinary registered phases pin absent `allowed_tools` and exact YAML; synthetic

@@ -72,7 +72,7 @@ function fixture(label: string, options: { readonly reconciled?: boolean } = {})
       "apps/orchestration/tests/state-migration-faults.test.ts:66"
     ).DatabaseSync)(database);
     sourceDatabase.exec(`
-      DROP TABLE host_operation_calls;
+      DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls;
       DROP TABLE child_workflow_calls;
       DROP TABLE store_metadata;
       PRAGMA user_version=9;

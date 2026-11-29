@@ -60,6 +60,8 @@ The request port is `penny.research-request.v1` v1. Caller artifacts must match 
 - `evidence_context` — input/artifact; schema `penny.evidence-context.v1` v1; 0..1 item(s); artifact kind evidence-context.
 - `grounded_synthesis` — output/artifact; schema `penny.grounded-synthesis.v1` v1; 1..1 item(s); artifact kind semantic-core.
 
+See [Worker contract names](resources/reference.md#worker-contract-names) for phase result schemas. These are separate from caller constraints and product ports.
+
 ### Runtime constraints schema
 
 <!-- prettier-ignore -->
@@ -371,7 +373,7 @@ The request port is `penny.research-request.v1` v1. Caller artifacts must match 
 
 New V3 runs use host-enforced renewable inactivity leases rather than ordinary model-turn, phase-admission, tool-call, external-call, or total elapsed-work quotas. Trusted non-empty Pi generation/tool activity and durable workflow convergence renew the lease; host-operation inactivity leases renew on trusted progress; routing repair and malformed/protocol handling retain their separate measured-error/inactivity and actual operator controls. Historical fields are not finite defaults for new runs. Exact V1/V2 duration fields remain telemetry and do not abort live work. Current liveness/cancellation qualification requires separate runtime evidence; this guidance change does not certify it. See [Qualification evidence](resources/reference.md#qualification-evidence) for the historical result and evidence limits; it is not fresh or current qualification.
 
-A goal alone is valid: without `constraints.mode`, planning declares the mode and can select Quick. Set `mode: "quick"` to skip planning. Use `verification_model_override` for a verifier model identifier, `total_research_rounds` and `max_evaluator_attempts_per_loop` for limits (either at the top level or in `budget_overrides`), and `context_bindings` with `binding_kind: "caller_input"` and `slot: "output_shape_guidance"` for output-shape guidance.
+A goal alone is valid: without a fixed `constraints.mode`, Piper plans and can select Quick. Set `mode: "quick"` explicitly to skip intake planning. The admitted `critique_passes` overrides the mode default: `0` enables neither critique stage, `1` enables report critique only, and `2` enables plan critique if planning ran plus report critique. These are stage selectors, not iteration counts. Use `verification_model_override` for a verifier model identifier, `total_research_rounds` and `max_evaluator_attempts_per_loop` for limits (either at the top level or in `budget_overrides`), and `context_bindings` with `binding_kind: "caller_input"` and `slot: "output_shape_guidance"` for output-shape guidance.
 
 ## Exact Artifact Handoff
 
@@ -381,7 +383,7 @@ Typed `prior_grounded_synthesis` imports require canonical `penny.grounded-synth
 
 Resolver-v2 admissions persist metadata-only `ContextSourceRef` envelopes. Earlier envelopes remain readable only for replay; they cannot dispatch external context without current resolver revalidation. Every external use requires a resolver-v2 response containing the exact current source/revision/approval identity, bytes, freshness, provider eligibility, and conflict state. The owner validates that one snapshot immediately before each worker/model-client dispatch, including retries, restart, and queued branches. `valid_from` is inclusive and `valid_through` is exclusive, so equality is expired; missing, unavailable, future-dated, stale, revoked, ineligible, conflicted, drifted, or admission-only resolution fails before model input. An exact V1 envelope can proceed only after resolver-v2 revalidation and is never rewritten.
 
-Caller-supplied output-shape context remains fixed to its originally admitted bytes across restart and receives no invented external approval. Approved-KB content must already be approved and pre-resolved; research performs no KB query, ingestion, promotion, approval, or write. Private KB bodies never enter checkpoints, generic artifacts, receipts, renders, envelopes, or telemetry. Context never changes YAML tools. Eligibility is a bounded dispatch-time snapshot: revocation after validation and before or during the model call remains the unavoidable residual race, not a continuous-monitoring guarantee.
+Caller-supplied output-shape context remains fixed to its originally admitted bytes across restart and receives no invented external approval. Approved-KB content must already be approved and pre-resolved; research performs no KB query, ingestion, promotion, approval, or write. Private KB bodies never enter checkpoints, generic artifacts, receipts, renders, envelopes, or telemetry. Context never changes the registration-selected tools. Eligibility is a bounded dispatch-time snapshot: revocation after validation and before or during the model call remains the unavoidable residual race, not a continuous-monitoring guarantee.
 
 ## Agent and Host Flow
 
@@ -420,6 +422,6 @@ research product envelope
 
 Host renderer `penny.research.compat-markdown.v1` consumes only the immutable core. It persists a stable render intent, immutable render artifacts, then uses no-follow checks, indexed temporary files, file/directory fsync, and atomic rename. Recovery adopts matching files and converges to identical refs, receipts, envelope ID, and bytes. The three compatibility filenames remain an open loan.
 
-A positive result requires the latest canonical core, no unsupported claim or blocking issue, same-core Vera PASS, same-core Carren PASS when enabled, exactly three verified renders/files, host deterministic-validation PASS, an exact product graph, no exhausted required budget, and the existing engine completion gate from `rendering`. Fully disclosed non-blocking uncertainty may produce `complete/met:true/qualified:true`; it never waives a receipt or budget.
+A positive result requires the latest canonical core, no unsupported claim or blocking issue, same-core Vera `PASS`, exactly three verified renders/files, host deterministic-validation `PASS`, an exact product graph, no exhausted required budget, and the existing engine completion gate from `rendering`. If report critique is enabled, Carren must return `APPROVE` for that same core, and the host must record a `quality_critique` receipt with verdict `PASS`. Fully disclosed non-blocking uncertainty may produce `complete/met:true/qualified:true`; it never waives a receipt or budget.
 
 Non-positive runs return the best exact core/artifacts and blockers. They do not receive a complete product envelope. The recognized `legacy_report_artifact` schema remains compatibility-only and is neither authoritative nor chain-forwarded. Decoder-only historical `rigor_escalated:false` remains absent from new terminal projections.

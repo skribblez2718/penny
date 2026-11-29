@@ -100,6 +100,7 @@ describe("produce candidate flow descriptor", () => {
     expect(PRODUCE_FLOW.edges.map(([from, to]) => `${from}→${to}`)).toEqual(EDGES);
     expect([...nodeIds(jsonConstant("N"))].sort()).toEqual([...STATES].sort());
     expect([...edgeIds(jsonConstant("E"))].sort()).toEqual([...EDGES].sort());
+    expect(html).toMatch(/"exploring_artifact_approaches":\{[^}]*"desc":"One to four\b/u);
   });
 
   it("pins Carren-before-Vera, both repair routes, and the no-action/no-approval boundary", () => {

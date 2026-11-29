@@ -75,9 +75,6 @@ function createFixture(version = OLD_VERSION, typeboxVersion = OLD_TYPEBOX_VERSI
       typebox: typeboxVersion,
     },
   });
-  writeJson(path.join(projectRoot, "apps", "sca-service", "package.json"), {
-    dependencies: { typebox: typeboxVersion },
-  });
   writeFileSync(path.join(projectRoot, "bun.lock"), `lock:${version}:${typeboxVersion}\n`, "utf8");
   writeInstalledPackages(projectRoot, version, typeboxVersion);
   return projectRoot;
@@ -91,7 +88,6 @@ function pinnedTypeboxVersions(projectRoot) {
   const manifests = [
     ["package.json", "devDependencies"],
     ["apps/orchestration/package.json", "dependencies"],
-    ["apps/sca-service/package.json", "dependencies"],
   ];
   return manifests.map(([relativePath, field]) => {
     const manifest = JSON.parse(readFileSync(path.join(projectRoot, relativePath), "utf8"));
@@ -486,11 +482,7 @@ test("pin updates coordinate Pi and TypeBox declarations without requiring a REA
 
   const pins = readPinnedVersions(projectRoot);
   assert.equal(pinsMatchVersion(pins, NEW_VERSION), true);
-  assert.deepEqual(pinnedTypeboxVersions(projectRoot), [
-    NEW_TYPEBOX_VERSION,
-    NEW_TYPEBOX_VERSION,
-    NEW_TYPEBOX_VERSION,
-  ]);
+  assert.deepEqual(pinnedTypeboxVersions(projectRoot), [NEW_TYPEBOX_VERSION, NEW_TYPEBOX_VERSION]);
 });
 
 test("a non-latest explicit target fails before compatibility or mutation", () => {
@@ -576,12 +568,10 @@ test("a Pi package-name migration fails before compatibility or mutation", () =>
 test("a broken clean-consumer package fails before Penny project mutation", () => {
   const projectRoot = createFixture();
   const snapshot = new Map(
-    [
-      "package.json",
-      "apps/orchestration/package.json",
-      "apps/sca-service/package.json",
-      "bun.lock",
-    ].map((file) => [file, readFileSync(path.join(projectRoot, file))])
+    ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
+      file,
+      readFileSync(path.join(projectRoot, file)),
+    ])
   );
   const { runner, state } = createFakeRunner(projectRoot, {
     failCandidatePackageImport: true,
@@ -732,12 +722,10 @@ for (const failedCommand of ["typescript:architecture", "typecheck:all", "test:p
   test(`baseline ${failedCommand} failure stops before candidate staging or global update`, () => {
     const projectRoot = createFixture();
     const snapshot = new Map(
-      [
-        "package.json",
-        "apps/orchestration/package.json",
-        "apps/sca-service/package.json",
-        "bun.lock",
-      ].map((file) => [file, readFileSync(path.join(projectRoot, file))])
+      ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
+        file,
+        readFileSync(path.join(projectRoot, file)),
+      ])
     );
     const { runner, state } = createFakeRunner(projectRoot, {
       failBaselineCommand: failedCommand,
@@ -801,11 +789,7 @@ test("a successful update runs compatibility checks once per graph before updati
     readFileSync(path.join(projectRoot, "bun.lock"), "utf8"),
     `lock:${NEW_VERSION}:${NEW_TYPEBOX_VERSION}\n`
   );
-  assert.deepEqual(pinnedTypeboxVersions(projectRoot), [
-    NEW_TYPEBOX_VERSION,
-    NEW_TYPEBOX_VERSION,
-    NEW_TYPEBOX_VERSION,
-  ]);
+  assert.deepEqual(pinnedTypeboxVersions(projectRoot), [NEW_TYPEBOX_VERSION, NEW_TYPEBOX_VERSION]);
   const localCli = path.join(
     projectRoot,
     "node_modules",
@@ -930,12 +914,10 @@ test("candidate failure restores exact project files and does not update global 
   const environmentBefore = { ...process.env };
   const projectRoot = createFixture();
   const snapshot = new Map(
-    [
-      "package.json",
-      "apps/orchestration/package.json",
-      "apps/sca-service/package.json",
-      "bun.lock",
-    ].map((file) => [file, readFileSync(path.join(projectRoot, file))])
+    ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
+      file,
+      readFileSync(path.join(projectRoot, file)),
+    ])
   );
   const { runner, state } = createFakeRunner(projectRoot, {
     failCandidateCommand: "typecheck:all",
@@ -1015,12 +997,10 @@ for (const scenario of [
   test(`${scenario.name} restores exact project files and skips global update`, () => {
     const projectRoot = createFixture();
     const snapshot = new Map(
-      [
-        "package.json",
-        "apps/orchestration/package.json",
-        "apps/sca-service/package.json",
-        "bun.lock",
-      ].map((file) => [file, readFileSync(path.join(projectRoot, file))])
+      ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
+        file,
+        readFileSync(path.join(projectRoot, file)),
+      ])
     );
     const { runner, state } = createFakeRunner(projectRoot, scenario.options);
 
@@ -1099,11 +1079,7 @@ test("global update failure restores local state when global Pi remains unchange
     readFileSync(path.join(projectRoot, "bun.lock"), "utf8"),
     `lock:${OLD_VERSION}:${OLD_TYPEBOX_VERSION}\n`
   );
-  assert.deepEqual(pinnedTypeboxVersions(projectRoot), [
-    OLD_TYPEBOX_VERSION,
-    OLD_TYPEBOX_VERSION,
-    OLD_TYPEBOX_VERSION,
-  ]);
+  assert.deepEqual(pinnedTypeboxVersions(projectRoot), [OLD_TYPEBOX_VERSION, OLD_TYPEBOX_VERSION]);
 });
 
 test("a late global updater error fails closed while retaining aligned candidate pins", () => {

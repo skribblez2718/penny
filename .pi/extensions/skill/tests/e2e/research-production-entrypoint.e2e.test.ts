@@ -353,8 +353,11 @@ function artifactRefsFromPrompt(prompt: string): ArtifactRef[] {
     const trimmed = line.trim();
     if (!trimmed.startsWith("{") || !trimmed.includes('"artifact_id"')) continue;
     const value: unknown = JSON.parse(trimmed);
-    if (!isRecord(value) || typeof value.artifact_id !== "string") continue;
-    refs.push(parseArtifactRef(value));
+    if (!isRecord(value)) continue;
+    // Catalog workers may carry the exact ref under its named input binding.
+    const ref = isRecord(value.ref) ? value.ref : value;
+    if (typeof ref.artifact_id !== "string") continue;
+    refs.push(parseArtifactRef(ref));
   }
   return refs;
 }
@@ -558,7 +561,6 @@ describe("P4 production skill entrypoint", () => {
       noPromptTemplates: true,
       noThemes: true,
       noContextFiles: true,
-      // Same production default factory seam as the hidden VideoGen command E2E.
       // No skill paths, overrides, custom slash commands or direct tool.execute calls.
       extensionFactories: [
         extension.default,

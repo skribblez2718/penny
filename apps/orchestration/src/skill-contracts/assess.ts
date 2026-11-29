@@ -31,6 +31,10 @@ const MAX_REQUEST_ITEMS = 64;
 const MAX_ASSESSMENT_ITEMS = 32;
 export const MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES = 131_072;
 
+// Versions disposition meaning independently of the request and effect-evidence formats.
+export const ASSESSMENT_DISPOSITION_SEMANTICS_V2 = "penny.assessment-disposition.v2";
+const DispositionSemanticsV2Schema = Type.Literal(ASSESSMENT_DISPOSITION_SEMANTICS_V2);
+
 const StatementSchema = Type.Object(
   { statement: TextSchema({ minBytes: 1, maxBytes: 8_192, multiline: true }) },
   { additionalProperties: false }
@@ -56,6 +60,7 @@ const TargetSchema = Type.Union([
 
 const AssessmentRequestProperties = {
   schema_version: Type.Literal(1),
+  disposition_semantics: Type.Optional(DispositionSemanticsV2Schema),
   assessment_purpose: TextSchema({ minBytes: 1, maxBytes: 16_384, multiline: true }),
   target: TargetSchema,
   criteria: Type.Array(CriterionSchema, { minItems: 1, maxItems: MAX_REQUEST_ITEMS }),
@@ -73,6 +78,7 @@ export type AssessmentRequest = Readonly<Static<typeof AssessmentRequestSchema>>
 export const AssessmentRequestConstraintsSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
+    disposition_semantics: AssessmentRequestSchema.properties.disposition_semantics,
     target: AssessmentRequestSchema.properties.target,
     criteria: AssessmentRequestSchema.properties.criteria,
     supplied_evidence: AssessmentRequestSchema.properties.supplied_evidence,
@@ -151,14 +157,24 @@ const RequestCoverageSchema = Type.Object(
   { additionalProperties: false }
 );
 
-const AssessmentCoreProperties = {
+const LegacyDispositions = [
+  Type.Literal("meets"),
+  Type.Literal("partially_meets"),
+  Type.Literal("does_not_meet"),
+  Type.Literal("inconclusive"),
+  Type.Literal("not_applicable"),
+] as const;
+const LegacyDispositionProperties = { disposition: Type.Union([...LegacyDispositions]) };
+const OptInDispositionProperties = {
+  disposition_semantics: DispositionSemanticsV2Schema,
   disposition: Type.Union([
-    Type.Literal("meets"),
-    Type.Literal("partially_meets"),
-    Type.Literal("does_not_meet"),
-    Type.Literal("inconclusive"),
-    Type.Literal("not_applicable"),
+    ...LegacyDispositions,
+    Type.Literal("meets_requirements_with_major_advisory_gaps"),
+    Type.Literal("advisory_only"),
   ]),
+};
+
+const AssessmentCoreProperties = {
   criterion_outcomes: Type.Array(CriterionOutcomeSchema, {
     minItems: 1,
     maxItems: MAX_REQUEST_ITEMS,
@@ -344,32 +360,64 @@ export function canonicalizeAssessmentRequest(input: {
     "AssessmentRequest start constraints"
   );
   return validateAssessmentRequest({
-    schema_version: 1,
+    ...constraints,
     assessment_purpose: input.goal,
-    target: constraints.target,
-    criteria: constraints.criteria,
-    supplied_evidence: constraints.supplied_evidence,
-    hard_constraints: constraints.hard_constraints,
-    non_goals: constraints.non_goals,
-    known_uncertainties: constraints.known_uncertainties,
   });
 }
 
 export function assessmentRequestConstraints(requestValue: unknown): AssessmentRequestConstraints {
-  const request = validateAssessmentRequest(requestValue);
-  return {
-    schema_version: 1,
-    target: request.target,
-    criteria: request.criteria,
-    supplied_evidence: request.supplied_evidence,
-    hard_constraints: request.hard_constraints,
-    non_goals: request.non_goals,
-    known_uncertainties: request.known_uncertainties,
-  };
+  const { assessment_purpose: _purpose, ...constraints } = validateAssessmentRequest(requestValue);
+  return constraints;
 }
 
 export function assessmentRequestSha256(value: unknown): string {
   return sha256(canonicalJson(validateAssessmentRequest(value)));
+}
+
+function optInDispositionIssues(
+  draft: OptInAssessmentDraft,
+  request: AssessmentRequest
+): readonly string[] {
+  const outcomes = draft.criterion_outcomes;
+  const hasUnknown = outcomes.some((outcome) => outcome.verdict === "not_assessable");
+  if (hasUnknown && draft.uncertainties.length === 0) {
+    return ["not_assessable requires explicit uncertainty"];
+  }
+  if (draft.disposition === "not_applicable") {
+    // The verifier checks genuine inapplicability, which index and verdict shape cannot prove.
+    return outcomes.every((outcome) => outcome.verdict === "not_assessable") &&
+      draft.strengths.length === 0
+      ? []
+      : ["not_applicable requires every criterion not_assessable and no strengths"];
+  }
+  const required = outcomes.filter(
+    (outcome) => request.criteria[outcome.criterion_index]?.importance === "required"
+  );
+  let expected: OptInAssessmentDraft["disposition"];
+  if (required.length === 0) {
+    expected = hasUnknown ? "inconclusive" : "advisory_only";
+  } else if (required.some((outcome) => outcome.verdict === "not_met")) {
+    expected = "does_not_meet";
+  } else if (required.some((outcome) => outcome.verdict === "not_assessable")) {
+    expected = "inconclusive";
+  } else if (required.some((outcome) => outcome.verdict === "partially_met")) {
+    expected = "partially_meets";
+  } else {
+    const majorGaps = draft.gaps.filter((gap) => gap.severity === "major");
+    if (
+      majorGaps.some((gap) =>
+        gap.criterion_indexes.some((index) => request.criteria[index]?.importance !== "advisory")
+      )
+    ) {
+      return [
+        "all required met conflicts with a major gap not linked exclusively to advisory criteria",
+      ];
+    }
+    expected = majorGaps.length === 0 ? "meets" : "meets_requirements_with_major_advisory_gaps";
+  }
+  return draft.disposition === expected
+    ? []
+    : [`disposition must be ${expected} for this request and its outcomes/gaps`];
 }
 
 function draftSemanticIssues(
@@ -462,6 +510,17 @@ function draftSemanticIssues(
     }
   }
 
+  if ("disposition_semantics" in draft) {
+    if (draft.disposition_semantics !== request.disposition_semantics) {
+      issues.push("AssessmentDraft disposition_semantics must match the admitted request");
+    }
+    return sanitizeIssues([...issues, ...optInDispositionIssues(draft, request)]);
+  }
+  if (request.disposition_semantics !== undefined) {
+    issues.push("AssessmentDraft disposition_semantics must match the admitted request");
+  }
+
+  // Preserve all unmarked artifact relations, including historical all-advisory behavior.
   const requiredOutcomes = request.criteria.flatMap((criterion, index) => {
     const outcome = draft.criterion_outcomes[index];
     return criterion.importance === "required" && outcome !== undefined ? [outcome] : [];
@@ -534,7 +593,11 @@ function parseExactSummary(value: string): AssessmentRoutingSummary | undefined 
       parsed,
       "Assessment routing summary"
     );
-    return `{"confidence":"${summary.confidence}","complete":true}` === value ? summary : undefined;
+    // Compare the wire forms, not reserialized JSON: parsing alone collapses duplicate keys.
+    return value === `{"confidence":"${summary.confidence}","complete":true}` ||
+      value === `{"complete":true,"confidence":"${summary.confidence}"}`
+      ? summary
+      : undefined;
   } catch {
     return undefined;
   }
@@ -581,24 +644,41 @@ function assertDerived(value: string, prefix: string, body: unknown, label: stri
   }
 }
 
-export const AssessmentDraftSchema = Type.Object(
-  { schema_version: Type.Literal(2), ...AssessmentCoreProperties },
+const DraftProperties = { schema_version: Type.Literal(2), ...AssessmentCoreProperties };
+const LegacyAssessmentDraftSchema = Type.Object(
+  { ...DraftProperties, ...LegacyDispositionProperties },
   { additionalProperties: false }
 );
+const OptInAssessmentDraftSchema = Type.Object(
+  { ...DraftProperties, ...OptInDispositionProperties },
+  { additionalProperties: false }
+);
+export const AssessmentDraftSchema = Type.Union([
+  LegacyAssessmentDraftSchema,
+  OptInAssessmentDraftSchema,
+]);
 export type AssessmentDraft = Readonly<Static<typeof AssessmentDraftSchema>>;
+type OptInAssessmentDraft = Readonly<Static<typeof OptInAssessmentDraftSchema>>;
 
-export const AssessmentSchema = Type.Object(
-  {
-    schema_id: Type.Literal(PRODUCT_IDENTITY.assessment.schema_id),
-    schema_version: Type.Literal(PRODUCT_IDENTITY.assessment.schema_version),
-    ...AssessmentCoreProperties,
-    request: AssessmentRequestSchema,
-    request_sha256: Sha256Schema,
-    source_lineage: AssessmentSourceLineageSchema,
-    effect_evidence: EffectEvidenceGraphV1Schema,
-  },
-  { additionalProperties: false }
-);
+const AssessmentProperties = {
+  schema_id: Type.Literal(PRODUCT_IDENTITY.assessment.schema_id),
+  schema_version: Type.Literal(PRODUCT_IDENTITY.assessment.schema_version),
+  ...AssessmentCoreProperties,
+  request: AssessmentRequestSchema,
+  request_sha256: Sha256Schema,
+  source_lineage: AssessmentSourceLineageSchema,
+  effect_evidence: EffectEvidenceGraphV1Schema,
+};
+export const AssessmentSchema = Type.Union([
+  Type.Object(
+    { ...AssessmentProperties, ...LegacyDispositionProperties },
+    { additionalProperties: false }
+  ),
+  Type.Object(
+    { ...AssessmentProperties, ...OptInDispositionProperties },
+    { additionalProperties: false }
+  ),
+]);
 export type Assessment = Readonly<Static<typeof AssessmentSchema>>;
 
 export const AssessmentValidityReceiptSchema = Type.Object(
@@ -801,7 +881,26 @@ export function parsePersistedAssessmentDraft(
 
 export function assessmentDraftPromptContract(): string {
   return canonicalJson({
-    schema: AssessmentDraftSchema,
+    schema: LegacyAssessmentDraftSchema,
+    opt_in: {
+      when: `Only if the exact admitted request has disposition_semantics=${ASSESSMENT_DISPOSITION_SEMANTICS_V2}; otherwise use the legacy schema and dispositions.`,
+      replace_draft_fields: OptInDispositionProperties,
+      dispositions: {
+        required_precedence:
+          "With required criteria: does_not_meet for any required not_met; otherwise inconclusive for any required not_assessable; otherwise partially_meets for any required partially_met.",
+        meets: "At least one required criterion, all required met, and no major gap.",
+        meets_requirements_with_major_advisory_gaps:
+          "At least one required criterion, all required met, and at least one major gap, all major gaps linked exclusively to advisory criteria. State required-only success AND the major advisory caveat in the summary.",
+        advisory_only:
+          "No required criteria and every advisory criterion assessable (any combination of met, partially_met, and not_met). Say there were no required criteria; report the actual advisory results and any major gaps in the summary, not a pass.",
+        inconclusive:
+          "With no required criteria, any not_assessable criterion means inconclusive unless genuinely not applicable. Retain known advisory outcomes and state why the unknowns are unknown.",
+        not_applicable:
+          "Only for genuinely inapplicable assessment, not missing evidence: all criteria not_assessable, explicit inapplicability uncertainty, and no strengths.",
+      },
+      uncertainty:
+        "For any not_assessable outcome include explicit uncertainty, even when a decisive required failure or a qualified success determines the disposition.",
+    },
     transport: {
       encoding: "strict UTF-8",
       maximum_output_bytes: MAX_PERSISTED_ASSESSMENT_DRAFT_BYTES,
@@ -894,9 +993,8 @@ export function sealAssessmentDraft(input: {
 }
 
 function projectDraftUnchecked(assessment: Assessment): AssessmentDraft {
-  return {
-    schema_version: 2,
-    disposition: assessment.disposition,
+  const core = {
+    schema_version: 2 as const,
     criterion_outcomes: assessment.criterion_outcomes,
     summary: assessment.summary,
     strengths: assessment.strengths,
@@ -907,6 +1005,14 @@ function projectDraftUnchecked(assessment: Assessment): AssessmentDraft {
     request_coverage: assessment.request_coverage,
     confidence: assessment.confidence,
   };
+  if ("disposition_semantics" in assessment) {
+    return {
+      ...core,
+      disposition_semantics: assessment.disposition_semantics,
+      disposition: assessment.disposition,
+    };
+  }
+  return { ...core, disposition: assessment.disposition };
 }
 
 export function validateAssessment(value: unknown): Assessment {

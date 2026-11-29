@@ -21,7 +21,8 @@ A new file must be discovered automatically and acquire the same coverage.
 | `bun run lint`                    | Runs inventory, architecture, then the sequential type-aware ESLint runner with zero warnings.                                                                                                           |
 | `bun run typecheck`               | Runs inventory, architecture, then every extension, library, application, orchestration test, and orchestration smoke project.                                                                           |
 | `bun run test:typescript`         | Runs inventory and architecture, builds orchestration's production path, runs shared-library tests, then every distinct Vitest config reachable from package `test:all` scripts.                         |
-| `bun run format:check`            | Checks TypeScript, JavaScript, JSON, and Markdown formatting without writing.                                                                                                                            |
+| `bun run format:check`            | Checks TypeScript, JavaScript, and JSON formatting without writing.                                                                                                                                      |
+| `bun run format:check:markdown`   | Reports Markdown formatting differences. This check is advisory in CI. Use `bun run format:markdown` to apply Prettier to Markdown explicitly.                                                           |
 | `make verify-publication`         | Runs frozen Bun/uv installs; format, lint, strict checks, guards, mapped TypeScript and root tests, builds, Make checks, and staged secret scan—without staging, remote access, or live-model execution. |
 
 `bun run lint` does not launch one repository-wide type-aware ESLint process. After the two guards,
@@ -178,23 +179,6 @@ and live YouTube transcript checks are also explicitly external: set
 `PENNY_BROWSER_TESTS=1` or `PENNY_YOUTUBE_NETWORK_TESTS=1` only when their
 Chromium/network dependencies are deliberately authorized.
 
-### External CPU runner enrollment
-
-`apps/orchestration/vitest.videogen-media-cpu.config.ts` maps to
-`test:videogen-media-cpu:aggregate`; `apps/orchestration/vitest.videogen-native-cpu.config.ts`
-maps to `test:videogen-native-cpu:aggregate`. Both are permanent entries in
-`scripts/system/checks/typescript-tests.mjs`'s `EXTERNAL_CPU_CONFIG_GATES`, not live-model
-configs. Keep each aggregate reachable from package `test:all`, its actual cohort excluded
-from the default config at both repository and package roots, and its direct runner gated.
-Offline aggregates explicitly report qualification **NOT RUN**. Exact opt-in delegates to
-the direct command and propagates missing-binding or cohort failures; it must not silently skip.
-
-The native route requires `PENNY_VIDEOGEN_NATIVE_CPU=1` plus both private
-`VIDEOGEN_NATIVE_TEST_BINDINGS` and `VIDEOGEN_MEDIA_TEST_BINDINGS`. Media-only authorization
-uses `PENNY_VIDEOGEN_MEDIA_CPU=1`; neither opt-in authorizes the other cohort.
-`tests/videogen-native-cpu-routing.test.ts` and `tests/videogen-media-cpu-routing.test.ts`
-under `apps/orchestration/` verify discovery, exclusions, offline reporting and fail-closed
-routing. Their stub-runner assertions are routing evidence, never qualification results.
 Use `node scripts/system/checks/typescript-tests.mjs --check` to inspect enrollment without
 launching the full aggregate.
 

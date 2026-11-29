@@ -91,14 +91,28 @@ import type {
   StartKbAction,
 } from "./legacy-advisory-checkpoint-contracts.js";
 import type { PromotionControlApprovalBindingV1 as PromotionControlApprovalBinding } from "./legacy-advisory-checkpoint-contracts.js";
+import { directiveArtifactRefs, parseRecoveryJson } from "./state/artifact-recovery-refs.js";
 import { assertOwnerDirectory, assertOwnerFile, pathExistsNoFollow } from "./state/custody.js";
 import { PENNY_STATE_LAYOUT_VERSION, PROJECT_ID_PATTERN } from "./state/paths.js";
+import {
+  acquireCanonicalStoreAccess,
+  assertProjectMaintenanceLease,
+} from "./state/project-maintenance.js";
+import { beginColdSqliteCutover, finishColdSqliteCutover } from "./state/sqlite-cutover.js";
 import { assertSqliteHealthy, openReadOnlySqliteDatabase } from "./state/sqlite-health.js";
 
 export { canonicalJson, sha256 } from "./canonical-json.js";
 
-export const ORCHESTRATION_DATABASE_SCHEMA_VERSION = 13 as const;
-export const ORCHESTRATION_UPGRADE_SOURCE_VERSIONS = [10, 11, 12] as const;
+export const ORCHESTRATION_DATABASE_SCHEMA_VERSION = 14 as const;
+// Same row schema, deliberately unreadable by the older lockless runtime.
+export const ARTIFACT_RETIREMENT_CONTROL_VERSION = 15 as const;
+function currentControlSchema(version: number): boolean {
+  return (
+    version === ORCHESTRATION_DATABASE_SCHEMA_VERSION ||
+    version === ARTIFACT_RETIREMENT_CONTROL_VERSION
+  );
+}
+export const ORCHESTRATION_UPGRADE_SOURCE_VERSIONS = [10, 11, 12, 13] as const;
 
 export class OrchestrationSchemaCompatibilityError extends Error {
   readonly code = "ORCHESTRATION_SCHEMA_INCOMPATIBLE";
@@ -127,6 +141,22 @@ export interface OrchestrationSchemaInspection {
   readonly upgradeSupported: boolean;
 }
 
+export interface ArtifactProtectionRoots {
+  readonly directRunIds: readonly string[];
+  readonly directInputIds: readonly string[];
+  readonly operatorPinIds: readonly string[];
+  readonly retainedRunIds: Iterable<string>;
+  readonly recoveryRefs: Iterable<ArtifactRef>;
+}
+
+const EXACT_ARTIFACT_ID = /^art_[a-f0-9]{64}$/u;
+const DIRECT_ARTIFACT_RUN_ID = /^subagent-(single|parallel|chain):[a-f0-9-]{36}$/u;
+
+export interface ArtifactCleanupRunObservation {
+  readonly checkpoint: { readonly status: string; readonly updatedAt: string } | undefined;
+  readonly terminalWrite: { readonly status: string; readonly recordedAt: string } | undefined;
+}
+
 export interface OrchestrationSchemaUpgradeResult {
   readonly sourceVersion: number;
   readonly targetVersion: number;
@@ -135,6 +165,8 @@ export interface OrchestrationSchemaUpgradeResult {
 
 // Keep existing advisory tables in the same schema and fingerprints. Retirement is not a migration.
 const REQUIRED_ORCHESTRATION_COLUMNS = {
+  artifact_protection_roots: ["kind", "owner_id", "subject_id"],
+  artifact_terminal_writes: ["run_id", "status", "terminal_sha256", "recorded_at"],
   host_operation_calls: [
     "operation_record_id",
     "project_id",
@@ -208,7 +240,8 @@ type CheckpointerOpenMode =
   | "existing"
   | "verify"
   | "upgrade-inspect"
-  | "upgrade";
+  | "upgrade"
+  | "retirement-cutover";
 
 export interface CheckpointerOptions {
   readonly maxRetainedRuns?: number;
@@ -789,6 +822,7 @@ function provisionOwnerDirectory(directory: string): void {
 export class Checkpointer implements Disposable {
   readonly dbPath: string;
   private readonly db: DatabaseSync;
+  private readonly resources: DisposableStack;
   private readonly maxRetainedRuns: number;
   private static expectedSchemaFingerprint: string | undefined;
   private historicalProjectRoot?: string;
@@ -827,14 +861,239 @@ export class Checkpointer implements Disposable {
     using _checkpointer = new Checkpointer(dbPath, undefined, options, "verify");
   }
 
+  /** Hold the cold SQLite writer gate until the manifest cutoff has committed. */
+  static withRetirementCutover<T>(
+    dbPath: string,
+    projectId: string,
+    lease: Disposable,
+    cutover: (fenceControl: () => void) => T
+  ): T {
+    using control = new Checkpointer(dbPath, undefined, { projectId }, "retirement-cutover", lease);
+    return cutover(() => {
+      control.db.exec(`PRAGMA user_version=${ARTIFACT_RETIREMENT_CONTROL_VERSION}; COMMIT;`);
+    });
+  }
+
+  /** Project lifecycle and protection roots, never checkpoint bodies, from one read-only snapshot. */
+  static inspectArtifactCleanupRuns<T>(
+    dbPath: string,
+    projectId: string,
+    inspect: (
+      lookup: (runId: string) => ArtifactCleanupRunObservation,
+      protectionRoots: (() => ArtifactProtectionRoots) | null,
+      controlSchemaVersion: number
+    ) => T,
+    lease?: Disposable
+  ): T {
+    using checkpointer = new Checkpointer(
+      dbPath,
+      undefined,
+      { projectId },
+      "upgrade-inspect",
+      lease
+    );
+    const version = checkpointer.userVersion();
+    if (version !== 13 && !currentControlSchema(version)) {
+      throw new OrchestrationSchemaCompatibilityError(version);
+    }
+    const current = currentControlSchema(version);
+    const statement = checkpointer.db.prepare(
+      current
+        ? `
+      SELECT runs.status, runs.updated_at, writes.status AS recorded_status, writes.recorded_at
+      FROM (SELECT ? AS run_id) AS sought
+      LEFT JOIN runs ON runs.run_id = sought.run_id
+      LEFT JOIN artifact_terminal_writes AS writes ON writes.run_id = sought.run_id
+    `
+        : `
+      SELECT runs.status, runs.updated_at, NULL AS recorded_status, NULL AS recorded_at
+      FROM (SELECT ? AS run_id) AS sought
+      LEFT JOIN runs ON runs.run_id = sought.run_id
+    `
+    );
+    return inspect(
+      (runId) => {
+        const row = requiredCheckpointValue(statement.get(runId), "cleanup lifecycle projection");
+        const label = "artifact cleanup lifecycle";
+        return {
+          checkpoint:
+            row["status"] === null
+              ? undefined
+              : {
+                  status: sqliteText(row, "status", label),
+                  updatedAt: sqliteText(row, "updated_at", label),
+                },
+          terminalWrite:
+            row["recorded_status"] === null
+              ? undefined
+              : {
+                  status: sqliteText(row, "recorded_status", label),
+                  recordedAt: sqliteText(row, "recorded_at", label),
+                },
+        };
+      },
+      current ? () => checkpointer.artifactProtectionRoots() : null,
+      version
+    );
+  }
+
+  /** Register direct work before dispatch. Tool completion and process shutdown do not release it. */
+  beginDirectArtifactHandoff(runId: string, inputIds: readonly string[]): void {
+    if (
+      !DIRECT_ARTIFACT_RUN_ID.test(runId) ||
+      !inputIds.every((id) => EXACT_ARTIFACT_ID.test(id))
+    ) {
+      throw new CheckpointIdentityError("invalid direct artifact handoff identity");
+    }
+    const inputs = new Set(inputIds);
+    this.transaction(() => {
+      const insert = this.db.prepare("INSERT INTO artifact_protection_roots VALUES (?, ?, ?)");
+      insert.run("direct_run", runId, runId);
+      for (const id of inputs) insert.run("direct_input", runId, id);
+    });
+  }
+
+  /** Operator-only state command. These roots are independent of invocation custody. */
+  setOperatorArtifactPin(artifactId: string, pinned: boolean): boolean {
+    if (!EXACT_ARTIFACT_ID.test(artifactId))
+      throw new CheckpointIdentityError("invalid pin artifact ID");
+    return this.transaction(() => {
+      const statement = this.db.prepare(
+        pinned
+          ? "INSERT INTO artifact_protection_roots VALUES ('operator_pin', '', ?) ON CONFLICT DO NOTHING"
+          : "DELETE FROM artifact_protection_roots WHERE kind='operator_pin' AND owner_id='' AND subject_id=?"
+      );
+      return numberValue(statement.run(artifactId).changes) === 1;
+    });
+  }
+
+  private artifactProtectionRoots(): ArtifactProtectionRoots {
+    const directRunIds: string[] = [];
+    const directInputIds = new Set<string>();
+    const operatorPinIds: string[] = [];
+    const rows = this.db.prepare(
+      "SELECT kind, owner_id, subject_id FROM artifact_protection_roots ORDER BY kind, owner_id, subject_id"
+    );
+    const owners = new Set<string>();
+    for (const row of rows.iterate()) {
+      const label = "artifact protection root";
+      const kind = sqliteText(row, "kind", label);
+      const owner = sqliteText(row, "owner_id", label);
+      const subject = sqliteText(row, "subject_id", label);
+      if (kind === "direct_run" && owner === subject && DIRECT_ARTIFACT_RUN_ID.test(subject)) {
+        directRunIds.push(subject);
+        owners.add(owner);
+      } else if (
+        kind === "direct_input" &&
+        DIRECT_ARTIFACT_RUN_ID.test(owner) &&
+        EXACT_ARTIFACT_ID.test(subject)
+      ) {
+        directInputIds.add(subject);
+      } else if (kind === "operator_pin" && owner === "" && EXACT_ARTIFACT_ID.test(subject)) {
+        operatorPinIds.push(subject);
+      } else {
+        throw new CheckpointIdentityError("invalid stored artifact protection root");
+      }
+    }
+    for (const row of this.db
+      .prepare("SELECT DISTINCT owner_id FROM artifact_protection_roots WHERE kind='direct_input'")
+      .iterate()) {
+      if (!owners.has(sqliteText(row, "owner_id", "artifact protection root"))) {
+        throw new CheckpointIdentityError("artifact input hold lacks its direct invocation");
+      }
+    }
+    return {
+      directRunIds,
+      directInputIds: [...directInputIds],
+      operatorPinIds,
+      retainedRunIds: this.retainedArtifactRunIds(),
+      recoveryRefs: this.retainedArtifactRecoveryRefs(),
+    };
+  }
+
+  private *retainedArtifactRunIds(): Iterable<string> {
+    for (const row of this.db.prepare("SELECT run_id FROM runs").iterate()) {
+      yield sqliteText(row, "run_id", "artifact recovery run");
+    }
+  }
+
+  /** Known exact operands. Protect the entire retained run too: replay may consult unselected evidence. */
+  private *retainedArtifactRecoveryRefs(): Iterable<ArtifactRef> {
+    for (const value of this.db.prepare("SELECT * FROM runs").iterate()) {
+      const row = runRow(value);
+      const checkpoint = orchestrationDurableStateCodec.decodeCheckpoint(
+        parseRecoveryJson(row.context_json),
+        {
+          playbook: row.playbook,
+          // The retired advisory codec needs a placeholder; do not hydrate a retired data root.
+          ...(row.playbook === "knowledge-base" ? { projectRoot: path.resolve(path.sep) } : {}),
+        }
+      );
+      this.assertIdentityRow(checkpoint.identity, row);
+      yield* checkpoint.selected_artifacts;
+      for (const { ref } of checkpoint.admitted_input_artifacts?.artifacts ?? []) yield ref;
+      for (const branch of checkpoint.pending_branches) {
+        if (branch.artifact !== null) yield branch.artifact;
+      }
+      yield* directiveArtifactRefs(checkpoint.pending_directive);
+      yield* directiveArtifactRefs(checkpoint.terminal_directive);
+    }
+    for (const row of this.db
+      .prepare("SELECT receipt_id, run_id, result_json FROM receipts")
+      .iterate()) {
+      const receipt = receiptRow(row);
+      const result = validateContract(
+        PhaseResultSchema,
+        parseRecoveryJson(receipt.result_json),
+        "stored phase result"
+      );
+      if (
+        result.worker_receipt.receipt_id !== receipt.receipt_id ||
+        result.run_id !== sqliteText(row, "run_id", "artifact recovery receipt")
+      ) {
+        throw new CheckpointIdentityError(
+          "artifact recovery receipt does not match its stored identity"
+        );
+      }
+      yield result.output_artifact;
+    }
+    for (const row of this.db.prepare("SELECT call_id FROM child_workflow_calls").iterate()) {
+      const record = requiredCheckpointValue(
+        this.childWorkflowCall(sqliteText(row, "call_id", "artifact recovery child call")),
+        "artifact recovery child call"
+      );
+      yield* directiveArtifactRefs(record.directive);
+      if (record.output_artifact !== null) yield record.output_artifact;
+    }
+    for (const row of this.db
+      .prepare("SELECT operation_record_id FROM host_operation_calls")
+      .iterate()) {
+      const record = requiredCheckpointValue(
+        this.hostOperationCall(
+          sqliteText(row, "operation_record_id", "artifact recovery host call")
+        ),
+        "artifact recovery host call"
+      );
+      yield* directiveArtifactRefs(record.directive);
+      const wrapper = record.result_wrapper?.ref;
+      if (wrapper !== undefined && wrapper !== null) yield wrapper;
+      if (record.operation_result_ref !== null) yield record.operation_result_ref;
+      yield* record.output_artifacts;
+      if (record.platform_result_ref !== null) yield record.platform_result_ref;
+      if (record.host_receipt_ref !== null) yield record.host_receipt_ref;
+    }
+  }
+
   /** Inspect one bound retained database using a SQLite-managed read transaction without requiring current schema. */
   static inspectExistingSchema(dbPath: string, projectId: string): OrchestrationSchemaInspection {
     using checkpointer = new Checkpointer(dbPath, undefined, { projectId }, "upgrade-inspect");
     const actualVersion = checkpointer.userVersion();
     return {
       actualVersion,
-      requiredVersion: ORCHESTRATION_DATABASE_SCHEMA_VERSION,
-      upgradeRequired: actualVersion !== ORCHESTRATION_DATABASE_SCHEMA_VERSION,
+      requiredVersion: currentControlSchema(actualVersion)
+        ? actualVersion
+        : ORCHESTRATION_DATABASE_SCHEMA_VERSION,
+      upgradeRequired: !currentControlSchema(actualVersion),
       upgradeSupported: ORCHESTRATION_UPGRADE_SOURCE_VERSIONS.some(
         (version) => version === actualVersion
       ),
@@ -850,7 +1109,7 @@ export class Checkpointer implements Disposable {
     dbPath: string,
     projectId: string,
     beforeMutation: (sourceVersion: number) => Promise<void>,
-    afterMigrationStep?: (targetVersion: 11 | 12 | 13) => Promise<void>
+    afterMigrationStep?: (targetVersion: 11 | 12 | 13 | 14) => Promise<void>
   ): Promise<OrchestrationSchemaUpgradeResult> {
     const inspection = Checkpointer.inspectExistingSchema(dbPath, projectId);
     if (!inspection.upgradeRequired) {
@@ -875,9 +1134,23 @@ export class Checkpointer implements Disposable {
     dbPath: string,
     private readonly observer?: CheckpointObserver,
     options: CheckpointerOptions = {},
-    mode: CheckpointerOpenMode = "provision"
+    mode: CheckpointerOpenMode = "provision",
+    lease?: Disposable
   ) {
     this.dbPath = dbPath;
+    using resources = new DisposableStack();
+    if (lease !== undefined) {
+      if (
+        (mode !== "retirement-cutover" && mode !== "upgrade-inspect") ||
+        path.basename(dbPath) !== "orchestration.db"
+      ) {
+        throw new Error("unexpected control database maintenance lease");
+      }
+      assertProjectMaintenanceLease(lease, path.dirname(dbPath), "orchestration");
+    } else if (mode === "retirement-cutover") {
+      throw new Error("control cutover requires an exclusive project lease");
+    } else if (dbPath !== ":memory:")
+      resources.use(acquireCanonicalStoreAccess(path.dirname(dbPath)));
     this.maxRetainedRuns = options.maxRetainedRuns ?? 500;
     const databaseExists = dbPath !== ":memory:" && pathExistsNoFollow(dbPath);
     if (mode === "provision" || mode === "migration-target") {
@@ -900,53 +1173,52 @@ export class Checkpointer implements Disposable {
       mode === "verify" || mode === "upgrade-inspect"
         ? openReadOnlySqliteDatabase(dbPath, "Penny orchestration database", DatabaseSync)
         : new DatabaseSync(dbPath);
+    resources.adopt(this.db, (db) => db.close());
     if (mode !== "verify" && mode !== "upgrade-inspect") {
       // Connection-local settings do not alter retained database bytes. WAL is deliberately delayed
       // until migrate() has accepted the source version/fingerprint, so rejected state is untouched.
       this.db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     }
-    try {
-      if (mode === "provision" || mode === "migration-target") {
-        // A bound v10+ store must be checked before any DDL or persistent journal-mode change; a
-        // caller cannot relabel it by a provision attempt. A retained v10 source with no metadata
-        // is an explicitly supported pre-binding migration case, so it is bound only after its
-        // accepted schema upgrade. v9 predates the binding table entirely.
-        const retainedVersion = databaseExists ? this.userVersion() : undefined;
+    if (mode === "retirement-cutover") {
+      beginColdSqliteCutover(this.db);
+      resources.defer(() => finishColdSqliteCutover(this.db));
+    }
+    if (mode === "provision" || mode === "migration-target") {
+      // A bound v10+ store must be checked before any DDL or persistent journal-mode change; a
+      // caller cannot relabel it by a provision attempt. A retained v10 source with no metadata
+      // is an explicitly supported pre-binding migration case, so it is bound only after its
+      // accepted schema upgrade. v9 predates the binding table entirely.
+      const retainedVersion = databaseExists ? this.userVersion() : undefined;
+      if (
+        retainedVersion !== undefined &&
+        retainedVersion >= 10 &&
+        retainedVersion <= ORCHESTRATION_DATABASE_SCHEMA_VERSION &&
+        options.projectId !== undefined
+      ) {
+        const binding = this.db
+          .prepare(
+            "SELECT project_id, state_layout_version FROM store_metadata WHERE singleton = 1"
+          )
+          .get();
         if (
-          retainedVersion !== undefined &&
-          retainedVersion >= 10 &&
-          retainedVersion <= ORCHESTRATION_DATABASE_SCHEMA_VERSION &&
-          options.projectId !== undefined
+          binding !== undefined ||
+          (retainedVersion === ORCHESTRATION_DATABASE_SCHEMA_VERSION && mode !== "migration-target")
         ) {
-          const binding = this.db
-            .prepare(
-              "SELECT project_id, state_layout_version FROM store_metadata WHERE singleton = 1"
-            )
-            .get();
-          if (
-            binding !== undefined ||
-            (retainedVersion === ORCHESTRATION_DATABASE_SCHEMA_VERSION &&
-              mode !== "migration-target")
-          ) {
-            this.assertProjectBinding(options.projectId, binding);
-          }
+          this.assertProjectBinding(options.projectId, binding);
         }
-        this.migrate(databaseExists);
-        if (options.projectId !== undefined) this.ensureProjectBinding(options.projectId);
-        if (dbPath !== ":memory:") {
-          this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
-        }
-        if (dbPath !== ":memory:" && options.projectId !== undefined) {
-          this.assertExistingSchema(options.projectId);
-        }
-      } else if (mode === "upgrade" || mode === "upgrade-inspect") {
-        this.assertUpgradeableSchema(options.projectId);
-      } else {
+      }
+      this.migrate(databaseExists);
+      if (options.projectId !== undefined) this.ensureProjectBinding(options.projectId);
+      if (dbPath !== ":memory:") {
+        this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+      }
+      if (dbPath !== ":memory:" && options.projectId !== undefined) {
         this.assertExistingSchema(options.projectId);
       }
-    } catch (error) {
-      this.db.close();
-      throw error;
+    } else if (mode === "upgrade" || mode === "upgrade-inspect") {
+      this.assertUpgradeableSchema(options.projectId);
+    } else {
+      this.assertExistingSchema(options.projectId, mode === "retirement-cutover");
     }
     if (
       (mode === "provision" || mode === "migration-target") &&
@@ -960,6 +1232,7 @@ export class Checkpointer implements Disposable {
         }
       }
     }
+    this.resources = resources.move();
   }
 
   /** Bind the current trusted project root used to rehydrate path-free KB rows. */
@@ -997,7 +1270,8 @@ export class Checkpointer implements Disposable {
       (existingVersion === 9 ||
         existingVersion === 10 ||
         existingVersion === 11 ||
-        existingVersion === 12)
+        existingVersion === 12 ||
+        existingVersion === 13)
     ) {
       this.assertMigrationSourceFingerprint(
         existingVersion,
@@ -1089,6 +1363,9 @@ export class Checkpointer implements Disposable {
     if (this.userVersion() < 13) {
       this.migrateV13();
     }
+    if (this.userVersion() < 14) {
+      this.migrateV14();
+    }
   }
 
   private assertMigrationSourceFingerprint(version: number, expected: string): void {
@@ -1100,8 +1377,13 @@ export class Checkpointer implements Disposable {
     }
   }
 
-  private expectedLegacySchemaFingerprint(version: 9 | 10 | 11 | 12): string {
+  private expectedLegacySchemaFingerprint(version: 9 | 10 | 11 | 12 | 13): string {
     using expected = Checkpointer.provision(":memory:");
+    expected.db.exec("DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots;");
+    if (version === 13) {
+      expected.db.exec("PRAGMA user_version=13;");
+      return expected.schemaFingerprint();
+    }
     expected.db.exec("DROP TABLE host_operation_calls;");
     if (version === 12) {
       expected.db.exec("PRAGMA user_version=12;");
@@ -1631,13 +1913,39 @@ export class Checkpointer implements Disposable {
     else operation();
   }
 
+  /** v14 — record new terminal writes and explicit protection roots without backfilling history. */
+  private migrateV14(transactional = true): void {
+    const operation = () => {
+      // No run FK: count-based checkpoint eviction intentionally retains this minimal record.
+      this.db.exec(`
+        CREATE TABLE artifact_protection_roots (
+          kind TEXT NOT NULL CHECK(kind IN ('direct_run','direct_input','operator_pin')),
+          owner_id TEXT NOT NULL,
+          subject_id TEXT NOT NULL,
+          PRIMARY KEY (kind, owner_id, subject_id)
+        ) WITHOUT ROWID;
+        CREATE TABLE artifact_terminal_writes (
+          run_id TEXT NOT NULL PRIMARY KEY,
+          status TEXT NOT NULL CHECK(status IN ('complete','incomplete','error','cancelled')),
+          terminal_sha256 TEXT NOT NULL CHECK(
+            length(terminal_sha256) = 64 AND terminal_sha256 NOT GLOB '*[^0-9a-f]*'
+          ),
+          recorded_at TEXT NOT NULL
+        );
+        PRAGMA user_version=14;
+      `);
+    };
+    if (transactional) this.transaction(operation);
+    else operation();
+  }
+
   private assertUpgradeableSchema(projectId: string | undefined): void {
     const version = this.userVersion();
-    if (version === ORCHESTRATION_DATABASE_SCHEMA_VERSION) {
+    if (currentControlSchema(version)) {
       this.assertExistingSchema(projectId);
       return;
     }
-    if (version !== 10 && version !== 11 && version !== 12) {
+    if (version !== 10 && version !== 11 && version !== 12 && version !== 13) {
       throw new OrchestrationSchemaCompatibilityError(version);
     }
     const journal = this.db.prepare("PRAGMA journal_mode").get();
@@ -1653,7 +1961,7 @@ export class Checkpointer implements Disposable {
   private async upgradeExistingTransaction(
     projectId: string,
     beforeMutation: (sourceVersion: number) => Promise<void>,
-    afterMigrationStep?: (targetVersion: 11 | 12 | 13) => Promise<void>
+    afterMigrationStep?: (targetVersion: 11 | 12 | 13 | 14) => Promise<void>
   ): Promise<OrchestrationSchemaUpgradeResult> {
     this.db.exec("BEGIN EXCLUSIVE");
     try {
@@ -1680,6 +1988,8 @@ export class Checkpointer implements Disposable {
         this.migrateV13(false);
         await afterMigrationStep?.(13);
       }
+      this.migrateV14(false);
+      await afterMigrationStep?.(14);
       this.assertExistingSchema(projectId);
       this.db.exec("COMMIT");
       return {
@@ -1698,14 +2008,17 @@ export class Checkpointer implements Disposable {
     }
   }
 
-  private assertExistingSchema(projectId: string | undefined): void {
+  private assertExistingSchema(projectId: string | undefined, cutover = false): void {
     const journal = this.db.prepare("PRAGMA journal_mode").get();
     if (journal === undefined) malformedSqliteColumn("orchestration journal mode", "journal_mode");
-    if (sqliteText(journal, "journal_mode", "orchestration journal mode").toLowerCase() !== "wal") {
-      throw new Error("orchestration database is not configured for WAL mode");
+    if (
+      sqliteText(journal, "journal_mode", "orchestration journal mode").toLowerCase() !==
+      (cutover ? "delete" : "wal")
+    ) {
+      throw new Error("orchestration database has an unexpected journal mode");
     }
     const version = this.userVersion();
-    if (version !== ORCHESTRATION_DATABASE_SCHEMA_VERSION) {
+    if (!currentControlSchema(version)) {
       throw new OrchestrationSchemaCompatibilityError(version);
     }
     const tables = new Set(
@@ -2019,6 +2332,15 @@ export class Checkpointer implements Disposable {
     }
   }
 
+  private assertUnusedArtifactRunId(runId: string): void {
+    if (
+      this.db.prepare("SELECT 1 FROM artifact_terminal_writes WHERE run_id = ?").get(runId) !==
+      undefined
+    ) {
+      throw new CheckpointIdentityError("cannot reuse a run ID with recorded terminal evidence");
+    }
+  }
+
   private validatePositiveTerminalWrite(context: RunContext): void {
     const terminal = context.terminalDirective;
     const positiveRunState = context.status === "complete" && context.met === true;
@@ -2308,6 +2630,7 @@ export class Checkpointer implements Disposable {
         );
       }
 
+      this.assertUnusedArtifactRunId(requested.child_identity.run_id);
       const parent = this.contextForChildWorkflowCall(requested.parent_identity.run_id);
       this.assertIdentity(requested.parent_identity, parent.identity);
       if (parent.status !== "running" || parent.stateId !== requested.parent_state_id) {
@@ -3183,6 +3506,7 @@ export class Checkpointer implements Disposable {
         this.assertIdentityRow(identity, existing);
         throw new CheckpointIdentityError(`run_id '${identity.run_id}' already exists`);
       }
+      this.assertUnusedArtifactRunId(identity.run_id);
       const timestamp = now();
       this.db
         .prepare(
@@ -3203,6 +3527,7 @@ export class Checkpointer implements Disposable {
           timestamp,
           timestamp
         );
+      this.recordArtifactTerminalWrite(context, timestamp, true);
       this.persistPendingGate(context);
       this.insertEvent(
         identity.run_id,
@@ -3607,6 +3932,7 @@ export class Checkpointer implements Disposable {
       if (this.selectRun(identity.run_id) !== undefined) {
         throw new CheckpointIdentityError(`run_id '${identity.run_id}' already exists`);
       }
+      this.assertUnusedArtifactRunId(identity.run_id);
       const timestamp = now();
       validateKbContract(
         IdempotencyRecordSchema,
@@ -4005,6 +4331,35 @@ export class Checkpointer implements Disposable {
         : {}),
       updated_at: String(row.updated_at),
     };
+  }
+
+  hasLateModelSelectionMismatch(runId: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM events WHERE run_id = ? AND event_type = 'model_selection_observation'
+       AND json_extract(payload_json, '$.status') = 'mismatch'
+       AND json_extract(payload_json, '$.late') = 1 LIMIT 1`
+        )
+        .get(runId) !== undefined
+    );
+  }
+
+  appendModelSelectionEvent(
+    runId: string,
+    kind: "interval" | "assignment" | "observation",
+    payload: Record<string, JsonValue>
+  ): void {
+    const parsed = validateContract(
+      CheckpointEventPayloadSchema,
+      payload,
+      "model selection event payload"
+    );
+    this.transaction(() => {
+      if (this.selectRun(runId) === undefined)
+        throw new CheckpointIdentityError("model selection run not found");
+      this.insertEvent(runId, `model_selection_${kind}`, parsed, now());
+    });
   }
 
   appendLivenessEvent(runId: string, eventType: string, payload: Record<string, JsonValue>): void {
@@ -4435,7 +4790,7 @@ export class Checkpointer implements Disposable {
   }
 
   close(): void {
-    this.db.close();
+    this.resources.dispose();
   }
 
   [Symbol.dispose](): void {
@@ -4854,6 +5209,8 @@ export class Checkpointer implements Disposable {
 
   private updateRun(context: RunContext): void {
     const identity = context.identity;
+    const timestamp = now();
+    this.recordArtifactTerminalWrite(context, timestamp);
     const result = this.db
       .prepare(
         `UPDATE runs
@@ -4865,7 +5222,7 @@ export class Checkpointer implements Disposable {
         context.status,
         context.stateId,
         this.durableContextJson(context),
-        now(),
+        timestamp,
         identity.run_id,
         identity.session_id,
         identity.playbook,
@@ -4880,6 +5237,62 @@ export class Checkpointer implements Disposable {
       this.assertIdentityRow(identity, row);
       throw new CheckpointIdentityError(`failed to update checkpoint '${identity.run_id}'`);
     }
+  }
+
+  /** Runs inside the checkpoint writer transaction, including when the event or receipt rolls back. */
+  private recordArtifactTerminalWrite(
+    context: RunContext,
+    timestamp: string,
+    creating = false
+  ): void {
+    const { identity, terminalDirective: terminal, status, met, pendingDirective } = context;
+    if (
+      !isTerminalStatus(status) ||
+      terminal === null ||
+      terminal.action !== status ||
+      terminal.status !== status ||
+      terminal.met !== met ||
+      canonicalJson(terminal.identity) !== canonicalJson(identity) ||
+      pendingDirective === null
+    ) {
+      if (!creating) this.clearArtifactTerminalWrite(identity.run_id);
+      return;
+    }
+    const serialized = canonicalJson(terminal);
+    if (terminal !== pendingDirective && serialized !== canonicalJson(pendingDirective)) {
+      if (!creating) this.clearArtifactTerminalWrite(identity.run_id);
+      return;
+    }
+    // A legacy terminal save cannot turn into new evidence. Enroll only creation or a
+    // transition from a live checkpoint. An exact replay never moves the recorded time.
+    this.db
+      .prepare(
+        `
+      INSERT INTO artifact_terminal_writes (run_id, status, terminal_sha256, recorded_at)
+      SELECT ?, ?, ?, ? FROM runs
+      WHERE run_id = ? AND (
+        ? = 1 OR status IN ('running','awaiting_user') OR
+        EXISTS (SELECT 1 FROM artifact_terminal_writes WHERE run_id = runs.run_id)
+      )
+      ON CONFLICT(run_id) DO UPDATE SET
+        status = excluded.status,
+        terminal_sha256 = excluded.terminal_sha256,
+        recorded_at = max(artifact_terminal_writes.recorded_at, excluded.recorded_at)
+      WHERE artifact_terminal_writes.terminal_sha256 <> excluded.terminal_sha256
+    `
+      )
+      .run(
+        identity.run_id,
+        status,
+        sha256(serialized),
+        timestamp,
+        identity.run_id,
+        creating ? 1 : 0
+      );
+  }
+
+  private clearArtifactTerminalWrite(runId: string): void {
+    this.db.prepare("DELETE FROM artifact_terminal_writes WHERE run_id = ?").run(runId);
   }
 
   private insertEvent(

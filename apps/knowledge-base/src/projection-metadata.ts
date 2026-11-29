@@ -82,6 +82,14 @@ const manifest = Type.Object(
     semantic: Type.Union([
       Type.Null(),
       Type.Object({ modelId: text, fingerprint: digest }, closed),
+      Type.Object(
+        {
+          modelId: Type.Null(),
+          modelIds: Type.Array(text, { minItems: 2, maxItems: 128 }),
+          fingerprint: digest,
+        },
+        closed
+      ),
     ]),
   },
   closed
@@ -126,20 +134,24 @@ const reference = Type.Object(
   },
   closed
 );
-const confirmation = Type.Object({ from: claim, to: claim }, closed);
+const modelId = Type.Optional(text); // Former edge metadata remains readable.
+const confirmation = Type.Object({ from: claim, to: claim, modelId }, closed);
 const edge = Type.Union([
   Type.Object(
     { kind: Type.Literal("reference"), id, reference, confirmations: Type.Array(confirmation) },
     closed
   ),
   Type.Object(
-    { kind: Type.Literal("inferred"), id, from: claim, to: claim, relation: text },
+    { kind: Type.Literal("inferred"), id, from: claim, to: claim, relation: text, modelId },
     closed
   ),
-  Type.Object({ kind: Type.Literal("entity-mention"), id, evidence: claim }, closed),
-  Type.Object({ kind: Type.Literal("model-span"), id, evidence: claim }, closed),
+  Type.Object({ kind: Type.Literal("entity-mention"), id, evidence: claim, modelId }, closed),
+  Type.Object({ kind: Type.Literal("model-span"), id, evidence: claim, modelId }, closed),
 ]);
-const storedManifest = Type.Object({ ...manifest.properties, rowsDigest: digest }, closed);
+const storedManifest = Type.Object(
+  { ...manifest.properties, rowsDigest: digest, enrichmentDigest: Type.Optional(digest) },
+  closed
+);
 const metadata = Type.Union([storedManifest, document, section, edge]);
 const envelope = Type.Object({ metadata }, closed);
 // Read-only transition for the snapshot already in production. Never write this
@@ -150,7 +162,7 @@ const formerEnvelope = Type.Object(
 );
 
 export type ProjectionMetadata = Static<typeof metadata>;
-export type ProjectionManifest = Static<typeof manifest>;
+export type ProjectionManifest = Static<typeof manifest> & { enrichmentDigest?: string };
 export type ProjectionSectionMetadata = Static<typeof section>;
 export type ProjectionEdgeMetadata = Static<typeof edge>;
 

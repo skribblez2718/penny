@@ -16,8 +16,7 @@ export interface TerminalImagePresentation {
 /**
  * Build the parent-facing result for one already re-read terminal PNG artifact.
  *
- * The rendering lives in orchestration so the opt-in imagegen critic qualification can exercise
- * the exact same parent skill result path without importing this extension package.
+ * Rendering is shared with orchestration.
  * Base64 exists only in Pi's transient image content block, never metadata/details.
  */
 export function terminalImagePresentation(input: {

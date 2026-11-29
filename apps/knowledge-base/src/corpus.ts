@@ -10,6 +10,7 @@ import {
 } from "./corpus-fs.js";
 import { ignoredAbsentPaths, listCorpusCandidates } from "./corpus-git.js";
 import { absentReferencePaths } from "./reference-path.js";
+import { isRouteSearchPath } from "./route-selector.js";
 
 export { CorpusCaptureError, type CorpusCaptureCode } from "./corpus-fs.js";
 
@@ -76,9 +77,14 @@ async function observeMissingTargets(
   return absent;
 }
 
-async function capturePinned(path: string, root: FileHandle): Promise<CorpusCapture> {
+async function capturePinned(
+  path: string,
+  root: FileHandle,
+  discoveryOnly: boolean
+): Promise<CorpusCapture> {
   const anchor = await worktreeAnchor(root);
   const candidates = await listCorpusCandidates(root);
+  const admitted = discoveryOnly ? candidates.filter(isRouteSearchPath) : candidates;
   if (candidates.length > MAX_CANDIDATES) {
     throw new CorpusCaptureError("incomplete", "Corpus path count limit exceeded");
   }
@@ -86,7 +92,7 @@ async function capturePinned(path: string, root: FileHandle): Promise<CorpusCapt
   const documents: CorpusDocument[] = [];
   const observations = new Map<string, { stamp: string; digest?: string }>();
   // Sequential I/O bounds open descriptors and gives deterministic traversal.
-  for (const candidate of candidates) {
+  for (const candidate of admitted) {
     const observed = await observePath(
       root,
       anchor.mount,
@@ -104,7 +110,8 @@ async function capturePinned(path: string, root: FileHandle): Promise<CorpusCapt
   }
 
   const targets = new Set<string>();
-  for (const target of absentReferencePaths(documents)) {
+  // A discovery snapshot needs no relationship or absent-target evidence.
+  for (const target of discoveryOnly ? [] : absentReferencePaths(documents)) {
     targets.add(target);
     if (targets.size > MAX_CANDIDATES)
       throw new CorpusCaptureError("incomplete", "Corpus reference path limit exceeded");
@@ -123,7 +130,7 @@ async function capturePinned(path: string, root: FileHandle): Promise<CorpusCapt
   ) {
     throw changed();
   }
-  for (const candidate of confirmed.reverse()) {
+  for (const candidate of admitted.toReversed()) {
     const before = observations.get(candidate);
     if (!before) throw changed();
     const observed = await observePath(
@@ -146,7 +153,7 @@ async function capturePinned(path: string, root: FileHandle): Promise<CorpusCapt
   const worktreeId = sha256(JSON.stringify(["penny.corpus.worktree.v1", path, anchor.identity]));
   const revision = sha256(
     JSON.stringify([
-      "penny.corpus.revision.v2",
+      discoveryOnly ? "penny.corpus.discovery.v1" : "penny.corpus.revision.v2",
       worktreeId,
       documents.map(({ path, digest }) => [path, digest]),
       [...missing.keys()],
@@ -162,11 +169,20 @@ async function capturePinned(path: string, root: FileHandle): Promise<CorpusCapt
  * lock. Never returns a partial corpus; recheck before publishing or serving it.
  */
 export async function captureCorpus(projectRoot: string): Promise<CorpusCapture> {
+  return capture(projectRoot, false);
+}
+
+/** Offline lexical projection inputs only; never opens gated protocol files for content. */
+export async function captureDiscoveryCorpus(projectRoot: string): Promise<CorpusCapture> {
+  return capture(projectRoot, true);
+}
+
+async function capture(projectRoot: string, discoveryOnly: boolean): Promise<CorpusCapture> {
   try {
     const path = rootPath(projectRoot);
     const root = await pinRoot(path);
     try {
-      return await capturePinned(path, root);
+      return await capturePinned(path, root, discoveryOnly);
     } finally {
       await root.close();
     }

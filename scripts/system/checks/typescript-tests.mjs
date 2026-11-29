@@ -15,29 +15,9 @@ const LIVE_MODEL_CONFIG_GATES = new Map([
     "apps/orchestration/vitest.child-workflow-model-smoke.config.ts",
     "test:child-workflow-model-smoke:aggregate",
   ],
-  ["apps/orchestration/vitest.sca-p04-model-smoke.config.ts", "test:sca-p04-model-smoke:aggregate"],
-  ["apps/orchestration/vitest.sca-p05-model-smoke.config.ts", "test:sca-p05-model-smoke:aggregate"],
-  ["apps/orchestration/vitest.sca-p06-model-smoke.config.ts", "test:sca-p06-model-smoke:aggregate"],
-  ["apps/orchestration/vitest.imagegen-live.config.ts", "test:imagegen-live:aggregate"],
-  [
-    "apps/orchestration/vitest.imagegen-model-smoke.config.ts",
-    "test:imagegen-model-smoke:aggregate",
-  ],
-  [
-    "apps/orchestration/vitest.imagegen-recovery-live.config.ts",
-    "test:imagegen-recovery-live:aggregate",
-  ],
-  [
-    "apps/orchestration/vitest.imagegen-security-inspection.config.ts",
-    "test:imagegen-security-inspection:aggregate",
-  ],
-  ["apps/orchestration/vitest.imagegen-canary.config.ts", "test:imagegen-canary:aggregate"],
 ]);
 
-const EXTERNAL_CPU_CONFIG_GATES = new Map([
-  ["apps/orchestration/vitest.videogen-media-cpu.config.ts", "test:videogen-media-cpu:aggregate"],
-  ["apps/orchestration/vitest.videogen-native-cpu.config.ts", "test:videogen-native-cpu:aggregate"],
-]);
+const EXTERNAL_CPU_CONFIG_GATES = new Map();
 
 function toPosix(value) {
   return value.split(path.sep).join("/");
@@ -139,7 +119,6 @@ function packageDirectories(projectRoot) {
     "apps/observability",
     "apps/orchestration",
     "apps/platform-memory",
-    "apps/sca-service",
   ]) {
     directories.push(path.join(projectRoot, relative));
   }

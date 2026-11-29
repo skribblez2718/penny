@@ -1,3 +1,10 @@
+import { catalogModel } from "./model-profile-preview.js";
+import {
+  ModelProfileError,
+  profileRoster,
+  type ModelSelectionInterval,
+  type SkillModelProfiles,
+} from "./model-profiles.js";
 import { randomUUID } from "node:crypto";
 import {
   normalizeTrustedRoutingCompletion,
@@ -21,6 +28,7 @@ import {
   PhaseResultSchema,
   type Directive,
   type InputArtifacts,
+  type JsonValue,
   type OutputArtifactMetadata,
   type PhaseResult,
   type RoutingRepairBindingV1,
@@ -34,7 +42,6 @@ import type { HostOperationRuntimeOwner } from "./host-operations/owner.js";
 import {
   RemoteModelOutcomeUnknownError,
   AgentTerminalError,
-  buildAgentOpening,
   requireNonEmptyStageOutput,
   type ActiveWorkerRegistrationMetadataV1,
   type AgentInvocation,
@@ -55,17 +62,7 @@ import {
   type PlaybookRegistration,
 } from "./playbooks/registry.js";
 import { ReceiptAuthority, trustedInvocationDigest } from "./receipts.js";
-import {
-  PreDispatchPolicyDeniedError,
-  resolveProviderOpeningGuard,
-} from "./provider-opening-guard.js";
 import type { ResearchContextOwner } from "./research-context.js";
-import { SCA_P04_PROVIDER_OPENING_ADAPTER } from "./sca/p04-dispatch-guard.js";
-import { SCA_P05_PROVIDER_OPENING_ADAPTER } from "./sca/p05-dispatch-guard.js";
-import { SCA_P06_PROVIDER_OPENING_ADAPTER } from "./sca/p06-dispatch-guard.js";
-import { SCA_P08_PROVIDER_OPENING_ADAPTER } from "./sca/p08-dispatch-guard.js";
-import { SCA_P10_PROVIDER_OPENING_ADAPTER } from "./sca/p10-dispatch-guard.js";
-import { SCA_P11_PROVIDER_OPENING_ADAPTER } from "./sca/p11-dispatch-guard.js";
 import {
   MODEL_DISPATCH_GUARD_V1_SCHEMA,
   MODEL_EXECUTION_RECEIPT_V1_SCHEMA,
@@ -293,6 +290,12 @@ export function assertWorkerExecutableDirective(
   }
 }
 
+interface WorkerModelSelection {
+  readonly interval: ModelSelectionInterval;
+  readonly catalog: ReadonlyMap<string, ResolvedModelIdentityV1>;
+  readonly record: (kind: "assignment" | "observation", payload: Record<string, JsonValue>) => void;
+}
+
 export class WorkerExecutor {
   private receiptAuthority: ReceiptAuthority | undefined;
   private liveness: LivenessController | undefined;
@@ -391,7 +394,8 @@ export class WorkerExecutor {
     directive: Directive,
     signal?: AbortSignal,
     onResult?: (result: PhaseResult) => void,
-    onActivity?: OrchestrationWorkerActivitySink
+    onActivity?: OrchestrationWorkerActivitySink,
+    selection?: WorkerModelSelection
   ): Promise<WorkerExecutionSettlement> {
     assertWorkerExecutableDirective(directive);
     if (directive.action === "invoke_agent") {
@@ -415,7 +419,8 @@ export class WorkerExecutor {
               outputArtifact: directive.output_artifact,
             },
             signal,
-            onActivity
+            onActivity,
+            selection
           ),
         ];
         for (const result of results) onResult?.(result);
@@ -445,7 +450,7 @@ export class WorkerExecutor {
     const settled = await this.mapConcurrentSettled(
       assignments,
       Math.max(1, this.options.parallelConcurrency),
-      (assignment) => this.executeAssignment(assignment, signal, onActivity),
+      (assignment) => this.executeAssignment(assignment, signal, onActivity, selection),
       signal,
       onResult
     );
@@ -458,50 +463,50 @@ export class WorkerExecutor {
   private async executeAssignment(
     assignment: Assignment,
     signal?: AbortSignal,
-    onActivity?: OrchestrationWorkerActivitySink
+    onActivity?: OrchestrationWorkerActivitySink,
+    selection?: WorkerModelSelection
   ): Promise<PhaseResult> {
     // The directive remains the engine's immutable receipt/digest operand. A host invocation
     // override selects this session only; it must not rewrite the durable assignment.
-    const modelOverride = this.options.modelOverride ?? assignment.modelOverride;
     const runId = assignment.identity.run_id;
     const workerId = randomUUID();
     const liveness = this.liveness?.hasPolicy(runId) === true ? this.liveness : undefined;
     const activeRegistration = this.activeRegistration(assignment);
     const registration = this.resolveWorkerRegistration(activeRegistration, assignment);
     const requiredModel = registration.required_model;
-    const providerOpeningGuard = registration.provider_opening_guard;
-    const providerOpeningAdapter =
-      providerOpeningGuard === undefined
-        ? undefined
-        : resolveProviderOpeningGuard({
-            id: providerOpeningGuard,
-            registration_name: activeRegistration.name,
-            state_id: assignment.stateId,
-            agent: assignment.agent,
-            adapters: [
-              SCA_P04_PROVIDER_OPENING_ADAPTER,
-              SCA_P05_PROVIDER_OPENING_ADAPTER,
-              SCA_P06_PROVIDER_OPENING_ADAPTER,
-              SCA_P08_PROVIDER_OPENING_ADAPTER,
-              SCA_P10_PROVIDER_OPENING_ADAPTER,
-              SCA_P11_PROVIDER_OPENING_ADAPTER,
-            ],
-          });
-    const guardedProviderOpening = providerOpeningAdapter !== undefined;
-    const guardedPhaseLabel =
-      providerOpeningGuard === "sca_p04_payload_disclosure_v1"
-        ? "SCA P04"
-        : providerOpeningGuard === "sca_p05_payload_disclosure_v1"
-          ? "SCA P05"
-          : providerOpeningGuard === "sca_p06_payload_disclosure_v1"
-            ? "SCA P06"
-            : providerOpeningGuard === "sca_p08_payload_disclosure_v1"
-              ? "SCA P08"
-              : providerOpeningGuard === "sca_p10_payload_disclosure_v1"
-                ? "SCA P10"
-                : providerOpeningGuard === "sca_p11_payload_disclosure_v1"
-                  ? "SCA P11"
-                  : "guarded";
+    const interval = selection?.interval;
+    const lineupModel =
+      interval?.source === "profile"
+        ? interval.rows.find((row) => row.agent === assignment.agent)
+        : undefined;
+    if (interval?.source === "profile" && lineupModel === undefined) {
+      throw new ModelProfileError(
+        activeRegistration.name,
+        interval.name,
+        `no bound entry for ${assignment.agent}`,
+        "Check the registered roster"
+      );
+    }
+    if (
+      lineupModel !== undefined &&
+      requiredModel !== undefined &&
+      (lineupModel.provider !== requiredModel.provider || lineupModel.model !== requiredModel.model)
+    ) {
+      throw new ModelProfileError(
+        activeRegistration.name,
+        interval?.source === "profile" ? interval.name : "default",
+        `${assignment.agent} in ${assignment.stateId} conflicts with the mandatory model`,
+        "Choose a lineup that agrees with mandatory policy"
+      );
+    }
+    const modelOverride =
+      lineupModel === undefined
+        ? interval?.source === "legacy"
+          ? interval.override
+          : (this.options.modelOverride ?? assignment.modelOverride)
+        : `${lineupModel.provider}/${lineupModel.model}`;
+    const configuredCatalogModel =
+      modelOverride === undefined ? selection?.catalog.get(assignment.agent) : undefined;
     if (
       requiredModel !== undefined &&
       (assignment.modelOverride !== requiredModel.override ||
@@ -510,13 +515,6 @@ export class WorkerExecutor {
       const cause = new Error(
         `worker refuses model override '${modelOverride ?? "<absent>"}' for required phase '${activeRegistration.name}:${assignment.stateId}'`
       );
-      if (guardedProviderOpening) {
-        throw new PreDispatchPolicyDeniedError(
-          "opening_policy_denied",
-          "SCA P04 pre-dispatch required-model policy was denied",
-          { cause }
-        );
-      }
       throw cause;
     }
     const executionCoordinate = {
@@ -527,6 +525,59 @@ export class WorkerExecutor {
       attempt: assignment.attempt,
     };
     let observedModel: ResolvedModelIdentityV1 | undefined;
+    let observedSession: ResolvedModelIdentityV1 | undefined;
+    let recordedOutcome = false;
+    let wrongModel: ModelProfileError | undefined;
+    const selectionCoordinate = {
+      ...executionCoordinate,
+      worker_id: workerId,
+      interval_id: interval?.id ?? null,
+    };
+    selection?.record("assignment", {
+      ...selectionCoordinate,
+      source:
+        requiredModel !== undefined
+          ? "mandatory"
+          : lineupModel !== undefined
+            ? "profile"
+            : interval?.source === "legacy"
+              ? "legacy"
+              : modelOverride !== undefined
+                ? "phase"
+                : "catalog",
+      provider: lineupModel?.provider ?? configuredCatalogModel?.provider ?? null,
+      model: lineupModel?.model ?? configuredCatalogModel?.model ?? null,
+      override: modelOverride ?? null,
+    });
+    const reportObservation = (
+      status: "verified" | "unverified" | "mismatch",
+      observed: ResolvedModelIdentityV1 | undefined
+    ): void => {
+      selection?.record("observation", {
+        ...selectionCoordinate,
+        status,
+        late: recordedOutcome && status === "mismatch",
+        provider: observed?.provider ?? null,
+        model: observed?.model ?? null,
+      });
+    };
+    const observeSession = (observed: ResolvedModelIdentityV1): void => {
+      observedSession = observed;
+      const expected = requiredModel ?? lineupModel;
+      if (
+        expected !== undefined &&
+        (observed.provider !== expected.provider || observed.model !== expected.model)
+      ) {
+        if (wrongModel === undefined) reportObservation("mismatch", observed);
+        wrongModel = new ModelProfileError(
+          activeRegistration.name,
+          interval?.source === "profile" ? interval.name : "default",
+          `observed session identity disagrees for ${assignment.agent} in ${assignment.stateId}`,
+          "Check the configured provider and model; there is no automatic retry"
+        );
+        if (!recordedOutcome) throw wrongModel;
+      }
+    };
     let dispatchGuardRef: ReturnType<ArtifactStore["persist"]> | undefined;
     const boundPolicy = liveness?.policy(runId);
     const thinkingLevel =
@@ -706,7 +757,6 @@ export class WorkerExecutor {
                   }
                 )) ?? []);
           if (controller.signal.aborted) throw workerAbortError(controller.signal);
-          let serializedOpeningAppendix: string | undefined;
           const modelInvocation: AgentInvocation = {
             agent: assignment.agent,
             stateId: assignment.stateId,
@@ -714,6 +764,10 @@ export class WorkerExecutor {
             projectRoot: this.options.projectRoot,
             trustProfile: assignment.trustProfile,
             inputArtifacts: assignment.inputArtifacts.artifacts.map((binding) => binding.ref),
+            // Keep the names assigned by the playbook; a ref's kind/phase is not its slot.
+            ...(activeRegistration.ingress === "skill"
+              ? { inputArtifactBindings: assignment.inputArtifacts.artifacts }
+              : {}),
             registration,
             workflowSession: {
               run_id: runId,
@@ -737,56 +791,23 @@ export class WorkerExecutor {
             signal: controller.signal,
             ...livenessInvocation,
             ...(modelOverride === undefined ? {} : { modelOverride }),
-            ...(guardedProviderOpening
-              ? {
-                  providerOpeningAppendix: (): string => {
-                    try {
-                      preflightInputs();
-                      if (providerOpeningAdapter === undefined) {
-                        throw new Error("guarded provider opening adapter is absent");
-                      }
-                      serializedOpeningAppendix = providerOpeningAdapter.buildAppendix({
-                        store: this.artifactStore,
-                        assignment: {
-                          registration_name: activeRegistration.name,
-                          run_id: runId,
-                          state_id: assignment.stateId,
-                          branch_id: assignment.branchId,
-                          agent: assignment.agent,
-                          task: assignment.task,
-                          input_artifacts: assignment.inputArtifacts,
-                        },
-                      });
-                      return serializedOpeningAppendix;
-                    } catch (error) {
-                      if (error instanceof PreDispatchPolicyDeniedError) throw error;
-                      throw new PreDispatchPolicyDeniedError(
-                        "opening_appendix_invalid",
-                        `${guardedPhaseLabel} pre-dispatch opening appendix construction was denied`,
-                        { cause: error }
-                      );
-                    }
-                  },
-                }
-              : {}),
+            ...(configuredCatalogModel === undefined ? {} : { configuredCatalogModel }),
+            ...(lineupModel === undefined || interval?.source !== "profile"
+              ? {}
+              : {
+                  exactProfileModel: lineupModel,
+                  profileContext: { skill: activeRegistration.name, name: interval.name },
+                }),
+            ...(selection === undefined ? {} : { observeSessionModel: observeSession }),
             ...(requiredModel === undefined
               ? {}
               : {
                   admitResolvedModel: (resolved: ResolvedModelIdentityV1): void => {
-                    try {
-                      observedModel = assertResolvedModelIdentity(
-                        requiredModel,
-                        resolved,
-                        "worker-observed model"
-                      );
-                    } catch (error) {
-                      if (!guardedProviderOpening) throw error;
-                      throw new PreDispatchPolicyDeniedError(
-                        "opening_policy_denied",
-                        `${guardedPhaseLabel} pre-dispatch resolved-model policy was denied`,
-                        { cause: error }
-                      );
-                    }
+                    observedModel = assertResolvedModelIdentity(
+                      requiredModel,
+                      resolved,
+                      "worker-observed model"
+                    );
                   },
                   guardModelDispatch: (serializedOpening: string): void => {
                     const operationId = modelDispatchGuardOperationId(executionCoordinate);
@@ -803,56 +824,7 @@ export class WorkerExecutor {
                         `model dispatch '${operationId}' was already guarded; automatic replay is prohibited`
                       );
                     }
-                    let serializedOpeningSha256 = sha256(serializedOpening);
-                    let serializedOpeningByteLength = Buffer.byteLength(serializedOpening, "utf8");
-                    if (guardedProviderOpening) {
-                      try {
-                        preflightInputs();
-                        if (serializedOpeningAppendix === undefined) {
-                          throw new Error("guarded provider opening appendix was not serialized");
-                        }
-                        const expectedOpening = buildAgentOpening({
-                          invocation: modelInvocation,
-                          registration,
-                          agentGuidance: "registration-bound",
-                          domainGuidance: "registration-bound",
-                          activeToolNames: [],
-                          providerOpeningAppendix: serializedOpeningAppendix,
-                        });
-                        if (serializedOpening !== expectedOpening) {
-                          throw new Error(
-                            "guarded provider opening differs from the exact host projection"
-                          );
-                        }
-                        if (providerOpeningAdapter === undefined) {
-                          throw new Error("guarded provider opening adapter is absent");
-                        }
-                        const authorization = providerOpeningAdapter.authorizeSerializedOpening({
-                          store: this.artifactStore,
-                          assignment: {
-                            registration_name: activeRegistration.name,
-                            run_id: runId,
-                            state_id: assignment.stateId,
-                            branch_id: assignment.branchId,
-                            agent: assignment.agent,
-                            task: assignment.task,
-                            input_artifacts: assignment.inputArtifacts,
-                          },
-                          opening: serializedOpening,
-                        });
-                        serializedOpeningSha256 = authorization.serialized_opening_sha256;
-                        serializedOpeningByteLength = authorization.serialized_opening_byte_length;
-                      } catch (error) {
-                        if (error instanceof PreDispatchPolicyDeniedError) throw error;
-                        throw new PreDispatchPolicyDeniedError(
-                          "opening_policy_denied",
-                          `${guardedPhaseLabel} pre-dispatch serialized opening policy was denied`,
-                          { cause: error }
-                        );
-                      }
-                    } else {
-                      preflightInputs();
-                    }
+                    preflightInputs();
                     const guard = validateModelDispatchGuardV1({
                       schema_id: MODEL_DISPATCH_GUARD_V1_SCHEMA,
                       schema_version: 1,
@@ -860,9 +832,9 @@ export class WorkerExecutor {
                       registration_sha256: runtimeRegistrationSha256(activeRegistration),
                       requested_model: requiredModel,
                       input_artifacts_sha256: sha256(canonicalJson(assignment.inputArtifacts)),
-                      serialized_opening_sha256: serializedOpeningSha256,
-                      serialized_opening_byte_length: serializedOpeningByteLength,
-                      provider_opening_guard: providerOpeningGuard ?? "none",
+                      serialized_opening_sha256: sha256(serializedOpening),
+                      serialized_opening_byte_length: Buffer.byteLength(serializedOpening, "utf8"),
+                      provider_opening_guard: "none",
                       guarded_at: new Date().toISOString(),
                     });
                     const content = canonicalJson(guard);
@@ -917,6 +889,7 @@ export class WorkerExecutor {
         try {
           completion = await Promise.race([modelPipeline(), inactivityExpired]);
         } catch (error) {
+          if (wrongModel !== undefined) throw wrongModel;
           if (
             dispatchGuardRef !== undefined &&
             !(error instanceof RemoteModelOutcomeUnknownError)
@@ -964,6 +937,14 @@ export class WorkerExecutor {
           )
             this.browserExecutions.delete(workerId);
         }
+      }
+      if (wrongModel !== undefined) throw wrongModel;
+      if (selection !== undefined) {
+        reportObservation(
+          observedSession === undefined ? "unverified" : "verified",
+          observedSession
+        );
+        recordedOutcome = true;
       }
       // A late model completion is never a post-cancellation artifact/receipt or replay.
       if (controller.signal.aborted) throw workerAbortError(controller.signal);
@@ -1150,15 +1131,8 @@ export class WorkerExecutor {
       const persistedPhaseObject = usesProjection
         ? undefined
         : parsePersistedPhaseObject(persistedText);
-      const acceptsRawPhaseObject =
-        providerOpeningAdapter?.resultRoutingPolicy !== "exact_summary_only";
       const persistedPhaseRouting = (() => {
-        if (
-          persistedRouting !== undefined ||
-          persistedPhaseObject === undefined ||
-          !acceptsRawPhaseObject
-        )
-          return undefined;
+        if (persistedRouting !== undefined || persistedPhaseObject === undefined) return undefined;
         try {
           const phase = phaseForAssignment(activeRegistration, assignment);
           if (!("schema" in phase)) return undefined;
@@ -1176,14 +1150,8 @@ export class WorkerExecutor {
         ? persistedText.slice(0, -1)
         : persistedText;
       const exactSummaryOutput = /^SUMMARY:\{[^\n]*\}$/u.test(correctionText);
-      const exactGuardedOutput =
-        providerOpeningAdapter === undefined ||
-        exactSummaryOutput ||
-        (providerOpeningAdapter.resultRoutingPolicy === "exact_summary_or_phase_json" &&
-          persistedPhaseObject !== undefined);
       const routingOnlyCorrection =
-        (assignment.executionPurpose !== "routing_repair" || exactSummaryOutput) &&
-        exactGuardedOutput;
+        assignment.executionPurpose !== "routing_repair" || exactSummaryOutput;
       const routing = projectedRouting ??
         (activeRegistration.worker.result_transport === "persisted_summary"
           ? routingOnlyCorrection
@@ -1270,8 +1238,6 @@ export class WorkerExecutor {
       "browser_network_allowlist" in phase ? phase.browser_network_allowlist : undefined;
     const guidanceStateId = "guidance_state_id" in phase ? phase.guidance_state_id : undefined;
     const requiredModel = "required_model" in phase ? phase.required_model : undefined;
-    const providerOpeningGuard =
-      "provider_opening_guard" in phase ? phase.provider_opening_guard : undefined;
     const requiresImageInput =
       "requires_image_input" in phase ? phase.requires_image_input : undefined;
     const resultProjection = "result_projection" in phase ? phase.result_projection : undefined;
@@ -1300,9 +1266,6 @@ export class WorkerExecutor {
         : { browser_network_allowlist: browserNetworkAllowlist }),
       ...(guidanceStateId === undefined ? {} : { guidance_state_id: guidanceStateId }),
       ...(requiredModel === undefined ? {} : { required_model: requiredModel }),
-      ...(providerOpeningGuard === undefined
-        ? {}
-        : { provider_opening_guard: providerOpeningGuard }),
       ...(requiresImageInput === undefined ? {} : { requires_image_input: requiresImageInput }),
     };
   }
@@ -1389,7 +1352,12 @@ export class OrchestrationRunner {
     private readonly engine: OrchestrationEngine,
     private readonly workers: WorkerExecutor,
     private readonly childWorkflows?: ChildWorkflowRuntimeOwner,
-    private readonly hostOperations?: HostOperationRuntimeOwner
+    private readonly hostOperations?: HostOperationRuntimeOwner,
+    private readonly profileRuntime?: {
+      readonly profiles: SkillModelProfiles;
+      readonly catalogRoot: string;
+      readonly legacyModel?: string;
+    }
   ) {
     this.workers.setReceiptAuthority(this.engine.receiptAuthority);
     this.workers.setLivenessController(this.engine.liveness);
@@ -1413,6 +1381,7 @@ export class OrchestrationRunner {
     if (current.action === "cancelled") {
       this.childWorkflows?.cancelParent(current.identity.run_id);
     }
+    let selection: WorkerModelSelection | undefined;
     while (
       current.action === "invoke_agent" ||
       current.action === "invoke_agents_parallel" ||
@@ -1428,6 +1397,63 @@ export class OrchestrationRunner {
             reason: "cancelled by caller",
           })
         );
+      }
+      const profileRuntime = this.profileRuntime;
+      if (
+        selection === undefined &&
+        profileRuntime !== undefined &&
+        this.engine.registration.ingress === "skill"
+      ) {
+        const identity = current.identity;
+        const saved = this.engine.modelSelector(identity);
+        const selector =
+          profileRuntime.legacyModel !== undefined &&
+          saved.model === undefined &&
+          saved.model_profile === undefined
+            ? { model: profileRuntime.legacyModel }
+            : saved;
+        const interval = await profileRuntime.profiles.resolve(
+          this.engine.registration,
+          selector,
+          signal
+        );
+        signal?.throwIfAborted();
+        const catalog = new Map<string, ResolvedModelIdentityV1>();
+        if (interval.source === "ordinary") {
+          for (const agent of profileRoster(this.engine.registration)) {
+            const pair = catalogModel(profileRuntime.catalogRoot, agent);
+            if (pair !== undefined) catalog.set(agent, pair);
+          }
+        }
+        this.engine.recordModelSelection(identity, "interval", {
+          interval_id: interval.id,
+          selector: interval.selector,
+          source: interval.source,
+          ...(interval.source === "profile"
+            ? {
+                name: interval.name,
+                sha256: interval.digest,
+                lineup: interval.rows.map((row) => ({ ...row })),
+              }
+            : interval.source === "ordinary"
+              ? {
+                  catalog: [...catalog].map(([agent, pair]) => ({ agent, ...pair })),
+                }
+              : {}),
+        });
+        selection = {
+          interval,
+          catalog,
+          record: (kind, payload) => this.engine.recordModelSelection(identity, kind, payload),
+        };
+        current = this.engine.authorizeDispatch(current);
+        if (
+          current.action !== "invoke_agent" &&
+          current.action !== "invoke_agents_parallel" &&
+          current.action !== "invoke_child_workflow" &&
+          current.action !== "invoke_host_operation"
+        )
+          return finish(current);
       }
       if (current.action === "invoke_host_operation") {
         if (this.hostOperations === undefined) {
@@ -1514,7 +1540,8 @@ export class OrchestrationRunner {
             total_workers: workers.length,
           });
         },
-        onActivity
+        onActivity,
+        selection
       );
       const settlement = await this.settleWithinCancellationGrace(execution, signal);
       const cancellationGraceExpired = settlement === undefined;
@@ -1543,19 +1570,6 @@ export class OrchestrationRunner {
         );
       }
       const causes = executionCauses(settlement.errors);
-      const preDispatchPolicyDenial = causes.find(
-        (error): error is PreDispatchPolicyDeniedError =>
-          error instanceof PreDispatchPolicyDeniedError
-      );
-      if (preDispatchPolicyDenial !== undefined) {
-        return finish(
-          this.engine.cancelWorkerExecution(
-            current.identity,
-            `pre-dispatch policy denied [${preDispatchPolicyDenial.blockerCode}]: ${preDispatchPolicyDenial.message}`,
-            browserCleanup
-          )
-        );
-      }
       const remoteUnknown = causes.find(
         (error): error is RemoteModelOutcomeUnknownError =>
           error instanceof RemoteModelOutcomeUnknownError

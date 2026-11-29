@@ -15,6 +15,7 @@ import {
 } from "../../../apps/knowledge-base/src/route.js";
 import { installedKnowledgeBase } from "./installed-host.js";
 import { registerKnowledgeBaseMaintenance, type MaintenanceBinding } from "./maintenance.js";
+import { compactSearchText } from "./search-format.js";
 
 export const KNOWLEDGE_BASE_READ = "knowledge_base_read";
 export {
@@ -36,6 +37,8 @@ export interface KnowledgeBaseReadBinding {
   readonly allowRead?: (call: ReadCall) => boolean;
   /** Opt in to semantic for omitted-mode searches, only when semantic(call) admits the call. */
   readonly defaultSearchMode?: "semantic";
+  /** Host-only presentation of verified-current search receipts. Omit for full. */
+  readonly searchResultFormat?: "full" | "compact";
   readonly semantic?: (call: ReadCall) => RouteReadOptions["semantic"];
   readonly allowProtocolSource?: (
     binding: Parameters<NonNullable<RouteReadOptions["allowProtocolSource"]>>[0],
@@ -51,7 +54,10 @@ export type KnowledgeBaseHost = KnowledgeBaseReadBinding &
 function text(content: string, isError = false): ProjectToolResult {
   return { content: [{ type: "text", text: content }], isError };
 }
-function toolResult(result: RouteResult): ProjectToolResult {
+function toolResult(
+  result: RouteResult,
+  searchResultFormat?: KnowledgeBaseReadBinding["searchResultFormat"]
+): ProjectToolResult {
   if (!("freshness" in result)) {
     return text(
       `${result.status} (${result.stage}: ${result.reason}). ${result.instruction}`,
@@ -62,10 +68,19 @@ function toolResult(result: RouteResult): ProjectToolResult {
     const { instruction, ...receipt } = result;
     return text(`Impact review: ${result.kind}. ${instruction}\n${JSON.stringify(receipt)}`);
   }
-  if (result.status !== "source") {
+  if (result.status !== "source" && result.status !== "working-source") {
     const { instruction, ...receipt } = result;
+    const label =
+      result.freshness === "working-copy"
+        ? result.status
+        : `Verified current; ${result.mode} discovery: ${result.status}`;
+    const fullText = `${label}. ${instruction}\n${JSON.stringify(receipt)}`;
     return text(
-      `Verified current; ${result.mode} discovery: ${result.status}. ${instruction}\n${JSON.stringify(receipt)}`
+      searchResultFormat === "compact" &&
+        result.freshness === "verified-current" &&
+        result.mode !== "direct"
+        ? compactSearchText(fullText)
+        : fullText
     );
   }
   const { instruction, text: original, ...metadata } = result;
@@ -89,7 +104,7 @@ function registerRead(pi: ExtensionAPI, binding: () => KnowledgeBaseReadBinding 
     name: KNOWLEDGE_BASE_READ,
     label: "Read documentation graph",
     description:
-      "Discover current Markdown guidance by task search or exact path, section, supported entity, reference or backlinks, and read the complete admitted original by path. Use for Penny documentation navigation and impact review of exact changed paths against the retained prior generation. Impact windows are not completed reads or a drift verdict. Search and graph relationships are leads, not completed source reads, new obligations, or trusted triggers; follow continuations and read all applicable originals. Choose exact graph lookup, semantic discovery, or both in either order. In a configured trusted interactive primary, semantic search needs the protected PENNY_KB_LOCAL_SEARCH=1 opt-in. Without it, semantic search is refused without a dialog or lexical fallback. With it, fixed local Ollama dengcao/Qwen3-Reranker-4B:Q8_0 gets the ordinary task query and bounded non-protocol excerpts from the authorized current worktree; with a current reviewed vector pack, nomic-embed-text:latest gets only the query. No per-query dialog or permission for external processing or export. SDK hosts require their own authorization. Choose lexical for model-free search. Do not use for other corpora, protocol activation, graph administration or source edits.",
+      "Discover current Markdown guidance by task search or exact path, section, supported entity, reference or backlinks, and read the complete admitted original by path. Use for Penny documentation navigation and impact review of exact changed paths against the retained prior generation. Impact windows are not completed reads or a drift verdict. Search and graph relationships are leads, not completed source reads, new obligations, or trusted triggers; follow continuations and read all applicable originals. Choose exact graph lookup, semantic discovery, or both in either order. In a configured trusted interactive primary, semantic search needs the protected PENNY_KB_LOCAL_SEARCH=1 opt-in. Without it, semantic search is refused without a dialog or lexical fallback. With it, fixed local Ollama dengcao/Qwen3-Reranker-4B:Q8_0 gets the ordinary task query and bounded non-protocol excerpts from the authorized current worktree; with a current reviewed vector pack, nomic-embed-text:latest gets only the query. No per-query dialog or permission for external processing or export. SDK hosts require their own authorization. Choose lexical for model-free search. When the index lags, ordinary source, path and lexical results are labeled working-copy and supply no graph relationships. Do not use for other corpora, protocol activation, graph administration or source edits.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     parameters: ReadToolParams,
     async execute(toolCallId, params, signal, _update, ctx) {
@@ -194,7 +209,12 @@ function registerRead(pi: ExtensionAPI, binding: () => KnowledgeBaseReadBinding 
               true
             )
           );
-        return withUsage(toolResult(result));
+        return withUsage(
+          toolResult(
+            result,
+            effectiveRequest.action === "search" ? host.searchResultFormat : undefined
+          )
+        );
       } catch {
         return withUsage(
           text(

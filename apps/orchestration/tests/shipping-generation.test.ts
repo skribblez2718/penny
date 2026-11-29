@@ -21,12 +21,7 @@ describe("one shipping orchestration generation", () => {
     ])
       expect(build.provenance.inputs[file]).toMatch(/^[a-f0-9]{64}$/u);
     expect(build.provenance.helper_inputs).toContain(".pi/extensions/artifacts/owner-client.ts");
-    for (const file of [
-      "index.js",
-      "index.d.ts",
-      "artifact-worker.js",
-      "videogen/voice-private-peer.py",
-    ])
+    for (const file of ["index.js", "index.d.ts", "artifact-worker.js"])
       expect(build.provenance.outputs[file]).toMatch(/^[a-f0-9]{64}$/u);
   });
 

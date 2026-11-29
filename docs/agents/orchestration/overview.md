@@ -56,8 +56,7 @@ sole executable registry. Manifest YAML, visibility, and hidden-development-pack
     compaction requires exact verification of every input plus successful context persistence/readback.
     SDK worker teardown awaits registered `session_shutdown` handlers before disposal on all exits.
 13. Apply the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule) for
-    tool selection, including the guarded zero-tool exception's exact registration-bound
-    model/payload/disclosure/final-opening checks. Profiles own static maxima; runtime/tool/trust
+    tool selection. Profiles own static maxima; runtime/tool/trust
     content cannot choose a surface. A subset is not OS/process or extension-code isolation;
     anonymous host-private matrices remain separate.
 14. Apply [Invocation](../agents/invocation.md) for transport and exact final-text capture/readback
@@ -98,7 +97,6 @@ are not proof those tests ran or that a live provider is qualified.
 | Waiting/captured-terminal restart                                               | Active recovery adopts frozen registration/operand bindings and durable replies/terminals; it does not reconstruct arbitrary missing linkage or rebind old calls to new registrations.                                                            |
 | Cancellation and selection fences                                               | Runner signal/durable parent cancellation stop children; consumption rechecks the durable parent snapshot and current authority. Lease expiry is not parent cancellation.                                                                         |
 | Linked retention                                                                | Control/gate/receipt cohorts and correlated catalog sessions remain together under custody/unconsumed/quarantine holds; eligible control eviction is atomic, then safe session cleanup. Immutable artifacts are preserved, not garbage-collected. |
-| Imagegen reuse                                                                  | Separate opt-in `imagegen_child` policy and concrete enabled runtime/asset owners; not an eighth ordinary peer, videogen activation, or qualification.                                                                                            |
 | Provider promotion/external discovery/live qualification                        | Not established by internal execution or provider-free evidence. `gate_2_live_provider` stays `status: not_run`, `evidence: null`.                                                                                                                |
 
 ## Child-call storage boundary
@@ -121,7 +119,7 @@ changed operands conflict. Missing linked runs, an unpaired deterministic child 
 registration/project/trust/visit data, corrupt rows, or artifact-only state fail closed rather than
 being reconstructed.
 
-Schema v13 accepts both exact legacy V1 and active V2 child-call records. The explicit v11→v12 migration
+The control store accepts both exact legacy V1 and active V2 child-call records. The explicit v11→v12 migration
 rebuilds only the row-version check and preserves every canonical V1 record byte; v12→v13 adds the
 host-operation journal without inventing child or host-operation rows. Exact older fingerprints
 upgrade without synthetic records. Unversioned, unsupported, newer, or malformed
@@ -151,13 +149,13 @@ order. The writer reservation covers the version check and atomic deletion, not 
 busy timeouts and corruption errors are not suppressed. Visit reads filter irrelevant events in SQL
 but retain canonical validation of malformed rows, including nested numeric overflow.
 
-## Projected gates and controlled imagegen children
+## Projected child gates
 
 A child `await_user` becomes a parent-owned gate and `waiting_user` call in one transaction.
 The version-2 `child_workflow` projection binds call/child identity, exact child gate/challenge and
 payload digest, both registration digests, invocation digest and the entire child-gate digest.
 The parent gate/challenge and payload digest derive from that projection. `recover` returns the
-same durable gate without playbook rebind or a render inactivity timer.
+same durable gate without rebinding the playbook or imposing an inactivity timer on the user wait.
 
 A parent reply is a closed `penny.projected-child-response.v1` document with `schema_version:1`,
 `projection`, `payload_digest` and JSON `reply`. The engine persists an exact `child-gate-response`
@@ -167,25 +165,6 @@ direct child replies and duplicate/stale/mismatched parent replies refuse. Recov
 parent-reply and child-reply commit windows without applying the reply twice. Cancellation also
 reaches a waiting child; late results cannot continue a cancelled parent. Version-1 projection
 shapes remain parseable but are not silently granted the version-2 execution protocol.
-
-`PlaybookRegistration.imagegen_child` is a separate, optional, digest-bound
-`ImagegenChildPolicyV1`. It fixes finite serial call/project limits, asset IDs, parent states, the
-exact provider registration digest and progress lease. It does not add imagegen to the ordinary
-seven-peer projection. The service also needs concrete same-project `ImagegenChildRuntimeAuthority`,
-`ImageAssetAuthority` and injected, already-enabled imagegen registries; standalone canary activation
-is not supported on this child path. No construction enables a deployment or issues qualification.
-
-The adapter admits only one-image/no-export native asset requests under current G1, rights,
-consent, profile and per-call allowance. Source/mask call operands map to the native typed `asset`
-request, not invented generic semantic-input ports. Results use the native
-`penny.image-asset-result.v1` port. Capture and restart consumption recheck current authority and
-imagegen's reviewed-product predicate, then atomically import the PNG and exact review/operation
-lineage. Serial results coexist at separate immutable operation coordinates rather than competing
-for a first-revision store selection. Provider-free tests cover fresh/revision calls, unauthorized
-nth calls, reply/capture crashes, cancellation fences and eventual control/session eviction.
-They do not qualify a live provider. The separate opt-in request/intent and post-receipt result
-wrapper milestones are documented in [Host Operations](../architecture/host-operations.md);
-those custody checks do not replace domain evidence or qualification.
 
 ## Active generic-child authority projection
 
@@ -273,6 +252,13 @@ for active admission or recovery.
 - Database: `projects/<opaque-project-id>/orchestration/orchestration.db`. It uses WAL, `synchronous=FULL`, bounded busy timeout, project metadata, and retains historical advisory content-review rows alongside their runs and gates.
 - Receipt key: the same partition's `orchestration/receipt-key`; exact key bytes must survive migration.
 - Artifacts: the same partition's `artifacts/manifest.db` plus content-addressed objects.
+- `penny-state artifact-cleanup --project-root=PATH` reports metadata from separately verified manifest and control snapshots. It distinguishes last checkpoint age from owner-recorded terminal-write age. Terminal writes are committed with new terminals and survive count eviction. Neither age nor a missing checkpoint proves release.
+- Report schema v5 protects every manifest row belonging to a retained run, plus exact operands from validated checkpoints, phase receipts, child and host call records, and saved skill chains. Chain recovery and reporting share the checkpoint decoder; legacy migration projection alone is not recovery authority. The report follows typed manifest lineage without reading artifact bodies. It does not cover all Pi continuation or historical replay roots and cannot authorize expiry or deletion.
+- The direct subagent parent records an invocation and its exact input IDs before dispatch. The report also protects that invocation's outputs and explicit operator pins. Tool return, cancellation, and shutdown do not release a handoff; removing an operator pin cannot remove it either.
+- Compaction and `artifact_read` commit exact Pi recovery holds in the manifest before returning a result Pi may persist. The holds are immutable lineage roots, distinct from operator pins; verified members of older compaction handoff indexes are protected too. If the hold cannot be committed, the extension withholds the result. This is forward protection, not backfill or proof of release for existing sessions.
+- On Linux, canonical artifact and orchestration handles share a per-project advisory lock (`state/project-maintenance.ts`). Skill chains, direct handoffs, and the compaction callback also hold access across their project operations. `penny-state artifact-cleanup-check-lock` tries the exclusive side without waiting and releases it before reporting. This probe does not authorize deletion or certify that older clients or writers outside these paths have drained. The lock does not replace durable recovery holds.
+- The separate staged `penny-state artifact-cleanup-staged-writes` command holds exclusive access from candidate discovery through directory sync. Its only candidates are unpublished temporary files in the canonical writer's lock-aware staging namespace. It takes no prior report as input and leaves all manifest refs and finalized objects untouched. The report timer does not invoke it. Published-artifact cleanup still requires an enforced legacy-client cutoff and positive owner release evidence; lack of a Pi hold is not release evidence.
+- Published retirement is opt-in. A cold cutover marks control schema 15 and manifest schema 2, and removes the old `artifacts` table name. Only post-cutover IDs with a durable, exact local-owner release attestation can become candidates. Apply holds exclusive access from revalidation through the retirement commit, last-live-digest check, unlink, and directory sync. A retired ID is never reassigned; a pending journal entry is retried without trusting a prior report. See the [cleanup operator guide](../../../services/artifact-cleanup/README.md) for deployment and restore constraints.
 - Chains and subagent sessions: the same project partition, with project-bound checkpoints and durable Pi JSONL. The existing terminal-run cap retains newest run cohorts (500 by default) with all correlated current-format worker sessions; after committed run eviction, ordinary runtime removes only owner-only, no-follow-validated JSONL whose exact metadata reconciles to an absent run. Custody-blocked and nonterminal runs keep their sessions.
 - Retired selectors and roots are rejected; ordinary runtime performs no scan, import, or fallback outside that caller-supplied session partition.
 - The existing append-only `events` payload carries body-free state-visit and
@@ -305,8 +291,7 @@ services after switching runtimes; setup checks the actual bundled SQLite versio
 
 Shipping extension/library and sibling-workspace imports resolve only to declared compiled
 orchestration exports with matching `dist` declarations. `/source` is not exported; private
-research modules remain closed. The explicit `skill-contracts/common` subpath supplies the
-existing SCA primitive-schema consumers without a source bypass or schema copy. The sole
+research modules remain closed. The sole
 current skill-result contract lives in orchestration's `src/skill-result.ts` and is exported
 from the root. Package and integration tests, including shared fixtures, use compiled modules.
 

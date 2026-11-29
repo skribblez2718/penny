@@ -25,6 +25,8 @@ import { RunContext } from "../context.js";
 import { ordinaryLivenessPolicy } from "../liveness.js";
 import {
   assertDiagnosisLineage,
+  DIAGNOSIS_DRAFT_IDENTITY,
+  LEGACY_DIAGNOSIS_IDENTITY,
   DiagnosisRequestConstraintsSchema,
   canonicalizeDiagnosisRequest,
   diagnosisDraftPromptContract,
@@ -72,18 +74,21 @@ import type { PlaybookRegistration, PreparedStartV1, StartAdmissionV1 } from "./
 
 export const DIAGNOSE_PLAYBOOK_NAME = "diagnose";
 
+const DIAGNOSE_WORKER_TOOLS = Object.freeze(["artifact_read"] as const);
+
 export const DIAGNOSE_SEAL_POLICY: SealPolicyV1 = {
   schema_id: "penny.seal-policy.v1",
   schema_version: 1,
   skill: "diagnose",
   draft_phase: "adjudicating_diagnosis",
   seal_phase: "sealing_diagnosis",
-  draft_schema: "penny.diagnosis-draft.v1",
-  draft_schema_version: 1,
+  draft_schema: DIAGNOSIS_DRAFT_IDENTITY.schema_id,
+  draft_schema_version: DIAGNOSIS_DRAFT_IDENTITY.schema_version,
   draft_kind: "diagnosis-draft",
   product_kind: "semantic-core",
   correction_limit: null,
   diagnostic_schema: "penny.seal-diagnostic.v1",
+  stall_on_identical_rejection: true,
 };
 
 export const DIAGNOSE_AGENT_BY_STATE = {
@@ -121,6 +126,7 @@ export const DIAGNOSE_FLOW = {
     ["adjudicating_diagnosis", "sealing_diagnosis"],
     ["sealing_diagnosis", "adjudicating_diagnosis"],
     ["sealing_diagnosis", "verifying_diagnosis"],
+    ["sealing_diagnosis", "incomplete"],
     ["verifying_diagnosis", "decomposing_causes"],
     ["verifying_diagnosis", "adjudicating_diagnosis"],
     ["verifying_diagnosis", "admitting_diagnosis"],
@@ -208,6 +214,28 @@ function repairRoute(
   };
 }
 
+const DIAGNOSE_GATE_V1 = {
+  schema_version: 2,
+  allowed_terminal_origins: ["admitting_diagnosis"],
+  required_visited_states: [
+    "decomposing_causes",
+    "generating_hypotheses",
+    "adjudicating_diagnosis",
+    "sealing_diagnosis",
+    "verifying_diagnosis",
+    "admitting_diagnosis",
+  ],
+  required_receipt_predicates: ["diagnose_latest_verified_diagnosis_dod.v1"],
+  latest_product: {
+    selector: "terminal_artifact",
+    schema_id: LEGACY_DIAGNOSIS_IDENTITY.schema_id,
+    product_schema_version: LEGACY_DIAGNOSIS_IDENTITY.schema_version,
+    artifact_kind: "semantic-core",
+    producing_state: "sealing_diagnosis",
+  },
+  unresolved_policy: { mode: "max_count", max_count: 0 },
+} satisfies SkillContract["completion_gate"];
+
 export const DIAGNOSE_SKILL_CONTRACT: SkillContract = {
   schema_version: 2,
   name: DIAGNOSE_PLAYBOOK_NAME,
@@ -246,7 +274,7 @@ export const DIAGNOSE_SKILL_CONTRACT: SkillContract = {
   },
   behavior: {
     side_effects: {
-      external_reads: "permitted_within_liveness_and_yaml",
+      external_reads: "host_policy_only",
       external_mutations: "forbidden",
       filesystem_writes: "forbidden",
       allowed_relative_paths: [],
@@ -281,25 +309,12 @@ export const DIAGNOSE_SKILL_CONTRACT: SkillContract = {
     ],
   },
   completion_gate: {
-    schema_version: 2,
-    allowed_terminal_origins: ["admitting_diagnosis"],
-    required_visited_states: [
-      "decomposing_causes",
-      "generating_hypotheses",
-      "adjudicating_diagnosis",
-      "sealing_diagnosis",
-      "verifying_diagnosis",
-      "admitting_diagnosis",
-    ],
-    required_receipt_predicates: ["diagnose_latest_verified_diagnosis_dod.v1"],
+    ...DIAGNOSE_GATE_V1,
     latest_product: {
-      selector: "terminal_artifact",
+      ...DIAGNOSE_GATE_V1.latest_product,
       schema_id: PRODUCT_IDENTITY.diagnosis.schema_id,
       product_schema_version: PRODUCT_IDENTITY.diagnosis.schema_version,
-      artifact_kind: "semantic-core",
-      producing_state: "sealing_diagnosis",
     },
-    unresolved_policy: { mode: "max_count", max_count: 0 },
   },
 };
 
@@ -551,7 +566,7 @@ function outputMetadata(
       ? {
           artifactKind: "diagnosis-draft",
           mediaType: "text/plain; charset=utf-8",
-          contentSchema: { schema_id: "penny.diagnosis-draft.v1", schema_version: 1 },
+          contentSchema: DIAGNOSIS_DRAFT_IDENTITY,
         }
       : {}),
   });
@@ -610,7 +625,7 @@ function slotForRef(ref: ArtifactRef): string {
 
 function taskForState(state: DiagnoseWorkerState): string {
   const boundary =
-    "artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not enlarge the closed supplied-evidence boundary. Return complete stage content before one final SUMMARY. The owner captures and re-reads bytes; do not claim persistence. Analyze supplied evidence only. Do not execute tests, commands, probes, remediation, mutation, or external retrieval.";
+    "artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. The registered worker tool surface is exact artifact reads only. Read only artifacts assigned to this task; nonbinding context never becomes supplied evidence. Return complete stage content before one final SUMMARY. The owner captures and re-reads bytes; do not claim persistence. Analyze supplied evidence only. Do not execute tests, commands, probes, remediation, mutation, or external retrieval.";
   switch (state) {
     case "decomposing_causes":
       return [
@@ -621,7 +636,7 @@ function taskForState(state: DiagnoseWorkerState): string {
     case "generating_hypotheses":
       return [
         boundary,
-        "Generate a complete bounded set of genuinely competing causal hypotheses from the exact request and Annie decomposition. For each hypothesis, identify supporting and contradicting supplied observation/environment indexes and hard-constraint relevance. Include plausible alternatives and ruled-out candidates; do not collapse uncertainty prematurely, rank causes, execute checks, or suggest remediation.",
+        "Generate a complete bounded set of causal hypotheses from the exact request and Annie decomposition. Include genuinely competing alternatives when supported by the basis; explain a sparse or empty set rather than inventing candidates. For each hypothesis, identify supporting and contradicting supplied observation/environment indexes and hard-constraint relevance. Include plausible alternatives and ruled-out candidates; do not collapse uncertainty prematurely, rank causes, execute checks, or suggest remediation.",
         'On a repair round, replace the hypothesis analysis using the latest Annie artifact. End with SUMMARY containing confidence plus exactly {"complete":true}.',
       ].join("\n\n");
     case "adjudicating_diagnosis":
@@ -633,8 +648,8 @@ function taskForState(state: DiagnoseWorkerState): string {
     case "verifying_diagnosis":
       return [
         boundary,
-        "Verify the exact latest canonical Diagnosis against the exact request, Annie decomposition, Ida hypotheses, and Demetri draft. Check complete request coverage, competing-hypothesis integrity, evidence-index fidelity, disposition invariants, primary-cause restraint, uncertainty, proposal-only boundaries, exact source lineage, tests_executed:false, and remediation_started:false. Inconclusive and not_applicable are valid complete assessments when their invariants hold.",
-        "HOST_MECHANICAL_CHECKS records native host checks already executed for this exact product, not semantic approval or effect absence. Do not compute hashes or request post-review receipts, integrity or envelopes. Unknown effect evidence alone is not a defect. PASS only when the exact latest product is valid. On FAIL choose exactly one closed gap: evidence_gap/annie or analysis_gap/annie returns through Annie then Ida then Demetri; diagnosis_product_gap/demetri returns to Demetri. When required verification evidence or capability is unavailable, use UNVERIFIABLE/verification_incomplete/none with findings and evidence limitations; no author repair or positive admission follows. This differs from a valid inconclusive product. The complete source SUMMARY is the closed judgment; routing repair may preserve it but never invent or strengthen it. Never emit a target state. End with the registered closed SUMMARY.",
+        "Verify the exact latest canonical Diagnosis against the exact request, Annie decomposition, Ida hypotheses, and Demetri draft. Check complete request coverage, competing-hypothesis integrity, evidence-index fidelity, disposition invariants, primary-cause restraint, uncertainty, proposal-only boundaries, exact source lineage, tests_executed:false, and remediation_started:false. Inconclusive and not_applicable are valid complete assessments when their invariants hold. Independently check any claimed limit on plausible causes or useful permitted check proposals; reject omissions that the supplied material can resolve.",
+        "HOST_MECHANICAL_CHECKS records native host checks already executed for this exact product, not semantic approval or effect absence. Do not compute hashes or request post-review receipts, integrity or envelopes. The host checks the authored tests_executed:false and remediation_started:false literals; they are not evidence of effect absence. PASS only when the exact latest product is valid. On FAIL choose exactly one closed gap. Use evidence_gap/annie or analysis_gap/annie only for a specific repairable defect in the upstream treatment of supplied material; identify the exact affected input or inference and a concrete change. Use diagnosis_product_gap/demetri for a defect repairable in the draft alone. A missing observation nobody was supplied is not itself a defect; PASS a valid inconclusive result that honestly accounts for it. When required verification evidence or capability is unavailable, use UNVERIFIABLE/verification_incomplete/none with findings and evidence limitations; no author repair or positive admission follows. This differs from a valid inconclusive product. The complete source SUMMARY is the closed judgment; routing repair may preserve it but never invent or strengthen it. Never emit a target state. End with the registered closed SUMMARY.",
       ].join("\n\n");
   }
 }
@@ -885,18 +900,21 @@ function subjectRefs(subject: DiagnosisSubject): readonly ArtifactRef[] {
   ];
 }
 
+function readExactDiagnosisOperand(store: ArtifactHostStore, ref: ArtifactRef): Buffer {
+  const bytes = store.readById(ref.artifact_id);
+  if (
+    canonicalJson(store.refById(ref.artifact_id)) !== canonicalJson(ref) ||
+    bytes.length !== ref.byte_length ||
+    sha256(bytes) !== ref.content_digest
+  )
+    throw new Error("diagnosis operand custody diverged");
+  return bytes;
+}
+
 /** Native checks are evidence about shape/custody, never semantic approval or effect absence. */
 function validatedDiagnosisSubject(context: RunContext, store: ArtifactHostStore) {
   const subject = currentDiagnosisSubject(context);
-  for (const ref of subjectRefs(subject)) {
-    const bytes = store.readById(ref.artifact_id);
-    if (
-      canonicalJson(store.refById(ref.artifact_id)) !== canonicalJson(ref) ||
-      bytes.length !== ref.byte_length ||
-      sha256(bytes) !== ref.content_digest
-    )
-      throw new Error("diagnosis subject custody diverged");
-  }
+  for (const ref of subjectRefs(subject)) readExactDiagnosisOperand(store, ref);
   const request = canonicalDiagnosisRequest(store, context);
   const draft = parsePersistedDiagnosisDraft(store.readById(subject.draft.artifact_id), {
     request,
@@ -1364,30 +1382,23 @@ export class DiagnosePlaybook
     if (state !== "verifying_diagnosis" || details.verdict !== "FAIL") return null;
     if (this.artifactStore === undefined) throw new Error("diagnosis store is absent");
     const { subject, draft } = validatedDiagnosisSubject(context, this.artifactStore);
-    // Decomposition and hypotheses are unstructured prose, not a closed semantic
-    // projection that can exclude embedded refs, receipts, revisions or SUMMARYs.
-    if (details.gap_kind !== "diagnosis_product_gap") return null;
-    for (const operand of [subject.decomposition, subject.hypotheses]) {
-      const operandBytes = this.artifactStore.readById(operand.artifact_id);
-      for (const ref of context.selectedArtifacts) {
-        if (
-          ref.run_id !== context.identity.run_id ||
-          ref.phase !== operand.phase ||
-          ref.kind !== operand.kind
-        )
-          continue;
-        const bytes = this.artifactStore.readById(ref.artifact_id);
-        if (
-          canonicalJson(this.artifactStore.refById(ref.artifact_id)) !== canonicalJson(ref) ||
-          bytes.length !== ref.byte_length ||
-          sha256(bytes) !== ref.content_digest
-        )
-          throw new Error("diagnosis repair operand custody diverged");
-        // Guard all historical fingerprints, not just the last route: an
-        // intervening upstream repair must not collide with an old product gap.
-        // Any byte change disables measurement rather than claiming progress.
-        if (!bytes.equals(operandBytes)) return null;
+    if (details.gap_kind === "diagnosis_product_gap") {
+      // Preserve the existing conservative product-only comparison: any historical
+      // upstream byte change disables it, even if the current upstream bytes recur.
+      for (const operand of [subject.decomposition, subject.hypotheses]) {
+        const operandBytes = readExactDiagnosisOperand(this.artifactStore, operand);
+        for (const ref of context.selectedArtifacts) {
+          if (
+            ref.run_id !== context.identity.run_id ||
+            ref.phase !== operand.phase ||
+            ref.kind !== operand.kind
+          )
+            continue;
+          if (!readExactDiagnosisOperand(this.artifactStore, ref).equals(operandBytes)) return null;
+        }
       }
+    } else if (details.gap_kind !== "analysis_gap" && details.gap_kind !== "evidence_gap") {
+      return null;
     }
     // Opaque authored IDs are normalized to their referenced hypothesis positions,
     // preserving causal relationships while ignoring an ID-only rename.
@@ -1412,12 +1423,21 @@ export class DiagnosePlaybook
         })
       ),
     };
+    const request = canonicalDiagnosisRequest(this.artifactStore, context);
     const { strategy_delta: _strategy, ...failure } = details;
+    if (details.gap_kind === "diagnosis_product_gap") {
+      return sha256(canonicalJson({ request, candidate, failure }));
+    }
+    // Bind full, custody-verified upstream bytes, not IDs or inferred prose equivalence.
+    // A different proposed strategy is a different upstream repair opportunity.
     return sha256(
       canonicalJson({
-        request: canonicalDiagnosisRequest(this.artifactStore, context),
+        basis: "diagnose-upstream-repair-v1",
+        request,
+        decomposition: subject.decomposition.content_digest,
+        hypotheses: subject.hypotheses.content_digest,
         candidate,
-        failure,
+        failure: details,
       })
     );
   }
@@ -1752,8 +1772,9 @@ export class DiagnosePlaybook
     const previous = currentSealDiagnostic(context, store);
     let draftValue: DiagnosisDraft;
     try {
-      draftValue = parsePersistedDiagnosisDraft(store.readById(draft.artifact_id), {
+      draftValue = parsePersistedDiagnosisDraft(readExactDiagnosisOperand(store, draft), {
         request: requestValue,
+        expectedSchemaVersion: DIAGNOSIS_DRAFT_IDENTITY.schema_version,
       }).draft;
     } catch (error) {
       if (
@@ -1762,10 +1783,22 @@ export class DiagnosePlaybook
       )
         throw error;
       const failureClass = error.failureClass;
+      const policy = runSealPolicy(context, DIAGNOSE_SEAL_POLICY);
+      for (const ref of [request, decomposition, hypotheses]) readExactDiagnosisOperand(store, ref);
+      // Compare verified content, not transport revisions, and the failure before display truncation.
+      const rejectionBasis = sha256(
+        canonicalJson({
+          request: request.content_digest,
+          decomposition: decomposition.content_digest,
+          hypotheses: hypotheses.content_digest,
+          failureClass,
+          issues: error.issues,
+        })
+      );
       const attempt = sealAttempt({
         store,
-        policy: runSealPolicy(context, DIAGNOSE_SEAL_POLICY),
-        registered_policy_sha256: sealPolicySha256(runSealPolicy(context, DIAGNOSE_SEAL_POLICY)),
+        policy,
+        registered_policy_sha256: sealPolicySha256(policy),
         run_id: context.identity.run_id,
         branch_id: null,
         phase: "sealing_diagnosis",
@@ -1776,6 +1809,7 @@ export class DiagnosePlaybook
         project: () => ({
           status: "rejected",
           failure_class: failureClass,
+          rejection_basis_sha256: rejectionBasis,
           issues: error.issues.map((detail, index) => ({
             code: error.failureClass.toLowerCase(),
             path: `/issues/${index}`,
@@ -1797,9 +1831,10 @@ export class DiagnosePlaybook
       }
       const added = addSelectedArtifact(context, attempt.diagnostic_ref);
       if (added) this.hostFault?.("sealing_diagnosis:feedback-persistence");
-      if (attempt.diagnostic.disposition === "exhausted") {
+      if (attempt.diagnostic.disposition !== "correction_offered") {
+        const stalled = attempt.diagnostic.disposition === "stalled";
         return {
-          event_type: "diagnose_seal_repair_exhausted",
+          event_type: stalled ? "diagnose_seal_repair_stalled" : "diagnose_seal_repair_exhausted",
           payload: {
             run_id: context.identity.run_id,
             diagnostic_artifact_id: attempt.diagnostic_ref.artifact_id,
@@ -1808,19 +1843,24 @@ export class DiagnosePlaybook
             context,
             "incomplete",
             false,
-            [`seal repair exhausted: ${attempt.diagnostic.failure_class}`],
+            [
+              stalled
+                ? `identical draft rejected on unchanged seal inputs: ${attempt.diagnostic.failure_class}`
+                : `seal repair exhausted: ${attempt.diagnostic.failure_class}`,
+            ],
             undefined,
-            {
-              incomplete_reason: "seal_repair_exhausted",
-              exhausted: true,
-              exhaustion_reason: "seal_defect",
-              output_kind: "rejected_draft",
-              seal_diagnostics: sealDiagnosticsProjection(
-                attempt.diagnostic,
-                attempt.diagnostic_ref,
-                runSealPolicy(context, DIAGNOSE_SEAL_POLICY)
-              ),
-            }
+            stalled
+              ? {
+                  incomplete_reason: "seal_repair_stalled",
+                  stalled: true,
+                  stall_reason: attempt.diagnostic.stall_reason ?? null,
+                }
+              : {
+                  incomplete_reason: "seal_repair_exhausted",
+                  exhausted: true,
+                  exhaustion_reason: "seal_defect",
+                  output_kind: "rejected_draft",
+                }
           ),
         };
       }
@@ -2104,6 +2144,7 @@ export const DIAGNOSE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
   name: DIAGNOSE_PLAYBOOK_NAME,
   repair_progress_policy: "exact_fingerprint_v1",
   seal_policy: DIAGNOSE_SEAL_POLICY,
+  historical_completion_gate: DIAGNOSE_GATE_V1,
   contract: DIAGNOSE_SKILL_CONTRACT,
   ingress: "skill",
   start_admission: DIAGNOSE_START_ADMISSION,
@@ -2144,6 +2185,7 @@ export const DIAGNOSE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
         "decomposing_causes",
         {
           agent: "annie",
+          allowed_tools: DIAGNOSE_WORKER_TOOLS,
           result_schema_id: "penny.diagnose.causal-decomposition-summary.v1",
           result_schema_version: 1,
           schema: StageCompleteSummarySchema,
@@ -2153,6 +2195,7 @@ export const DIAGNOSE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
         "generating_hypotheses",
         {
           agent: "ida",
+          allowed_tools: DIAGNOSE_WORKER_TOOLS,
           result_schema_id: "penny.diagnose.competing-hypotheses-summary.v1",
           result_schema_version: 1,
           schema: StageCompleteSummarySchema,
@@ -2162,6 +2205,7 @@ export const DIAGNOSE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
         "adjudicating_diagnosis",
         {
           agent: "demetri",
+          allowed_tools: DIAGNOSE_WORKER_TOOLS,
           result_schema_id: "penny.diagnose.adjudication-summary.v1",
           result_schema_version: 1,
           schema: StageCompleteSummarySchema,
@@ -2171,6 +2215,7 @@ export const DIAGNOSE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
         "verifying_diagnosis",
         {
           agent: "vera",
+          allowed_tools: DIAGNOSE_WORKER_TOOLS,
           routing_repair_policy: "preserve_source_summary_v1",
           result_schema_id: "penny.diagnose.verification-summary.v1",
           result_schema_version: 1,

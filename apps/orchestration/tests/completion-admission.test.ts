@@ -80,13 +80,18 @@ function terminal(context: RunContext): Directive {
       : mode === "first"
         ? context.selectedArtifacts.slice(0, 1)
         : [...context.selectedArtifacts];
+  const output = artifacts.find((ref) => ref.content_schema !== undefined);
   const next = validateDirective({
     schema_version: 2,
     action: "complete",
     identity: context.identity,
     status: "complete",
     met: true,
-    result: { met: true, product: "candidate" },
+    result: {
+      met: true,
+      product: "candidate",
+      ...(output === undefined ? {} : { output_artifact_ref: output }),
+    },
     artifacts,
     unresolved: context.constraints.unresolved === true ? ["candidate warning"] : [],
   });
@@ -208,10 +213,16 @@ function runtime(input: {
   projectRoot: string;
   skillContract?: SkillContract;
   observer?: () => void;
+  historicalGate?: SkillContract["completion_gate"];
 }): { checkpointer: Checkpointer; engine: OrchestrationEngine; dbPath: string } {
   const dbPath = path.join(input.projectRoot, "orchestration.db");
   const checkpointer = new Checkpointer(dbPath, input.observer);
-  const active = registration(input.skillContract);
+  const active: PlaybookRegistration = {
+    ...registration(input.skillContract),
+    ...(input.historicalGate === undefined
+      ? {}
+      : { historical_completion_gate: input.historicalGate }),
+  };
   const registry: PlaybookRegistry = new Map([[PLAYBOOK, active]]);
   return {
     checkpointer,
@@ -320,6 +331,48 @@ describe("P1.1 central completion admission", () => {
       checkpointer.events(runId).filter((event) => event.payload.completion_admission_v1)
     ).toHaveLength(1);
     checkpointer.close();
+  });
+
+  it("replays only exact committed historical artifact gates without changing admission", () => {
+    const projectRoot = root();
+    const v1 = contract({
+      selector: "terminal_artifact",
+      schema_id: "penny.test-historical-product.v1",
+      product_schema_version: 1,
+      artifact_kind: "agent-output",
+      producing_state: "origin",
+    });
+    const v2 = contract({
+      selector: "terminal_artifact",
+      schema_id: "penny.test-historical-product.v2",
+      product_schema_version: 2,
+      artifact_kind: "agent-output",
+      producing_state: "origin",
+    });
+    const runId = "run_historical_product";
+    const product = {
+      ...artifact(1),
+      run_id: runId,
+      content_schema: { schema_id: "penny.test-historical-product.v1", schema_version: 1 },
+    };
+    const old = runtime({ projectRoot, skillContract: v1 });
+    const terminal = start(old.engine, projectRoot, runId, {}, [product]);
+    expect(terminal).toMatchObject({
+      action: "complete",
+      met: true,
+      result: { output_artifact_ref: product },
+    });
+    const admission = old.checkpointer.completionAdmission(runId);
+    expect(admission?.latest_product.product_schema_version).toBe(1);
+    old.checkpointer.close();
+    const recover = { schema_version: 2, action: "recover", identity: identity(runId) };
+    const absent = runtime({ projectRoot, skillContract: v2 });
+    expect(() => absent.engine.handle(recover)).toThrow(/corrupt completion admission evidence/u);
+    absent.checkpointer.close();
+    const current = runtime({ projectRoot, skillContract: v2, historicalGate: v1.completion_gate });
+    expect(current.engine.handle(recover)).toEqual(terminal);
+    expect(current.checkpointer.completionAdmission(runId)).toEqual(admission);
+    current.checkpointer.close();
   });
 
   it("refuses missing visit evidence to durable incomplete while preserving artifacts", () => {

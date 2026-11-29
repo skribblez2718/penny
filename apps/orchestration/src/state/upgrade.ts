@@ -63,6 +63,7 @@ export type StateUpgradeFaultPoint =
   | "after-v11-migration"
   | "after-v12-migration"
   | "after-v13-migration"
+  | "after-v14-migration"
   | "schema-committed";
 
 export interface UpgradePennyStateInput {
@@ -320,13 +321,7 @@ export async function upgradePennyState(
         input.faultInjector?.("before-schema-mutation");
       },
       async (targetVersion) => {
-        input.faultInjector?.(
-          targetVersion === 11
-            ? "after-v11-migration"
-            : targetVersion === 12
-              ? "after-v12-migration"
-              : "after-v13-migration"
-        );
+        input.faultInjector?.(`after-v${targetVersion}-migration`);
       }
     );
     input.faultInjector?.("schema-committed");

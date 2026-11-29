@@ -32,7 +32,7 @@ function fixture() {
   roots.push(temporary);
   const root = path.join(temporary, "workspace with spaces & symbols;");
   const packageRoot = path.join(root, "apps/orchestration");
-  mkdirSync(path.join(packageRoot, "src/videogen"), { recursive: true });
+  mkdirSync(path.join(packageRoot, "src"), { recursive: true });
   mkdirSync(path.join(root, ".pi/extensions/artifacts"), { recursive: true });
   mkdirSync(path.join(root, ".pi/lib"), { recursive: true });
   mkdirSync(path.join(packageRoot, "scripts"));
@@ -80,7 +80,6 @@ function fixture() {
   );
   writeFileSync(path.join(packageRoot, "src/index.ts"), "export class OrchestrationService {}\n");
   writeFileSync(path.join(packageRoot, "src/cli.ts"), "export const fixture = true;\n");
-  writeFileSync(path.join(packageRoot, "src/videogen/voice-private-peer.py"), "# fixture asset\n");
   writeFileSync(
     path.join(root, ".pi/extensions/artifacts/index.ts"),
     "export const fixture = true;\n"
@@ -131,10 +130,16 @@ test("real worker bundling failure preserves the previous package after compilat
   assertRetained(f);
 });
 
-test("missing copied asset preserves the previous package", async () => {
+test("missing worker bundle preserves the previous package even after a successful build step", async () => {
   const f = fixture();
-  rmSync(path.join(f.packageRoot, "src/videogen/voice-private-peer.py"));
-  await assert.rejects(buildOrchestration({ packageRoot: f.packageRoot }), /regular.*file/u);
+  await assert.rejects(
+    buildOrchestration({
+      packageRoot: f.packageRoot,
+      runCommand: (command, args, options) =>
+        command === "bun" ? Promise.resolve() : runBuildStep(command, args, options),
+    }),
+    /regular.*file.*artifact-worker\.js/u
+  );
   assertRetained(f);
 });
 
@@ -160,10 +165,6 @@ test("success publishes a complete fresh tree, removes stale files and keeps sou
   const oldMode = lstatSync(f.dist).mode & 0o777;
   await buildOrchestration({ packageRoot: f.packageRoot });
   assert.match(readFileSync(path.join(f.dist, "index.js"), "utf8"), /class OrchestrationService/u);
-  assert.equal(
-    readFileSync(path.join(f.dist, "videogen/voice-private-peer.py"), "utf8"),
-    "# fixture asset\n"
-  );
   for (const name of ["index.d.ts", "cli.js", "artifact-worker.js"]) {
     assert.equal(lstatSync(path.join(f.dist, name)).isFile(), true);
   }
@@ -341,8 +342,8 @@ test("shipping import detector rejects source, dist bypasses, aliases and undecl
 test("shipping canonical paths reject private targets and leave metadata alone", () => {
   const workspace = path.resolve("fixture-workspace");
   const packageRoot = path.join(workspace, "apps/orchestration");
-  const file = path.join(workspace, "apps/sca-service/src/fixture.ts");
-  const destination = path.join(workspace, "apps/sca-service/dist");
+  const file = path.join(workspace, "apps/sibling-runtime/src/fixture.ts");
+  const destination = path.join(workspace, "apps/sibling-runtime/dist");
   const exports = { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" } };
   for (const specifier of [
     "../../orchestration/./dist/private.js",
@@ -414,15 +415,14 @@ test("shipping resolves symlink aliases before checking the export allowlist", (
   );
 });
 
-test("provenance is deterministic and binds source, helper graph, declarations and copied assets", async () => {
+test("provenance is deterministic and binds source, helper graph, declarations and the worker bundle", async () => {
   const f = fixture();
   await buildOrchestration({ packageRoot: f.packageRoot });
   const first = snapshot(f.dist);
   const manifest = JSON.parse(readFileSync(path.join(f.dist, "build-provenance.json"), "utf8"));
   assert.ok(manifest.inputs["apps/orchestration/src/index.ts"]);
   assert.deepEqual(manifest.helper_inputs, [".pi/extensions/artifacts/index.ts"]);
-  for (const file of ["artifact-worker.js", "index.d.ts", "videogen/voice-private-peer.py"])
-    assert.ok(manifest.outputs[file]);
+  for (const file of ["artifact-worker.js", "index.d.ts"]) assert.ok(manifest.outputs[file]);
   assert.equal(importFixture(f).status, 0);
   await buildOrchestration({ packageRoot: f.packageRoot });
   assert.deepEqual(snapshot(f.dist), first);

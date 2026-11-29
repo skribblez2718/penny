@@ -51,7 +51,11 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function draft(artifacts: ArtifactStore, version: number): ArtifactRef {
+function draft(
+  artifacts: ArtifactStore,
+  version: number,
+  content = `draft-${version}`
+): ArtifactRef {
   return artifacts.persist({
     metadata: {
       schema_version: 2,
@@ -67,7 +71,7 @@ function draft(artifacts: ArtifactStore, version: number): ArtifactRef {
       parent_ref: null,
       upstream_refs: [],
     },
-    content: `draft-${version}`,
+    content,
   });
 }
 
@@ -212,6 +216,84 @@ describe("registered seal contracts", () => {
 });
 
 describe("deterministic seal attempt", () => {
+  it("requires both identical bytes and the exact failure basis only for opted-in policies", () => {
+    const artifacts = store();
+    const exact = validateSealPolicy({
+      ...policy,
+      correction_limit: null,
+      stall_on_identical_rejection: true,
+    });
+    expect(() => validateSealPolicy({ ...exact, stall_on_unchanged_rejection: true })).toThrow();
+    expect(() =>
+      validateSealPolicy({ ...exact, stall_on_identical_rejection: "always" })
+    ).toThrow();
+    const basis = "a".repeat(64);
+    let previous: ArtifactRef | null = null;
+    for (const [ordinal, candidate] of [
+      { bytes: "broken A", digest: basis, disposition: "correction_offered" },
+      { bytes: "broken B", digest: basis, disposition: "correction_offered" },
+      { bytes: "broken B", digest: "b".repeat(64), disposition: "correction_offered" },
+      { bytes: "broken B", digest: "b".repeat(64), disposition: "stalled" },
+    ].entries()) {
+      const input = attempt(
+        artifacts,
+        draft(artifacts, ordinal, candidate.bytes),
+        () => ({
+          status: "rejected",
+          failure_class: "SEMANTIC_INVALID",
+          issues: [issue],
+          rejection_basis_sha256: candidate.digest,
+        }),
+        { previous, ordinal }
+      );
+      const result = sealAttempt({
+        ...input,
+        policy: exact,
+        registered_policy_sha256: sealPolicySha256(exact),
+      });
+      if (result.status !== "rejected") throw new Error("expected exact diagnostic");
+      expect(result.diagnostic).toMatchObject({
+        disposition: candidate.disposition,
+        previous_diagnostic_ref: previous,
+        rejection_basis_sha256: candidate.digest,
+      });
+      if (result.diagnostic.disposition === "stalled") {
+        expect(result.diagnostic.stall_reason).toBe("identical_rejected_digest");
+        expect(() =>
+          validateSealDiagnostic(
+            { ...result.diagnostic, stall_reason: "unchanged_diagnostics" },
+            exact
+          )
+        ).toThrow();
+      }
+      expect(() =>
+        validateSealDiagnostic({ ...result.diagnostic, rejection_basis_sha256: undefined }, exact)
+      ).toThrow();
+      previous = result.diagnostic_ref;
+    }
+    const legacy = { ...policy, correction_limit: null };
+    const first = sealAttempt({
+      ...attempt(artifacts, draft(artifacts, 5, "legacy bytes"), rejected),
+      policy: legacy,
+      registered_policy_sha256: sealPolicySha256(legacy),
+    });
+    if (first.status !== "rejected") throw new Error("legacy diagnostic missing");
+    expect(validateSealDiagnostic(first.diagnostic, legacy)).toEqual(first.diagnostic);
+    expect(() =>
+      validateSealDiagnostic({ ...first.diagnostic, rejection_basis_sha256: basis }, legacy)
+    ).toThrow();
+    expect(
+      sealAttempt({
+        ...attempt(artifacts, draft(artifacts, 6, "legacy bytes"), rejected, {
+          previous: first.diagnostic_ref,
+          ordinal: 1,
+        }),
+        policy: legacy,
+        registered_policy_sha256: sealPolicySha256(legacy),
+      })
+    ).toMatchObject({ status: "rejected", diagnostic: { disposition: "correction_offered" } });
+  });
+
   it("persists first and final rejections, adopts both without extra versions, and resets on a new anchor", () => {
     const artifacts = store();
     const firstDraft = draft(artifacts, 1);

@@ -182,14 +182,14 @@ describe("readExactCheckpoints (TypeScript v2 read-only SQLite)", () => {
     {
       const stale = new DatabaseSync(databasePath);
       stale.exec(
-        "DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
+        "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
       );
       stale.close();
     }
     expect(readExactCheckpoints(["run-current"], projectRoot)).toEqual({
       runs: [],
       artifactRefs: [],
-      issues: ["checkpointer state unavailable: STATE_SCHEMA_INCOMPATIBLE (10 → 13)"],
+      issues: ["checkpointer state unavailable: STATE_SCHEMA_INCOMPATIBLE (10 → 14)"],
     });
     Checkpointer.provision(databasePath, undefined, { projectId }).close();
 

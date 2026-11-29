@@ -64,6 +64,8 @@ function emptyResearchData(): ResearchData {
   };
 }
 
+import type { ModelProfileSelector } from "./model-profile-selector.js";
+
 function clone<T>(value: T): T {
   return structuredClone(value);
 }
@@ -72,6 +74,7 @@ export class RunContext {
   readonly identity: Readonly<RunIdentity>;
   readonly completionProtocolVersion: 1 | undefined;
   readonly registrationContractBinding: Readonly<RegistrationContractBindingV1> | undefined;
+  readonly modelSelection: Readonly<ModelProfileSelector> | undefined;
   readonly sealCorrectionLimit: number | null | undefined;
   readonly goal: string;
   readonly constraints: Readonly<Record<string, JsonValue>>;
@@ -119,6 +122,10 @@ export class RunContext {
       snapshot.registration_contract_binding === undefined
         ? undefined
         : Object.freeze(clone(snapshot.registration_contract_binding));
+    this.modelSelection =
+      snapshot.model_selection === undefined
+        ? undefined
+        : Object.freeze(clone(snapshot.model_selection));
     this.sealCorrectionLimit = snapshot.seal_correction_limit;
     this.goal = snapshot.goal;
     this.constraints = Object.freeze(clone(snapshot.constraints));
@@ -155,6 +162,7 @@ export class RunContext {
     registrationContractBinding?: RegistrationContractBindingV1;
     initialArtifacts?: readonly ArtifactRef[];
     admittedInputArtifacts?: InputArtifacts;
+    modelSelection?: ModelProfileSelector;
   }): RunContext {
     const identity = validateContract(RunIdentitySchema, input.identity, "run identity");
     if (identity.engine_owner !== "typescript") {
@@ -191,6 +199,9 @@ export class RunContext {
         met: false,
         research: emptyResearchData(),
         selected_artifacts: clone([...(input.initialArtifacts ?? [])]),
+        ...(input.modelSelection === undefined
+          ? {}
+          : { model_selection: clone(input.modelSelection) }),
         ...(input.admittedInputArtifacts === undefined
           ? {}
           : { admitted_input_artifacts: clone(input.admittedInputArtifacts) }),
@@ -334,6 +345,7 @@ export class RunContext {
       research: clone(this.research),
       playbook_state: clone(this.playbookState),
       selected_artifacts: clone(this.selectedArtifacts),
+      ...(this.modelSelection === undefined ? {} : { model_selection: clone(this.modelSelection) }),
       ...(this.admittedInputArtifacts === undefined
         ? {}
         : { admitted_input_artifacts: clone(this.admittedInputArtifacts) }),

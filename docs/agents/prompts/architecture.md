@@ -20,7 +20,7 @@
 5. Append the canonical Project Index, finalize one system boundary, and keep the current task plus caller-selected context below it.
 6. Preflight providers and activate tools under the
    [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule), including
-   its guarded zero-tool exception. Prompt assembly cannot select or broaden authority.
+   its registered strict subsets. Prompt assembly cannot select or broaden authority.
 
 The CLI runner and SDK skill workers share one prompt
 composer. The transformed frame, role body (without YAML), digest-bound canonical docs,

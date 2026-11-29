@@ -924,7 +924,7 @@ export function buildAgentBaseSystemPrompt(agentName: string, projectRoot: strin
 // so their allowlisted tools (memory_smart_search, web_search, ...) actually
 // exist. Pi auto-discovers project extensions from the process cwd, but only
 // when the project is trusted (isProjectTrusted(), keyed on cwd). An agent
-// spawned with a cwd OUTSIDE the trusted Penny project — e.g. an sca/jsa target
+// spawned with a cwd OUTSIDE the trusted Penny project — e.g. a caller-provided working directory
 // directory passed as project_root — therefore loaded NO project extensions and
 // its memory_* tools silently did not exist.
 //

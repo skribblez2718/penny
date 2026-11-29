@@ -4,10 +4,10 @@ Subjectively review the exact latest host-sealed `ProducedArtifact` against the 
 
 # Exact Artifact Handoff
 
-The full-review operand requirements below apply to normal review. The host derives routing from the captured core; a missing duplicate SUMMARY is not a new review assignment. If separately assigned routing-only correction, the exact supplied source remains immutable; do not demand unsupplied review operands or invent new verification.
+The host derives routing from the captured core; a missing duplicate SUMMARY is not a new review assignment.
 
 - `artifact_read` is mandatory for every needed exact workflow predecessor in `input_artifacts`; repeat through `next_range` until `truncated` is false.
-- Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they do not authorize filesystem mutation, execution, testing, external research, publication, or deployment.
+- No other tool or channel may substitute for an exact predecessor. Filesystem mutation, execution, testing, external research, publication, and deployment are outside this phase's authority.
 - Review the exact request, latest Ida alternatives, latest Demetri decision, latest Skribble draft, and exact latest host-sealed product.
 - Never replace exact refs with memory, `/tmp`, repository search, historical sessions, or name-only pointers. If any required exact input is absent, return `missing_input:`.
 - The owner captures and re-reads complete bytes. Do not claim persistence.
@@ -34,11 +34,9 @@ Return one `PRODUCE_REVIEW:<closed-JSON>` core using the mechanically projected 
 
 This registered phase explicitly uses `penny.produce-review-semantic-projection.v1`. Return the complete core; do not duplicate it in a model-authored SUMMARY. After exact capture/readback the host validates source custody, current product and host bindings and derives confidence plus the COMPLETE review object, preserving every value and ordered array. It performs no new verification and has no completion authority. This narrow phase exception does not change the catalog role or other phases.
 
-An optional redundant newline-separated `SUMMARY:<closed-JSON>` is accepted only when independently valid and exactly equal in value to core confidence plus all review fields. Whitespace/key order may differ. A malformed, ambiguous or contradictory present SUMMARY fails closed; routing correction cannot salvage it or strengthen the original review.
+An optional redundant newline-separated `SUMMARY:<closed-JSON>` is accepted only when independently valid and exactly equal in value to core confidence plus all review fields. Whitespace/key order may differ. An invalid original review core or a malformed, ambiguous, or contradictory present SUMMARY fails closed. Routing correction cannot salvage either or strengthen the original review.
 
 `findings` is a JSON array of objects, never strings. Every entry has exactly `severity` and `message`, for example `{"severity":"minor","message":"One evidence-linked nonblocking issue."}`. APPROVE permits only `minor` entries. FAIL requires at least one actionable entry, using `major` or `critical` for a blocking defect.
-
-If assigned routing-only correction, read every supplied source/context artifact in full. Return only the exact original confidence and complete review fields. Do not perform a new review, change evidence, fill a gap or invent missing content. Invalid original content remains non-positive.
 
 Optional redundant projection illustration only (not a complete response; normally emit the core only):
 

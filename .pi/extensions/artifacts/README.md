@@ -14,8 +14,10 @@ bearer permissions, grants, or session-bound capabilities.
 
 For textual media, `range` is optional and uses UTF-8 byte offsets in `[start,end)` form.
 A bounded result returns `next_range` when more bytes remain; repeat the call with that
-range until `truncated` is false. Text wire output is unchanged. Ranges and IDs do not
-expire.
+range until `truncated` is false. Ranges and IDs do not expire. Before returning any
+successful result, the store commits an exact recovery hold so Pi can save the result
+after the read releases its shared maintenance lock. The hold also covers verified
+members of a compaction handoff index; it is not released on session exit.
 
 For canonical `image/png`, omit `range`. The tool revalidates the complete static PNG and
 returns one bounded JSON metadata text block followed by one Pi image block. Metadata
@@ -82,6 +84,8 @@ canonicalization rationale, and model capability boundary.
 
 - `ARTIFACT_INVALID_ID`
 - `ARTIFACT_MISSING`
+- `ARTIFACT_EXPIRED` — the exact reference was deliberately retired after owner release.
+- `ARTIFACT_RECOVERY_HOLD_FAILED` — no artifact result was returned because its recovery hold could not be committed.
 - `ARTIFACT_DIGEST_MISMATCH`
 - `ARTIFACT_ENCODING_INVALID`
 - `ARTIFACT_RANGE_INVALID`

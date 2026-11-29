@@ -43,25 +43,10 @@ still surfaces the registration's `await_user` questions.
 
 ## Native clarification UI continuations
 
-The existing `await_user` route can select a compiled provider from `playbook-ui.ts`.
-It retains the ordinary orchestration service only for that native interaction;
-workflow truth stays in the existing checkpoint. Providers are fixed machine
-interfaces, not keyword routers, model tools or skill runtimes. Ordinary waits and
-noninteractive/untrusted contexts keep their existing clarification behavior.
-
-The registered video provider handles only the final-playback clarification. It
-asks the actual user for closed exact-file/device inputs through `questionnaire`,
-then returns a read-only viewer URL and new one-time capability from native tool
-completion. The actual review UI signs and submits directly to the retained owner;
-a positive complete AV attestation uses the existing playback-capture API. Negative
-or cancelled input stays blocked. Original clarification and G5 decisions remain
-separate. No Bash subprocess can sign for this Pi realm. See the
-[operator procedure](../../../apps/orchestration/VIDEOGEN-HUMAN-REVIEW.md).
-
-Concurrent continuation is refused while the UI owns a run. Completion, cancellation,
-expiry, reload and session shutdown release the service/viewer and revoke capabilities.
-No retained closure or old event is reconstructed on restart. Same-process trusted
-code is not an isolation boundary or proof of human viewing.
+The existing `await_user` route has a fixed, compiled provider seam in `playbook-ui.ts`,
+not a keyword router, model tool or separate skill runtime. No playbook supplies a native UI
+provider. Waits use the ordinary clarification route, and the existing checkpoint remains
+responsible for workflow truth.
 
 ## Terminal evidence presentation
 
@@ -69,11 +54,15 @@ For new negative terminals carrying `seal_diagnostics`, the tool displays a boun
 reason, correction use/limit, the exact diagnostic ID and rejected draft ID. It does not open or copy
 the diagnostic body or consult memory. A rejected draft is **not** an accepted product: the legacy
 `output_artifact_ref` may still point to that draft, but its label and the structured `output_kind`
-identify it as rejected. When the same-run epoch has no prior sealed product, the display says so;
-when it does, the epoch anchor is labeled as a prior accepted product. A best partial is not a
-successful chain handoff. Semantic `repair_diagnostics` are shown separately, with their feedback
-report IDs. Single, parallel, chain, and resumed failures retain their exact terminal refs and
-negative status; completed steps alone can feed the next chain step.
+identify it as rejected. When the same-run epoch has no prior sealed product, the display says so.
+For Produce, a sealed partial or prior seal anchor is labeled as host-sealed, not admitted.
+A best partial is not a successful chain handoff. Semantic `repair_diagnostics` are shown separately,
+with their feedback report IDs. Single, parallel, chain, and resumed failures retain their exact
+terminal refs and negative status; completed steps alone can feed the next chain step.
+
+An unresolved Produce decision displays a bounded, terminal-escaped question preview and the exact
+decision ID, even when an earlier sealed product is the primary partial. Supply a revised brief in a
+new run; the negative terminal is not a clarification wait.
 
 Historical terminal records and their bytes are unchanged. Older results without a seal projection
 remain labeled as best partials without a new acceptance claim. An incompatible saved registration
@@ -215,11 +204,7 @@ The unit suite proves every skill mode is TypeScript-only, forwards structured p
 parallel, chain, and resume modes, and never falls back to a Python child. Shared-runner tests verify
 phase/worker/boundary events independently of the UI. Integration tests verify discovery through
 `SKILL.md` plus the TypeScript playbook registry, including the installed default extension
-loader, duplicate discovery and reload without skill-path flags. The videogen native-command
-E2E retains the real parent AgentSession prompt/tool loop with provider-free scripted cognition
-and the real engine through durable G1, private-manifest refusal and same-run reopen. It is
-command-path conformance, not live-model, film or all-route qualification. The disposable project
-uses ordinary worker resource composition, not an alternate tool executor or skill-path override.
+loader, duplicate discovery and reload without skill-path flags.
 
 ## NONBINDING exact context
 
@@ -314,3 +299,7 @@ single/parallel fan-in and interrupted chain-resume paths with scripted cognitio
 provider-free admission/custody/lifecycle checks, **not** 49 substantive content-use or live-model
 qualification results. Production-model use, adversarial instruction-following and repeatability
 remain separate evidence obligations. No live baseline is implied.
+
+## Skill model profiles
+
+Use `skill_model_profiles` to list, show, preview, validate, or publish whole-team lineups without dispatching a skill. Use the exact `model_profile` name on `skill`, or omit it for the optional local default. See the [operator guide](../../../docs/humans/skills/model-profiles.md).

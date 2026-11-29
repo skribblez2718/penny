@@ -10,12 +10,12 @@ import { authoredDestination, decodeTarget } from "./reference-path.js";
 import {
   atOffset,
   compareText,
+  documentActivation,
   identity,
   sourceCoordinates,
   validateDocument,
 } from "./provenance-source.js";
 import type {
-  Activation,
   MarkdownReference,
   ProvenanceGraph,
   ProvenanceInput,
@@ -23,7 +23,13 @@ import type {
   Section,
   SourceDocument,
 } from "./provenance-types.js";
-import { admitProposals, type ModelProposalBatch } from "./semantic-proposals.js";
+import {
+  admitProposal,
+  admitProposals,
+  proposalReferences,
+  type ModelProposal,
+  type ModelProposalBatch,
+} from "./semantic-proposals.js";
 
 export type * from "./provenance-types.js";
 export type { ModelProposal, ModelProposalBatch, SourceQuote } from "./semantic-proposals.js";
@@ -116,15 +122,11 @@ function parseDocument(input: ProvenanceInput) {
     };
     return section;
   });
-  const activation: Activation =
-    input.path.startsWith("docs/penny/") && input.path !== "docs/penny/AGENTS.md"
-      ? "trusted-trigger-required"
-      : "discovery-only";
   const document: SourceDocument = {
     ...input,
     id,
     locator: locate(0, end),
-    activation,
+    activation: documentActivation(input.path),
     sectionIds: sections.map((s) => s.id),
   };
   const findSection = (offset: number) =>
@@ -242,12 +244,11 @@ function references(
   return result;
 }
 
-/** Consume a bounded snapshot from admission. No filesystem reads, link following or model calls. */
-export function buildProvenanceGraph(
+/** Parse once, then check fresh proposals and previously approved evidence against the same graph. */
+export function prepareProvenanceGraph(
   documents: readonly ProvenanceInput[],
-  model?: ModelProposalBatch,
   missingTargets?: ReadonlySet<string>
-): ProvenanceGraph {
+) {
   const parsed = new Map<string, ParsedDocument>();
   for (const input of documents.map(validateDocument).sort((a, b) => compareText(a.path, b.path))) {
     if (parsed.has(input.path)) throw new Error("Duplicate provenance document path");
@@ -260,12 +261,28 @@ export function buildProvenanceGraph(
     graphDocuments.map(({ path, digest }) => [path, digest])
   ).slice("snapshot:".length);
   const graphReferences = sources.flatMap((source) => references(source, parsed, missingTargets));
-  return {
+  const graph: Omit<ProvenanceGraph, "model"> = {
     schemaVersion: 1,
     snapshotDigest,
     documents: graphDocuments,
     sections: sources.flatMap((source) => source.sections),
     references: graphReferences,
-    model: admitProposals(model, snapshotDigest, parsed, graphReferences),
   };
+  const refs = proposalReferences(graphReferences);
+  return {
+    graph,
+    admit: (batch?: ModelProposalBatch) => admitProposals(batch, snapshotDigest, parsed, refs),
+    revalidate: (proposal: ModelProposal, originalModelId: string) =>
+      admitProposal(proposal, parsed, refs, originalModelId),
+  };
+}
+
+/** Consume a bounded snapshot from admission. No filesystem reads, link following or model calls. */
+export function buildProvenanceGraph(
+  documents: readonly ProvenanceInput[],
+  model?: ModelProposalBatch,
+  missingTargets?: ReadonlySet<string>
+): ProvenanceGraph {
+  const { graph, admit } = prepareProvenanceGraph(documents, missingTargets);
+  return { ...graph, model: admit(model) };
 }

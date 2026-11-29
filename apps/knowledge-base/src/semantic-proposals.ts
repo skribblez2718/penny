@@ -114,7 +114,7 @@ function quoteKey({ path, digest, start, end }: SourceLocator): string {
   return JSON.stringify([path, digest, start, end]);
 }
 
-function admitProposal(
+export function admitProposal(
   value: unknown,
   docs: ReadonlyMap<string, EvidenceSource>,
   refs: ReadonlyMap<string, MarkdownReference>,
@@ -170,14 +170,22 @@ function admitProposal(
   };
 }
 
+export function proposalReferences(references: readonly MarkdownReference[]) {
+  return new Map(references.map((reference) => [quoteKey(reference.from.locator), reference]));
+}
+
 export function admitProposals(
   batch: ModelProposalBatch | undefined,
   snapshotDigest: string,
   docs: ReadonlyMap<string, EvidenceSource>,
-  references: readonly MarkdownReference[]
+  refs: ReadonlyMap<string, MarkdownReference>
 ): ModelAdmission {
   if (!batch) return { status: "unavailable", reason: "no-model-batch" };
-  if (!batch.modelId.trim() || !batch.approvedModelIds.includes(batch.modelId))
+  if (
+    !batch.modelId.isWellFormed() ||
+    !batch.modelId.trim() ||
+    !batch.approvedModelIds.includes(batch.modelId)
+  )
     return { status: "unavailable", reason: "model-not-approved" };
   if (batch.snapshotDigest !== snapshotDigest)
     return { status: "refused", reason: "snapshot-mismatch" };
@@ -199,9 +207,6 @@ export function admitProposals(
   }
   if (!Array.isArray(decoded)) return { status: "refused", reason: "invalid-envelope" };
   if (decoded.length > maxItems) return { status: "refused", reason: "batch-limit" };
-  const refs = new Map(
-    references.map((reference) => [quoteKey(reference.from.locator), reference])
-  );
   const candidates = new Map<string, ModelCandidate>();
   const rejected: { index: number; reason: Rejection }[] = [];
   for (const [index, value] of decoded.entries()) {

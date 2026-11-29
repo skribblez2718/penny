@@ -12,7 +12,7 @@ An atomic assignment has one coherent outcome that a fresh executor can complete
 
 A task may span files, tool calls, and ordinary implementation, testing, and correction. One file or one model call is not a useful universal unit. Avoid splits that force repeated reconstruction of the same large working set or cannot be checked meaningfully in isolation. Settle shared interfaces or keep tightly coupled work together when that produces a better boundary.
 
-The handoff test is whether a fresh qualified worker can understand the assignment and proceed from its declared inputs without reconstructing an ancestor conversation. Use sufficient context, not the shortest possible summary.
+The handoff test is whether a fresh qualified worker can understand the assignment and proceed from its declared inputs without reconstructing an ancestor conversation. Use sufficient context, not the shortest possible summary. In coding prose, a [ticket](../vocabulary/coding-practice.md#ticket) can record one such assignment, and a [spec](../vocabulary/coding-practice.md#spec) can coordinate related tickets. Neither label replaces the task contract or establishes the assurance of a typed `Specification`.
 
 ## Task contract
 
@@ -28,7 +28,7 @@ Tabitha supplies the work breakdown, not a new strategy or implementation. Schem
 
 ## Context fit
 
-Estimate peak retained context, including standing instructions and tool definitions, the task packet, required artifact/source reads, accumulated execution and tool output, and room for local verification, correction, and final delivery. Do not use cumulative billed tokens as peak context; cached inputs still occupy context when supplied to the model.
+Estimate peak retained context, including standing instructions and tool definitions, the task packet, required artifact/source reads, accumulated execution and tool output, and room for local verification, correction, and final delivery. Do not use cumulative billed tokens as peak context; [cached inputs](../vocabulary/model-and-context.md#cache-tokens) still occupy the [context window](../vocabulary/model-and-context.md#context-window) when supplied to the model.
 
 Use the effective model/runtime limits and actual operator policy. Do not bake model aliases, a universal token target, fixed task counts, or step/repair caps into permanent guidance. Distinguish an observed effective limit from an estimate or an unverified setting, and leave a conservative margin for uncertain growth. Artifact IDs are compact addresses, but their read contents consume context; range continuation does not remove previously read material.
 
@@ -61,7 +61,7 @@ The owner persists and re-reads the actual response and returns its exact artifa
 
 Penny checks the promised products and appropriate evidence before accepting the task or releasing dependent work. Apply [proportionality](../architecture/project-standards.md#proportionality-outcomes-before-mechanisms) to unsupported additions and their cost, not merely fidelity to a predecessor model's design; preserve binding requirements and surface conflicts rather than silently waiving them. Use separate verification when its stakes or uncertainty warrant it, not a mandatory reviewer for every trivial task. Process/model completion and successful artifact delivery do not establish semantic task completion; a blocked report can be faithfully persisted. A transport-success chain must not stand in for a required task-acceptance decision.
 
-Penny may repair, clarify, or re-decompose based on the result. Keep coordinator context focused on the current decision and needed exact refs rather than accumulating every child transcript. Existing registered engine/checkpointer state remains authoritative where used; do not introduce a parallel JSON execution ledger or treat plan annotations as checkpoints. Supervised delegation is not an unattended durable DAG scheduler or exactly-once side-effect guarantee.
+Penny may repair, clarify, or re-decompose based on the result. Keep coordinator context focused on the current decision and needed exact refs rather than accumulating every child transcript. Existing registered engine/checkpointer state remains authoritative where used; do not introduce a parallel JSON execution ledger or treat plan annotations as checkpoints. Supervised delegation is not an unattended durable DAG scheduler or exactly-once side-effect guarantee. [AFK](../vocabulary/coding-practice.md#afk) describes the caller's absence, not permission to pass a gate. It does not turn delegation into a [software factory](../vocabulary/coding-practice.md#software-factory).
 
 ## Evaluation and limits
 

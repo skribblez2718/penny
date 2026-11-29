@@ -4,13 +4,23 @@ import { readActiveBootstrap } from "./bootstrap.js";
 import { casebook, driftSources, synthetic } from "./cases.js";
 import { draftBundle, prepareDraft, publicDraft, reviewSchema } from "./draft-stage.js";
 import { syntheticOverlay } from "./example.js";
-import { insist, jsonInput, materialize, MAX_PACKET, snapshot, TrialError } from "./files.js";
+import {
+  insist,
+  jsonInput,
+  manifest,
+  materialize,
+  MAX_PACKET,
+  readLocal,
+  snapshot,
+  TrialError,
+} from "./files.js";
 import { flat } from "./flat.js";
 import { evidenceSchema, freeze, planSchema, score } from "./measure.js";
 import { inspect, overlaySchema, rollback, stage } from "./transition.js";
 
 const HARNESS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const usage = `Offline trial tooling (Linux, Bun). No provider, graph, Pi or private state access.
+  terminal-inputs PUBLIC_ROOT
   inspect PUBLIC_ROOT
   cases PUBLIC_ROOT
   schema overlay|review|plan|evidence
@@ -31,6 +41,16 @@ export async function run(argv: string[]): Promise<unknown> {
   const [command, ...args] = argv;
   const [a, b, c, d, e] = args;
   if (!command || command === "--help") return usage;
+  if (command === "terminal-inputs" && args.length === 1) {
+    const files = await snapshot(a);
+    files.delete("AGENTS.md"); // The native launcher mounts the selected template here.
+    for (const name of ["AGENTS.document.md", "AGENTS.graph.md"]) {
+      const text = await readLocal(join(a, name));
+      insist(text.trim().length > 0, `Empty terminal routing input: ${name}`);
+      files.set(name, text);
+    }
+    return manifest(files); // Hashes and UTF-8 lengths only, never answer keys or original prose.
+  }
   if (command === "inspect" && args.length === 1) return inspect(await snapshot(a));
   if (command === "cases" && args.length === 1) return casebook(await snapshot(a));
   if (command === "schema" && args.length === 1) {

@@ -57,7 +57,7 @@ tool description.
 Registered and active are separate. Only active tool definitions are sent to the model.
 Large families may keep a small primary-runtime core active and load groups additively.
 Catalog workers instead follow the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule),
-including its guarded zero-tool exception: loaders cannot add, replace, or dynamically select
+before session creation: loaders cannot add, replace, or dynamically select
 worker authority. Anonymous host-private tool matrices remain a separate non-catalog path.
 
 ## Verification

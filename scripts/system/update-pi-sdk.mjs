@@ -34,14 +34,8 @@ const CODING_AGENT_PACKAGE = "@earendil-works/pi-coding-agent";
 const TYPEBOX_PACKAGE = "typebox";
 const ROOT_MANIFEST = "package.json";
 const ORCHESTRATION_MANIFEST = "apps/orchestration/package.json";
-const SCA_SERVICE_MANIFEST = "apps/sca-service/package.json";
 const LOCKFILE = "bun.lock";
-const SNAPSHOT_FILES = Object.freeze([
-  ROOT_MANIFEST,
-  ORCHESTRATION_MANIFEST,
-  SCA_SERVICE_MANIFEST,
-  LOCKFILE,
-]);
+const SNAPSHOT_FILES = Object.freeze([ROOT_MANIFEST, ORCHESTRATION_MANIFEST, LOCKFILE]);
 const VERSION_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
 const PI_LATEST_RELEASE_URL = "https://pi.dev/api/latest-version";
@@ -263,18 +257,11 @@ export function updatePinnedFiles(projectRoot, candidateVersion, candidateTypebo
   const candidateTypebox = parseExactVersion(candidateTypeboxVersion, "candidate TypeBox version");
   const rootPath = path.join(projectRoot, ROOT_MANIFEST);
   const orchestrationPath = path.join(projectRoot, ORCHESTRATION_MANIFEST);
-  const scaServicePath = path.join(projectRoot, SCA_SERVICE_MANIFEST);
   const rootManifest = parseJsonFile(rootPath);
   const orchestrationManifest = parseJsonFile(orchestrationPath);
-  const scaServiceManifest = parseJsonFile(scaServicePath);
   const developmentDependencies = rootManifest.devDependencies;
   const orchestrationDependencies = orchestrationManifest.dependencies;
-  const scaServiceDependencies = scaServiceManifest.dependencies;
-  if (
-    !isRecord(developmentDependencies) ||
-    !isRecord(orchestrationDependencies) ||
-    !isRecord(scaServiceDependencies)
-  ) {
+  if (!isRecord(developmentDependencies) || !isRecord(orchestrationDependencies)) {
     throw new PiUpdateError(
       "Pi or TypeBox dependency objects disappeared while preparing the update"
     );
@@ -282,7 +269,6 @@ export function updatePinnedFiles(projectRoot, candidateVersion, candidateTypebo
   for (const [dependencies, manifestPath] of [
     [developmentDependencies, `${ROOT_MANIFEST}.devDependencies`],
     [orchestrationDependencies, `${ORCHESTRATION_MANIFEST}.dependencies`],
-    [scaServiceDependencies, `${SCA_SERVICE_MANIFEST}.dependencies`],
   ]) {
     parseExactVersion(
       stringField(dependencies, TYPEBOX_PACKAGE, manifestPath),
@@ -293,10 +279,8 @@ export function updatePinnedFiles(projectRoot, candidateVersion, candidateTypebo
   orchestrationDependencies[CODING_AGENT_PACKAGE] = candidate;
   developmentDependencies[TYPEBOX_PACKAGE] = candidateTypebox;
   orchestrationDependencies[TYPEBOX_PACKAGE] = candidateTypebox;
-  scaServiceDependencies[TYPEBOX_PACKAGE] = candidateTypebox;
   writeJsonFile(rootPath, rootManifest);
   writeJsonFile(orchestrationPath, orchestrationManifest);
-  writeJsonFile(scaServicePath, scaServiceManifest);
 }
 
 function captureSnapshots(projectRoot) {

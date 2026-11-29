@@ -1,5 +1,5 @@
 import { registerTool } from "../../lib/pi-tool-registration.js";
-/** Direct, non-expiring reads of exact immutable artifact IDs. */
+/** Direct reads of exact immutable artifact IDs. */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createLogger } from "../../lib/logger/logger.js";
@@ -44,7 +44,7 @@ function registerArtifactReader(
     label: "Artifact Read",
     description: [
       "Read one exact immutable text or canonical PNG artifact by ID.",
-      "Artifact IDs are internal communication addresses, not grants, and reads do not expire.",
+      "Artifact IDs are internal communication addresses, not grants. Deliberate owner retirement is reported separately from a missing ID.",
       "This tool cannot list, search, discover, or guess artifacts.",
       "Use next_range for bounded text continuation until truncated is false; PNG reads do not accept ranges.",
     ].join(" "),

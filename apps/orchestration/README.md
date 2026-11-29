@@ -30,17 +30,10 @@ not an arbitrary package-internal file. `check:shipping` mechanically checks thi
 (including extension/library imports, dynamic literal imports, mocks and source aliases),
 and every build runs it before compilation. There are no wildcard exports.
 
-The explicit `skill-contracts/common` subpath is the shared primitive-schema boundary needed
-by existing SCA shipping consumers; it is intentionally opened rather than loading its source
-or cloning schemas. It remains absent from the root barrel. Research context and research
-contracts remain package-internal: integration tests may read their compiled files, but
+Research context and contracts remain package-internal: integration tests may read their compiled files, but
 shipping consumers may not bypass the closed export map. `src/skill-result.ts` owns the sole
 current skill-result schema/parser; skill and compaction import it from the package root.
-There is no `.pi/lib` schema copy or facade. SCA service bundles normalize nested workspace
-imports to declared compiled exports and keep orchestration external, so bundling cannot
-inline a second set of classes or relocate the provenance checker. Build orchestration first,
-then `bun run --cwd apps/sca-service build`; use that package's `test:build` for the real-bundler
-externalization and failed-build retention regression.
+There is no `.pi/lib` schema copy or facade.
 
 `dist/build-provenance.json` records sorted SHA-256 input/output inventories, the artifact
 worker's transitive local input graph, source inventory and Node/Bun/TypeScript build versions.
@@ -293,8 +286,7 @@ publishes a deletion receipt. It is never reachable from ordinary startup or mod
   equality-sized lists, then passes the accepted list exactly to Pi and checks active equality
   before the prompt. Task, trust profile, input, runtime condition, model/liveness policy,
   context, typed product, and optional-service state cannot select tools. The five registered
-  Echo phases use a fixed 49-tool subset: neither SCA query tool nor the catalog's
-  documentation reader is available in those phases. Ordinary
+  Echo phases use a fixed 49-tool subset that excludes the catalog's documentation reader. Ordinary
   Assess, Decide, Diagnose, Plan, and Produce have no ordinary elapsed-time, model-turn, tool-call,
   or external-call quota; routing-only repair remains separately bounded. A subset changes no
   agent metadata/profile and supplies no OS/process sandbox or extension-code isolation.
@@ -348,11 +340,12 @@ publishes a deletion receipt. It is never reachable from ordinary startup or mod
 - A new research start canonicalizes `ResearchRequest` and validates imported
   `GroundedSynthesis` canonical bytes before run mutation or model/session work. Generic artifact
   refs may carry optional closed `content_schema`; old refs without it remain valid.
-- Research context bindings are identifier-only. The artifact plane stores metadata-only
-  `ContextSourceRef` envelopes; worker owner code re-resolves selected document, caller, or exact
-  pre-resolved approved-KB content and verifies digest, length, freshness, approval, conflict, and
-  consumer state before the model. Context never changes the registration-selected tool surface or
-  source grants/approvals.
+- External Research context bindings and artifact-plane `ContextSourceRef` envelopes are metadata-only.
+  Owner code re-resolves selected document or exact pre-resolved approved-KB content before model
+  dispatch and verifies identity, digest, length, freshness, approval, conflict, and consumer state.
+  Caller `output_shape_guidance` instead carries inline `content`, which the runtime also projects
+  into durable `report_format`; private KB bodies are not persisted there. Context never changes the
+  registration-selected tool surface or source grants/approvals.
 - Production research activates the frozen P3 graph. The sole output port and chain handoff are the
   latest exact canonical `GroundedSynthesis` `semantic-core`; the legacy report artifact remains a
   recognized compatibility schema only. Vera and optional report Carren receipts, three deterministic
@@ -439,77 +432,8 @@ bun run --cwd .pi/extensions/skill test:unit
 bun run --cwd .pi/extensions/compaction test:unit
 ```
 
-### Actual CPU media qualification (opt-in)
-
-Default/root deterministic tests exclude `tests/videogen-media-cpu.test.ts`, even
-when private bindings are present in the environment. The provider-free
-`tests/videogen-media-cpu-routing.test.ts` checks this routing; it does not qualify a decoder.
-Package `test:all` and the root TypeScript runner use `test:videogen-media-cpu:aggregate`,
-which explicitly reports **external CPU qualification NOT RUN** unless
-`PENNY_VIDEOGEN_MEDIA_CPU=1`. An opted-in aggregate propagates failures rather than skipping them.
-
-Run the actual CPU cohort from this package directory with
-`bun run test:videogen-media-cpu`. This direct command requires both
-`PENNY_VIDEOGEN_MEDIA_CPU=1` and
-`VIDEOGEN_MEDIA_TEST_BINDINGS`, containing caller-supplied JSON (not a filename).
-Missing or malformed bindings fail closed. Keep the binding file outside the checkout;
-load it privately as JSON without printing its contents or committing paths or pins.
-No executable discovery, installation, ambient binding fallback, live provider, GPU or editor
-is part of this route.
-
-The closed binding object contains pinned `bubblewrap`, `prlimit`, `security_probe`
-and `fixture_ffmpeg` objects (`path`, `sha256`); `ffmpeg`, `ffprobe` and `runtime_files`
-entries (`source`, `target`, `sha256`); and `max_runtime_bytes`.
-`fixture_ffmpeg` is an explicitly separate trusted tool for synthetic source generation,
-invoked with an empty environment; it is never a decoder binding or sandbox capability.
-Its direct ELF library closure must work without inherited loader variables. Decoder tools
-instead use their explicit pinned namespace closure. Compile the existing
-`tests/helpers/videogen-media-sandbox-probe.c` with an already available compiler and pin
-that actual ELF as `security_probe`, never `ffprobe`. Execute this untrusted helper only
-through the sandbox. Qualification checks task, network, namespace/module, file/process
-counter isolation and independent resource limits. Pins establish identity, not patch status;
-review current publisher security notices separately before activation.
-The collection guard validates that schema and the supplied file pins without printing paths.
-The CPU tests check baseline H.264/PCM decoding and additive muxed H.264/AAC
-raw decoding, confinement, limits and existing-owner recovery. The additive
-`src/videogen/av-media-*.ts` slice uses a closed, host-supplied profile with exact
-dimensions, rational frame rate and codec constraints; it has no default profile
-or fixture-size routing. It requires complete frame/sample/PTS evidence and
-produces canonical PNGs and PCM spans from the same exact muxed source.
-
-The audiovisual subset is constrained-baseline H.264/yuv420p plus AAC-LC at
-48 kHz mono. Composition/edit timing, B frames, AAC priming/skip compensation,
-unknown metadata and unsupported streams refuse. Test fixtures are generated
-pictures and tones, not speech; their explicitly test-only metadata derivation
-is not a production normalizer. AAC ancillary-payload clearance remains
-unassessed, and coded sample timing does not establish speech alignment.
-Raw results and custody therefore keep production admission blocked.
-
-Passing this cohort establishes only the supplied bounded CPU slice—not
-production admission, media quality, audible playback, native-editor
-interoperability or whole-videogen completion.
-
-### Actual native/CPU qualification (separate opt-in)
-
-Default/root tests exclude `tests/videogen-native-production.test.ts`,
-`tests/videogen-native-production-owner.test.ts` and `tests/videogen-default-native-flow.test.ts`
-at both roots. Package `test:all` and root discovery route
-`vitest.videogen-native-cpu.config.ts` through `test:videogen-native-cpu:aggregate`, never its
-unauthorized direct runner. Without `PENNY_VIDEOGEN_NATIVE_CPU=1`, the aggregate reports
-**Native/CPU qualification NOT RUN** even if bindings are ambient. With that exact opt-in,
-missing bindings and test failures propagate rather than becoming skips.
-
-The direct `bun run test:videogen-native-cpu` requires that opt-in and both
-`VIDEOGEN_NATIVE_TEST_BINDINGS` (a private native-binding filename) and
-`VIDEOGEN_MEDIA_TEST_BINDINGS` (private media-binding JSON). The native cohort also needs its
-explicit synthetic asset/output paths (`VIDEOGEN_NATIVE_TEST_ASSET`,
-`VIDEOGEN_NATIVE_TEST_OUTPUT`). Keep all binding paths and pins private; this route does not
-discover or install an editor or decoder. Media-only opt-in does not authorize native work.
-`tests/videogen-native-cpu-routing.test.ts` verifies routing with a stub, not native execution.
-The full composition and its production-qualification limitations remain separate.
-
-See `docs/agents/orchestration/overview.md` and
-`docs/agents/skills/orchestration.md` for the canonical protocol.
+See the [orchestration overview](../../docs/agents/orchestration/overview.md) and the
+[skill orchestration guide](../../docs/agents/skills/orchestration.md) for the canonical protocol.
 
 ## Ordinary contextual artifact inputs
 

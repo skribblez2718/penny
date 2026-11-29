@@ -66,10 +66,14 @@ import {
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  acquireProjectStateAccess,
   ArtifactStore,
   CATALOG_WORKER_CONTINUITY_METADATA,
   CATALOG_WORKER_SESSION_METADATA,
   loadRuntimeConfig,
+  PennyStateResolutionError,
+  ProjectStateBusyError,
+  resolvePennyProjectState,
   validateCatalogWorkerContinuityMetadata,
   validateCatalogWorkerSessionMetadata,
   type CatalogWorkerContinuityMetadataV1,
@@ -2086,6 +2090,22 @@ export function createCompactionHandler(
       throw new Error("compaction context is missing its trusted project root");
     }
     const projectRoot = resolve(projectRootValue);
+    using stateAccess = new DisposableStack();
+    try {
+      stateAccess.use(acquireProjectStateAccess(resolvePennyProjectState(projectRoot)));
+    } catch (error) {
+      if (error instanceof ProjectStateBusyError) return { cancel: true };
+      // Ordinary Pi compaction can also run in directories without Penny state.
+      if (
+        !(error instanceof PennyStateResolutionError) ||
+        !["STATE_UNINITIALIZED", "PROJECT_UNREGISTERED"].includes(error.code)
+      ) {
+        logger.warn("Compaction could not acquire project state access", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return { cancel: true };
+      }
+    }
     const sessionId =
       branchEntries.length > 0 && branchEntries[0].sessionId
         ? branchEntries[0].sessionId
@@ -2305,6 +2325,28 @@ export function createCompactionHandler(
           code: "COMPACTION_VALIDATION_FAILED",
         })
       );
+    }
+
+    // Pi appends its compaction entry after this callback and its shared lease end.
+    // Commit recovery holds for both the rendered block and structured details first.
+    const recoveryRefs = [
+      ...artifact.resume_refs.refs.flatMap((ref) => (ref.type === "artifact" ? [ref] : [])),
+      ...artifact.artifact_refs.map((ref) => ({
+        artifact_id: ref.artifact_id,
+        digest: ref.content_digest,
+      })),
+    ];
+    if (recoveryRefs.length !== 0) {
+      try {
+        const { artifactRoot, projectId } = loadRuntimeConfig(projectRoot);
+        using store = ArtifactStore.openExisting(artifactRoot, { projectId });
+        store.retainForPiRecovery(recoveryRefs);
+      } catch (error) {
+        logger.warn("Compaction cancelled: Pi artifact recovery hold was not committed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return { cancel: true };
+      }
     }
 
     // Fire-and-forget: send FULL artifact to observability backend.

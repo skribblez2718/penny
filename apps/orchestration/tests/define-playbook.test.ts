@@ -3360,6 +3360,9 @@ describe("provider-free orchestrated Define workflow", () => {
       state_id: "awaiting_clarification",
       questions: [{ prompt: "Which audience is authoritative for acceptance?" }],
     });
+    expect(DEFINE_PLAYBOOK_REGISTRATION.contract.behavior.stopping.blocking_ambiguity).toBe(
+      directive.action
+    );
     if (directive.action !== "await_user") throw new Error("Define did not await clarification");
     expect(client.invocations.map((entry) => entry.stateId)).toEqual(["framing_definition"]);
     const durable = service.checkpointer.loadRunById(runId);

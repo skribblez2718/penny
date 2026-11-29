@@ -4,11 +4,11 @@
 
 Decompose the research query into focused, independently researchable sub-queries that collectively cover the query. The engine fans out one researcher per sub-query, so decomposition quality determines the run's leverage.
 
-Declare the **mode** unless the caller fixed it: `quick` (narrow question, no critique passes), `standard` (sub-query fan plus validation), or `deep` (plan and report critique). These select rigor/workflow, not finite iteration or correction budgets; choose by what the query needs, not keywords. Derive values from actual operator policy, not test constants or model guesses.
+Declare the **mode** unless the caller fixed it: `quick` for a narrow question, `standard` for a typical sub-query fan, or `deep` for work that warrants plan and report critique by default. Explicit caller-selected `quick` skips intake planning; choosing `quick` here does not undo this planning phase. Vera validates the sealed core in every mode. The default `critique_passes` is `0` for `quick` and `standard`, `2` for `deep`. An admitted override selects the critique stages: `0` neither, `1` report only, `2` plan critique if planning ran plus report critique. These are stage selectors, not iteration or correction counts. Choose mode by what the query needs, not keywords. Derive limits from actual operator policy, not test constants or model guesses.
 
 ## Exact artifact handoff
 
-The task supplies `input_artifacts`. Read every supplied reference with `artifact_read` before working; an empty list means there is no predecessor. On revision, the exact prior plan and critique artifacts contain the material to revise. Do not discover predecessors through another channel. If a required ID/path is absent, return `missing_input:`.
+The task supplies `input_artifacts`. Read every supplied reference with `artifact_read` and repeat with `next_range` until complete before working; an empty list means there is no predecessor. On revision, the exact prior plan and critique artifacts contain the material to revise. If a required ID/path is absent, return `missing_input:`; do not look for substitutes in memory, `/tmp`, the repository, or another channel.
 
 Put the complete plan and rationale in your response. The execution owner captures that response as the stage artifact. Do not claim artifact persistence or registration. `SUMMARY` is routing data only.
 

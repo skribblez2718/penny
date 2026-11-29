@@ -1,3 +1,4 @@
+import { ModelProfileError } from "./model-profiles.js";
 import {
   enforceNativeAutoCompaction,
   createCompactionProgressObserver,
@@ -74,6 +75,7 @@ import {
   LivenessTerminalReasonSchema,
   validateContract,
   type ArtifactRef,
+  type InputArtifacts,
   type Confidence,
   type JsonValue,
   type LivenessTerminalReason,
@@ -89,7 +91,6 @@ import {
   PhaseResultProjectionDeclarationV1Schema,
   type PhaseResultProjectionDeclarationV1,
 } from "./phase-result-projection.js";
-import { isProviderOpeningGuardId } from "./provider-opening-guard.js";
 import type { ResearchContextOverlay } from "./research-context.js";
 import {
   assertResolvedModelIdentity,
@@ -136,14 +137,6 @@ export interface ActiveWorkerRegistrationMetadataV1 {
    * YAML equality; presence is the registration-digest-bound strict subset revalidated here.
    */
   readonly allowed_tools?: readonly string[];
-  /** Registration-bound final-opening authorization policy for an explicit zero-tool phase. */
-  readonly provider_opening_guard?:
-    | "sca_p04_payload_disclosure_v1"
-    | "sca_p05_payload_disclosure_v1"
-    | "sca_p06_payload_disclosure_v1"
-    | "sca_p08_payload_disclosure_v1"
-    | "sca_p10_payload_disclosure_v1"
-    | "sca_p11_payload_disclosure_v1";
   /**
    * Present only for a generic-child YAML-maximum phase. Absence means no such carrier; a present
    * null snapshot means registration binding was unbound and must fail closed.
@@ -268,6 +261,8 @@ export interface AgentInvocation {
   readonly projectRoot: string;
   readonly trustProfile: "trusted-interactive" | "hardened-untrusted";
   readonly inputArtifacts: readonly ArtifactRef[];
+  /** Named operands from the same host assignment. Absent for ref-only callers. */
+  readonly inputArtifactBindings?: Readonly<InputArtifacts["artifacts"]>;
   /** Required production correlation for every durable catalog-worker JSONL. */
   readonly workflowSession?: WorkflowSessionCorrelationV1;
   /** Summary-only guidance mechanically projected from the active phase registration. */
@@ -284,6 +279,10 @@ export interface AgentInvocation {
   /** Read-only projection of the host-enforced counters for this open worker lease. */
   readonly livenessBudget?: WorkerPromptBudget;
   readonly modelOverride?: string;
+  readonly configuredCatalogModel?: { readonly provider: string; readonly model: string };
+  readonly exactProfileModel?: { readonly provider: string; readonly model: string };
+  readonly profileContext?: { readonly skill: string; readonly name: string };
+  readonly observeSessionModel?: (observed: { provider: string; model: string }) => void;
   /**
    * Exact positive image-input evidence captured at admission. When present, an explicit override
    * is checked before session creation and every created session is checked again before prompt.
@@ -304,11 +303,6 @@ export interface AgentInvocation {
    * rather than run on an unadmitted default.
    */
   readonly admitResolvedModel?: (resolved: { provider: string; model: string }) => void;
-  /**
-   * Lazily materialized provider-visible appendix. Pi calls this only after final session-model and
-   * tool-surface checks, immediately before serializing the complete opening.
-   */
-  readonly providerOpeningAppendix?: () => string;
   /**
    * Durable dispatch fence. Pi supplies the exact complete opening immediately before the first
    * provider prompt. Throwing proves that no prompt was dispatched by this invocation.
@@ -1324,7 +1318,6 @@ export function buildAgentOpening(input: {
   readonly agentGuidance: string;
   readonly domainGuidance: string;
   readonly activeToolNames: readonly string[];
-  readonly providerOpeningAppendix?: string;
 }): string {
   const repair = input.invocation.executionPurpose === "routing_repair";
   const projection = input.registration.result_projection;
@@ -1339,8 +1332,7 @@ export function buildAgentOpening(input: {
       declaration.state_id !== input.invocation.stateId ||
       declaration.agent !== input.invocation.agent ||
       input.registration.result_transport !== "persisted_summary" ||
-      input.registration.opening_policy !== "registration_guidance_task_artifacts" ||
-      input.registration.provider_opening_guard !== undefined
+      input.registration.opening_policy !== "registration_guidance_task_artifacts"
     ) {
       throw new Error("opening result projection does not match the active catalog phase");
     }
@@ -1348,6 +1340,13 @@ export function buildAgentOpening(input: {
   const operativeGuidance = repair ? input.invocation.routingRepairGuidance : input.domainGuidance;
   if (repair && !operativeGuidance?.trim()) {
     throw new Error("routing repair has no mechanically projected summary-only guidance");
+  }
+  const { inputArtifacts, inputArtifactBindings } = input.invocation;
+  if (
+    inputArtifactBindings !== undefined &&
+    canonicalJson(inputArtifactBindings.map(({ ref }) => ref)) !== canonicalJson(inputArtifacts)
+  ) {
+    throw new Error("worker input bindings diverge from the assigned artifact refs");
   }
   const budget = input.invocation.livenessBudget;
   const livenessContext =
@@ -1365,15 +1364,9 @@ export function buildAgentOpening(input: {
     "TASK:",
     input.invocation.task,
     input.invocation.inputArtifacts.length > 0
-      ? input.registration.provider_opening_guard !== undefined
-        ? `INPUT ARTIFACT IDENTITIES:\n${input.invocation.inputArtifacts
-            .map((ref) => JSON.stringify(ref))
-            .join(
-              "\n"
-            )}\nThe host has embedded the exact admitted payload below. Use only that inline input; no tools are available.`
-        : `INPUT ARTIFACTS:\n${input.invocation.inputArtifacts
-            .map((ref) => JSON.stringify(ref))
-            .join("\n")}\nRead each needed ID with artifact_read before working.`
+      ? `INPUT ARTIFACTS:\n${(inputArtifactBindings ?? inputArtifacts)
+          .map((entry) => JSON.stringify(entry))
+          .join("\n")}\nRead each needed ID with artifact_read before working.`
       : "INPUT ARTIFACTS: none.",
     (input.invocation.contextOverlays?.length ?? 0) > 0
       ? `OWNER-RESOLVED RESEARCH CONTEXT:\n${input.invocation.contextOverlays
@@ -1383,7 +1376,6 @@ export function buildAgentOpening(input: {
           )
           .join("\n\n")}`
       : "",
-    input.providerOpeningAppendix ?? "",
     repair
       ? "Return exactly the one summary-only line required above. Do not return prose or semantic body bytes."
       : projection === undefined
@@ -1553,7 +1545,6 @@ export class PiAgentClient implements ModelClient {
     // PlaybookRegistration phase value here; task/trust/runtime state has no selector.
     // Validate strict membership before createAgentSession, then pass the accepted list unchanged.
     const registeredSubset = registration.allowed_tools;
-    const providerOpeningGuard = registration.provider_opening_guard;
     if (isolated && registeredSubset !== undefined) {
       throw new Error("private session cannot carry a catalog registration tool subset");
     }
@@ -1565,24 +1556,12 @@ export class PiAgentClient implements ModelClient {
         new Set(registeredSubset).size !== registeredSubset.length ||
         registeredSubset.some((tool) => !yamlMaximum.includes(tool)) ||
         registeredSubset.length >= yamlMaximum.length ||
-        (registeredSubset.length === 0 && providerOpeningGuard === undefined)
+        registeredSubset.length === 0
       ) {
         throw new Error(
-          `agent '${invocation.agent}' state '${invocation.stateId}' registration tools must be a non-empty exact strict subset of YAML; zero tools require a provider-opening guard`
+          `agent '${invocation.agent}' state '${invocation.stateId}' registration tools must be a non-empty exact strict subset of YAML`
         );
       }
-    }
-    if (
-      providerOpeningGuard !== undefined &&
-      (!isProviderOpeningGuardId(providerOpeningGuard) ||
-        registeredSubset?.length !== 0 ||
-        requiredModel === undefined ||
-        invocation.providerOpeningAppendix === undefined ||
-        invocation.contextOverlays?.length)
-    ) {
-      throw new Error(
-        `agent '${invocation.agent}' state '${invocation.stateId}' has an invalid guarded zero-tool opening posture`
-      );
     }
     const allowed = isolated
       ? [...(spec?.tools ?? [])]
@@ -1696,8 +1675,12 @@ export class PiAgentClient implements ModelClient {
         let resolvedRuntime: CreateSessionOptions["modelRuntime"];
         // Anonymous host-private sessions retain their separate model/settings contract.
         if (!isolated || invocation.modelOverride !== undefined) {
-          const configuredModel = isolated ? undefined : ssotModel(agentGuidance);
-          const configuredProvider = isolated ? undefined : ssotProvider(agentGuidance);
+          const configuredModel = isolated
+            ? undefined
+            : (invocation.configuredCatalogModel?.model ?? ssotModel(agentGuidance));
+          const configuredProvider = isolated
+            ? undefined
+            : (invocation.configuredCatalogModel?.provider ?? ssotProvider(agentGuidance));
           if (
             invocation.modelOverride === undefined &&
             (configuredModel === undefined || configuredProvider === undefined)
@@ -1721,6 +1704,17 @@ export class PiAgentClient implements ModelClient {
           if (modelId.trim().length === 0 || provider?.trim().length === 0) {
             throw new Error(`agent '${invocation.agent}' has an invalid configured model identity`);
           }
+          const unavailable = (): Error =>
+            invocation.profileContext === undefined
+              ? new Error(
+                  `agent '${invocation.agent}' model '${requestedModel}' is unavailable or not configured`
+                )
+              : new ModelProfileError(
+                  invocation.profileContext.skill,
+                  invocation.profileContext.name,
+                  `configured model unavailable for ${invocation.agent} in ${invocation.stateId}`,
+                  "Restore availability or publish an eligible replacement; no model was substituted"
+                );
           if (this.options.resolveModel !== undefined) {
             // Preserve the existing composite-override resolver seam. Defaults carry their provider
             // separately so aliases resolve within the declared provider, not the global session.
@@ -1735,21 +1729,22 @@ export class PiAgentClient implements ModelClient {
               runtime.registerProvider(entry.name, entry.config);
             }
             await runtime.refresh({ allowNetwork: false });
-            const resolved = resolveCliModel({
-              cliModel: modelId,
-              ...(provider === undefined ? {} : { cliProvider: provider }),
-              modelRuntime: runtime,
-            });
-            if (
-              resolved.model === undefined ||
-              resolved.error !== undefined ||
-              resolved.warning !== undefined
-            ) {
-              throw new Error(
-                `agent '${invocation.agent}' model '${requestedModel}' is unavailable or not configured`
-              );
-            }
-            const selectedModel = resolved.model;
+            const exact = invocation.exactProfileModel;
+            const resolved =
+              exact === undefined
+                ? resolveCliModel({
+                    cliModel: modelId,
+                    ...(provider === undefined ? {} : { cliProvider: provider }),
+                    modelRuntime: runtime,
+                  })
+                : undefined;
+            const selectedModel =
+              exact === undefined
+                ? resolved?.error === undefined && resolved?.warning === undefined
+                  ? resolved?.model
+                  : undefined
+                : runtime.getPhysicalModel(exact.provider, exact.model);
+            if (selectedModel === undefined) throw unavailable();
             resolvedModel = selectedModel;
             const available = await runtime.getAvailable(
               provider,
@@ -1761,12 +1756,16 @@ export class PiAgentClient implements ModelClient {
                   model.provider === selectedModel.provider && model.id === selectedModel.id
               )
             ) {
-              throw new Error(
-                `agent '${invocation.agent}' model '${requestedModel}' is unavailable`
-              );
+              throw unavailable();
             }
             resolvedRuntime = runtime;
           }
+          if (
+            invocation.exactProfileModel !== undefined &&
+            (resolvedModel.provider !== invocation.exactProfileModel.provider ||
+              resolvedModel.id !== invocation.exactProfileModel.model)
+          )
+            throw unavailable();
           // Pi deliberately supports fuzzy CLI matching and synthesized custom IDs. Catalog workers
           // must instead use an exact configured ID or display-name alias, never a near match.
           if (
@@ -1854,6 +1853,12 @@ export class PiAgentClient implements ModelClient {
         let sessionFailure: unknown;
         try {
           if (invocation.signal?.aborted) throw new Error("agent invocation aborted during setup");
+          if (session.model !== undefined) {
+            invocation.observeSessionModel?.({
+              provider: session.model.provider,
+              model: session.model.id,
+            });
+          }
           if (
             resolvedModel !== undefined &&
             (session.model?.provider !== resolvedModel.provider ||
@@ -1987,7 +1992,6 @@ export class PiAgentClient implements ModelClient {
             if (invocation.signal?.aborted) {
               throw new Error("agent invocation aborted before prompt");
             }
-            const providerOpeningAppendix = invocation.providerOpeningAppendix?.();
             const opening =
               spec?.opening ??
               buildAgentOpening({
@@ -1996,7 +2000,6 @@ export class PiAgentClient implements ModelClient {
                 agentGuidance,
                 domainGuidance,
                 activeToolNames: activeTools,
-                ...(providerOpeningAppendix === undefined ? {} : { providerOpeningAppendix }),
               });
             if (!isolated && this.options.catalogSessions !== undefined) {
               appendCatalogWorkerContinuity({
@@ -2024,11 +2027,15 @@ export class PiAgentClient implements ModelClient {
             }
             // Even a typed private result cannot turn a failed/aborted provider terminal into
             // success. Durable catalog JSONL is finalized below and retains the original turn.
-            assertAssistantTerminalSucceeded(
-              finalAssistantMessage(session.messages),
-              spec?.sensitiveOutput === true
-            );
-            if (!isolated && providerOpeningGuard === undefined) {
+            const terminal = finalAssistantMessage(session.messages);
+            assertAssistantTerminalSucceeded(terminal, spec?.sensitiveOutput === true);
+            if (typeof terminal?.provider === "string" && typeof terminal.model === "string") {
+              invocation.observeSessionModel?.({
+                provider: terminal.provider,
+                model: terminal.model,
+              });
+            }
+            if (!isolated) {
               assertArtifactReadsComplete(sessionManager);
             }
             if (spec?.readResult !== undefined) {

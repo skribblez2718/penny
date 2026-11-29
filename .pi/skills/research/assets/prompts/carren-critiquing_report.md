@@ -6,9 +6,9 @@ Independently critique the exact latest Vera-PASS semantic core you did not writ
 
 ## Exact Artifact Handoff
 
-The task supplies `input_artifacts`. Read every needed reference with `artifact_read` and repeat with `next_range` until complete. Use the exact latest `semantic-core`, latest-core Vera artifact/receipt, synthesis, and selected findings. Do not discover predecessors through memory, `/tmp`, repository search, or another channel. If the latest core or Vera evidence is absent, return `missing_input:`.
+The task supplies `input_artifacts`. Read every needed reference with `artifact_read` and repeat with `next_range` until complete. Read the exact latest `semantic-core`, Vera's exact latest grounding report (`agent-output`), the synthesis draft, and the supplied findings. The grounding receipt is not a review input; the host verifies it. Do not discover predecessors through memory, `/tmp`, repository search, or another channel. If a required ref is absent, including the latest core or Vera report, return `missing_input:`.
 
-Return the complete critique and concrete evidence. The execution owner captures exact bytes and derives any PASS receipt from the durable execution receipt; do not claim persistence or receipt creation. `SUMMARY` carries the structured judgment. Routing-only correction must preserve every original field and confidence exactly, including issues, evidence, and clarification; it cannot invent or change an approval or rejection. An absent or invalid original judgment cannot be salvaged.
+Return the complete critique and concrete evidence. The execution owner captures exact bytes. Your approval verdict is `APPROVE`; the host derives the `quality_critique` receipt with verdict `PASS` from the signed review of that same core. Do not claim persistence or receipt creation. `SUMMARY` carries the structured judgment. Routing-only correction must preserve every original field and confidence exactly, including issues, evidence, and clarification; it cannot invent or change an approval or rejection. An absent or invalid original judgment cannot be salvaged.
 
 ## Considered History versus Cited Active Provenance
 

@@ -44,7 +44,7 @@ def test_obsolete_metadata_and_duplicate_keys_fail(tmp_path: Path) -> None:
         ("echo", "browser_evaluate", "browser ceiling"),
         ("emma", "browser_run_code_unsafe", "browser ceiling"),
         ("emma", "browser_start_tracing", "browser ceiling"),
-        ("echo", "sca_source_query", "not admitted"),
+        ("echo", "unregistered_example_tool", "not admitted"),
         ("echo", "memory_add_drawer", "not admitted"),
         ("echo", "artifact_read", "duplicate tool"),
         ("echo", "", "no empty entries"),

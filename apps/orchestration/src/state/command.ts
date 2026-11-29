@@ -1,14 +1,30 @@
 import path from "node:path";
 
+import { ArtifactStore } from "../artifact-store.js";
+import { Checkpointer } from "../checkpointer.js";
+
+import { inspectArtifactCleanup, type ArtifactCleanupReport } from "./artifact-cleanup.js";
+import {
+  sweepStagedArtifactWrites,
+  type ArtifactWriteSweepResult,
+} from "./artifact-write-staging.js";
+import {
+  applyArtifactRetirement,
+  cutoverArtifactRetirement,
+  releaseArtifact,
+  type ArtifactRetirementResult,
+} from "./artifact-retirement.js";
 import { deleteStateMigrationLegacy, prepareStateMigrationDeletion } from "./deletion.js";
 import { createStateMigrationPlan } from "./migration-plan.js";
 import { applyStateMigration, finalizeStateMigration, verifyStateMigration } from "./migration.js";
 import {
   initializePennyState,
   relinkPennyProject,
+  resolvePennyProjectState,
   resolvePennyRuntimeState,
   resolvePennyStateStatus,
 } from "./setup.js";
+import { acquireProjectStateAccess, probeProjectMaintenanceLock } from "./project-maintenance.js";
 import { upgradePennyState } from "./upgrade.js";
 
 export type StateCommandResult =
@@ -56,6 +72,22 @@ export type StateCommandResult =
         readonly kb_authorities: readonly unknown[];
       };
     }
+  | {
+      readonly schema_version: 1;
+      readonly action: "artifact-pin" | "artifact-unpin";
+      readonly project_id: string;
+      readonly artifact_id: string;
+      readonly changed: boolean;
+    }
+  | ArtifactCleanupReport
+  | ArtifactWriteSweepResult
+  | ArtifactRetirementResult
+  | {
+      readonly schema_version: 1;
+      readonly action: "artifact-cleanup-check-lock";
+      readonly project_id: string;
+      readonly status: "busy" | "available";
+    }
   | { readonly schema_version: 1; readonly action: "help"; readonly text: string };
 
 const HELP = [
@@ -63,6 +95,14 @@ const HELP = [
   "  penny-state init --project-root=PATH",
   "  penny-state readiness --project-root=PATH",
   "  penny-state status --project-root=PATH",
+  "  penny-state artifact-cleanup --project-root=PATH (report only)",
+  "  penny-state artifact-cleanup-check-lock --project-root=PATH (no deletion)",
+  "  penny-state artifact-cleanup-staged-writes --project-root=PATH (unpublished scratch only)",
+  "  penny-state artifact-retirement-cutover --project-root=PATH --confirm=PROJECT_ID:COLD-BACKUP-VERIFIED",
+  "  penny-state artifact-release --project-root=PATH --artifact-id=ID --sha256=DIGEST --confirm=ID:DIGEST:ALL-OWNERS-RELEASED",
+  "  penny-state artifact-cleanup-apply --project-root=PATH",
+  "  penny-state artifact-pin --project-root=PATH --artifact-id=ID",
+  "  penny-state artifact-unpin --project-root=PATH --artifact-id=ID",
   "  penny-state upgrade --project-root=PATH --backup-dir=PATH",
   "  penny-state relink --project-id=ID --current-project-root=PATH --replacement-project-root=PATH",
   "  penny-state migrate plan --project-root=PATH --source-manifest=PATH --output=PATH",
@@ -127,6 +167,103 @@ export async function executeStateCommand(
   if (command === "status") {
     const projectRoot = requiredAbsoluteOption(arguments_, "project-root");
     return result("status", resolvePennyStateStatus(projectRoot, { env }));
+  }
+  if (command === "artifact-cleanup") {
+    const projectRoot = requiredAbsoluteOption(arguments_, "project-root");
+    if (arguments_.length !== 2) {
+      throw new Error("artifact-cleanup accepts only --project-root=PATH and is report only");
+    }
+    return inspectArtifactCleanup(resolvePennyProjectState(projectRoot, { env }));
+  }
+  if (command === "artifact-cleanup-check-lock") {
+    const projectRoot = requiredAbsoluteOption(arguments_, "project-root");
+    if (arguments_.length !== 2) {
+      throw new Error("artifact-cleanup-check-lock accepts only --project-root=PATH");
+    }
+    const binding = resolvePennyProjectState(projectRoot, { env });
+    return {
+      schema_version: 1,
+      action: command,
+      project_id: binding.projectId,
+      status: probeProjectMaintenanceLock(binding),
+    };
+  }
+  if (command === "artifact-cleanup-staged-writes") {
+    const projectRoot = requiredAbsoluteOption(arguments_, "project-root");
+    if (arguments_.length !== 2) {
+      throw new Error("artifact-cleanup-staged-writes accepts only --project-root=PATH");
+    }
+    return sweepStagedArtifactWrites(resolvePennyProjectState(projectRoot, { env }));
+  }
+  if (
+    command === "artifact-cleanup-apply" ||
+    command === "artifact-retirement-cutover" ||
+    command === "artifact-release"
+  ) {
+    const projectRoot = requiredAbsoluteOption(arguments_, "project-root");
+    const binding = resolvePennyProjectState(projectRoot, { env });
+    if (command === "artifact-cleanup-apply") {
+      if (arguments_.length !== 2)
+        throw new Error("artifact-cleanup-apply accepts only --project-root=PATH");
+      return applyArtifactRetirement(binding);
+    }
+    const confirmation = option(arguments_, "confirm");
+    if (command === "artifact-retirement-cutover") {
+      if (arguments_.length !== 3 || confirmation !== `${binding.projectId}:COLD-BACKUP-VERIFIED`) {
+        throw new Error(
+          "artifact retirement cutover requires confirmation of a verified cold backup for this project"
+        );
+      }
+      return cutoverArtifactRetirement(binding);
+    }
+    const id = option(arguments_, "artifact-id");
+    const digest = option(arguments_, "sha256");
+    if (
+      arguments_.length !== 5 ||
+      id === undefined ||
+      digest === undefined ||
+      confirmation !== `${id}:${digest}:ALL-OWNERS-RELEASED`
+    ) {
+      throw new Error(
+        "artifact release requires an exact ID and digest and confirmation of release by all owners"
+      );
+    }
+    return releaseArtifact(binding, id, digest);
+  }
+  if (command === "artifact-pin" || command === "artifact-unpin") {
+    const projectRoot = requiredAbsoluteOption(arguments_, "project-root");
+    const artifactId = option(arguments_, "artifact-id");
+    if (
+      arguments_.length !== 3 ||
+      artifactId === undefined ||
+      !/^art_[a-f0-9]{64}$/u.test(artifactId)
+    ) {
+      throw new Error(`${command} requires --project-root=PATH and one exact --artifact-id=ID`);
+    }
+    const binding = resolvePennyProjectState(projectRoot, { env });
+    using _access = acquireProjectStateAccess(binding);
+    resolvePennyRuntimeState(projectRoot, { env });
+    const pinned = command === "artifact-pin";
+    if (pinned) {
+      using store = ArtifactStore.openExisting(binding.paths.artifacts.root, {
+        projectId: binding.projectId,
+      });
+      if (store.refById(artifactId) === undefined)
+        throw new Error("pin requires an existing exact manifest reference");
+    }
+    using checkpointer = Checkpointer.openExisting(
+      binding.paths.orchestration.database,
+      undefined,
+      { projectId: binding.projectId }
+    );
+    const changed = checkpointer.setOperatorArtifactPin(artifactId, pinned);
+    return {
+      schema_version: 1,
+      action: command,
+      project_id: binding.projectId,
+      artifact_id: artifactId,
+      changed,
+    };
   }
   if (command === "upgrade") {
     const projectRoot = requiredAbsoluteOption(arguments_, "project-root");

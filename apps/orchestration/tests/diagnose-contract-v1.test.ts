@@ -268,6 +268,65 @@ describe("provider-free diagnosis conformance", () => {
   });
 });
 
+describe("Diagnosis v2 insufficient-basis contract", () => {
+  it("admits an explained limit only under v2 and preserves both no-action boundaries", () => {
+    const old = {
+      ...inconclusiveDraft("proposal_only"),
+      hypotheses: [hypothesis("hyp_cache", 1, "plausible")],
+      proposed_discriminating_checks: [],
+    };
+    const thin = {
+      ...old,
+      schema_version: 2,
+      hypothesis_limit_reason: "Only the cache remains plausible under the supplied stipulations.",
+      check_limit_reason:
+        "The supplied case has no accessible observation that could distinguish another cause.",
+    };
+    const input = { request: request() };
+    expect(() => validateDiagnosisDraft(old, input)).toThrow(/at least two plausible/u);
+    expect(validateDiagnosisDraft(thin, input)).toEqual(thin);
+    expect(validateDiagnosisDraft({ ...thin, hypotheses: [] }, input).hypotheses).toEqual([]);
+    expect(() => validateDiagnosisDraft(thin, { ...input, expectedSchemaVersion: 1 })).toThrow(
+      /schema_version must be 1/u
+    );
+    expect(() =>
+      validateDiagnosisDraft(supportedDraft(), { ...input, expectedSchemaVersion: 2 })
+    ).toThrow(/schema_version must be 2/u);
+    for (const invalid of [
+      { ...thin, hypothesis_limit_reason: null },
+      { ...thin, hypothesis_limit_reason: "  " },
+      { ...thin, check_limit_reason: null },
+      { ...thin, uncertainty: [] },
+      { ...thin, primary_supported_hypothesis_id: "hyp_cache" },
+      { ...thin, hypotheses: [hypothesis("hyp_cache", 1, "supported")] },
+      { ...thin, tests_executed: true },
+      { ...thin, remediation_started: true },
+    ]) {
+      expect(() => validateDiagnosisDraft(invalid, input)).toThrow(DiagnosisDraftValidationError);
+    }
+    for (const mode of ["none", "proposal_only"] as const) {
+      const competing = {
+        ...inconclusiveDraft(mode),
+        schema_version: 2,
+        hypothesis_limit_reason: null,
+        check_limit_reason: null,
+      };
+      expect(validateDiagnosisDraft(competing, { request: request(mode) })).toEqual(competing);
+      expect(() =>
+        validateDiagnosisDraft(
+          { ...competing, hypothesis_limit_reason: "An unjustified omission." },
+          { request: request(mode) }
+        )
+      ).toThrow(/hypothesis_limit_reason/u);
+      if (mode === "proposal_only") {
+        expect(() => validateDiagnosisDraft(competing, { request: request("none") })).toThrow(
+          /forbids proposed/u
+        );
+      }
+    }
+  });
+});
+
 describe("canonical Diagnosis sealing", () => {
   it("binds exact request, Annie, Ida, and Demetri lineage and validates canonical bytes", () => {
     const draft = supportedDraft();
@@ -334,7 +393,7 @@ describe("canonical Diagnosis sealing", () => {
         ...productRef,
         content_schema: { schema_id: "penny.diagnosis.v1", schema_version: 2 },
       })
-    ).toThrow(/wrong semantic identity/u);
+    ).toThrow(/does not match the sealed schema version/u);
     expect(() =>
       sealDiagnosisDraft({
         request: request(),

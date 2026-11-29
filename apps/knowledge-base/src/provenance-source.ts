@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import { isEligibleMarkdownPath } from "./corpus-path.js";
-import type { ProvenanceInput, SourceLocator } from "./provenance-types.js";
+import type { Activation, ProvenanceInput, SourceLocator } from "./provenance-types.js";
+
+export function documentActivation(path: string): Activation {
+  return path.startsWith("docs/penny/") && path !== "docs/penny/AGENTS.md"
+    ? "trusted-trigger-required"
+    : "discovery-only";
+}
 
 export function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");

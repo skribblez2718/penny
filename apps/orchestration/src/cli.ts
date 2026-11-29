@@ -6,7 +6,8 @@ import { ArtifactStore } from "./artifact-store.js";
 import { ProjectRetentionOwner } from "./catalog-session-retention.js";
 import { Checkpointer } from "./checkpointer.js";
 import { loadRuntimeConfig } from "./config.js";
-import type { Directive } from "./contracts.js";
+import { OrchestrationRequestSchema, validateContract, type Directive } from "./contracts.js";
+import { SkillModelProfiles } from "./model-profiles.js";
 import { OrchestrationEngine } from "./engine.js";
 import { PiAgentClient } from "./model-client.js";
 import { ReceiptAuthority } from "./receipts.js";
@@ -78,7 +79,11 @@ async function main(): Promise<void> {
   // Resolve the caller spelling once at the process boundary. Only the
   // catalog-bound canonical root in `config` flows into paths and records.
   const config = loadRuntimeConfig(requestedProjectRoot);
-  const request = await readRequest();
+  const request = validateContract(
+    OrchestrationRequestSchema,
+    await readRequest(),
+    "orchestration request"
+  );
   const checkpointer = Checkpointer.openExisting(config.dbPath, undefined, {
     maxRetainedRuns: config.maxRetainedRuns,
     projectId: config.projectId,
@@ -99,6 +104,7 @@ async function main(): Promise<void> {
     });
     const engine = new OrchestrationEngine(checkpointer, {
       projectRoot: config.projectRoot,
+      playbookName: request.identity.playbook,
       maxSteps: config.maxSteps,
       maxIterations: config.maxIterations,
       receiptAuthority: ReceiptAuthority.loadExisting(config.receiptKeyPath),
@@ -106,7 +112,7 @@ async function main(): Promise<void> {
     });
     runtimeReady = true;
     result = engine.handle(request);
-    if (execute) {
+    if (execute && request.action !== "status" && request.action !== "cancel") {
       const client = new PiAgentClient({
         catalogSessions: {
           projectId: config.projectId,
@@ -118,7 +124,10 @@ async function main(): Promise<void> {
         parallelConcurrency: config.parallelConcurrency,
         registration: engine.registration,
       });
-      result = await new OrchestrationRunner(engine, workers).runUntilBoundary(result);
+      result = await new OrchestrationRunner(engine, workers, undefined, undefined, {
+        profiles: new SkillModelProfiles(process.env.PROJECT_ROOT ?? config.projectRoot),
+        catalogRoot: config.projectRoot,
+      }).runUntilBoundary(result);
     }
   } catch (error) {
     failures.push(error);

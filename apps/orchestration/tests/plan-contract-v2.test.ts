@@ -126,8 +126,15 @@ describe("StrategyDraft and Strategy specification composition", () => {
 
   it("projects exact outcome and specification traceability rules into the model contract", () => {
     const contract = strategyDraftPromptContract();
+    expect(contract).toContain("For ready and blocked, partition request desired-outcome indexes");
     expect(contract).toContain(
       "each index exactly once across outcomes with an empty blocked list"
+    );
+    expect(contract).toContain(
+      "For not_applicable, emit no outcomes, dependencies, or blockers and leave every request_coverage array empty"
+    );
+    expect(contract).toContain(
+      "planning_handoff.planning_ready: false, the strategy must be blocked"
     );
     expect(contract).toContain("objectives and acceptance_criteria");
     expect(contract).toContain("source coverage or one derived-need rationale, never both");

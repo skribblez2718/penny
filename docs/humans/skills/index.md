@@ -7,6 +7,8 @@
 - [testing.md](testing.md): How skills are tested — unit, integration, and E2E standards
 - [loops.md](loops.md): Agentic loops — what they are, the 7-class taxonomy (arrangements of the atomic components), which loops apply to which tasks, and how Penny implements them
 
+- [Model profiles](model-profiles.md): Choose, compare, and troubleshoot a skill’s whole-team model lineup
+
 ## Active package references
 
 - [Define](../../../.pi/skills/define/README.md): Cross-domain specification profiles, clarification, revision, and planning handoff

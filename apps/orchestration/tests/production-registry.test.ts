@@ -9,12 +9,9 @@ describe("single executable registry", () => {
       "decide",
       "define",
       "diagnose",
-      "imagegen",
       "plan",
       "produce",
       "research",
-      "sca",
-      "videogen",
     ]);
     for (const registration of PLAYBOOK_REGISTRY.values()) {
       expect(validateRegistrationContract(registration)).toBe(registration.contract);

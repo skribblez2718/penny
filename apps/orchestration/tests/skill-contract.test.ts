@@ -125,12 +125,9 @@ describe("P2 contract fails closed", () => {
       "decide",
       "define",
       "diagnose",
-      "imagegen",
       "plan",
       "produce",
       "research",
-      "sca",
-      "videogen",
     ]);
   });
 });

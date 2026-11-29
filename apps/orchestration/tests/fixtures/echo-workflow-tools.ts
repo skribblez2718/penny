@@ -1,4 +1,4 @@
-// Independent test oracle: the pre-GraphRAG Echo catalog roster minus its two SCA tools.
+// Independent test oracle: the fixed Echo workflow tool list.
 // Do not import the production constant or derive this pin from the current YAML.
 export const EXPECTED_ECHO_WORKFLOW_TOOLS = [
   "read",
@@ -57,5 +57,4 @@ export const EXPECTED_ECHO_WORKFLOW_PHASES = [
   { name: "define", state: "gathering_definition_evidence" },
   { name: "plan", state: "gathering_strategy_evidence" },
   { name: "research", state: "researching" },
-  { name: "videogen", state: "research_fact" },
 ] as const;

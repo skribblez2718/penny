@@ -73,7 +73,7 @@ describe("artifact owner client", () => {
     if (sqlite === undefined) throw new Error("node:sqlite unavailable");
     using database = new sqlite.DatabaseSync(state.paths.orchestration.database);
     database.exec(
-      "DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
+      "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
     );
     expect(resolveArtifactRoot(projectRoot, env)).toBe(state.paths.artifacts.root);
     expect(

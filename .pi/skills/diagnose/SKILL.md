@@ -1,6 +1,6 @@
 ---
 name: diagnose
-description: "Create a durable reviewed causal diagnosis from supplied symptoms, observations, environment facts, constraints, non-goals, and uncertainty. Use when the caller needs supported, inconclusive, or not-applicable causal assessment with ranked competing hypotheses and optional non-executed discriminating checks. Do not use to execute tests, perform remediation, plan changes, or mutate anything."
+description: "Create a durable reviewed causal diagnosis from supplied symptoms, observations, environment facts, constraints, non-goals, and uncertainty. Use when the caller needs supported, inconclusive, or not-applicable causal assessment with ranked plausible causes where justified and optional non-executed discriminating checks. Do not use to execute tests, perform remediation, plan changes, or mutate anything."
 metadata:
   penny:
     engine: orchestration
@@ -17,7 +17,7 @@ Ordinary permitted work has no fixed wall-clock deadline at any layer. Productiv
 ## When to Use
 
 - Diagnose a supplied symptom set against supplied observations and environment facts.
-- Rank a complete bounded set of competing causal hypotheses.
+- Rank a complete bounded set of causal hypotheses with genuine alternatives where justified.
 - Produce an honest `supported`, `inconclusive`, or `not_applicable` causal assessment.
 - Propose discriminating checks without executing them when the request permits proposals.
 
@@ -51,7 +51,9 @@ The request port is `penny.diagnosis-request.v1` v1. Returns a causal assessment
 ### Contract I/O
 
 - `diagnosis_request` — input/inline_request; schema `penny.diagnosis-request.v1` v1; 1..1 item(s).
-- `diagnosis` — output/artifact; schema `penny.diagnosis.v1` v1; 1..1 item(s); artifact kind semantic-core.
+- `diagnosis` — output/artifact; schema `penny.diagnosis.v2` v2; 1..1 item(s); artifact kind semantic-core.
+
+See [Worker contract names](resources/reference.md#worker-contract-names) for phase result schemas. These are separate from caller constraints and product ports.
 
 ### Runtime constraints schema
 
@@ -225,26 +227,27 @@ intake (host canonical request)
   → adjudicating_diagnosis (Demetri)
   → sealing_diagnosis (host canonical seal)
   → verifying_diagnosis (Vera)
-  → admitting_diagnosis (host exact-core validity receipt + integrity/admission)
+  ── Vera PASS + host validity receipt, integrity, and envelope ──→
+     admitting_diagnosis (CompletionGate v2 admission)
   → complete
 ```
 
-Vera returns only PASS or one closed gap kind and repair owner. Engine-owned routes send `analysis_gap` and `evidence_gap` to Annie, then Ida and Demetri; `diagnosis_product_gap` returns to Demetri. Every revision returns through host sealing and Vera verification. There is no Carren phase. Exhausted, stalled, malformed, or missing-exact-input work terminates honestly as `incomplete`; cancellation is `cancelled`. Typed engine faults remain out-of-band `error` results rather than Diagnose states.
+Vera returns `PASS` for a valid result, `FAIL` with a supported, repairable defect, or `UNVERIFIABLE` when she cannot verify the assessment. Unverifiable work ends incomplete without author repair. Engine-owned routes send specific upstream defects (`analysis_gap` and `evidence_gap`) to Annie, then Ida and Demetri; `diagnosis_product_gap` returns to Demetri. A missing observation alone is not a reason to rerun the chain. Every revision returns through host sealing and Vera verification. There is no Carren phase. Exhausted, stalled, malformed, or missing-exact-input work terminates honestly as `incomplete`; cancellation is `cancelled`. Typed engine faults remain out-of-band `error` results rather than Diagnose states.
 
 ## Exact Artifact Handoff
 
-The host canonicalizes and persists `DiagnosisRequest`. Ordinary workflow phases omit `allowed_tools`, so runtime activates each assigned catalog agent's exact YAML tool list. `artifact_read` is mandatory for every needed exact workflow predecessor and workers continue through `next_range`; no other tool or channel may substitute for a missing predecessor ref. Other YAML tools may be used only when materially relevant, permitted by caller/task, and within the analysis-only phase consequence boundary; they cannot enlarge the closed supplied-evidence boundary, execute tests or probes, begin remediation, or mutate anything.
+The host canonicalizes and persists `DiagnosisRequest`. All four worker phases, including routing-only repair, register `artifact_read` as their sole model-visible tool. `artifact_read` is mandatory for every needed exact workflow predecessor and workers continue through `next_range`; no other tool or channel may substitute for a missing predecessor ref. Read only exact artifacts assigned to the task. Nonbinding context is not supplied evidence; artifact IDs are addresses, not authorization. The tool list limits model-visible calls; it is not a process sandbox.
 
-The request contains observations directly; Diagnose V1 accepts no caller artifact inputs and performs no external acquisition. Request, decomposition, hypotheses, draft, report, receipt, integrity, envelope, and feedback IDs are exact transport lineage, not independent semantic evidence. Normal permitted work has no model-turn, phase-admission, tool-call, external-call, or total elapsed-work quota; calibrated renewable inactivity leases stop stalled workers, host operations use independent renewable inactivity leases, and routing-only repair remains separate, governed by actual operator policy and measured-error/inactivity controls. Neither permits external acquisition or action beyond the request boundary.
+The request contains observations directly; Diagnose has no binding artifact input ports and performs no external acquisition. An exact accepted product can be supplied as nonbinding context, but cannot substitute for native request evidence or grant authority. Request, decomposition, hypotheses, draft, report, receipt, integrity, envelope, and feedback IDs are exact transport lineage, not independent semantic evidence. Normal permitted work has no model-turn, phase-admission, tool-call, external-call, or total elapsed-work quota; calibrated renewable inactivity leases stop stalled workers, host operations use independent renewable inactivity leases, and routing-only repair remains separate, governed by actual operator policy and measured-error/inactivity controls. Neither permits external acquisition or action beyond the request boundary.
 
 ## Product and Verification Truth
 
-Demetri emits exactly one closed `DIAGNOSIS_CORE:<json>` line and one adjacent SUMMARY. The host validates request coverage, evidence indexes, hypothesis ranks/statuses, disposition invariants, proposed-check boundaries, and literal `tests_executed:false` and `remediation_started:false`, then seals canonical `Diagnosis` bytes with exact request/Annie/Ida/Demetri lineage. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Product and diagnostic refs use separate draft-addressed version-1 operations. On failure `seal_diagnostics` names the exact rejected draft, not an accepted diagnosis, independently of semantic `repair_diagnostics` or a prior accepted best partial.
+Demetri emits exactly one closed `DIAGNOSIS_CORE:<json>` line and one adjacent SUMMARY. The host validates request coverage, evidence indexes, hypothesis ranks/statuses, disposition invariants, proposed-check boundaries, and literal `tests_executed:false` and `remediation_started:false`, then seals canonical `Diagnosis` v2 bytes with exact request/Annie/Ida/Demetri lineage. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic; an identical rejection on unchanged inputs in the same epoch ends incomplete. Previous-epoch diagnostics are not current instructions. Product and diagnostic refs use separate draft-addressed version-1 operations. On failure `seal_diagnostics` names the exact rejected draft, not an accepted diagnosis, independently of semantic `repair_diagnostics` or a prior accepted best partial.
 
 Vera independently verifies the current sealed product. The host mints `DiagnosisValidityReceipt` only from a signed current-run Vera PASS bound to that exact current subject. It then deterministically validates product integrity and emits `DiagnosisProductEnvelope` before CompletionGate v2 admission. Any revision makes older verification evidence stale.
 
-`complete/met:true` means the causal assessment is complete and verified; it does not mean a cause was supported. Valid `inconclusive` and `not_applicable` products may complete. The candidate has no `await_user`, approval, action, or same-run response state.
+`complete/met:true` means the causal assessment is complete and verified; it does not mean a cause was supported. Valid `inconclusive` and `not_applicable` products may complete. An inconclusive v2 assessment states the blocking uncertainty and explains a sparse hypothesis set or the lack of a useful permitted check, instead of inventing one. This registered workflow has no `await_user`, approval, action, or same-run response state.
 
 ## Consequence Boundary
 
-No path executes a test, probe, command, remediation, mutation, task, deployment, external read, or provider tool; claims sandbox isolation; registers natively; enables the candidate; promotes it; or creates action state.
+This workflow analyzes supplied evidence only. It does not execute tests, probes, commands, remediation, mutations, tasks, deployments, or out-of-bound reads. The artifact-only tool list does not claim sandbox isolation.

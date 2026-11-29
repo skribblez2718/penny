@@ -1,3 +1,4 @@
+import type { ModelProfileSelector } from "@penny/orchestration";
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 
 import {
@@ -302,6 +303,8 @@ export interface ResumeChainStep {
   session_id?: string;
   constraints?: Record<string, unknown>;
   model?: string;
+  model_profile?: string;
+  model_selector_origin?: ModelProfileSelector["model_selector_origin"];
 }
 
 /** Minimal checkpoint shape reconstructResumeChain reads (subset of ChainCheckpoint). */
@@ -315,6 +318,8 @@ export interface ResumeCheckpointStep {
   session_id: string;
   status: "pending" | "running" | "complete" | "failed";
   model?: string;
+  model_profile?: string;
+  model_selector_origin?: ModelProfileSelector["model_selector_origin"];
   constraints?: Record<string, unknown>;
   result_preview?: string;
   output_artifact_ref?: ArtifactRef;
@@ -333,6 +338,8 @@ export interface ResumeCheckpointShape {
     previous_artifact_designation?: "binding" | "context";
     session_id?: string;
     model?: string;
+    model_profile?: string;
+    model_selector_origin?: ModelProfileSelector["model_selector_origin"];
     constraints?: Record<string, unknown>;
   }>;
 }
@@ -406,6 +413,8 @@ export function reconstructResumeChain(
         constraints: { ...(step.constraints ?? {}), ...(override?.constraints ?? {}) },
         session_id: step.session_id,
         model: step.model,
+        model_profile: step.model_profile,
+        model_selector_origin: step.model_selector_origin,
       });
       startStep = step.index;
       sawFailed = true;
@@ -420,6 +429,8 @@ export function reconstructResumeChain(
         session_id: step.session_id,
         constraints: step.constraints,
         model: step.model,
+        model_profile: step.model_profile,
+        model_selector_origin: step.model_selector_origin,
       });
     }
     seen.add(step.index);
@@ -436,6 +447,8 @@ export function reconstructResumeChain(
       session_id: pending.session_id,
       constraints: pending.constraints,
       model: pending.model,
+      model_profile: pending.model_profile,
+      model_selector_origin: pending.model_selector_origin,
     });
     seen.add(pending.index);
   }
@@ -571,7 +584,9 @@ function outputLabel(result: SkillResult, ref: ArtifactRef): string | undefined 
     return "rejected draft — not an accepted product";
   }
   if (result.seal_diagnostics?.epoch_anchor_ref?.artifact_id === ref.artifact_id) {
-    return "prior accepted product; best partial";
+    return result.skill_name === "produce"
+      ? "prior host-sealed product; not admitted"
+      : "prior accepted product; best partial";
   }
   const kind =
     result.output_artifact_ref?.artifact_id === ref.artifact_id
@@ -579,6 +594,12 @@ function outputLabel(result: SkillResult, ref: ArtifactRef): string | undefined 
       : undefined;
   if (kind === "rejected_draft" || kind === "rejected_draft_best_partial") {
     return "rejected draft — not an accepted product";
+  }
+  if (
+    result.skill_name === "produce" &&
+    (kind === "sealed_unadmitted_best_partial" || kind === "accepted_product_best_partial")
+  ) {
+    return "host-sealed; not admitted";
   }
   if (kind === "accepted_product_best_partial") return "accepted product; best partial";
   if (kind === "unreviewed_best_partial") return "unreviewed best partial";
@@ -669,9 +690,20 @@ function appendSealDiagnostics(
     );
     lines.push(`  Rejected draft artifact: ${diagnostic.rejected_draft_ref.artifact_id}`);
     if (diagnostic.epoch_anchor_ref === null) {
-      lines.push(theme("warning", "  No accepted sealed product in this run."));
+      lines.push(
+        theme(
+          "warning",
+          result.skill_name === "produce"
+            ? "  No earlier host-sealed product in this run."
+            : "  No accepted sealed product in this run."
+        )
+      );
     } else {
-      lines.push(`  Prior accepted product: ${diagnostic.epoch_anchor_ref.artifact_id}`);
+      const status =
+        result.skill_name === "produce"
+          ? "Prior host-sealed product (not admitted)"
+          : "Prior accepted product";
+      lines.push(`  ${status}: ${diagnostic.epoch_anchor_ref.artifact_id}`);
     }
   }
 }
@@ -698,13 +730,37 @@ function appendNegativeDiagnostics(
       }
     }
     const reports = skillFeedbackReportRefs(result);
+    const decision =
+      result.skill_name === "produce" &&
+      result.result?.incomplete_reason === "unresolved_approach_decision"
+        ? [result.output_artifact_ref, ...reports].find(
+            (ref) => ref?.kind === "artifact-approach-decision"
+          )
+        : undefined;
+    if (decision !== undefined) {
+      const questions = result.result?.blocking_questions;
+      if (isUnknownArray(questions) && questions.length > 0) {
+        lines.push(theme("warning", `  Questions for a revised brief (${label}):`));
+        for (const question of questions) {
+          if (typeof question === "string") {
+            lines.push(`    - ${escapeTerminalDisplayText(question)}`);
+          }
+        }
+      }
+      lines.push(`  Full approach decision: ${decision.artifact_id}`);
+    }
     for (const ref of reports) {
-      // The seal line already identifies this exact diagnostic under its more specific label.
-      if (ref.artifact_id === result.seal_diagnostics?.latest_diagnostic_ref.artifact_id) continue;
+      // More specific lines above already identify these exact refs.
+      if (
+        ref.artifact_id === result.seal_diagnostics?.latest_diagnostic_ref.artifact_id ||
+        ref.artifact_id === decision?.artifact_id
+      ) {
+        continue;
+      }
       const suffix = scope === undefined ? "" : ` (${label})`;
       lines.push(`  Feedback report artifact: ${ref.artifact_id}${suffix}`);
     }
-    if (reports.length > 0) {
+    if (reports.length > 0 || decision !== undefined) {
       lines.push(theme("muted", "  Read feedback with artifact_read using the exact ID above."));
     }
   }

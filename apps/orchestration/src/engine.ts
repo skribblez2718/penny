@@ -1,8 +1,9 @@
+import { ModelProfileError } from "./model-profiles.js";
+import { validateModelSelector, type ModelProfileSelector } from "./model-profile-selector.js";
 import {
   verifyHostEffectBinding,
   verifyHostResultWrapper,
 } from "./host-operations/effect-protocol.js";
-import { recordVideogenGateAnswer } from "./videogen/owner-selection.js";
 import path from "node:path";
 import { validateSourceRoutingSummary } from "./source-routing-summary.js";
 
@@ -96,7 +97,6 @@ import {
 import { ReceiptAuthority, trustedInvocationDigest } from "./receipts.js";
 import type { ResearchContextOwner } from "./research-context.js";
 import { assertResolvedModelIdentity, validateRequiredModelIdentity } from "./required-model.js";
-import type { ImagegenStartAdmissionProvidersV1 } from "./imagegen/types.js";
 import { CompositionAdmissionError, validateSemanticComposition } from "./composition.js";
 import { validateCompositionAssurance } from "./composition-assurance.js";
 import { validateDefineInvocation } from "./skill-contracts/define.js";
@@ -112,7 +112,6 @@ export interface DefineRevisionReview {
 import { nativeStartRequest, assertAdmittedArtifactInputs } from "./contextual-artifacts.js";
 import { ArtifactStore } from "./artifact-store.js";
 import type { EffectEvidenceProviderV1 } from "./skill-contracts/effects.js";
-import type { ScaP02ComponentValidationAuthorityV1 } from "./sca/p02-contracts.js";
 import {
   LivenessController,
   malformedErrorDigest,
@@ -136,8 +135,6 @@ export interface EngineOptions {
   readonly assuranceProjectId?: string;
   /** Owner-resolved, metadata-only research context seam. */
   readonly researchContext?: ResearchContextOwner;
-  /** Private image profile/export/storage registries used only by typed start admission. */
-  readonly imagegen?: ImagegenStartAdmissionProvidersV1;
   readonly livenessController?: LivenessController;
   /** Test/private registration fallback; durable bound policy bytes always win on replay. */
   readonly livenessPolicyResolver?: LivenessPolicyResolver;
@@ -148,7 +145,6 @@ export interface EngineOptions {
   /** Trusted host gate-evaluation clock; tests may inject a deterministic value. */
   readonly trustedClock?: () => Date;
   /** Host-owned P02 component admission authority; absent authority fails candidate construction. */
-  readonly scaP02ComponentValidationAuthority?: ScaP02ComponentValidationAuthorityV1;
   /** Optional trusted, immutable effect-trace snapshot provider. Absence means unknown. */
   readonly effectEvidenceProvider?: EffectEvidenceProviderV1;
   /**
@@ -513,7 +509,44 @@ export function admitCompletionCandidate(input: {
   return terminal;
 }
 
+function startModelSelector(request: StartRequest): ModelProfileSelector | undefined {
+  const origin = request.model_selector_origin ?? "invocation";
+  if (request.model !== undefined)
+    return {
+      model: request.model,
+      ...(request.model_profile === undefined ? {} : { model_profile: request.model_profile }),
+      model_selector_origin: origin,
+    };
+  if (request.model_profile !== undefined)
+    return { model_profile: request.model_profile, model_selector_origin: origin };
+  return undefined;
+}
+
 export class OrchestrationEngine {
+  private assertModelSelectionUsable(identity: RunIdentity, refs: readonly ArtifactRef[]): void {
+    const producers = new Set([identity.run_id, ...refs.map((ref) => ref.run_id)]);
+    if ([...producers].some((runId) => this.checkpointer.hasLateModelSelectionMismatch(runId))) {
+      throw new ModelProfileError(
+        identity.playbook,
+        "workflow evidence",
+        "a late session-model mismatch fences new successful use",
+        "Inspect the model observation and rerun affected work under a new run identity"
+      );
+    }
+  }
+
+  modelSelector(identity: RunIdentity): ModelProfileSelector {
+    return this.checkpointer.loadRun(identity).modelSelection ?? {};
+  }
+
+  recordModelSelection(
+    identity: RunIdentity,
+    kind: "interval" | "assignment" | "observation",
+    payload: Record<string, JsonValue>
+  ): void {
+    this.checkpointer.appendModelSelectionEvent(identity.run_id, kind, payload);
+  }
+
   // Typed as the capability-probed union, never as a concrete playbook class: the engine
   // must not know which playbook it is driving. See playbooks/playbook.ts (W1).
   private readonly playbook: Playbook;
@@ -534,7 +567,6 @@ export class OrchestrationEngine {
   private readonly artifactStore: ArtifactHostStore | undefined;
   private readonly trustedClock: () => Date;
   private readonly researchContext: ResearchContextOwner | undefined;
-  private readonly imagegen: ImagegenStartAdmissionProvidersV1 | undefined;
   readonly receiptAuthority: ReceiptAuthority;
   readonly liveness: LivenessController;
   readonly maxIterations: number | null;
@@ -586,7 +618,6 @@ export class OrchestrationEngine {
       (isArtifactReader(options.artifactRevisions) ? options.artifactRevisions : undefined);
     this.trustedClock = options.trustedClock ?? (() => new Date());
     this.researchContext = options.researchContext;
-    this.imagegen = options.imagegen;
     this.playbook = registration.construct({
       ...(options.artifactRevisions ? { artifactRevisions: options.artifactRevisions } : {}),
       ...(this.artifactReader ? { artifactReader: this.artifactReader } : {}),
@@ -597,13 +628,9 @@ export class OrchestrationEngine {
       ...(options.hostFault ? { hostFault: options.hostFault } : {}),
       ...(options.researchHostFault ? { researchHostFault: options.researchHostFault } : {}),
       ...(options.trustedClock ? { trustedClock: options.trustedClock } : {}),
-      ...(options.scaP02ComponentValidationAuthority
-        ? { scaP02ComponentValidationAuthority: options.scaP02ComponentValidationAuthority }
-        : {}),
       ...(options.effectEvidenceProvider
         ? { effectEvidenceProvider: options.effectEvidenceProvider }
         : {}),
-      ...(this.imagegen ? { imagegen: this.imagegen } : {}),
       /**
        * The private-input custody seam (§5.6), bound to THIS engine's control DB
        * and project root. Playbooks that never declare the capability (research)
@@ -637,12 +664,7 @@ export class OrchestrationEngine {
 
   private readonly assuranceProjectId: string | undefined;
 
-  private assuranceHost(
-    runId: string,
-    historical = false
-  ): import("./playbooks/registry.js").StartAdmissionReadOnlyHostV1["assurance"] {
-    if (!(this.artifactStore instanceof ArtifactStore) || this.assuranceProjectId === undefined)
-      return undefined;
+  private supportedDefineRegistrationSha256(historical: boolean): string | null {
     const defineRegistration = resolvePlaybook("define", PLAYBOOK_REGISTRY);
     const supportedDefineRegistrationSha256 =
       defineRegistration === undefined
@@ -652,12 +674,25 @@ export class OrchestrationEngine {
           );
     if (historical && supportedDefineRegistrationSha256 !== this.runtimeRegistrationSha256)
       throw new Error("SPECIFICATION_REVISION_APPROVAL_STALE: active registration changed");
+    return supportedDefineRegistrationSha256;
+  }
+
+  private assuranceHost(
+    runId: string,
+    historical = false
+  ): import("./playbooks/registry.js").StartAdmissionReadOnlyHostV1["assurance"] {
+    if (!(this.artifactStore instanceof ArtifactStore) || this.assuranceProjectId === undefined)
+      return undefined;
+    const resolveDefineRegistration = () => this.supportedDefineRegistrationSha256(historical);
     return {
       artifacts: this.artifactStore,
       checkpointer: this.checkpointer,
       project_id: this.assuranceProjectId,
       project_root: this.projectRoot,
-      supported_define_registration_sha256: supportedDefineRegistrationSha256,
+      // Bind Define's prompts only when admission consumes the digest. Never cache it across checks.
+      get supported_define_registration_sha256() {
+        return resolveDefineRegistration();
+      },
       ...(historical
         ? { historicalDefineReview: (receipt) => this.receiptAuthority.verify(receipt) }
         : {}),
@@ -692,7 +727,6 @@ export class OrchestrationEngine {
       ...(assurance === undefined ? {} : { assurance }),
       ...(this.artifactReader === undefined ? {} : { artifactReader: this.artifactReader }),
       ...(this.researchContext === undefined ? {} : { researchContext: this.researchContext }),
-      ...(this.imagegen === undefined ? {} : { imagegen: this.imagegen }),
     });
     if (
       prepared.schema_id !== this.contract.io.request.schema_id ||
@@ -795,7 +829,6 @@ export class OrchestrationEngine {
       ...(this.artifactStore === undefined ? {} : { artifactStore: this.artifactStore }),
       trustedClock: this.trustedClock,
       ...(this.researchContext === undefined ? {} : { researchContext: this.researchContext }),
-      ...(this.imagegen === undefined ? {} : { imagegen: this.imagegen }),
     });
   }
 
@@ -988,6 +1021,8 @@ export class OrchestrationEngine {
     request: import("./contracts.js").OrchestrationRequest,
     approvedRevision?: PreparedStartV1
   ): Directive {
+    const selection = request.action === "start" ? startModelSelector(request) : undefined;
+    if (selection !== undefined) validateModelSelector(selection);
     const preparedStart =
       approvedRevision ?? (request.action === "start" ? this.prepareStart(request) : undefined);
     const dispatch = parseArtifactDispatchMode(this.dispatchMode());
@@ -1089,6 +1124,10 @@ export class OrchestrationEngine {
           });
           return next;
         }
+        this.assertModelSelectionUsable(
+          request.identity,
+          (request.input_artifacts?.artifacts ?? []).map(({ ref }) => ref)
+        );
         const materializedRefs =
           preparedStart === undefined
             ? []
@@ -1117,6 +1156,7 @@ export class OrchestrationEngine {
             contract_sha256: this.registrationContractSha256,
             registration_sha256: this.runtimeRegistrationSha256,
           },
+          ...(selection === undefined ? {} : { modelSelection: selection }),
           ...(uniqueInitialRefs.length === 0 ? {} : { initialArtifacts: uniqueInitialRefs }),
           ...(request.input_artifacts === undefined ||
           this.registration.contextual_inputs === undefined
@@ -1280,7 +1320,6 @@ export class OrchestrationEngine {
     }
     const sourceSnapshotSha256 = sha256(canonicalJson(context.snapshot()));
     const candidate = this.playbook.resume(context, request.response);
-    recordVideogenGateAnswer(context, pending, request.response, this.artifactStore);
     const next = this.admitTerminal(context, candidate);
     this.checkpointer.saveGateResponse(
       context,
@@ -1781,7 +1820,11 @@ export class OrchestrationEngine {
       return candidate;
     }
     const dispatch = parseArtifactDispatchMode(this.dispatchMode());
-    if (dispatch.dispatch_allowed) return candidate;
+    if (dispatch.dispatch_allowed) {
+      const context = this.checkpointer.loadRun(candidate.identity);
+      this.assertModelSelectionUsable(candidate.identity, context.selectedArtifacts);
+      return candidate;
+    }
     const context = this.checkpointer.loadRun(candidate.identity);
     const bindingRefusal = this.registrationBindingRefusal(context);
     if (bindingRefusal !== undefined) return bindingRefusal;
@@ -1797,6 +1840,7 @@ export class OrchestrationEngine {
     const context = this.checkpointer.loadRun(identity);
     const bindingRefusal = this.registrationBindingRefusal(context);
     if (bindingRefusal !== undefined) return bindingRefusal;
+    this.assertModelSelectionUsable(identity, context.selectedArtifacts);
     if (results.length === 0) return this.currentDirective(context);
     const pending = context.pendingDirective;
     const branchOrder = new Map(
@@ -3348,6 +3392,9 @@ export class OrchestrationEngine {
         `deterministic registration '${this.registration.name}' cannot emit worker directives`
       );
     }
+    if (next.action === "complete" && next.met) {
+      this.assertModelSelectionUsable(context.identity, context.selectedArtifacts);
+    }
     this.playbook.bindDispatch?.(context, next);
     const candidate = this.requiresLivenessPolicy(context)
       ? this.attachLiveness(context, next, this.liveness.snapshot(context.identity.run_id))
@@ -3394,15 +3441,34 @@ export class OrchestrationEngine {
           );
         }
         const { terminal_envelope_id: envelopeId, ...body } = envelope;
-        const latest = resolveLatestProduct({
-          gate: this.contract.completion_gate,
-          context,
-          terminal,
-        });
+        const currentGate = this.contract.completion_gate;
+        const historicalGate = this.registration.historical_completion_gate;
+        // Prior gates are registered locally and usable only to replay an already
+        // committed terminal. They cannot authorize current completion or context.
+        const gate =
+          historicalGate !== undefined &&
+          envelope.gate_digest !== sha256(canonicalJson(currentGate)) &&
+          envelope.gate_digest === sha256(canonicalJson(historicalGate))
+            ? historicalGate
+            : currentGate;
+        const latest = resolveLatestProduct({ gate, context, terminal });
+        const historicalOutput =
+          gate === currentGate
+            ? undefined
+            : terminal.artifacts.find(
+                (ref) =>
+                  ref.artifact_id === latest.product?.product_id &&
+                  ref.content_schema?.schema_id === gate.latest_product.schema_id &&
+                  ref.content_schema.schema_version === gate.latest_product.product_schema_version
+              );
         if (
           envelopeId !== `tenv_${sha256(canonicalJson(body))}` ||
           envelope.run_id !== context.identity.run_id ||
-          envelope.gate_digest !== sha256(canonicalJson(this.contract.completion_gate)) ||
+          envelope.gate_digest !== sha256(canonicalJson(gate)) ||
+          (gate !== currentGate &&
+            (historicalOutput === undefined ||
+              canonicalJson(historicalOutput) !==
+                canonicalJson(terminal.result.output_artifact_ref))) ||
           envelope.terminal_digest !== sha256(canonicalJson(terminal)) ||
           canonicalJson(envelope.state_visit_refs) !==
             canonicalJson(this.checkpointer.stateVisits(context.identity.run_id)) ||

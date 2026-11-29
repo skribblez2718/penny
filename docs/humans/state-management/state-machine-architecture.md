@@ -20,8 +20,7 @@ contract. Inputs may cross runs. The worker reads needed IDs with `artifact_read
 persists and re-reads the bytes before parsing that `SUMMARY`.
 
 The seven ordinary generic-child peers use exact agent YAML tools; this is not universal across
-registrations. SCA cognitive phases use the registered `["artifact_read"]` strict subset. Other
-registration-bound exceptions follow the [binding runtime rule](../../agents/agents/discovery-and-tools.md#binding-runtime-rule).
+registrations. Registration-bound strict subsets follow the [binding runtime rule](../../agents/agents/discovery-and-tools.md#binding-runtime-rule).
 The runtime checks exact equality with the accepted surface before the model prompt.
 This limits model-visible tools; it is not filesystem, process, operating-system, or
 extension-code sandboxing. Untrusted execution requires an external container or virtual

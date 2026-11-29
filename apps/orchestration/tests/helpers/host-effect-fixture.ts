@@ -18,6 +18,7 @@ import {
   hostOperationPolicyBinding,
   type HostOperationAdapterV1,
   type HostOperationDeclarationV1,
+  type HostOperationArtifactWriteV1,
 } from "../../dist/host-operations/contracts.js";
 import {
   prepareHostEffectArtifacts,
@@ -37,7 +38,7 @@ import {
 } from "../../dist/playbooks/registry.js";
 import { ReceiptAuthority } from "../../dist/receipts.js";
 import { ProjectCatalog } from "../../dist/state/catalog.js";
-import { required } from "./videogen-media-fixtures.js";
+import { requireValue } from "./narrowing.js";
 
 export const EFFECT_REQUEST_SCHEMA = Type.Object(
   {
@@ -65,7 +66,7 @@ export function effectDeclaration(): HostOperationDeclarationV1 {
   };
   return {
     schema_version: 1,
-    operation_kind: "media_decode_extract",
+    operation_kind: "fixture_file_copy",
     adapter_id: "effect-fixture",
     request: {
       schema_version: 1,
@@ -98,7 +99,10 @@ class Consumer implements Playbook {
   }
   dispatch(c: RunContext): Directive {
     if (c.pendingDirective !== null) return c.pendingDirective;
-    const receipt = required(c.selectedArtifacts.find((x) => x.kind === "host-operation-receipt"));
+    const receipt = requireValue(
+      c.selectedArtifacts.find((x) => x.kind === "host-operation-receipt"),
+      "fixture receipt"
+    );
     const next: Directive = {
       schema_version: 2,
       action: "await_user",
@@ -127,7 +131,7 @@ class Consumer implements Playbook {
   }
 }
 /** Real project/store/engine/journal fixture. The synthetic adapter counts only simulated effects;
- * no source/receipt/gate fixture is deployment authorization or decode qualification. */
+ * no source/receipt/gate fixture is deployment authorization or external qualification. */
 export class HostEffectFixture implements Disposable {
   readonly root = mkdtempSync(join(tmpdir(), "penny-effect-protocol-"));
   readonly projectId: string;
@@ -152,9 +156,10 @@ export class HostEffectFixture implements Disposable {
       projectId: this.projectId,
     });
     this.leases = new HostOperationLeaseAuthority(join(this.root, "state"));
+    const base = requireValue(resolvePlaybook("research"), "fixture registration");
     this.registration = {
-      ...required(resolvePlaybook("research")),
-      host_states: [...(required(resolvePlaybook("research")).host_states ?? []), "effect-fixture"],
+      ...base,
+      host_states: [...(base.host_states ?? []), "effect-fixture"],
       host_operations: {
         schema_version: 1 as const,
         max_active_per_run: 1,
@@ -322,11 +327,13 @@ export class HostEffectFixture implements Disposable {
     rmSync(this.root, { recursive: true, force: true });
   }
 }
-export function effectAdapter(counter: {
-  submitted: number;
-  runs: number;
-  recoveries: number;
-}): HostOperationAdapterV1 {
+export function effectAdapter(
+  counter: { submitted: number; runs: number; recoveries: number },
+  copiedOutput?: {
+    readonly slot: string;
+    readonly contract: HostOperationArtifactWriteV1["contract"];
+  }
+): HostOperationAdapterV1 {
   return {
     adapter_id: "effect-fixture",
     inspectRequest: ({ directive }) => ({
@@ -366,6 +373,17 @@ export function effectAdapter(counter: {
       const persisted = c.persist({
         disposition,
         operation_result: { contract: EFFECT_RESULT, media_type: "application/json", content },
+        ...(copiedOutput === undefined
+          ? {}
+          : {
+              outputs: [
+                {
+                  contract: copiedOutput.contract,
+                  media_type: "application/octet-stream",
+                  content: c.readInput(copiedOutput.slot).bytes,
+                },
+              ],
+            }),
       });
       return { disposition, ...persisted };
     },

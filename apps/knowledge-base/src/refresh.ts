@@ -17,8 +17,17 @@ import {
   type ProjectionManifest,
   type ProjectionRefusal,
 } from "./projection.js";
+import {
+  enrichmentModels,
+  projectionEnrichmentId,
+  readEnrichmentState,
+  type EnrichmentChanges,
+  type RetainedEnrichment,
+} from "./projection-enrichment.js";
 import { sha256 } from "./provenance-source.js";
 import type { ModelProposalBatch } from "./provenance.js";
+
+export type { EnrichmentChanges } from "./projection-enrichment.js";
 
 /** Trusted host binding: clients must address the worktree named by the actual capture. */
 export interface KnowledgeBaseReadPorts {
@@ -38,6 +47,10 @@ export interface KnowledgeBaseFailure {
     | "corpus-changed"
     | "build-failed"
     | "manifest-unverified"
+    | RetentionRefusal
+    | "enrichment-addition-review-required"
+    | "enrichment-removal-review-required"
+    | "enrichment-review-declined"
     | "cancelled"
     | "unexpected";
 }
@@ -138,6 +151,17 @@ export async function readProjectionManifest(
   worktreeId: string,
   signal?: AbortSignal
 ): Promise<ProjectionManifest | null> {
+  return readManifest(reader, selection, ref, worktreeId, signal);
+}
+
+async function readManifest(
+  reader: Pick<Neo4jReader, "getItem">,
+  selection: Neo4jSelection,
+  ref: Neo4jGenerationRef,
+  worktreeId: string,
+  signal?: AbortSignal,
+  inspectFormerHead = false
+): Promise<ProjectionManifest | null> {
   if (
     selection.mode === "current"
       ? selection.headId !== ref.generationId ||
@@ -147,16 +171,17 @@ export async function readProjectionManifest(
     return null;
   const item = await reader.getItem(selection, projectionManifestId, signal);
   const meta =
-    selection.mode === "previous" ? readRetainedMetadata(item) : readProjectionMetadata(item);
+    selection.mode === "previous" || inspectFormerHead
+      ? readRetainedMetadata(item)
+      : readProjectionMetadata(item);
   if (meta?.kind !== "manifest" || meta.worktreeId !== worktreeId) return null;
   if ("rowsDigest" in meta)
     return typeof meta.rowsDigest === "string" &&
       projectionIndexIdentity(meta, meta.rowsDigest) === ref.indexIdentity
       ? meta
       : null;
-  // The former metadata and its original identity must agree. It cannot pass
-  // the current decoder or supply current-source evidence.
-  return selection.mode === "previous" &&
+  // A verified former manifest may fence maintenance but never satisfy a current read.
+  return (selection.mode === "previous" || inspectFormerHead) &&
     sha256(
       JSON.stringify([
         "penny.kb.projection.v3",
@@ -166,6 +191,37 @@ export async function readProjectionManifest(
     ) === ref.indexIdentity
     ? meta
     : null;
+}
+
+type RetentionRefusal =
+  | "legacy-enrichment-unverified"
+  | "retained-enrichment-unverified"
+  | "retained-enrichment-limit";
+
+type VerifiedAnnotations = { kind: "verified"; state: RetainedEnrichment };
+
+async function readHeadAnnotations(
+  reader: Pick<Neo4jReader, "getItem">,
+  selection: CurrentSelection,
+  manifest: ProjectionManifest,
+  signal?: AbortSignal
+): Promise<VerifiedAnnotations | { kind: "refused"; reason: RetentionRefusal }> {
+  const { semantic, enrichmentDigest } = manifest;
+  if (!enrichmentDigest)
+    return semantic === null
+      ? { kind: "verified", state: { annotations: [] } }
+      : { kind: "refused", reason: "legacy-enrichment-unverified" };
+  if (semantic?.fingerprint !== enrichmentDigest)
+    return { kind: "refused", reason: "retained-enrichment-unverified" };
+  const item = await reader.getItem(selection, projectionEnrichmentId, signal);
+  checkCancel(signal);
+  const state = readEnrichmentState(item, enrichmentDigest);
+  if (state.kind === "refused") return state;
+  const models = enrichmentModels(state.state);
+  const declared = semantic.modelId === null ? semantic.modelIds : [semantic.modelId];
+  return models.length === declared.length && models.every((model, i) => model === declared[i])
+    ? state
+    : { kind: "refused", reason: "retained-enrichment-unverified" };
 }
 
 async function checkCorpus(
@@ -231,9 +287,14 @@ export async function knowledgeBaseStatus(
     const view: HeadView = { health, corpus, current, previous };
     if (!current) return { ...view, kind: "missing" };
     const selection = currentSelection(current);
-    const manifest = await readProjectionManifest(reader, selection, current, worktreeId, signal);
+    const manifest = await readManifest(reader, selection, current, worktreeId, signal, true);
     checkCancel(signal);
     if (!manifest) return { ...view, kind: "incomplete", stage, reason: "manifest-unverified" };
+    const state = await readHeadAnnotations(reader, selection, manifest, signal);
+    if (state.kind === "refused")
+      return { ...view, kind: "incomplete", stage, reason: state.reason };
+    if (!("rowsDigest" in manifest))
+      return { ...view, kind: "incomplete", stage, reason: "manifest-unverified" };
     stage = "recheck";
     await checkCorpus(root, corpus, signal);
     if (manifest.corpusRevision !== revision) {
@@ -254,8 +315,10 @@ export async function knowledgeBaseStatus(
 
 export interface KnowledgeBaseRefreshOptions {
   mode?: "refresh" | "rebuild";
-  /** Optional already-produced, host-approved T04 batch; this API never invokes a provider. */
+  /** Optional already-produced T04 batch; this API never invokes a provider. */
   batch?: ModelProposalBatch;
+  /** If supplied, reviews every actual write, including an empty diff. Required for annotation additions/removals. */
+  reviewChanges?: (changes: EnrichmentChanges) => Promise<boolean>;
   signal?: AbortSignal;
   /** Prevent publishing over a different corpus or head than the operator reviewed. */
   expected?: { corpus: CorpusIdentity; headId: string | null };
@@ -265,7 +328,7 @@ export interface KnowledgeBaseRefreshOptions {
 export async function refreshKnowledgeBase(
   root: string,
   ports: KnowledgeBaseMaintenancePorts,
-  { mode = "refresh", batch, signal, expected }: KnowledgeBaseRefreshOptions = {}
+  { mode = "refresh", batch, reviewChanges, signal, expected }: KnowledgeBaseRefreshOptions = {}
 ): Promise<KnowledgeBaseRefreshResult> {
   let stage: KnowledgeBaseFailure["stage"] = "capture";
   try {
@@ -285,32 +348,61 @@ export async function refreshKnowledgeBase(
     const before = await reader.status(undefined, signal);
     checkCancel(signal);
     if (before.health === "unavailable") return graphFailure(stage, before.reason);
-    if (expected && (before.current?.generationId ?? null) !== expected.headId)
-      return { kind: "conflict" };
+    const head = before.current ? { ...before.current } : null;
+    if (expected && (head?.generationId ?? null) !== expected.headId) return { kind: "conflict" };
+    let previous: RetainedEnrichment = { annotations: [] };
+    if (head) {
+      const selection = currentSelection(head);
+      const manifest = await readManifest(reader, selection, head, worktreeId, signal, true);
+      checkCancel(signal);
+      if (!manifest) return { kind: "incomplete", stage, reason: "manifest-unverified" };
+      const state = await readHeadAnnotations(reader, selection, manifest, signal);
+      if (state.kind === "refused") return { kind: "incomplete", stage, reason: state.reason };
+      previous =
+        manifest.corpusRevision === revision
+          ? state.state
+          : { annotations: state.state.annotations };
+    }
     stage = "build";
-    const projection = buildProjection(captured, batch);
+    const projection = buildProjection(captured, batch, previous);
     if (projection.kind === "refused") return { kind: "refused", stage, reason: projection.reason };
-    const { generation, counts } = projection;
-    const head = before.current;
-    if (mode === "refresh" && head?.indexIdentity === generation.indexIdentity) {
-      stage = "status";
-      const manifest = await readProjectionManifest(
-        reader,
-        currentSelection(head),
-        head,
-        worktreeId,
-        signal
-      );
-      if (manifest?.corpusRevision === revision) {
-        stage = "recheck";
-        await checkCorpus(root, corpus, signal);
-        if (!(await stillCurrent(reader, head, signal))) throw new Neo4jError("stale");
-        return { kind: "unchanged", corpus, generation: head, counts };
-      }
+    const { generation, counts, changes } = projection;
+    const newEmptyCheck =
+      !!batch &&
+      counts.semantic.status === "checked" &&
+      counts.semantic.admitted === 0 &&
+      head?.indexIdentity !== generation.indexIdentity;
+    if (!reviewChanges) {
+      if (changes.removed.length)
+        return { kind: "refused", stage, reason: "enrichment-removal-review-required" };
+      if (changes.added.length || newEmptyCheck)
+        return { kind: "refused", stage, reason: "enrichment-addition-review-required" };
     }
 
     stage = "recheck";
     await checkCorpus(root, corpus, signal);
+    if (mode === "refresh" && head?.indexIdentity === generation.indexIdentity) {
+      if (!(await stillCurrent(reader, head, signal))) throw new Neo4jError("stale");
+      return { kind: "unchanged", corpus, generation: head, counts };
+    }
+    if (reviewChanges) {
+      async function headMatches(): Promise<boolean> {
+        if (head) return stillCurrent(reader, head, signal);
+        const view = await reader.status(undefined, signal);
+        checkCancel(signal);
+        if (view.health === "unavailable") throw new Neo4jError(view.reason);
+        return view.current === null;
+      }
+      if (!(await headMatches())) return { kind: "conflict" };
+      // Exact immutable labels and the candidate derived alongside them are kept in
+      // this invocation. Nothing is re-planned or re-read into the approved payload.
+      const approved = await reviewChanges(changes);
+      checkCancel(signal);
+      if (approved !== true)
+        return { kind: "refused", stage, reason: "enrichment-review-declined" };
+      if (!(await headMatches())) return { kind: "conflict" };
+      await checkCorpus(root, corpus, signal);
+    }
     stage = "publish";
     // There is no shared transaction with the working tree. The post-commit
     // check below prevents claiming current after an edit during publication.
@@ -363,6 +455,14 @@ export async function refreshKnowledgeBase(
           ...published,
           freshness: "unverified",
           verification: { kind: "incomplete", stage, reason: "manifest-unverified" },
+        };
+      }
+      const state = await readHeadAnnotations(reader, currentSelection(ref), manifest, signal);
+      if (state.kind === "refused") {
+        return {
+          ...published,
+          freshness: "unverified",
+          verification: { kind: "incomplete", stage, reason: state.reason },
         };
       }
       stage = "recheck";

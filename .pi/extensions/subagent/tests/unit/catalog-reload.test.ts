@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildCatalogPrompt } from "@penny/orchestration";
+import { buildCatalogPrompt, initializePennyState } from "@penny/orchestration";
 import {
   BROWSER_DISPATCHER_EVENT,
   acceptBrowserDispatcherRequest,
@@ -95,10 +95,13 @@ beforeEach(() => {
   projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "penny-agent-catalog-"));
   fs.mkdirSync(path.join(projectRoot, ".pi", "agents"), { recursive: true });
   writeAgent("alpha", "Initial alpha specialty");
+  vi.stubEnv("PENNY_STATE_ROOT", path.join(projectRoot, "test-state"));
+  initializePennyState(projectRoot, { env: process.env });
   cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(projectRoot);
 });
 afterEach(() => {
   cwdSpy.mockRestore();
+  vi.unstubAllEnvs();
   fs.rmSync(projectRoot, { recursive: true, force: true });
   vi.resetModules();
 });

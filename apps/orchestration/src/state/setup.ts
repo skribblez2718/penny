@@ -3,6 +3,7 @@ import { ArtifactStore } from "../artifact-store.js";
 import { rejectRetiredConfiguration } from "../config.js";
 import { Checkpointer, OrchestrationSchemaCompatibilityError } from "../checkpointer.js";
 import { ReceiptAuthority } from "../receipts.js";
+import { acquireProjectStateAccess, ProjectStateBusyError } from "./project-maintenance.js";
 import { ProjectCatalog, type ProjectBinding } from "./catalog.js";
 import {
   assertOwnerDirectory,
@@ -33,11 +34,13 @@ export type PennyStateResolutionErrorCode =
   | "STATE_CUSTODY_INVALID"
   | "STATE_COMPONENT_UNINITIALIZED"
   | "STATE_SCHEMA_INCOMPATIBLE"
-  | "STATE_DATABASE_CORRUPT";
+  | "STATE_DATABASE_CORRUPT"
+  | "STATE_MAINTENANCE_BUSY";
 
 export interface PennyStateResolutionDetails {
   readonly component?: "orchestration" | "artifacts" | "catalog" | "observability";
   readonly diagnostics?: readonly string[];
+  readonly retryable?: true;
   readonly actualSchemaVersion?: number;
   readonly requiredSchemaVersion?: number;
   readonly upgradeSupported?: boolean;
@@ -180,6 +183,7 @@ export function initializePennyState(
 
   using catalog = new ProjectCatalog(stateRoot, { create: false });
   const resolved = resolvedProjectState(catalog.registerProject(projectRoot));
+  using _access = acquireProjectStateAccess(resolved);
   ensureProjectStateDirectories(resolved.paths);
   using _checkpointer = Checkpointer.provision(resolved.paths.orchestration.database, undefined, {
     projectId: resolved.projectId,
@@ -266,6 +270,7 @@ export function resolvePennyRuntimeState(
   const resolved = resolvePennyProjectState(projectRoot, options);
   let component: NonNullable<PennyStateResolutionDetails["component"]> = "catalog";
   try {
+    using _access = acquireProjectStateAccess(resolved);
     {
       using _catalog = new ProjectCatalog(resolved.state.root, { create: false, readOnly: true });
     }
@@ -280,6 +285,9 @@ export function resolvePennyRuntimeState(
     ReceiptAuthority.loadExisting(resolved.paths.orchestration.receiptKey);
     return resolved;
   } catch (error) {
+    if (error instanceof ProjectStateBusyError) {
+      throw new PennyStateResolutionError(error.code, error.message, error, { retryable: true });
+    }
     if (isSqliteCorruption(error)) throw corruptionFailure(component, error);
     if (error instanceof OrchestrationSchemaCompatibilityError) {
       throw new PennyStateResolutionError("STATE_SCHEMA_INCOMPATIBLE", error.message, error, {

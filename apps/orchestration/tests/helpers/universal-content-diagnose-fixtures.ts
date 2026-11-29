@@ -289,7 +289,9 @@ function draftDiagnosis(
   ];
   const reason = mechanismReason(arithmetic, wording);
   const draft: DiagnosisDraft = {
-    schema_version: 1,
+    schema_version: 2,
+    hypothesis_limit_reason: null,
+    check_limit_reason: null,
     disposition: "supported",
     applicability_reason:
       "A causal explanation is applicable to the caller's closed symbolic transformation, not to an external system.",

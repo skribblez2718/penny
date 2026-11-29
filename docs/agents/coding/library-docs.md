@@ -7,7 +7,7 @@ and any third-party dependency), **look the docs up at runtime from the
 canonical source** rather than trusting a static list of links. Docs change and
 versions upgrade; a cached link dump drifts from the current, correct patterns.
 
-The local reference is a **lookup entry point, never a data source**: freshness-sensitive claims must be checked against the current canonical source.
+The local reference is a **lookup entry point, never a data source**: freshness-sensitive claims must be checked against the current canonical source. A [context pointer](../vocabulary/model-and-context.md#context-pointer) gets you to the [primary source](../vocabulary/model-and-context.md#primary-source) for the API contract, not past the need to read it. Neither a summary nor the model's [parametric knowledge](../vocabulary/model-and-context.md#parametric-knowledge) establishes the installed signature.
 
 ## How to look up library docs (cached entry points + live verification)
 

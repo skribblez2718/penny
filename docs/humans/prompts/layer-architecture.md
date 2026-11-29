@@ -11,7 +11,7 @@ Penny assembles six layers:
 
 No lower prompt layer can change system policy, consequence limits, the catalog agent's YAML
 maximum, or an active runtime surface. The [binding runtime rule](../../agents/agents/discovery-and-tools.md#binding-runtime-rule)
-owns exact YAML activation and registered subsets, including the guarded zero-tool exception.
+owns exact YAML activation and registered subsets.
 Profiles lint the maximum; prompts, tasks, and trust state cannot select tools.
 
 Exact workflow output moves by immutable artifact ID. Owner code verifies input IDs before

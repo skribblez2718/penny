@@ -10,9 +10,7 @@ import {
  * Parent-skill-facing presentation of one already re-read terminal PNG artifact.
  *
  * This is the shared implementation behind the skill extension's
- * `terminalImagePresentation`. Keeping it here lets the opt-in imagegen critic
- * qualification exercise the exact rendering path the parent skill uses without
- * importing the extension package. Base64 exists only in Pi's transient image
+ * `terminalImagePresentation`. Base64 exists only in Pi's transient image
  * content block, never in the bounded textual metadata.
  */
 export interface SkillImageOutputPresentation {

@@ -1,13 +1,9 @@
 import type { HostOperationExecutionContextV1 } from "./contracts.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { lstatSync, unlinkSync, existsSync, readdirSync } from "node:fs";
+import { lstatSync, unlinkSync, readdirSync } from "node:fs";
 import { dirname, basename, join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Type, type Static } from "typebox";
-import {
-  validateVideoGenerationOperationRequest,
-  validateVideoSubmittedGraph,
-} from "../videogen/contracts.js";
 import { canonicalJson, sha256 } from "../canonical-json.js";
 import { validateSkillSchema } from "../skill-contracts/common.js";
 import { ManagedLeaseClient, publishManagedLeaseFile } from "./managed-lease-client.js";
@@ -87,16 +83,11 @@ export class ManagedComputeRelay {
   #helloResolve: (() => void) | undefined;
   #helloReject: ((error: Error) => void) | undefined;
   readonly #hello: Promise<void>;
-  #graphSha: string | undefined;
-  #operationId: string | undefined;
-  #promptId: string | undefined;
   #httpSent = 0;
   #httpReceived = 0;
   #httpOutstanding = 0;
   #inactivity: NodeJS.Timeout | undefined;
   #context: HostOperationExecutionContextV1 | undefined;
-  #ipc = 0;
-  #window = false;
   #closed = false;
   #refresh: NodeJS.Timeout | undefined;
   #commandTail: Promise<void> = Promise.resolve();
@@ -178,8 +169,7 @@ export class ManagedComputeRelay {
       if (!this.#closed || this.#scheduled || this.#failed) return;
       void (async () => {
         try {
-          if (this.#window) await this.sample();
-          else this.publish(await this.command("status"));
+          this.publish(await this.command("status"));
         } catch (error) {
           this.fail(error instanceof Error ? error : new Error("managed refresh failed"));
         }
@@ -285,29 +275,26 @@ export class ManagedComputeRelay {
       const id = string(frame["id"]),
         pending = this.#pending.get(id);
       if (!pending) throw new Error("late/replayed command response");
-      this.#pending.delete(id);
       if (frame["ok"] !== true) {
+        this.#pending.delete(id);
         pending.reject(new Error("actual service gate refused"));
         return;
       }
-      pending.resolve(
-        validateSkillSchema(
-          ObservationSchema,
-          frame["observation"],
-          "actual managed gate observation"
-        )
+      const observation = validateSkillSchema(
+        ObservationSchema,
+        frame["observation"],
+        "actual managed gate observation"
       );
+      this.#pending.delete(id);
+      pending.resolve(observation);
     } else throw new Error("unknown relay frame");
   }
-  private async command(
-    op: string,
-    fields: Readonly<Record<string, string>> = {}
-  ): Promise<ManagedComputeObservation> {
+  private async command(op: "close" | "manual" | "status"): Promise<ManagedComputeObservation> {
     if (++this.#scheduled > 16) {
       this.#scheduled--;
       throw new Error("managed command queue limit");
     }
-    const result = this.#commandTail.then(async () => await this.exchange(op, fields));
+    const result = this.#commandTail.then(async () => await this.exchange(op));
     this.#commandTail = result.then(
       () => undefined,
       () => undefined
@@ -318,17 +305,14 @@ export class ManagedComputeRelay {
       this.#scheduled--;
     }
   }
-  private async exchange(
-    op: string,
-    fields: Readonly<Record<string, string>>
-  ): Promise<ManagedComputeObservation> {
+  private async exchange(op: "close" | "manual" | "status"): Promise<ManagedComputeObservation> {
     await this.#hello;
     if (this.#pending.size) throw new Error("concurrent gate command");
     const id = randomUUID();
     return await new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
       try {
-        this.send({ type: "command", id, op, ...fields });
+        this.send({ type: "command", id, op });
       } catch (error) {
         this.#pending.delete(id);
         reject(error instanceof Error ? error : new Error("relay write failed"));
@@ -344,7 +328,10 @@ export class ManagedComputeRelay {
       observation.uncertain ||
       observation.sequence !== state.sequence ||
       observation.mode !== state.state.kind ||
-      (observation.mode === "closed" && observation.active_calls !== 0) ||
+      (observation.mode === "closed" &&
+        (observation.active_calls !== 0 ||
+          observation.prompt_id !== null ||
+          observation.graph_sha256 !== null)) ||
       observation.grant_sha256 !== state.state.grant_sha256
     )
       throw new Error("actual gate/client state mismatch; cannot publish closed");
@@ -367,18 +354,19 @@ export class ManagedComputeRelay {
     this.publish(await this.command("close"));
     this.#closed = true;
   }
-  /** Real held operation baseline before readiness HTTP or guarded grant issuance. */
+  /** Real held operation baseline for socket accounting, not compute admission. */
   async prepare(context: HostOperationExecutionContextV1): Promise<void> {
     if (context.journal.lifecycle !== "lease_acquired")
       throw new Error("managed recovery requires independent drain/reconciliation");
+    if (this.#httpOutstanding) throw new Error("HTTP sockets not drained");
     await this.close();
     this.#context = context;
-    this.#operationId = context.journal.operation_record_id;
-    this.#httpSent = this.#httpReceived = this.#ipc = 0;
+    this.#httpSent = this.#httpReceived = 0;
     this.publishCounter();
   }
   private counterIdentity() {
-    if (!this.#context) return this.#client.meterIdentity();
+    if (this.#failed) throw this.#failed;
+    if (!this.#context || !this.#closed) throw new Error("managed transfer preparation absent");
     const j = this.#context.journal;
     const held = this.options.authority.inspect(j.operation_record_id);
     if (!held || held.state !== "held" || canonicalJson(held.lease) !== canonicalJson(j.lease))
@@ -399,83 +387,15 @@ export class ManagedComputeRelay {
         schema_id: "penny.native-transfer-counter.v1",
         schema_version: 1,
         ...identity,
-        egress_bytes: this.#ipc + this.#httpSent + this.#httpReceived,
+        egress_bytes: this.#httpSent + this.#httpReceived,
       }
     );
   }
-  /** Host passes the exact prepared artifact graph bytes, not a public caller's digest.
-   * The domain adapter must first run its existing prepared-graph/profile checks. */
-  async open(input: {
-    readonly grant_file: string;
-    readonly operation_request_bytes: Uint8Array;
-    readonly submitted_graph_bytes: Uint8Array;
-  }): Promise<string> {
-    const requestText = new TextDecoder("utf-8", { fatal: true }).decode(
-      input.operation_request_bytes
-    );
-    const artifactText = new TextDecoder("utf-8", { fatal: true }).decode(
-      input.submitted_graph_bytes
-    );
-    const rawRequest: unknown = JSON.parse(requestText),
-      rawArtifact: unknown = JSON.parse(artifactText);
-    const request = validateVideoGenerationOperationRequest(rawRequest);
-    const artifact = validateVideoSubmittedGraph(rawArtifact);
-    if (
-      canonicalJson(rawRequest) !== requestText ||
-      canonicalJson(rawArtifact) !== artifactText ||
-      sha256(input.submitted_graph_bytes) !== request.submitted_graph_sha256 ||
-      request.submitted_graph_ref.content_digest !== request.submitted_graph_sha256 ||
-      request.submitted_graph_ref.byte_length !== input.submitted_graph_bytes.byteLength ||
-      request.submitted_graph_ref.content_schema?.schema_id !== "penny.video-submitted-graph.v1" ||
-      request.profile_sha256 !== artifact.profile_sha256 ||
-      request.profile_id !== artifact.profile_id ||
-      request.run_id !== artifact.run_id ||
-      request.shot_id !== artifact.shot_id ||
-      request.mode !== artifact.mode ||
-      request.frame_count !== artifact.frame_count ||
-      request.fps !== artifact.fps ||
-      canonicalJson(request.dimensions) !== canonicalJson(artifact.dimensions) ||
-      canonicalJson(request.profile_snapshot_ref) !== canonicalJson(artifact.profile_snapshot_ref)
-    )
-      throw new Error("exact prepared request/artifact binding conflict");
-    const graphJson = canonicalJson(artifact.graph);
-    this.invalidateState();
-    if (!this.#context) this.#httpSent = this.#httpReceived = 0;
-    const grant = this.#client.enter(input.grant_file, sha256(input.operation_request_bytes));
-    this.#window = true;
-    this.#operationId = grant.operation_record_id;
-    this.#graphSha = sha256(graphJson);
-    this.#promptId = randomUUID();
-    const observation = await this.command("open", {
-      grant_json: canonicalJson(grant),
-      graph_json: graphJson,
-      prompt_id: this.#promptId,
-    });
-    this.assertJob(observation);
-    this.publish(observation);
-    this.exportCounter(observation);
-    return this.#promptId;
-  }
-  private assertJob(observation: ManagedComputeObservation): void {
-    if (observation.prompt_id !== this.#promptId || observation.graph_sha256 !== this.#graphSha)
-      throw new Error("owned job/graph correlation mismatch");
-  }
-  async submit(): Promise<void> {
-    const o = await this.command("submit");
-    this.assertJob(o);
-    this.exportCounter(o);
-  }
-  async cancelOwned(): Promise<void> {
-    const o = await this.command("cancel");
-    this.assertJob(o);
-    this.exportCounter(o);
-  }
   async sample(): Promise<ManagedComputeObservation> {
-    const o = await this.command("status");
-    this.assertJob(o);
-    this.publish(o);
-    this.exportCounter(o);
-    return o;
+    this.counterIdentity();
+    const observation = await this.command("status");
+    this.publish(observation);
+    return observation;
   }
   beginSocket(): (bytesWritten: number, bytesRead: number) => void {
     this.counterIdentity();
@@ -504,52 +424,10 @@ export class ManagedComputeRelay {
     this.#httpReceived += bytesRead;
     this.publishCounter();
   }
-  private exportCounter(observation: ManagedComputeObservation): void {
-    this.#ipc = observation.ipc_tx_bytes + observation.ipc_rx_bytes;
-    this.publishCounter();
-  }
 
-  async finish(): Promise<void> {
-    if (this.#httpOutstanding) throw new Error("HTTP sockets not drained");
-    const before = await this.command("status");
-    this.assertJob(before);
-    this.exportCounter(before);
-    const drained = await this.command("finish");
-    // The service result includes its own exact AF_UNIX response bytes.
-    this.exportCounter(drained);
-    this.#client.leave();
-    this.#window = false;
-    this.publish(drained);
-  }
-  /** Safety-only cleanup remains available after compute authority expires.
-   * Invalidate the old cumulative counter so missing final accounting cannot
-   * masquerade as a complete settlement. No new execution authority is granted. */
-  async drainOwned(): Promise<ManagedComputeObservation> {
-    if (!this.#operationId) throw new Error("no adopted owned window");
-    const counter = this.options.counter_file.replaceAll(
-      "{operation_record_id}",
-      this.#operationId
-    );
-    if (existsSync(counter)) {
-      const stat = lstatSync(counter);
-      if (
-        !stat.isFile() ||
-        stat.isSymbolicLink() ||
-        stat.nlink !== 1 ||
-        stat.uid !== process.getuid?.() ||
-        (stat.mode & 0o077) !== 0
-      )
-        throw new Error("unsafe cleanup meter target");
-      unlinkSync(counter);
-    }
-    await this.command("cancel");
-    const drained = await this.command("finish");
-    this.#client.leave();
-    this.#window = false;
-    this.publish(drained);
-    return drained;
-  }
   async reopenManual(): Promise<void> {
+    if (this.#httpOutstanding) throw new Error("HTTP sockets not drained");
+    this.#context = undefined;
     this.#closed = false;
     this.invalidateState();
     await this.command("manual");

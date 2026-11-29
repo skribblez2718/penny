@@ -39,6 +39,22 @@
         "typebox": "*",
       },
     },
+    ".pi/extensions/browser": {
+      "name": "@penny/browser-extension",
+      "version": "1.0.0",
+      "dependencies": {
+        "playwright": "^1.52.0",
+      },
+      "devDependencies": {
+        "@types/node": "^25.6.0",
+        "vitest": "^2.1.0",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-ai": "*",
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
+      },
+    },
     ".pi/extensions/compaction": {
       "name": "pi-compaction-extension",
       "version": "0.1.0",
@@ -106,21 +122,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@penny/orchestration": "workspace:*",
-      },
-      "peerDependencies": {
-        "@earendil-works/pi-coding-agent": "*",
-        "typebox": "*",
-      },
-    },
-    ".pi/extensions/browser": {
-      "name": "@penny/browser-extension",
-      "version": "1.0.0",
-      "dependencies": {
-        "playwright": "^1.52.0",
-      },
-      "devDependencies": {
-        "@types/node": "^25.6.0",
-        "vitest": "^2.1.0",
       },
       "peerDependencies": {
         "@earendil-works/pi-coding-agent": "*",
@@ -279,12 +280,10 @@
       "version": "0.1.0",
       "bin": {
         "penny-orchestration": "./dist/cli.js",
-        "penny-sca-snapshot": "./dist/sca-snapshot-cli.js",
         "penny-state": "./dist/state-cli.js",
       },
       "dependencies": {
         "@earendil-works/pi-coding-agent": "1.4.0",
-        "php-parser": "3.7.0",
         "typebox": "1.3.27",
       },
       "devDependencies": {
@@ -299,26 +298,6 @@
       "devDependencies": {
         "@types/node": "^25.6.0",
         "typescript": "^6.0.3",
-        "vitest": "^2.1.0",
-      },
-    },
-    "apps/sca-service": {
-      "name": "@penny/sca-service",
-      "version": "0.1.0",
-      "bin": {
-        "penny-sca-service": "./dist/index.js",
-      },
-      "dependencies": {
-        "tree-sitter": "0.21.1",
-        "tree-sitter-javascript": "0.23.1",
-        "tree-sitter-php": "0.23.11",
-        "tree-sitter-typescript": "0.23.2",
-        "typebox": "1.3.27",
-        "unicode-case-folding": "1.1.1",
-      },
-      "devDependencies": {
-        "@types/node": "25.9.1",
-        "typescript": "6.0.3",
         "vitest": "^2.1.0",
       },
     },
@@ -522,6 +501,8 @@
 
     "@penny/artifacts-extension": ["@penny/artifacts-extension@workspace:.pi/extensions/artifacts"],
 
+    "@penny/browser-extension": ["@penny/browser-extension@workspace:.pi/extensions/browser"],
+
     "@penny/extension-lib": ["@penny/extension-lib@workspace:.pi/extensions/lib"],
 
     "@penny/knowledge-base": ["@penny/knowledge-base@workspace:apps/knowledge-base"],
@@ -534,12 +515,7 @@
 
     "@penny/orchestration": ["@penny/orchestration@workspace:apps/orchestration"],
 
-    "@penny/browser-extension": ["@penny/browser-extension@workspace:.pi/extensions/browser"],
-
     "@penny/powerpoint-extension": ["@penny/powerpoint-extension@workspace:.pi/extensions/powerpoint"],
-
-
-    "@penny/sca-service": ["@penny/sca-service@workspace:apps/sca-service"],
 
     "@penny/search-extension": ["@penny/search-extension@workspace:.pi/extensions/search"],
 
@@ -995,13 +971,9 @@
 
     "natural-compare": ["natural-compare@1.4.0", "", {}, "sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw=="],
 
-    "node-addon-api": ["node-addon-api@8.9.2", "", {}, "sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg=="],
-
     "node-domexception": ["node-domexception@1.0.0", "", {}, "sha512-/jKZoMpw0F8GRwl4/eLROPA3cfcXtLApP0QzLmUT/HuPCZWyB7IY9ZrMeKw2O/nFIqPQB3PVM9aYm0F312AXDQ=="],
 
     "node-fetch": ["node-fetch@3.3.2", "", { "dependencies": { "data-uri-to-buffer": "^4.0.0", "fetch-blob": "^3.1.4", "formdata-polyfill": "^4.0.10" } }, "sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA=="],
-
-    "node-gyp-build": ["node-gyp-build@4.8.4", "", { "bin": { "node-gyp-build": "bin.js", "node-gyp-build-optional": "optional.js", "node-gyp-build-test": "build-test.js" } }, "sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ=="],
 
     "obug": ["obug@2.1.1", "", {}, "sha512-uTqF9MuPraAQ+IsnPf366RG4cP9RtUi7MLO1N3KEc+wb0a6yKpeL0lmk2IB1jY5KHPAlTc6T/JRdC/YqxHNwkQ=="],
 
@@ -1028,8 +1000,6 @@
     "pathe": ["pathe@1.1.2", "", {}, "sha512-whLdWMYL2TwI08hn8/ZqAbrVemu0LNaNNJZX73O6qaIdCTfXutsLhMkjdENX0qhsQ9uIimo4/aQOmXkoon2nDQ=="],
 
     "pathval": ["pathval@2.0.1", "", {}, "sha512-//nshmD55c46FuFw26xV/xFAaB5HF9Xdap7HJBBnrKdAd6/GxDBaNA1870O79+9ueg61cZLSVc+OaFlfmObYVQ=="],
-
-    "php-parser": ["php-parser@3.7.0", "", {}, "sha512-JRc1t78GZAEa+MuzVC5A5RJS1NDFTS4UnprUEu/NnsN9cyHbGZLUqghO9IQZUSCay62HYQiWd3PxyWAEF45zmA=="],
 
     "pi-compaction-extension": ["pi-compaction-extension@workspace:.pi/extensions/compaction"],
 
@@ -1143,14 +1113,6 @@
 
     "tinyspy": ["tinyspy@3.0.2", "", {}, "sha512-n1cw8k1k0x4pgA2+9XrOkFydTerNcJ1zWCO5Nn9scWHTD+5tp8dghT2x1uduQePZTZgd3Tupf+x9BxJjeJi77Q=="],
 
-    "tree-sitter": ["tree-sitter@0.21.1", "", { "dependencies": { "node-addon-api": "^8.0.0", "node-gyp-build": "^4.8.0" } }, "sha512-7dxoA6kYvtgWw80265MyqJlkRl4yawIjO7S5MigytjELkX43fV2WsAXzsNfO7sBpPPCF5Gp0+XzHk0DwLCq3xQ=="],
-
-    "tree-sitter-javascript": ["tree-sitter-javascript@0.23.1", "", { "dependencies": { "node-addon-api": "^8.2.2", "node-gyp-build": "^4.8.2" }, "peerDependencies": { "tree-sitter": "^0.21.1" }, "optionalPeers": ["tree-sitter"] }, "sha512-/bnhbrTD9frUYHQTiYnPcxyHORIw157ERBa6dqzaKxvR/x3PC4Yzd+D1pZIMS6zNg2v3a8BZ0oK7jHqsQo9fWA=="],
-
-    "tree-sitter-php": ["tree-sitter-php@0.23.11", "", { "dependencies": { "node-addon-api": "^8.2.2", "node-gyp-build": "^4.8.2" }, "peerDependencies": { "tree-sitter": "^0.21.1" }, "optionalPeers": ["tree-sitter"] }, "sha512-n+YHSKmYKCyPXsg72rqoUtXyCmNRsG/xe7ExrF2g6bXDERcQ/NPOKIzNfRIcI3f3TtbD6PooA0gMW0EpuuUjVA=="],
-
-    "tree-sitter-typescript": ["tree-sitter-typescript@0.23.2", "", { "dependencies": { "node-addon-api": "^8.2.2", "node-gyp-build": "^4.8.2", "tree-sitter-javascript": "^0.23.1" }, "peerDependencies": { "tree-sitter": "^0.21.0" }, "optionalPeers": ["tree-sitter"] }, "sha512-e04JUUKxTT53/x3Uq1zIL45DoYKVfHH4CZqwgZhPg5qYROl5nQjV+85ruFzFGZxu+QeFVbRTPDRnqL9UbU4VeA=="],
-
     "ts-algebra": ["ts-algebra@2.0.0", "", {}, "sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw=="],
 
     "ts-api-utils": ["ts-api-utils@2.5.0", "", { "peerDependencies": { "typescript": ">=4.8.4" } }, "sha512-OJ/ibxhPlqrMM0UiNHJ/0CKQkoKF243/AEmplt3qpRgkW8VG7IfOS41h7V8TjITqdByHzrjcS/2si+y4lIh8NA=="],
@@ -1170,8 +1132,6 @@
     "undici": ["undici@8.10.2", "", {}, "sha512-/y4/bH9YNU5hi9NIrpOuvGXFcxrj3CMrV+/AYpowAYTpHn8gX/XPFjNy766FPoYY0miQhdW977JFWKGNhBdwyQ=="],
 
     "undici-types": ["undici-types@7.24.6", "", {}, "sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg=="],
-
-    "unicode-case-folding": ["unicode-case-folding@1.1.1", "", {}, "sha512-ZAYziAnMTBisO2dT5tyGvBFMNsIfonOS/BZTd3UZaKWtXMOZqK8s8HRUCrlKxGCTeCxCuCjS/6HW+4a6G+rbzw=="],
 
     "unicode-properties": ["unicode-properties@1.4.1", "", { "dependencies": { "base64-js": "^1.3.0", "unicode-trie": "^2.0.0" } }, "sha512-CLjCCLQ6UuMxWnbIylkisbRj31qxHPAurvena/0iwSVbQ2G1VY5/HjV0IRabOEbDHlzZlRdCrD4NhB0JtU40Pg=="],
 

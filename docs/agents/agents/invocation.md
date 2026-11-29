@@ -12,7 +12,7 @@
 6. For direct/parallel/chain dispatch, pass exact YAML tools unchanged and verify active
    equality before the model prompt. For registered TypeScript phase selection or changes
    to tool activation, apply the full [binding runtime rule](discovery-and-tools.md#binding-runtime-rule),
-   including its guarded zero-tool exception, before session creation.
+   before session creation.
 
 ## Task contract
 

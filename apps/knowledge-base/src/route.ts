@@ -1,4 +1,5 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createRouteCursors, sourcePage } from "./route-paging.js";
+import { searchWorkingCopy, queryTerms } from "./working-search.js";
 import { Value } from "typebox/value";
 import { captureCorpus, CorpusCaptureError, type CorpusIdentity } from "./corpus.js";
 import { readRouteImpact, type RouteImpact } from "./route-impact.js";
@@ -11,17 +12,12 @@ import { discoverySectionIds } from "./provenance.js";
 import { identity } from "./provenance-source.js";
 import { isEligibleMarkdownPath } from "./corpus-path.js";
 import type { SourceLocator } from "./provenance-types.js";
-import {
-  ROUTE_DISCOVERY_BYTES,
-  ROUTE_MAX_TERMS,
-  ROUTE_SOURCE_BYTES,
-  RouteRequestSchema,
-  type RouteRequest,
-} from "./route-contract.js";
+import { ROUTE_DISCOVERY_BYTES, RouteRequestSchema, type RouteRequest } from "./route-contract.js";
 import {
   createRouteEvidence,
   invalidEvidence,
   sectionLead,
+  sourceActivation,
   triggerStatus,
   type RouteRelationship,
   type RouteSource,
@@ -61,7 +57,7 @@ export interface RouteReadOptions {
   /** Host verifies an actual trigger for this exact path and generation. Never an argument grant. */
   readonly allowProtocolSource?: (binding: RouteSource & RouteIdentity) => boolean;
 }
-interface RouteIdentity {
+export interface RouteIdentity {
   readonly corpus: CorpusIdentity;
   readonly generationId: string;
   readonly indexIdentity: string;
@@ -123,7 +119,30 @@ export interface RouteSourcePage extends RouteObserved {
   next?: RouteRequest;
   instruction: string;
 }
-export type RouteResult = RouteFailure | RouteDiscovery | RouteSourcePage | RouteImpact;
+interface WorkingCopyReceipt {
+  freshness: "working-copy";
+  worktreeId: string;
+  instruction: string;
+}
+export type WorkingCopyResult = WorkingCopyReceipt &
+  (
+    | ({ status: "working-source"; path: string; digest: string; next?: RouteRequest } & ReturnType<
+        typeof sourcePage
+      >)
+    | {
+        status: "working-path";
+        path: string;
+        digest: string;
+        trigger: ReturnType<typeof triggerStatus>;
+      }
+    | ({ status: "working-search"; mode: "lexical" } & ReturnType<typeof searchWorkingCopy>)
+  );
+export type RouteResult =
+  | RouteFailure
+  | RouteDiscovery
+  | RouteSourcePage
+  | RouteImpact
+  | WorkingCopyResult;
 
 function failure(
   status: RouteFailure["status"],
@@ -220,35 +239,6 @@ const discoveryInstruction =
   "Discovery only: for a document use backlinks to see incoming reading rules and path lookup to follow its outgoing dependencies. Read every applicable current original with action=source, including its qualifications and dependencies. This result does not establish closure or activate a protocol.";
 const DEFAULT_LIMIT = 4;
 const SEARCH_EDGE_LIMIT = 2;
-const STOP_TERMS = new Set([
-  "a",
-  "an",
-  "and",
-  "are",
-  "do",
-  "for",
-  "how",
-  "i",
-  "in",
-  "is",
-  "of",
-  "on",
-  "or",
-  "the",
-  "to",
-  "what",
-  "when",
-  "which",
-  "with",
-]);
-function queryTerms(query: string): string[] {
-  return [
-    ...new Set(
-      (query.toLowerCase().match(/[\p{L}\p{N}]{1,64}/gu) ?? []).filter((t) => !STOP_TERMS.has(t))
-    ),
-  ].slice(0, ROUTE_MAX_TERMS);
-}
-
 // Share a not-yet-started observation, never a completed result or a scan already
 // in progress. A recheck requested after graph I/O therefore gets a new scan.
 // Captures stay process-local; authority, selection and cursor keys stay per call/session.
@@ -276,47 +266,14 @@ const MAX_SESSION_READS = 16;
 
 /** Host-bound engine. Independent, bounded reads; session-local cursors grant no authority. */
 export function createKnowledgeBaseRoute(root: string, ports: RoutePorts) {
-  const key = randomBytes(32);
+  const { mint, position } = createRouteCursors();
   let active = 0;
   let semanticReadInProgress = false;
-  function mint(
-    request: Exclude<RouteRequest, { action: "impact" }>,
-    id: RouteIdentity,
-    position: string
-  ) {
-    const selector =
-      request.action === "source"
-        ? [request.action, request.path]
-        : request.action === "lookup"
-          ? [request.action, request.by, request.value]
-          : [request.action, request.query];
-    const mac = createHmac("sha256", key)
-      .update(JSON.stringify([selector, id, position]))
-      .digest("base64url");
-    return `${id.generationId}.${position}.${mac}`;
-  }
-  function position(
-    request: Exclude<RouteRequest, { action: "impact" }>,
-    id: RouteIdentity
-  ): string | undefined {
-    if (!("continuation" in request) || request.continuation === undefined) return undefined;
-    const match = /^([a-f0-9-]{36})\.([A-Za-z0-9_:+@/#-]{1,140})\.([A-Za-z0-9_-]{43})$/u.exec(
-      request.continuation
-    );
-    if (!match || match[0] !== request.continuation || !match[2])
-      throw new Neo4jError("invalid-input");
-    if (match[1] !== id.generationId) throw new Neo4jError("stale");
-    if (
-      !timingSafeEqual(Buffer.from(request.continuation), Buffer.from(mint(request, id, match[2])))
-    )
-      throw new Neo4jError("invalid-input");
-    return match[2];
-  }
 
   async function read(request: unknown, options: RouteReadOptions = {}): Promise<RouteResult> {
     if (!validRequest(request)) return failure("refused", "input", "invalid-read-request");
     // Use the same admitted query and mode across asynchronous retrieval and disclosure.
-    const input = request.action === "search" ? { ...request } : request;
+    const input = { ...request };
     if (options.signal?.aborted) return failure("interrupted", "input", "cancelled");
     if (active >= MAX_SESSION_READS) return failure("unavailable", "input", "busy");
     if (input.action === "search" && input.mode === "semantic" && !options.semantic)
@@ -366,14 +323,6 @@ export function createKnowledgeBaseRoute(root: string, ports: RoutePorts) {
         signal
       );
       if (!manifest) return failure("incomplete", stage, "manifest-unverified");
-      if (manifest.corpusRevision !== corpus.revision)
-        return failure("stale", stage, "indexed-corpus-changed");
-      const identityView = { corpus, generationId: headId, indexIdentity };
-      const current: RouteObserved = { freshness: "verified-current", identity: identityView };
-      stage = "input";
-      const cursor = position(input, identityView);
-      stage = "graph";
-      const evidence = createRouteEvidence(captured, reader, selection, signal);
       const verify = async () => {
         stage = "recheck";
         checkCancel();
@@ -383,6 +332,74 @@ export function createKnowledgeBaseRoute(root: string, ports: RoutePorts) {
         await verifyRouteHead(reader, selection, signal);
         checkCancel();
       };
+      if (manifest.corpusRevision !== corpus.revision) {
+        const note =
+          "Working copy only: the graph lags behind the files. No graph relationships or read closure verified.";
+        const receipt = {
+          freshness: "working-copy",
+          worktreeId: corpus.worktreeId,
+          instruction: note,
+        } as const;
+        let result: WorkingCopyResult | RouteFailure;
+        if (input.action === "search") {
+          if (input.mode === "semantic") return noSemanticResult("stale", "indexed-corpus-changed");
+          result = {
+            ...receipt,
+            status: "working-search",
+            mode: "lexical",
+            ...searchWorkingCopy(captured, input.query, input.limit ?? DEFAULT_LIMIT),
+          };
+        } else if (input.action === "source" || (input.by === "path" && !input.continuation)) {
+          const path = input.action === "source" ? input.path : input.value;
+          const doc = captured.documents.find((d) => d.path === path);
+          if (!doc) result = failure("missing", "source", "source-not-admitted");
+          else if (input.action !== "source") {
+            result = {
+              ...receipt,
+              status: "working-path",
+              path,
+              digest: doc.digest,
+              trigger: triggerStatus(sourceActivation(path)),
+            };
+          } else if (sourceActivation(path) === "trusted-trigger-required") {
+            return failure("refused", "source", "protocol-requires-current-graph");
+          } else {
+            const binding = { worktreeId: corpus.worktreeId, digest: doc.digest };
+            stage = "input";
+            const page = sourcePage(doc.text, position(input, binding));
+            result = {
+              ...receipt,
+              ...page,
+              status: "working-source",
+              path,
+              digest: doc.digest,
+              instruction: `${note} ${page.instruction}`,
+              ...(!page.complete
+                ? {
+                    next: {
+                      action: "source",
+                      path,
+                      continuation: mint(input, binding, String(page.byteEnd)),
+                    },
+                  }
+                : {}),
+            };
+          }
+        } else return failure("stale", "graph", "indexed-corpus-changed");
+        if (
+          result.status === "working-search" &&
+          Buffer.byteLength(JSON.stringify(result)) > ROUTE_DISCOVERY_BYTES
+        )
+          return failure("incomplete", "source", "result-byte-bound");
+        await verify();
+        return result;
+      }
+      const identityView = { corpus, generationId: headId, indexIdentity };
+      const current: RouteObserved = { freshness: "verified-current", identity: identityView };
+      stage = "input";
+      const cursor = position(input, identityView);
+      stage = "graph";
+      const evidence = createRouteEvidence(captured, reader, selection, signal);
       const relationships = async (edges: readonly Neo4jEdge[]) => {
         const result: RouteRelationship[] = [];
         for (const edge of edges) result.push(await evidence.relationship(edge));
@@ -396,17 +413,7 @@ export function createKnowledgeBaseRoute(root: string, ports: RoutePorts) {
             await verify();
             return failure("missing", "source", "source-not-admitted");
           }
-          const bytes = Buffer.from(doc.text, "utf8");
-          const byteStart = cursor === undefined ? 0 : Number(cursor);
-          if (
-            !Number.isSafeInteger(byteStart) ||
-            byteStart < 0 ||
-            (cursor !== undefined && byteStart >= bytes.length)
-          )
-            throw new Neo4jError("invalid-input");
-          let byteEnd = Math.min(bytes.length, byteStart + ROUTE_SOURCE_BYTES);
-          while (((bytes[byteEnd] ?? 0) & 0xc0) === 0x80) byteEnd--;
-          const complete = byteEnd === bytes.length;
+          const page = sourcePage(doc.text, cursor);
           await verify();
           if (doc.activation === "trusted-trigger-required") {
             stage = "source";
@@ -430,22 +437,16 @@ export function createKnowledgeBaseRoute(root: string, ports: RoutePorts) {
             status: "source",
             path: doc.path,
             locator: doc.locator,
-            byteStart,
-            byteEnd,
-            text: bytes.subarray(byteStart, byteEnd).toString("utf8"),
-            complete,
-            ...(!complete
+            ...page,
+            ...(!page.complete
               ? {
                   next: {
                     action: "source",
                     path: doc.path,
-                    continuation: mint(input, identityView, String(byteEnd)),
+                    continuation: mint(input, identityView, String(page.byteEnd)),
                   },
                 }
               : {}),
-            instruction: complete
-              ? "End of this original. If paged, retain and read every preceding part; this does not complete other required reads."
-              : "Original incomplete: call next and read all parts before reliance.",
           };
         }
         const base: Omit<RouteDiscovery, "mode" | "status"> = {

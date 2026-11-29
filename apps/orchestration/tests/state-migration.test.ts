@@ -59,7 +59,7 @@ function fixture(root: string): {
     "apps/orchestration/tests/state-migration.test.ts:52"
   ).DatabaseSync)(database);
   sourceDatabase.exec(`
-    DROP TABLE host_operation_calls;
+    DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls;
     DROP TABLE child_workflow_calls;
     DROP TABLE store_metadata;
     PRAGMA user_version=9;
@@ -217,7 +217,7 @@ describe("explicit state migration apply/verify/finalize", () => {
       "migrated child-workflow call count"
     );
     targetDatabase.close();
-    expect(requireNumber(version["user_version"], "migrated user_version")).toBe(13);
+    expect(requireNumber(version["user_version"], "migrated user_version")).toBe(14);
     expect(requireString(binding["project_id"], "migrated project_id")).toBe(
       plan.target_project_id
     );
@@ -361,7 +361,7 @@ describe("explicit state migration apply/verify/finalize", () => {
       sourceDatabase.exec(`
         PRAGMA journal_mode=WAL;
         PRAGMA wal_autocheckpoint=0;
-        DROP TABLE host_operation_calls;
+        DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls;
         DROP TABLE child_workflow_calls;
         DROP TABLE store_metadata;
         PRAGMA user_version=9;

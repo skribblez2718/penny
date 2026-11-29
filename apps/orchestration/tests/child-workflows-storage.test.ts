@@ -95,7 +95,7 @@ function downgradeChildCallTableToV11(db: import("node:sqlite").DatabaseSync): v
     );
     INSERT INTO child_workflow_calls SELECT * FROM child_workflow_calls_v12;
     DROP TABLE child_workflow_calls_v12;
-    DROP TABLE host_operation_calls;
+    DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls;
     CREATE INDEX idx_child_workflow_calls_parent_lifecycle
       ON child_workflow_calls(parent_run_id, lifecycle);
     PRAGMA user_version=11;
@@ -1019,14 +1019,14 @@ describe("CW-03 child-workflow retention linkage", () => {
 });
 
 describe("CW-03 schema-version boundary", () => {
-  it("provisions v13 and explicitly upgrades v10 without synthesizing child linkage", () => {
+  it("provisions v14 and explicitly upgrades v10 without synthesizing child linkage", () => {
     const root = temporaryRoot("schema-upgrade");
     const file = path.join(root, "orchestration.db");
     Checkpointer.provision(file, undefined, { projectId: PROJECT_ID }).close();
     const downgrade = database(file);
     try {
       downgrade.exec(
-        "DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
+        "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
       );
     } finally {
       downgrade.close();
@@ -1084,7 +1084,7 @@ describe("CW-03 schema-version boundary", () => {
     Checkpointer.provision(newer, undefined, { projectId: PROJECT_ID }).close();
     const newerDb = database(newer);
     try {
-      newerDb.exec("PRAGMA user_version=14;");
+      newerDb.exec(`PRAGMA user_version=${ORCHESTRATION_DATABASE_SCHEMA_VERSION + 1};`);
     } finally {
       newerDb.close();
     }
@@ -1181,7 +1181,7 @@ describe("CW-03 schema-version boundary", () => {
     const incompatibleLegacyDb = database(incompatibleLegacy);
     try {
       incompatibleLegacyDb.exec(
-        "DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; CREATE INDEX unexpected_runs_index ON runs(status); PRAGMA user_version=10;"
+        "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; CREATE INDEX unexpected_runs_index ON runs(status); PRAGMA user_version=10;"
       );
     } finally {
       incompatibleLegacyDb.close();
@@ -1208,7 +1208,9 @@ describe("CW-03 schema-version boundary", () => {
         newerVersion.prepare("PRAGMA user_version").get(),
         "retained newer version"
       );
-      expect(requireNumber(row["user_version"], "retained newer user_version")).toBe(14);
+      expect(requireNumber(row["user_version"], "retained newer user_version")).toBe(
+        ORCHESTRATION_DATABASE_SCHEMA_VERSION + 1
+      );
     } finally {
       newerVersion.close();
     }

@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { ArtifactStore } from "../dist/artifact-store.js";
 import { Checkpointer } from "../dist/checkpointer.js";
+import { RunContext } from "../dist/context.js";
 import { initializePennyState, resolvePennyRuntimeState } from "../dist/state/setup.js";
 import { upgradePennyState } from "../dist/state/upgrade.js";
 import { parseJson, requireNumber, requireRecord, requireSqlite } from "./helpers/narrowing.js";
@@ -71,7 +72,7 @@ function downgradeToV10(file: string): void {
       'retained-run', 'retained-session', 'research', 'typescript', 2, 'running',
       'observing', '{"goal":"retained"}', 't0', 't1'
     );
-    DROP TABLE host_operation_calls;
+    DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls;
     DROP TABLE child_workflow_calls;
     PRAGMA user_version=10;
   `);
@@ -132,7 +133,7 @@ describe("active-project state upgrade", () => {
     expect(result).toMatchObject({
       projectId: state.projectId,
       sourceVersion: 10,
-      targetVersion: 13,
+      targetVersion: 14,
       changed: true,
     });
     expect(result.backupRoot).not.toBeNull();
@@ -156,7 +157,7 @@ describe("active-project state upgrade", () => {
       phase: "upgraded",
       project_id: state.projectId,
       source_schema_version: 10,
-      target_schema_version: 13,
+      target_schema_version: 14,
       database_file: "orchestration-before-upgrade.db",
     });
     expect(requireRecord(backupManifest, "upgrade backup manifest")["database_sha256"]).toBe(
@@ -168,7 +169,7 @@ describe("active-project state upgrade", () => {
     chmodSync(recoveryCopy, 0o600);
     expect(retainedRunCount(recoveryCopy)).toBe(1);
     await Checkpointer.upgradeExisting(recoveryCopy, state.projectId, async () => undefined);
-    expect(userVersion(recoveryCopy)).toBe(13);
+    expect(userVersion(recoveryCopy)).toBe(14);
     expect(retainedRunCount(recoveryCopy)).toBe(1);
     using recoveredCheckpointer = new Checkpointer(recoveryCopy, undefined, {
       projectId: state.projectId,
@@ -191,16 +192,18 @@ describe("active-project state upgrade", () => {
       backupDirectory: backupParent,
       rootOptions: { env },
     });
-    expect(repeated).toMatchObject({ changed: false, sourceVersion: 13, targetVersion: 13 });
+    expect(repeated).toMatchObject({ changed: false, sourceVersion: 14, targetVersion: 14 });
     expect(repeated.backupRoot).toBeNull();
     expect(readdirSync(backupParent)).toHaveLength(backupCount);
   });
 
-  it("upgrades a retained v12 store by adding an empty host-operation journal", async () => {
-    const { projectRoot, backupParent, env, state } = fixture("v12-to-v13");
+  it("upgrades a retained v12 store by adding empty host-operation and terminal-write tables", async () => {
+    const { projectRoot, backupParent, env, state } = fixture("v12-to-v14");
     {
       using db = database(state.paths.orchestration.database);
-      db.exec("DROP TABLE host_operation_calls; PRAGMA user_version=12;");
+      db.exec(
+        "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls; PRAGMA user_version=12;"
+      );
     }
     {
       using db = database(state.state.catalogDatabase);
@@ -224,7 +227,7 @@ describe("active-project state upgrade", () => {
     });
     expect(result).toMatchObject({
       sourceVersion: 12,
-      targetVersion: 13,
+      targetVersion: 14,
       changed: true,
     });
     using db = database(state.paths.orchestration.database);
@@ -233,6 +236,75 @@ describe("active-project state upgrade", () => {
     });
     using catalog = database(state.state.catalogDatabase);
     expect(catalog.prepare("PRAGMA user_version").get()).toMatchObject({ user_version: 4 });
+  });
+
+  it("rolls back a v13 upgrade failure and does not enroll a legacy terminal on retry or replay", async () => {
+    const { projectRoot, backupParent, env, state } = fixture("v13-terminal");
+    const dbPath = state.paths.orchestration.database;
+    const identity = {
+      schema_version: 2,
+      engine_owner: "typescript",
+      run_id: "legacy-terminal",
+      session_id: "fixture",
+      playbook: "research",
+    } as const;
+    {
+      using owner = Checkpointer.openExisting(dbPath, undefined, { projectId: state.projectId });
+      const context = RunContext.create({
+        identity,
+        projectRoot,
+        goal: "Existing terminal fixture",
+        constraints: {},
+        trustProfile: "trusted-interactive",
+        maxSteps: 8,
+      });
+      owner.createRun(context, "started", {});
+      context.status = "cancelled";
+      context.pendingDirective = context.terminalDirective = {
+        schema_version: 2,
+        action: "cancelled",
+        identity,
+        status: "cancelled",
+        met: false,
+        result: {},
+        artifacts: [],
+        unresolved: [],
+      };
+      owner.saveRun(context, "cancelled", {});
+    }
+    {
+      using db = database(dbPath);
+      db.exec("DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; PRAGMA user_version=13;");
+    }
+    const opts = { projectRoot, backupDirectory: backupParent, rootOptions: { env } };
+    await expect(
+      upgradePennyState({
+        ...opts,
+        faultInjector(point) {
+          if (point === "after-v14-migration") throw new Error("synthetic v14 migration failure");
+        },
+      })
+    ).rejects.toThrow("synthetic v14 migration failure");
+    expect(userVersion(dbPath)).toBe(13);
+    expect(() => resolvePennyRuntimeState(projectRoot, { env })).toThrow(
+      "schema 13 is not current"
+    );
+    const result = await upgradePennyState(opts);
+    expect(result).toMatchObject({ sourceVersion: 13, targetVersion: 14, changed: true });
+    {
+      using owner = Checkpointer.openExisting(dbPath, undefined, { projectId: state.projectId });
+      const retained = owner.loadRun(identity);
+      expect(retained.terminalDirective?.action).toBe("cancelled");
+      owner.saveRun(retained, "replayed", {});
+    }
+    expect(
+      Checkpointer.inspectArtifactCleanupRuns(dbPath, state.projectId, (lookup) =>
+        lookup(identity.run_id)
+      )
+    ).toMatchObject({
+      checkpoint: { status: "cancelled" },
+      terminalWrite: undefined,
+    });
   });
 
   it("retains a verified backup and rolls back schema v10 after a mid-upgrade failure", async () => {
@@ -264,7 +336,7 @@ describe("active-project state upgrade", () => {
     ).toMatchObject({
       phase: "prepared",
       source_schema_version: 10,
-      target_schema_version: 13,
+      target_schema_version: 14,
     });
   });
 

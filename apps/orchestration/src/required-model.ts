@@ -50,15 +50,7 @@ export const ModelDispatchGuardV1Schema = Type.Object(
     input_artifacts_sha256: Type.String({ pattern: "^[a-f0-9]{64}$" }),
     serialized_opening_sha256: Type.String({ pattern: "^[a-f0-9]{64}$" }),
     serialized_opening_byte_length: Type.Integer({ minimum: 1, maximum: 1_073_741_824 }),
-    provider_opening_guard: Type.Union([
-      Type.Literal("none"),
-      Type.Literal("sca_p04_payload_disclosure_v1"),
-      Type.Literal("sca_p05_payload_disclosure_v1"),
-      Type.Literal("sca_p06_payload_disclosure_v1"),
-      Type.Literal("sca_p08_payload_disclosure_v1"),
-      Type.Literal("sca_p10_payload_disclosure_v1"),
-      Type.Literal("sca_p11_payload_disclosure_v1"),
-    ]),
+    provider_opening_guard: Type.Literal("none"),
     guarded_at: Type.String({ format: "date-time", maxLength: 64 }),
   },
   { additionalProperties: false, $id: MODEL_DISPATCH_GUARD_V1_SCHEMA }

@@ -120,7 +120,9 @@ function supportedDraft(
   reasoning = "The supplied evidence supports cache staleness."
 ): DiagnosisDraft {
   return {
-    schema_version: 1,
+    schema_version: 2,
+    hypothesis_limit_reason: null,
+    check_limit_reason: null,
     disposition: "supported",
     applicability_reason: "The request asks for a causal diagnosis.",
     hypothesis_set_complete: true,
@@ -733,16 +735,15 @@ describe("orchestrated diagnose workflow", () => {
         const route = event.payload.feedback_route_evidence_v1;
         return route === undefined ? [] : [route];
       });
-      expect(routes).toEqual([
-        expect.objectContaining({
-          disposition: "repair",
-          repair_progress_v1: { branch_id: null, fingerprint: null },
-        }),
-        expect.objectContaining({
-          disposition: "repair",
-          repair_progress_v1: { branch_id: null, fingerprint: null },
-        }),
-      ]);
+      expect(routes).toHaveLength(2);
+      const fingerprints = routes.map((route) => {
+        const checked = validateContract(FeedbackRouteEvidenceV1Schema, route, "upstream repair");
+        expect(checked.disposition).toBe("repair");
+        expect(checked.repair_progress_v1?.branch_id).toBeNull();
+        expect(checked.repair_progress_v1?.fingerprint).toMatch(/^[a-f0-9]{64}$/u);
+        return checked.repair_progress_v1?.fingerprint;
+      });
+      expect(new Set(fingerprints).size).toBe(2);
       const context = service.checkpointer.loadRunById(runId);
       if (context === undefined) throw new Error("checkpoint absent");
       expect(context.iteration).toBe(2);
@@ -828,10 +829,13 @@ describe("orchestrated diagnose workflow", () => {
       if (firstRoute.repair_progress_v1 === undefined) throw new Error("progress evidence absent");
       expect(firstRoute.disposition).toBe("repair");
       expect(firstRoute.repair_progress_v1.fingerprint).toMatch(/^[a-f0-9]{64}$/u);
-      expect(routes[1]).toMatchObject({
-        disposition: "repair",
-        repair_progress_v1: { fingerprint: null },
-      });
+      const upstreamRoute = validateContract(
+        FeedbackRouteEvidenceV1Schema,
+        routes[1],
+        "upstream repair"
+      );
+      expect(upstreamRoute.disposition).toBe("repair");
+      expect(upstreamRoute.repair_progress_v1?.fingerprint).toMatch(/^[a-f0-9]{64}$/u);
       expect(routes[2]).toMatchObject(
         change === "same_bytes"
           ? { disposition: "stalled" }
@@ -956,6 +960,113 @@ describe("orchestrated diagnose workflow", () => {
       });
     }
     expect(terminal.result.output_artifact_ref).toEqual(products[2]);
+  });
+
+  it.each(["analysis_gap", "evidence_gap"] as const)(
+    "stops a byte-identical upstream recurrence for %s across restart",
+    async (kind) => {
+      const env = environment();
+      const chain = [
+        stageComplete("Causal decomposition."),
+        stageComplete("Hypothesis set."),
+        persistedDraft(supportedDraft()),
+      ];
+      const runId = `run-diagnose-upstream-repeat-${++sequence}`;
+      let interrupted = false;
+      const registration: PlaybookRegistration = {
+        ...DIAGNOSE_PLAYBOOK_REGISTRATION,
+        construct: (options) =>
+          new DiagnosePlaybook(
+            options.artifactRevisions,
+            options.artifactStore,
+            options.checkpointer,
+            (point) => {
+              if (point !== "sealing_diagnosis:artifact-persistence") return;
+              if (interrupted) throw new Error("interrupt the second upstream seal");
+              interrupted = true;
+            }
+          ),
+      };
+      {
+        const client = new ScriptedDiagnoseClient([...chain, veraGap(kind), ...chain]);
+        using service = new OrchestrationService({
+          projectRoot: PROJECT_ROOT,
+          env,
+          modelClient: client,
+          playbookRegistration: registration,
+        });
+        await expect(service.execute(start(runId))).rejects.toThrow(
+          "interrupt the second upstream seal"
+        );
+        expect(service.checkpointer.loadRunById(runId)?.iteration).toBe(1);
+        expect(client.invocations).toHaveLength(7);
+      }
+      const client = new ScriptedDiagnoseClient([veraGap(kind)]);
+      using recovered = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env,
+        modelClient: client,
+        playbookRegistration: DIAGNOSE_PLAYBOOK_REGISTRATION,
+      });
+      const terminal = await recovered.execute({
+        schema_version: 2,
+        action: "recover",
+        identity: identity(runId),
+      });
+      const currentProduct = exactInput(
+        client.invocations[0],
+        "sealing_diagnosis",
+        "semantic-core"
+      );
+      expect(terminal).toMatchObject({
+        action: "incomplete",
+        met: false,
+        result: {
+          incomplete_reason: "repair_stalled",
+          output_artifact_ref: currentProduct,
+          repair_stall: {
+            feedback_report_refs: [
+              expect.objectContaining({ phase: "verifying_diagnosis", version: 2 }),
+            ],
+          },
+        },
+      });
+      expect(client.invocations.map((item) => item.agent)).toEqual(["vera"]);
+      expect(recovered.checkpointer.loadRunById(runId)?.iteration).toBe(1);
+      expect(recovered.checkpointer.completionAdmission(runId)).toBeUndefined();
+    }
+  );
+
+  it("allows a changed upstream repair strategy on otherwise identical work", async () => {
+    const chain = [
+      stageComplete("Decomposition."),
+      stageComplete("Hypotheses."),
+      persistedDraft(supportedDraft()),
+    ] as const;
+    const gap = veraGap("analysis_gap");
+    const changedStrategy = gap.replace(
+      "Replace the analysis_gap without tests or remediation.",
+      "Compare the stated sequence against the alternate causal ordering."
+    );
+    expect(changedStrategy).not.toBe(gap);
+    const client = new ScriptedDiagnoseClient([
+      ...chain,
+      gap,
+      ...chain,
+      changedStrategy,
+      stageComplete("Reconciled the stated order."),
+      chain[1],
+      chain[2],
+      veraPass(),
+    ]);
+    using service = new OrchestrationService({
+      projectRoot: PROJECT_ROOT,
+      env: environment(),
+      modelClient: client,
+      playbookRegistration: DIAGNOSE_PLAYBOOK_REGISTRATION,
+    });
+    complete(await service.execute(start(`run-diagnose-new-strategy-${++sequence}`)));
+    expect(client.invocations.filter(({ agent }) => agent === "annie")).toHaveLength(3);
   });
 
   it("routes Vera analysis/evidence repair through Annie then Ida then Demetri and reseals", async () => {
@@ -1113,6 +1224,76 @@ describe("orchestrated diagnose workflow", () => {
     expect(terminal).toMatchObject({ action: "complete", met: true });
   });
 
+  it("admits a sparse inconclusive proposal-only diagnosis after current Vera PASS", async () => {
+    const thin = {
+      ...inconclusiveDraft(),
+      schema_version: 2 as const,
+      hypotheses: [
+        {
+          ...hypothesis("hyp_motor", 1, "plausible"),
+          statement: "If the vibration report is correct, the motor could explain it.",
+          hard_constraint_indexes: [],
+          reasoning:
+            "The motor is the only stipulated vibration source; there is no independent measurement confirming the symptom.",
+        },
+      ],
+      hypothesis_limit_reason: "The motor is the only source allowed by the supplied fixture.",
+      check_limit_reason: "The chamber is no longer available and no independent record survives.",
+      reasoning: "The only candidate is conditional on the unconfirmed symptom.",
+      uncertainty: ["Whether the chamber actually vibrated is unknown."],
+      request_coverage: {
+        ...coverage(),
+        observation_indexes: [],
+        environment_fact_indexes: [0, 1],
+        hard_constraint_indexes: [],
+        non_goal_indexes: [],
+        known_uncertainty_indexes: [],
+      },
+    };
+    const client = new ScriptedDiagnoseClient([
+      stageComplete("Vibration is reported but unconfirmed."),
+      stageComplete("The motor is the only conditional mechanism in the supplied fixture."),
+      persistedDraft(thin),
+      veraPass(),
+    ]);
+    using service = new OrchestrationService({
+      projectRoot: PROJECT_ROOT,
+      env: environment(),
+      modelClient: client,
+      playbookRegistration: DIAGNOSE_PLAYBOOK_REGISTRATION,
+    });
+    const initial = start(`run-diagnose-sparse-${++sequence}`);
+    const terminal = complete(
+      await service.execute({
+        ...initial,
+        goal: "Why did the chamber reportedly vibrate?",
+        constraints: {
+          ...initial.constraints,
+          symptoms: [{ statement: "The chamber was reported to vibrate." }],
+          supplied_observations: [],
+          environment_facts: [
+            { statement: "The motor is stipulated as the only possible vibration source." },
+            { statement: "The chamber is no longer available and no measurements survive." },
+          ],
+          hard_constraints: [],
+          non_goals: [],
+          known_uncertainties: [],
+        },
+      })
+    );
+    expect(client.invocations.map(({ agent }) => agent)).toEqual([
+      "annie",
+      "ida",
+      "demetri",
+      "vera",
+    ]);
+    const reviewed = exactInput(client.invocations[3], "sealing_diagnosis", "semantic-core");
+    expect(terminal.result.output_artifact_ref).toEqual(reviewed);
+    expect(reviewed.content_schema).toEqual({ schema_id: "penny.diagnosis.v2", schema_version: 2 });
+    expect(validateDiagnosis(readJson(service, reviewed.artifact_id))).toMatchObject(thin);
+    expect(service.checkpointer.completionAdmission(initial.identity.run_id)).toBeDefined();
+  });
+
   it("routes a Vera product gap directly to Demetri and accepts a valid no-check inconclusive boundary", async () => {
     const client = new ScriptedDiagnoseClient([
       stageComplete("Decomposition."),
@@ -1195,6 +1376,102 @@ describe("orchestrated diagnose workflow", () => {
     });
     expect(terminal.artifacts.some((artifact) => artifact.kind === "seal-diagnostic")).toBe(false);
     expect(terminal.result).toMatchObject({ tests_executed: false, remediation_started: false });
+  });
+
+  it("recovers the final identical rejection, after a new seal epoch, without another worker call", async () => {
+    const env = environment();
+    const badDraft = `DIAGNOSIS_CORE:${canonicalJson({ ...supportedDraft(), tests_executed: true })}\nSUMMARY:{"confidence":"PROBABLE","complete":true}`;
+    const runId = `run-diagnose-seal-repeat-${++sequence}`;
+    let diagnostics = 0;
+    const registration: PlaybookRegistration = {
+      ...DIAGNOSE_PLAYBOOK_REGISTRATION,
+      construct: (options) =>
+        new DiagnosePlaybook(
+          options.artifactRevisions,
+          options.artifactStore,
+          options.checkpointer,
+          (point) => {
+            if (point === "sealing_diagnosis:feedback-persistence" && ++diagnostics === 3) {
+              throw new Error("interrupt after final seal diagnostic");
+            }
+          }
+        ),
+    };
+    let priorProduct: ArtifactRef;
+    {
+      const client = new ScriptedDiagnoseClient([
+        stageComplete("Decomposition."),
+        stageComplete("Hypotheses."),
+        badDraft,
+        persistedDraft(supportedDraft()),
+        veraGap("diagnosis_product_gap"),
+        badDraft,
+        badDraft,
+      ]);
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env,
+        modelClient: client,
+        playbookRegistration: registration,
+      });
+      await expect(service.execute(start(runId))).rejects.toThrow(
+        "interrupt after final seal diagnostic"
+      );
+      priorProduct = exactInput(client.invocations[4], "sealing_diagnosis", "semantic-core");
+      expect(client.invocations.map(({ agent }) => agent)).toEqual([
+        "annie",
+        "ida",
+        "demetri",
+        "demetri",
+        "vera",
+        "demetri",
+        "demetri",
+      ]);
+    }
+    const client = new ScriptedDiagnoseClient([]);
+    using recovered = new OrchestrationService({
+      projectRoot: PROJECT_ROOT,
+      env,
+      modelClient: client,
+      playbookRegistration: DIAGNOSE_PLAYBOOK_REGISTRATION,
+    });
+    const recover = {
+      schema_version: 2 as const,
+      action: "recover" as const,
+      identity: identity(runId),
+    };
+    const terminal = await recovered.execute(recover);
+    const context = recovered.checkpointer.loadRunById(runId);
+    if (context === undefined) throw new Error("missing recovered checkpoint");
+    const lastDraft = context.selectedArtifacts
+      .filter((ref) => ref.kind === "diagnosis-draft")
+      .at(-1);
+    const feedback = context.selectedArtifacts.filter((ref) => ref.kind === "seal-diagnostic");
+    const finalDiagnostic = feedback[2];
+    if (lastDraft === undefined || finalDiagnostic === undefined)
+      throw new Error("missing final rejection");
+    expect(feedback).toHaveLength(3);
+    expect(readJson(recovered, finalDiagnostic.artifact_id)).toMatchObject({
+      epoch_anchor_ref: priorProduct,
+      rejection_ordinal: 2,
+      rejected_draft_ref: lastDraft,
+      previous_diagnostic_ref: feedback[1],
+      disposition: "stalled",
+    });
+    expect(terminal).toMatchObject({
+      action: "incomplete",
+      met: false,
+      result: {
+        incomplete_reason: "seal_repair_stalled",
+        stall_reason: "identical_rejected_digest",
+        output_artifact_ref: priorProduct,
+        best_partial_artifact_refs: [priorProduct],
+        seal_diagnostics: { latest_diagnostic_ref: finalDiagnostic, rejected_draft_ref: lastDraft },
+      },
+    });
+    expect(client.invocations).toHaveLength(0);
+    expect(recovered.checkpointer.completionAdmission(runId)).toBeUndefined();
+    expect(await recovered.execute(recover)).toEqual(terminal);
   });
 
   it("recovers after host seal persistence without creating a duplicate diagnosis revision", async () => {

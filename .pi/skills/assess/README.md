@@ -1,4 +1,4 @@
-# Assess candidate
+# Assess
 
 `assess` is a registered universal orchestration workflow for one evidence-linked categorical assessment of a closed inline target. It is model-visible through Pi native discovery and Penny's model-facing catalog; explicit `skill` invocation is routed through the sole executable playbook registry and its bound contract. Model visibility grants no authority to bypass host consequence boundaries.
 
@@ -7,7 +7,7 @@ host intake → Annie analysis → Carren assessment draft → host seal
             → Vera objective verification → host validity/integrity/envelope → complete
 ```
 
-Host seal rejection creates a readable `SealDiagnostic` for the exact rejected draft, including the final rejection. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Old diagnostics never enter a new epoch. Seal corrections do not spend semantic review repair budget. An exhausted run is incomplete; its rejected draft is not a canonical product.
+Host seal rejection creates a readable `SealDiagnostic` for the exact rejected draft, including the final rejection. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. An identical correction with the same failure on an unchanged request and analysis ends `seal_repair_stalled`; a changed correction may continue, even with the same error. A finite correction limit still takes precedence. Seal corrections do not spend semantic review repair budget. Neither a stall nor exhaustion turns the rejected draft into a product.
 
 ## Order rules and prevented failure modes
 
@@ -24,7 +24,7 @@ Host seal rejection creates a readable `SealDiagnostic` for the exact rejected d
 
 ## Frozen boundaries
 
-- Closed inline request only; no caller artifacts.
+- Supply the full target, criteria and evidence inline. Binding `input_artifacts` are rejected. Optional `context_artifacts` can reference exact, accepted prior terminal products for background; they do not supply evidence or authority.
 - Supplied evidence is caller-provided task material, not independently verified evidence.
 - Categorical truth only: no numeric score, weighted total, ranking, or invented precision.
 - Ordinary workflow phases omit `allowed_tools`; runtime therefore activates each assigned catalog agent's exact YAML tool list. `artifact_read` is mandatory for exact predecessors, and no other channel may replace a missing predecessor ref.
@@ -33,9 +33,9 @@ Host seal rejection creates a readable `SealDiagnostic` for the exact rejected d
 - Vera `analysis_gap` and `evidence_gap` route to Annie then Carren; `assessment_product_gap` routes to Carren. Every revision is resealed and reverified.
 - Pre-review native host checks are bound into the signed verifier task as canonical `HOST_MECHANICAL_CHECKS`; they establish mechanical validity, not semantic approval or effect absence. Post-review receipts/envelopes are not verifier prerequisites.
 - Vera `UNVERIFIABLE/verification_incomplete/none` ends durably incomplete with findings and evidence limitations, no author repair or positive receipt. A valid inconclusive product remains eligible for PASS; unknown effects alone are not a defect.
-- Review routing repair preserves the complete original SUMMARY judgment and confidence. A missing judgment cannot acquire PASS. Exact request/candidate/failure recurrence can end `repair_stalled` on product gaps only while upstream analysis bytes remain unchanged throughout the run. Analysis/evidence gaps and any changed upstream prose are unmeasured (`null`), not proof of progress. No time/count cap or prose classifier is added.
+- Review routing repair preserves the complete original SUMMARY judgment and confidence. A missing judgment cannot acquire PASS. For product gaps, the host compares failures only within a continuous stretch of identical Annie analysis bytes. The first failure on a changed basis starts a fresh comparison; an exact repeat there can end `repair_stalled`. Analysis/evidence gaps remain unmeasured (`null`). Neither a changed analysis nor a new artifact ref proves progress. No time/count cap or prose classifier is added.
 - A current-product Vera PASS is necessary but not sufficient: deterministic integrity and envelope artifacts must bind exact accepted execution evidence before CompletionGate v2 admission.
-- Any valid disposition—`meets`, `partially_meets`, `does_not_meet`, `inconclusive`, or `not_applicable`—may complete.
+- Any valid disposition may complete. The five historical labels are the default. Opt in with `constraints.disposition_semantics: "penny.assessment-disposition.v2"` for `meets_requirements_with_major_advisory_gaps` or `advisory_only`. Read the exact product's summary, linked major gaps and uncertainties alongside its disposition; neither new label means unconditional success.
 
 See `resources/reference.md` for the wire contract and `resources/flow.html` for the exact topology.
 

@@ -221,7 +221,7 @@ describe("subagent JSON-mode worker outcome matrix", () => {
     {
       using database = new sqlite.DatabaseSync(orchestrationDatabase);
       database.exec(
-        "DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
+        "DROP TABLE artifact_terminal_writes; DROP TABLE artifact_protection_roots; DROP TABLE host_operation_calls; DROP TABLE child_workflow_calls; PRAGMA user_version=10;"
       );
     }
 
@@ -254,7 +254,7 @@ describe("subagent JSON-mode worker outcome matrix", () => {
         details: {
           component: "orchestration",
           actualSchemaVersion: 10,
-          requiredSchemaVersion: 13,
+          requiredSchemaVersion: 14,
           upgradeSupported: true,
           recoveryAction: "penny-state-upgrade",
         },

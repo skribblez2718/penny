@@ -69,11 +69,13 @@ function writeSkillPackage(root: string, name: string, disabled = false): void {
 describe("generic registered skill ingress", () => {
   it("refuses a synthetic unregistered model-disabled package", () => {
     const root = projectRoot();
-    writeSkillPackage(root, "sca", true);
-    expect(resolveSkillIngress({ projectRoot: root, name: "sca", registry: new Map() })).toEqual({
+    writeSkillPackage(root, "unregistered-fixture", true);
+    expect(
+      resolveSkillIngress({ projectRoot: root, name: "unregistered-fixture", registry: new Map() })
+    ).toEqual({
       ok: false,
       code: "SKILL_NOT_REGISTERED",
-      message: "skill 'sca' is not registered",
+      message: "skill 'unregistered-fixture' is not registered",
     });
   });
 
@@ -90,27 +92,25 @@ describe("generic registered skill ingress", () => {
     });
   });
 
-  it("resolves the real hidden imagegen package through the activated registry", () => {
-    const resolution = resolveSkillIngress({ projectRoot: REPO_ROOT, name: "imagegen" });
-    expect(resolution).toMatchObject({ ok: true, registration: { name: "imagegen" } });
+  it("resolves the real Research package through the executable registry", () => {
+    const resolution = resolveSkillIngress({ projectRoot: REPO_ROOT, name: "research" });
+    expect(resolution).toMatchObject({ ok: true, registration: { name: "research" } });
     if (!resolution.ok) throw new Error(resolution.message);
     expect(resolution.contract_sha256).toBe(skillContractSha256(resolution.registration.contract));
   });
 
-  it("resolves hidden videogen without adding ordinary generic-child authority", () => {
-    const resolution = resolveSkillIngress({ projectRoot: REPO_ROOT, name: "videogen" });
-    expect(resolution).toMatchObject({ ok: true, registration: { name: "videogen" } });
-    if (!resolution.ok) throw new Error(resolution.message);
-    expect(resolution.registration.generic_child).toBeUndefined();
-  });
-
-  it("keeps model visibility separate from registered generic execution", () => {
+  it("keeps model visibility separate from generic execution and child authority", () => {
     const root = projectRoot();
     const item = registration();
     writeSkillPackage(root, item.name, true);
-    expect(
-      resolveSkillIngress({ projectRoot: root, name: item.name, registry: registry(item) })
-    ).toMatchObject({ ok: true });
+    const resolution = resolveSkillIngress({
+      projectRoot: root,
+      name: item.name,
+      registry: registry(item),
+    });
+    expect(resolution).toMatchObject({ ok: true });
+    if (!resolution.ok) throw new Error(resolution.message);
+    expect(resolution.registration.generic_child).toBeUndefined();
   });
 
   it("fails closed for missing, unsafe, or mismatched package metadata", () => {

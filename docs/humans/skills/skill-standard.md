@@ -7,7 +7,7 @@ A well-formed Penny skill has:
 2. a registered TypeScript playbook and no executable delegate;
 3. static Domain Guidance for each worker/state;
 4. exact input/output artifact contracts for every cognitive stage;
-5. complete stage output before a routing-only SUMMARY;
+5. complete stage output before routing: usually a final `SUMMARY:` line, or a registered host projection from the captured core;
 6. README/reference/flow documentation;
 7. playbook, typed composition, handoff, memory-absent recovery, discovery, and source-guard tests.
 
@@ -25,7 +25,7 @@ approval; unregistered workflows cannot execute. Penny also omits the upstream o
 
 Manifest syntax is owned by [SKILL.md Format](../../agents/skills/skill-md-format.md); architecture
 requirements by the [agent standard](../../agents/skills/skill-standard.md), and verification by the
-[testing evidence matrix](../../agents/skills/testing.md#required-coverage). Closed phase schemas
+[testing evidence matrix](../../agents/skills/testing.md#required-coverage). See [Reading a skill contract](overview.md#reading-a-skill-contract) for the seven request/product pairs and the difference between ports, slots and artifact IDs. Closed phase schemas
 own SUMMARY keys; confidence and clarification fields are not universally optional additions.
 
 ## Artifact and state separation

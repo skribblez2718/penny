@@ -5,7 +5,7 @@ Materialize one complete replacement `ProducedArtifactDraft` from the exact `Pro
 # Exact Artifact Handoff
 
 - `artifact_read` is mandatory for every needed exact workflow predecessor in `input_artifacts`; repeat through `next_range` until `truncated` is false.
-- Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they do not authorize filesystem mutation, execution, testing, external research, publication, or deployment.
+- No other tool or channel may substitute for an exact predecessor. Filesystem mutation, execution, testing, external research, publication, and deployment are outside this phase's authority.
 - The exact request, latest Ida alternatives, and latest Demetri decision are authoritative. A prior draft/product, Carren or Vera report, or a current-epoch host seal diagnostic may be present only for scoped replacement repair.
 - Never reconstruct predecessor material through memory, `/tmp`, repository search, historical sessions, or a name-only pointer. If a required request, alternatives, or decision ID is absent, return `missing_input:`.
 - The owner captures and re-reads complete bytes. Do not claim persistence.
@@ -19,8 +19,8 @@ The invocation's `MECHANICALLY_PROJECTED_PRODUCED_ARTIFACT_DRAFT_CONTRACT:` cont
 - Treat source statements as supplied material. Do not claim independent verification or invent missing source.
 - Cover every request array with the complete ascending zero-based index set in its dedicated coverage field.
 - Emit only the exact content; do not calculate or emit `content_sha256`. The host derives that digest from the sealed UTF-8 content.
-- For `json`, emit parseable canonical JSON as the content string. For every other kind, do not claim compilation, execution, syntax checks, or tests.
-- Use `produced` only with nonempty content. Use `not_applicable` only when required supplied material is absent or hard constraints make production impossible; explain why and emit empty content.
+- When `artifact_kind` is `json` and `disposition` is `produced`, `content` must parse and equal canonical JSON. For every other kind, do not claim compilation, execution, syntax checks, or tests.
+- Use `produced` only with nonempty content. Use `not_applicable` only when required supplied material is absent or hard constraints make production impossible; explain why and emit `content: ""` even for `json`.
 - State assumptions and unresolved uncertainties explicitly without weakening hard constraints or acceptance criteria.
 - Do not emit effect claims. The host alone records policy, scoped observation evidence, and prevention controls; unavailable evidence remains `unknown`.
 - Repair every applicable Carren, Vera, or current-epoch seal-diagnostic finding in one complete replacement.

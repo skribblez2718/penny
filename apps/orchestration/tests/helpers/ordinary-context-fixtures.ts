@@ -201,7 +201,9 @@ function diagnoseFixture(): OrdinaryContextFixture {
     reasoning = "The supplied evidence supports cache staleness."
   ): DiagnosisDraft {
     return {
-      schema_version: 1,
+      schema_version: 2,
+      hypothesis_limit_reason: null,
+      check_limit_reason: null,
       disposition: "supported",
       applicability_reason: "The request asks for a causal diagnosis.",
       hypothesis_set_complete: true,

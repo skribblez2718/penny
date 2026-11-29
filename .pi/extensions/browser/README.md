@@ -508,7 +508,7 @@ reports clean shutdown merely because another cleanup rejected first.
 The skill tool obtains the session-owned dispatcher from its actual SDK context and passes it
 through private `OrchestrationServiceOptions.browserDispatcher` to the default `PiAgentClient`.
 Generic children reuse that client. Independent services without a supplied dispatcher stay
-disposable/unconfigured; anonymous custom clients and guarded zero-tool openings do not
+disposable/unconfigured; anonymous custom clients without Browser tools do not
 receive catalog browser identity. No capability enters prompts, checkpoints, environment or
 model-visible tool parameters.
 

@@ -11,7 +11,6 @@ import {
 } from "../dist/host-operations/capacity-contracts.js";
 import { OwnerSqliteDatabase } from "../dist/state/owner-sqlite.js";
 import { CATALOG_DATABASE_NAME } from "../dist/state/paths.js";
-import { VideogenCapacitySchedulerBinding } from "../dist/videogen/capacity-scheduler.js";
 import { CapacityFixture, capacityPolicy, meters } from "./helpers/capacity-fixtures.js";
 import { requireValue } from "./helpers/narrowing.js";
 
@@ -534,51 +533,36 @@ describe("opt-in global host capacity", () => {
     expect(core.reserve(finish.request).state).toBe("held");
     expect(() => core.reserve({ ...b.request, purpose: "finish" })).toThrow();
   });
-  it("keeps one worker identity across image/video profiles and voice on shared GPU capacity", () => {
+  it("serializes distinct declarations for one worker and queues a separate worker on shared capacity", () => {
     using f = new CapacityFixture();
     const core = f.core();
-    const video = f.operation("profiles-video", "video-a", 0, 60);
-    core.reserve(video.request);
-    const image = f.operation("profiles-image", "image-a", 1, 60);
-    expect(image.record.lifecycle).toBe("prepared");
-    expect(() => core.reserve(image.request)).toThrow("pre-submission");
-    expect(image.leaseRequest.backend_key_sha256).toBe(video.leaseRequest.backend_key_sha256);
-    const voice = f.operation("profiles-voice", "voice-a", 1, 60);
-    expect(core.reserve(voice.request).state).toBe("queued");
-    expect(voice.leaseRequest.backend_key_sha256).not.toBe(video.leaseRequest.backend_key_sha256);
-  });
-  it("binds two opt-in video profiles without reinterpreting retained endpoint/profile keys", () => {
-    using f = new CapacityFixture();
-    const core = f.core();
-    const mapping = ["one", "two"].map((profile_id) => ({
-      profile_id,
-      profile_sha256: sha256(profile_id),
-      operation_kind: "video_render",
-      capacity_binding_id: "video-a",
-    }));
-    const scheduler = new VideogenCapacitySchedulerBinding(core, mapping);
-    const op = f.operation("binding-seam");
-    const input = {
-      profile_id: "one",
-      profile_sha256: sha256("one"),
-      operation_kind: "video_render",
-      project_id: op.project.projectId,
-      operation_record_id: op.record.operation_record_id,
-      demands: op.request.demands,
-    };
-    expect(scheduler.reserve(input).effect_permission).toBe("none");
-    expect(
-      scheduler.requestFor({ ...input, profile_id: "two", profile_sha256: sha256("two") })
-    ).toEqual(op.request);
-    expect(() => scheduler.requestFor({ ...input, profile_sha256: sha256("changed") })).toThrow(
-      "stale"
+    const first = f.operation("profiles-first", "video-a", 0, 60);
+    expect(core.reserve(first.request).state).toBe("held");
+    const sameWorker = f.operation("profiles-same-worker", "image-a", 1, 60);
+    expect(sameWorker.record.lifecycle).toBe("prepared");
+    expect(() => core.reserve(sameWorker.request)).toThrow("pre-submission");
+    expect(sameWorker.leaseRequest.backend_key_sha256).toBe(first.leaseRequest.backend_key_sha256);
+    const otherWorker = f.operation("profiles-other-worker", "voice-a", 1, 60);
+    expect(core.reserve(otherWorker.request).state).toBe("queued");
+    expect(otherWorker.leaseRequest.backend_key_sha256).not.toBe(
+      first.leaseRequest.backend_key_sha256
     );
-    expect(() => scheduler.requestFor({ ...input, profile_id: "missing" })).toThrow("absent");
+  });
+  it("replays the exact capacity selection with no execution permission or worker-key reinterpretation", () => {
+    using f = new CapacityFixture();
+    const core = f.core();
+    const op = f.operation("binding-seam");
+    expect(core.reserve(op.request).effect_permission).toBe("none");
+    expect(core.validateSelection(structuredClone(op.request))).toEqual(op.request);
+    const bindingDrift = { ...op.request, binding_id: "video-b" };
+    expect(() => core.validateSelection(bindingDrift)).toThrow("worker binding conflict");
+    expect(() => core.reserve(bindingDrift)).toThrow("worker binding conflict");
     expect(hostCapacityWorkerKey("worker-a")).not.toBe(
       sha256(canonicalJson({ endpoint: "synthetic", profile_id: "one" }))
     );
-    const stored = core.inspect(op.record.operation_record_id);
-    expect(stored?.lease.backend_key_sha256).toBe(hostCapacityWorkerKey("worker-a"));
+    const stored = requireValue(core.inspect(op.record.operation_record_id), "retained hold");
+    expect(stored.request).toEqual(op.request);
+    expect(stored.lease.backend_key_sha256).toBe(hostCapacityWorkerKey("worker-a"));
   });
   it("charges cumulative snapshots exactly once, retains spent units, releases only unused amounts", () => {
     using f = new CapacityFixture();

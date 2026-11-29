@@ -1,47 +1,15 @@
 import { assertCurrentShippingBuild } from "./build-provenance.js";
-import { ImageAssetAuthority } from "./imagegen/asset-authority.js";
-import {
-  createScaAdvancedHostAdapters,
-  type ScaAdvancedHostOptions,
-} from "./sca/ordinary-advanced-host.js";
-import { createScaOfflineRunner } from "./sca/ordinary-offline-runner.js";
-import {
-  createScaModelSessionRuntime,
-  loadScaModelHost,
-  type ScaModelHostOptions,
-} from "./sca/ordinary-model-runtime.js";
-import { ScaRequestV1Schema } from "./skill-contracts/sca-request.js";
-import { captureScaStaticSourceFile } from "./sca/ordinary-source.js";
-import path from "node:path";
-import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { ArtifactStore } from "./artifact-store.js";
 import { ProjectRetentionOwner } from "./catalog-session-retention.js";
 import { Checkpointer } from "./checkpointer.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "./config.js";
-import { validateContract, type ArtifactRef, type Directive } from "./contracts.js";
+import { OrchestrationRequestSchema, validateContract, type Directive } from "./contracts.js";
+import { SkillModelProfiles } from "./model-profiles.js";
 import { OrchestrationEngine, type DefineRevisionReview } from "./engine.js";
 import { CompositionAssuranceAdmissionError } from "./composition-assurance.js";
-import { createVideogenRegistration } from "./playbooks/videogen.js";
-import { loadVideogenRuntimeFromEnvironment } from "./videogen/runtime-manifest.js";
-import { videogenImagegenAdapters } from "./videogen/runtime-imagegen.js";
-import type { VideogenRuntimeProvidersV1 } from "./videogen/runtime-config.js";
-import { VideogenOwnerSelection } from "./videogen/owner-selection.js";
-import { VideogenRuntime } from "./videogen/runtime.js";
-import { videogenUseValidator } from "./videogen/use-validator.js";
-import { VOICE_API_ADAPTER_ID } from "./videogen/voice-api-contracts.js";
 import { ChildWorkflowRuntimeOwner } from "./child-workflows/owner.js";
-import { ImagegenChildRuntimeAuthority } from "./child-workflows/imagegen.js";
 import type { HostOperationAdapterV1 } from "./host-operations/contracts.js";
 import type { HostOperationResultCacheV1 } from "./host-operations/result-cache.js";
-import type {
-  ImagegenActivationController,
-  ImagegenActivationOutcomeV1,
-} from "./imagegen/activation.js";
-import {
-  loadImagegenRuntimeFromEnvironment,
-  type LoadedImagegenRuntimeV1,
-} from "./imagegen/runtime-config.js";
-import type { ImagegenStartAdmissionProvidersV1 } from "./imagegen/types.js";
 import {
   HostCapacityProjectAuthority,
   HostOperationCapacityAuthority,
@@ -64,11 +32,6 @@ import {
 } from "./model-client.js";
 import { ReceiptAuthority } from "./receipts.js";
 import type { EffectEvidenceProviderV1 } from "./skill-contracts/effects.js";
-import type { ScaP02ComponentValidationAuthorityV1 } from "./sca/p02-contracts.js";
-import {
-  createScaOrdinaryHostAdapters,
-  createScaOrdinaryResultCache,
-} from "./sca/ordinary-host.js";
 import { ResearchContextOwner, type ResearchContextProviderHandlers } from "./research-context.js";
 import { ObservabilityClient } from "./observability.js";
 import { OrchestrationRunner, WorkerExecutor, type OrchestrationProgressSink } from "./worker.js";
@@ -83,10 +46,12 @@ import {
 
 export interface OrchestrationServiceOptions {
   readonly browserDispatcher?: import("./browser-dispatcher.js").BrowserDispatcher;
-  /** Trusted private construction only. Never a skill/model-selected runtime or qualification. */
-  readonly videogen?: VideogenRuntimeProvidersV1;
   readonly projectRoot: string;
   readonly env?: NodeJS.ProcessEnv;
+  /** Host-owned Penny installation root, never an input artifact or downstream target. */
+  readonly profileProjectRoot?: string;
+  /** Host-owned profile resolver seam for deterministic tests. */
+  readonly modelProfiles?: SkillModelProfiles;
   readonly modelClient?: ModelClient;
   /** Caller-approved override for every worker in this invocation, including child workflows. */
   readonly modelOverride?: string;
@@ -117,11 +82,6 @@ export interface OrchestrationServiceOptions {
   readonly hostOperationUseValidator?: HostOperationUseValidatorV1;
   /** Host-only opt-in for every driven operation. Reads installed policy; never configures state. */
   readonly hostOperationCapacity?: HostOperationCapacityRuntimeOptions;
-  /** Host-only ordinary disclosure/cost consent. Never accepted from a model/skill request. */
-  readonly scaModel?: ScaModelHostOptions;
-  /** Host-owned ordinary application and empirical configuration. */
-  readonly scaAdvanced?: ScaAdvancedHostOptions;
-  readonly scaP02ComponentValidationAuthority?: ScaP02ComponentValidationAuthorityV1;
   /**
    * Narrow host-only interruption seam threaded to the host-operation owner. Only a trusted
    * in-process qualification runner sets it; it is absent from every request, directive,
@@ -132,12 +92,9 @@ export interface OrchestrationServiceOptions {
   readonly hostFault?: OrdinaryHostFaultV1;
   /** Legacy Research-only injection, mutually exclusive with hostFault. */
   readonly researchHostFault?: (point: string) => void;
-  /** Private image profile/export/storage registries. No concrete profile is compiled into Penny. */
-  readonly imagegen?: ImagegenStartAdmissionProvidersV1;
 }
 
 export class OrchestrationService implements Disposable {
-  readonly #hostAdapterClosers: (() => void)[] = [];
   readonly config: RuntimeConfig;
   readonly checkpointer: Checkpointer;
   readonly artifacts: ArtifactStore;
@@ -149,13 +106,10 @@ export class OrchestrationService implements Disposable {
   readonly hostOperations: HostOperationRuntimeOwner | undefined;
   private readonly hostOperationCapacity: HostOperationCapacityAuthority | undefined;
   private readonly hostOperationLeases: HostOperationLeaseAuthority | undefined;
-  private readonly loadedImagegenRuntime: LoadedImagegenRuntimeV1 | undefined;
-  private readonly imagegenActivation: ImagegenActivationController | undefined;
   readonly runner: OrchestrationRunner;
   private readonly revisionModel: string | null;
   private activeExecutions = 0;
   private closed = false;
-  private readonly videogenProviders: VideogenRuntimeProvidersV1 | undefined;
 
   constructor(options: OrchestrationServiceOptions) {
     assertCurrentShippingBuild();
@@ -165,121 +119,49 @@ export class OrchestrationService implements Disposable {
     this.revisionModel = options.modelOverride ?? null;
     const env = options.env ?? process.env;
     this.config = loadRuntimeConfig(options.projectRoot, env);
+    const profiles =
+      options.modelProfiles ??
+      new SkillModelProfiles(options.profileProjectRoot ?? this.config.projectRoot);
+    const profileRuntime = {
+      profiles,
+      catalogRoot: this.config.projectRoot,
+      ...(options.modelOverride === undefined ? {} : { legacyModel: options.modelOverride }),
+    };
     const selectedName = options.playbookName ?? options.playbookRegistration?.name ?? "research";
-    this.loadedImagegenRuntime =
-      (selectedName === "imagegen" ||
-        (selectedName === "videogen" &&
-          env["PENNY_VIDEOGEN_RUNTIME_MANIFEST_FILE"] !== undefined)) &&
-      options.imagegen === undefined &&
-      options.hostOperationAdapters === undefined
-        ? loadImagegenRuntimeFromEnvironment({
-            env,
-            state_root: this.config.stateRoot,
-            cache_results: options.hostOperationResultCache !== undefined,
-          })
-        : undefined;
-    const imagegen = options.imagegen ?? this.loadedImagegenRuntime?.providers;
-    this.imagegenActivation = selectedName === "imagegen" ? imagegen?.activation : undefined;
     const observability = new ObservabilityClient({ env });
+    using onFailure = new DisposableStack();
+    let constructed = false;
     this.checkpointer = Checkpointer.openExisting(this.config.dbPath, observability.observe, {
       maxRetainedRuns: this.config.maxRetainedRuns,
       projectId: this.config.projectId,
     });
+    onFailure.defer(() => {
+      if (!constructed) this.checkpointer.close();
+    });
     this.artifacts = ArtifactStore.openExisting(this.config.artifactRoot, {
       projectId: this.config.projectId,
     });
-    let videogen: VideogenRuntimeProvidersV1 | undefined;
-    let selectedRegistration: PlaybookRegistration | undefined;
-    try {
-      videogen =
-        options.videogen ??
-        (selectedName === "videogen"
-          ? loadVideogenRuntimeFromEnvironment({
-              env,
-              store: this.artifacts,
-              project_id: this.config.projectId,
-              project_root: this.config.projectRoot,
-            })
-          : undefined);
-      if (selectedName === "videogen" && videogen !== undefined && videogen.effects.size > 0)
-        videogen = {
-          ...videogen,
-          host_owners: {
-            leases: new HostOperationLeaseAuthority(this.config.stateRoot),
-            state_root: this.config.stateRoot,
-          },
-        };
-      selectedRegistration =
-        options.playbookRegistration ??
-        (selectedName === "videogen" && videogen !== undefined
-          ? createVideogenRegistration(videogen)
-          : resolvePlaybook(selectedName));
-      if (selectedRegistration === undefined || selectedRegistration.name !== selectedName) {
-        throw new Error(`playbook '${selectedName}' is not available for service construction`);
-      }
-      validateRegistrationContract(selectedRegistration);
-    } catch (error) {
-      if (selectedName === "videogen" && videogen !== undefined && videogen.effects.size > 0)
-        videogen.host_owners?.leases.close();
-      this.artifacts.close();
-      this.checkpointer.close();
-      this.loadedImagegenRuntime?.close();
-      throw error;
+    onFailure.defer(() => {
+      if (!constructed) this.artifacts.close();
+    });
+    const selectedRegistration = options.playbookRegistration ?? resolvePlaybook(selectedName);
+    if (selectedRegistration === undefined || selectedRegistration.name !== selectedName) {
+      throw new Error(`playbook '${selectedName}' is not available for service construction`);
     }
-    this.videogenProviders = videogen;
-    const childTargets = new Set([
-      ...(
-        selectedRegistration.generic_child?.parent_policy.targets ??
-        selectedRegistration.information_child?.parent_policy.targets ??
-        []
-      ).map((t) => t.child_name),
-      ...(selectedRegistration.imagegen_child === undefined ? [] : ["imagegen"]),
-    ]);
+    validateRegistrationContract(selectedRegistration);
+    const childTargets = new Set(
+      (selectedRegistration.generic_child?.parent_policy.targets ?? []).map((t) => t.child_name)
+    );
     const childRegistry = new Map(
       [...(options.childWorkflowRegistry ?? PLAYBOOK_REGISTRY)].filter(
         ([name]) => name === selectedName || childTargets.has(name)
       )
     );
     childRegistry.set(selectedName, selectedRegistration);
-    const assetAuthorities = new Map<string, ImageAssetAuthority>();
-    const imageAssets = (parentRunId: string): ImageAssetAuthority => {
-      let authority = assetAuthorities.get(parentRunId);
-      if (authority === undefined) {
-        authority = this.imageAssetAuthorityForRun(parentRunId);
-        assetAuthorities.set(parentRunId, authority);
-      }
-      return authority;
-    };
-    const imageProvidersForParent = (parentRunId: string) =>
-      imagegen === undefined ? undefined : { ...imagegen, assets: imageAssets(parentRunId) };
     this.retention = new ProjectRetentionOwner(this.checkpointer, {
       projectId: this.config.projectId,
       sessionRoot: this.config.subagentSessionRoot,
     });
-    const scaModelHost =
-      selectedName === "sca" ? (options.scaModel ?? loadScaModelHost(env)) : undefined;
-    const scaSessionRuntime =
-      selectedName === "sca"
-        ? createScaModelSessionRuntime({
-            projectRoot: this.config.projectRoot,
-            ...(scaModelHost === undefined
-              ? {}
-              : {
-                  host: scaModelHost,
-                }),
-            readArtifact: (ref) => this.artifacts.readById(ref.artifact_id),
-            requestForRun: (runId) => {
-              const ref = this.checkpointer
-                .loadRunById(runId)
-                ?.selectedArtifacts.find((x) => x.kind === "sca-request");
-              if (ref === undefined) return undefined;
-              const value: unknown = JSON.parse(
-                this.artifacts.readById(ref.artifact_id).toString("utf8")
-              );
-              return validateContract(ScaRequestV1Schema, value, "Exact caller disclosure scope");
-            },
-          })
-        : undefined;
     const client =
       options.modelClient ??
       new PiAgentClient({
@@ -289,37 +171,11 @@ export class OrchestrationService implements Disposable {
         ...(options.workerExtensionReplacements === undefined
           ? {}
           : { workerExtensionReplacements: options.workerExtensionReplacements }),
-        ...(scaSessionRuntime === undefined ? {} : { sessionRuntime: scaSessionRuntime }),
         catalogSessions: {
           projectId: this.config.projectId,
           root: this.config.subagentSessionRoot,
         },
-        ...(selectedName === "sca"
-          ? {
-              workerExtensions: [
-                ...(options.workerExtensions ?? []),
-                {
-                  name: "artifact-worker-read",
-                  hidden: true,
-                  factory: async (pi) => {
-                    // Fixed installed helper, independent of ambient discovery or target checkout paths.
-                    assertCurrentShippingBuild();
-                    const module: unknown = await import(
-                      new URL("../dist/artifact-worker.js", import.meta.url).href
-                    );
-                    if (!isArtifactWorkerModule(module))
-                      throw new Error("Installed artifact reader unavailable");
-                    await module.createArtifactReadExtension({
-                      projectRoot: this.config.projectRoot,
-                      env: { ...env },
-                    })(pi);
-                  },
-                },
-              ],
-            }
-          : options.workerExtensions
-            ? { workerExtensions: options.workerExtensions }
-            : {}),
+        ...(options.workerExtensions ? { workerExtensions: options.workerExtensions } : {}),
       });
     const activeRegistration = selectedRegistration;
     const configuredContextProviders = options.researchContextProviders;
@@ -358,16 +214,10 @@ export class OrchestrationService implements Disposable {
       artifactReader: this.artifacts,
       assuranceProjectId: this.config.projectId,
       ...(this.researchContext === undefined ? {} : { researchContext: this.researchContext }),
-      ...(imagegen === undefined ? {} : { imagegen }),
       ...(options.dispatchMode ? { dispatchMode: options.dispatchMode } : {}),
       ...(options.effectEvidenceProvider === undefined
         ? {}
         : { effectEvidenceProvider: options.effectEvidenceProvider }),
-      ...(options.scaP02ComponentValidationAuthority === undefined
-        ? {}
-        : {
-            scaP02ComponentValidationAuthority: options.scaP02ComponentValidationAuthority,
-          }),
       playbookName: selectedName,
       playbookRegistration: activeRegistration,
       ...(options.hostFault === undefined ? {} : { hostFault: options.hostFault }),
@@ -387,7 +237,7 @@ export class OrchestrationService implements Disposable {
     // receipt gate.
     this.workers.setReceiptAuthority(this.engine.receiptAuthority);
     this.workers.setLivenessController(this.engine.liveness);
-    const capacityOptions = options.hostOperationCapacity ?? videogen?.capacity_options;
+    const capacityOptions = options.hostOperationCapacity;
     let capacityRuntime: HostOperationCapacityRuntimeBinding | undefined;
     if (capacityOptions !== undefined) {
       try {
@@ -416,85 +266,12 @@ export class OrchestrationService implements Disposable {
       }
     } else this.hostOperationCapacity = undefined;
     const hostOperationAdapters =
-      selectedName === "sca"
-        ? new Map([
-            ...createScaOrdinaryHostAdapters(),
-            ...createScaAdvancedHostAdapters(
-              options.scaAdvanced ?? loadScaAdvancedHost(env),
-              this.artifacts,
-              this.config.projectId
-            ),
-            ...(options.hostOperationAdapters ?? []),
-          ])
-        : (options.hostOperationAdapters ??
-          (selectedName === "videogen" && videogen !== undefined
-            ? new Map<string, HostOperationAdapterV1>(
-                [...videogen.effects.values()].map((provider) => [
-                  provider.declaration.adapter_id,
-                  (() => {
-                    const byRun = new Map<string, HostOperationAdapterV1>();
-                    const adapter = (runId: string) => {
-                      let found = byRun.get(runId);
-                      if (found === undefined) {
-                        const owner = new VideogenOwnerSelection({
-                          store: this.artifacts,
-                          checkpointer: this.checkpointer,
-                          project_id: this.config.projectId,
-                          run_id: runId,
-                        });
-                        found = provider.createAdapter({
-                          owner,
-                          ...(videogen.host_owners ? { leases: videogen.host_owners.leases } : {}),
-                          store: this.artifacts,
-                          checkpointer: this.checkpointer,
-                          ...(capacityRuntime === undefined ||
-                          this.hostOperationCapacity === undefined
-                            ? {}
-                            : {
-                                capacity: {
-                                  runtime: capacityRuntime,
-                                  authority: this.hostOperationCapacity,
-                                },
-                              }),
-                        });
-                        byRun.set(runId, found);
-                        const created = found;
-                        this.#hostAdapterClosers.push(() => created.close?.());
-                      }
-                      return found;
-                    };
-                    return {
-                      adapter_id: provider.declaration.adapter_id,
-                      inspectRequest: (input) =>
-                        adapter(input.directive.identity.run_id).inspectRequest(input),
-                      prepare: async (context) => {
-                        await adapter(context.directive.identity.run_id).prepare?.(context);
-                      },
-                      run: (context) => adapter(context.directive.identity.run_id).run(context),
-                    } satisfies HostOperationAdapterV1;
-                  })(),
-                ])
-              )
-            : undefined) ??
-          this.loadedImagegenRuntime?.adapters ??
-          (capacityOptions === undefined ? undefined : new Map<string, HostOperationAdapterV1>()));
-    if (
-      selectedName === "videogen" &&
-      videogen?.imagegen_child !== undefined &&
-      imagegen !== undefined &&
-      hostOperationAdapters instanceof Map
-    ) {
-      for (const [id, adapter] of videogenImagegenAdapters(imagegen, (childRunId) => {
-        const call = this.checkpointer.childWorkflowCallForChild(childRunId);
-        if (call === undefined) throw new Error("image operation has no reserved child linkage");
-        return imageAssets(call.parent_identity.run_id);
-      }))
-        if (!hostOperationAdapters.has(id)) hostOperationAdapters.set(id, adapter);
-    }
+      options.hostOperationAdapters ??
+      (capacityOptions === undefined ? undefined : new Map<string, HostOperationAdapterV1>());
     this.hostOperationLeases =
       hostOperationAdapters === undefined
         ? undefined
-        : (videogen?.host_owners?.leases ?? new HostOperationLeaseAuthority(this.config.stateRoot));
+        : new HostOperationLeaseAuthority(this.config.stateRoot);
     this.hostOperations =
       this.hostOperationLeases === undefined || hostOperationAdapters === undefined
         ? undefined
@@ -504,62 +281,14 @@ export class OrchestrationService implements Disposable {
             artifacts: this.artifacts,
             leaseAuthority: this.hostOperationLeases,
             adapters: hostOperationAdapters,
-            ...(selectedName === "videogen"
-              ? {
-                  resultCacheBypassOperationKinds: [
-                    "media_decode_extract",
-                    "timeline_master",
-                    "kdenlive_build_verify",
-                    "local_delivery",
-                    // The selected API adapter requires durable reads AND writes; native Voice
-                    // keeps its existing bypass. Requests cannot select this cache policy.
-                    ...(selectedRegistration.host_operations?.declarations.some(
-                      (d) =>
-                        d.operation_kind === "voice_job" && d.adapter_id === VOICE_API_ADAPTER_ID
-                    )
-                      ? []
-                      : ["voice_job"]),
-                  ],
-                }
-              : {}),
             ...(capacityRuntime === undefined ? {} : { capacityRuntime }),
             ...(capacityOptions?.now === undefined ? {} : { now: capacityOptions.now }),
             ...(options.hostOperationResultCache !== undefined
               ? { resultCache: options.hostOperationResultCache }
-              : videogen?.result_cache !== undefined
-                ? { resultCache: videogen.result_cache }
-                : selectedName === "sca"
-                  ? { resultCache: createScaOrdinaryResultCache(this.config.dbPath) }
-                  : {}),
-            ...(selectedName === "videogen" && videogen !== undefined
-              ? {
-                  useValidator: (() => {
-                    const fixed = videogenUseValidator(
-                      new VideogenRuntime(
-                        this.artifacts,
-                        this.checkpointer,
-                        this.config.projectId,
-                        videogen
-                      )
-                    );
-                    const extra = options.hostOperationUseValidator;
-                    return {
-                      preflightRefs: (input) => {
-                        if (input.directive.identity.playbook === "videogen")
-                          fixed.preflightRefs?.(input);
-                        extra?.preflightRefs?.(input);
-                      },
-                      validateUse: async (input) => {
-                        if (input.directive.identity.playbook === "videogen")
-                          await fixed.validateUse(input);
-                        await extra?.validateUse(input);
-                      },
-                    } satisfies HostOperationUseValidatorV1;
-                  })(),
-                }
-              : options.hostOperationUseValidator === undefined
-                ? {}
-                : { useValidator: options.hostOperationUseValidator }),
+              : {}),
+            ...(options.hostOperationUseValidator === undefined
+              ? {}
+              : { useValidator: options.hostOperationUseValidator }),
             ...(options.hostOperationFault === undefined
               ? {}
               : { fault: options.hostOperationFault }),
@@ -575,22 +304,16 @@ export class OrchestrationService implements Disposable {
             registry: childRegistry,
             projectRoot: this.config.projectRoot,
             executionEnabled: true,
-            ...(selectedRegistration.imagegen_child === undefined || imagegen === undefined
-              ? {}
-              : {
-                  imagegenChildrenForRun: (runId: string) =>
-                    new ImagegenChildRuntimeAuthority({
-                      artifacts: this.artifacts,
-                      checkpointer: this.checkpointer,
-                      providers: { ...imagegen, assets: imageAssets(runId) },
-                    }),
-                }),
             engines: {
               create: ({ registration, maxSteps, parentRunId }) => {
-                const childImagegen =
-                  registration.name === "imagegen" && parentRunId !== undefined
-                    ? imageProvidersForParent(parentRunId)
-                    : imagegen;
+                const parentLegacy =
+                  parentRunId === undefined
+                    ? undefined
+                    : this.checkpointer.loadRunById(parentRunId)?.modelSelection?.model;
+                const childProfileRuntime =
+                  parentLegacy === undefined
+                    ? profileRuntime
+                    : { ...profileRuntime, legacyModel: parentLegacy };
                 const childMaxSteps = maxSteps ?? this.config.maxSteps;
                 const childEngine = new OrchestrationEngine(this.checkpointer, {
                   projectRoot: this.config.projectRoot,
@@ -604,17 +327,10 @@ export class OrchestrationService implements Disposable {
                   ...(this.researchContext === undefined
                     ? {}
                     : { researchContext: this.researchContext }),
-                  ...(childImagegen === undefined ? {} : { imagegen: childImagegen }),
                   ...(options.dispatchMode ? { dispatchMode: options.dispatchMode } : {}),
                   ...(options.effectEvidenceProvider === undefined
                     ? {}
                     : { effectEvidenceProvider: options.effectEvidenceProvider }),
-                  ...(options.scaP02ComponentValidationAuthority === undefined
-                    ? {}
-                    : {
-                        scaP02ComponentValidationAuthority:
-                          options.scaP02ComponentValidationAuthority,
-                      }),
                   playbookRegistration: registration,
                   playbookRegistry: childRegistry,
                 });
@@ -637,7 +353,8 @@ export class OrchestrationService implements Disposable {
                     childEngine,
                     childWorkers,
                     undefined,
-                    this.hostOperations
+                    this.hostOperations,
+                    childProfileRuntime
                   ),
                   maxSteps: childMaxSteps,
                 };
@@ -649,41 +366,10 @@ export class OrchestrationService implements Disposable {
       this.engine,
       this.workers,
       this.childWorkflows,
-      this.hostOperations
+      this.hostOperations,
+      profileRuntime
     );
-  }
-
-  /** Host-only binding to this service's exact stores. It reads no caller approval/rights index,
-   * and neither enables imagegen nor registers/activates a videogen workflow. */
-  imageAssetAuthorityForRun(parentRunId: string): ImageAssetAuthority {
-    return new ImageAssetAuthority(
-      new VideogenOwnerSelection({
-        store: this.artifacts,
-        checkpointer: this.checkpointer,
-        project_id: this.config.projectId,
-        run_id: parentRunId,
-      })
-    );
-  }
-
-  /** Trusted host capture only; not reachable through the skill/model request surface. The
-   * operator must independently watch/hear and persist the exact record before calling. */
-  captureVideogenPlaybackForRun(runId: string, ref: ArtifactRef): void {
-    if (this.engine.registration.name !== "videogen") throw new Error("not a videogen service");
-    const context = this.checkpointer.loadRunById(runId);
-    if (context === undefined) throw new Error("videogen run missing");
-    // Reuse the construction-bound domain executor; this performs no media/player process.
-    const providers = this.videogenProviders;
-    if (providers === undefined) throw new Error("videogen private runtime missing");
-    new VideogenRuntime(
-      this.artifacts,
-      this.checkpointer,
-      this.config.projectId,
-      providers
-    ).capturePlayback(context, ref);
-    this.checkpointer.saveRun(context, "videogen_human_playback_captured", {
-      artifact_id: ref.artifact_id,
-    });
+    constructed = true;
   }
 
   handle(request: unknown): Directive {
@@ -696,7 +382,18 @@ export class OrchestrationService implements Disposable {
     signal?: AbortSignal,
     onProgress?: OrchestrationProgressSink
   ): Promise<Directive> {
-    return this.executeFrom(request, () => this.engine.handle(request), signal, onProgress);
+    const parsed = validateContract(OrchestrationRequestSchema, request, "orchestration request");
+    if (parsed.action === "status" || parsed.action === "cancel") return this.handle(parsed);
+    if (
+      parsed.action === "start" &&
+      parsed.model_profile !== undefined &&
+      this.revisionModel !== null
+    ) {
+      throw new Error(
+        "Choose either model or model_profile at the same invocation level, not both."
+      );
+    }
+    return this.executeFrom(() => this.engine.handle(parsed), signal, onProgress);
   }
 
   /** Only the trusted single-skill TUI adapter supplies this callback. There is no request flag. */
@@ -707,7 +404,6 @@ export class OrchestrationService implements Disposable {
     onProgress?: OrchestrationProgressSink
   ): Promise<Directive> {
     return this.executeFrom(
-      request,
       async () => {
         signal?.throwIfAborted();
         let pending;
@@ -733,7 +429,6 @@ export class OrchestrationService implements Disposable {
   }
 
   private async executeFrom(
-    request: unknown,
     initial: () => Directive | Promise<Directive>,
     signal?: AbortSignal,
     onProgress?: OrchestrationProgressSink
@@ -742,49 +437,14 @@ export class OrchestrationService implements Disposable {
     this.activeExecutions += 1;
     try {
       const first = initial();
-      const directive = await this.runner.runUntilBoundary(
+      return await this.runner.runUntilBoundary(
         first instanceof Promise ? await first : first,
         signal,
         onProgress
       );
-      this.finalizeImagegenActivation(
-        request,
-        signal?.aborted === true
-          ? "cancelled"
-          : directive.action === "complete"
-            ? "completed"
-            : "failed"
-      );
-      return directive;
-    } catch (error) {
-      try {
-        this.finalizeImagegenActivation(request, signal?.aborted === true ? "cancelled" : "failed");
-      } catch (cleanupError) {
-        throw new AggregateError(
-          [error, cleanupError],
-          "imagegen activation cleanup failed after a run error"
-        );
-      }
-      throw error;
     } finally {
       this.activeExecutions -= 1;
     }
-  }
-
-  /**
-   * Fail-closed one-shot activation cleanup. A run that consumed no canary is untouched; a
-   * conflicting durable disposition throws instead of being silently forgiven.
-   */
-  private finalizeImagegenActivation(request: unknown, outcome: ImagegenActivationOutcomeV1): void {
-    const activation = this.imagegenActivation;
-    if (activation === undefined) return;
-    if (this.engine.registration.name !== "imagegen") return;
-    if (request === null || typeof request !== "object" || !("identity" in request)) return;
-    const identity = request.identity;
-    if (identity === null || typeof identity !== "object" || !("run_id" in identity)) return;
-    const runId = identity.run_id;
-    if (typeof runId !== "string" || runId.length === 0) return;
-    activation.finalizeRun({ run_id: runId, outcome });
   }
 
   close(): void {
@@ -800,19 +460,12 @@ export class OrchestrationService implements Disposable {
       failures.push(error);
     }
     try {
-      for (const close of this.#hostAdapterClosers) close();
-      this.videogenProviders?.capacity_options?.measurements.close?.();
       this.hostOperationCapacity?.close();
     } catch (error) {
       failures.push(error);
     }
     try {
       this.hostOperationLeases?.close();
-    } catch (error) {
-      failures.push(error);
-    }
-    try {
-      this.loadedImagegenRuntime?.close();
     } catch (error) {
       failures.push(error);
     }
@@ -836,42 +489,4 @@ export class OrchestrationService implements Disposable {
   [Symbol.dispose](): void {
     this.close();
   }
-}
-
-/** Fixed host-only configuration paths; never taken from constraints/prompts/model output. */
-function loadScaAdvancedHost(env: NodeJS.ProcessEnv): ScaAdvancedHostOptions {
-  const read = (file: string): unknown => {
-    if (!path.isAbsolute(file)) throw new Error("Ordinary SCA host config must be absolute");
-    return JSON.parse(
-      captureScaStaticSourceFile({
-        sourceRoot: path.dirname(file),
-        relativePath: path.basename(file),
-        maximumBytes: 1048576,
-      }).toString("utf8")
-    );
-  };
-  const vm = env.PENNY_SCA_ORDINARY_APPLICATION_VM_CONFIG;
-  const runtime = env.PENNY_SCA_ORDINARY_APPLICATION_CONFIG;
-  if (vm !== undefined && runtime !== undefined)
-    throw new Error("Ambiguous application runtime and legacy VM configuration");
-  const offline = env.PENNY_SCA_ORDINARY_OFFLINE_CONFIG;
-  return {
-    ...(vm === undefined ? {} : { applicationVm: read(vm) }),
-    ...(runtime === undefined ? {} : { applicationRuntime: read(runtime) }),
-    ...(offline === undefined ? {} : { learning: createScaOfflineRunner(read(offline)) }),
-  };
-}
-
-function isArtifactWorkerModule(value: unknown): value is {
-  createArtifactReadExtension(host: {
-    projectRoot: string;
-    env: NodeJS.ProcessEnv;
-  }): ExtensionFactory;
-} {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    "createArtifactReadExtension" in value &&
-    typeof value.createArtifactReadExtension === "function"
-  );
 }

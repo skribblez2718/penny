@@ -10,7 +10,7 @@ Remote harness/service presence belongs to a separate registry.
 
 YAML declares maximum catalog authority; invocation activates exact YAML or a registered
 strict subset under the [binding runtime rule](discovery-and-tools.md#binding-runtime-rule).
-That owner defines every admission condition, including the guarded zero-tool exception;
+That owner defines every admission condition;
 tasks and prompt layers cannot select tools. [Profiles](tool-profiles.md#rules) lint the
 static YAML maximum, not phase selection. Anonymous host-private sessions remain separate.
 

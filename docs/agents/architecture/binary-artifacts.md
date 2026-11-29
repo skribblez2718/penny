@@ -13,7 +13,7 @@ Unsupported binary media fails closed. PNG reads reject `range`; text wire outpu
 
 ## Canonical PNG contract
 
-`apps/orchestration/src/png-media.ts` is the shared implementation for artifact delivery and current host-side [imagegen admission](image-generation.md#constrained-comfyui-adapter). It accepts only static, non-interlaced, 8-bit grayscale, RGB, grayscale-alpha, or RGBA PNGs. It:
+`apps/orchestration/src/png-media.ts` is the shared implementation for canonical PNG artifact delivery. It accepts only static, non-interlaced, 8-bit grayscale, RGB, grayscale-alpha, or RGBA PNGs. It:
 
 1. bounds source, compressed IDAT, decompressed scanline, dimensions, pixels, individual ancillary chunks, and aggregate ancillary bytes;
 2. validates signature, chunk names/order/cardinality, CRCs, required chunks, and absence of trailing data;
@@ -55,7 +55,10 @@ Image capability is derived only from Pi's resolved model metadata: the exact pr
 
 `admitImageInputModel()` produces deterministic, persistable positive evidence. `recheckImageInputModel()` requires the same identity and current image-input support. `PiAgentClient` accepts this evidence on an invocation, rejects a drifted or text-only explicit override before session creation, and checks the final session model again before its first prompt. Missing or malformed capability metadata fails closed.
 
-The generic artifact tool enforces media integrity, not model selection. The current [imagegen critic phases](image-generation.md#production-playbook) register `requires_image_input: true`; the generic worker/model-client path admits and rechecks positive capability evidence. Additional image-consuming phases must declare the same requirement rather than infer support from the artifact reader. Implementation and provider-free coverage do not establish a particular live model or backend deployment's qualification.
+The generic artifact tool enforces media integrity, not model selection. A phase that consumes
+images must declare `requires_image_input: true`; the shared worker/model-client path admits and
+rechecks positive capability evidence rather than inferring model support from the artifact reader.
+Provider-free coverage does not qualify a particular live model or backend deployment.
 
 ## Result and logging rules
 

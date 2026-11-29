@@ -42,6 +42,8 @@ UNVERIFIABLE uses the same closed fields, for example:
 
 SUMMARY:{"confidence":"UNCERTAIN","verdict":"UNVERIFIABLE","gap_kind":"verification_incomplete","repair_owner":"none","findings":["Available evidence cannot establish this claim."],"evidence":["The admitted basis lacks an independent observation for the claim."],"strategy_delta":"Retain the partial product and verification limitations; do not reauthor for missing verification capability."}
 
+For a single concrete FAIL finding, you may add `blocking_check` with `subject_id` (one supplied request ID), `requirement`, `observed`, and `needed_change`. Name the failed requirement, the exact failing claim or observation at that subject, and what would clear the failure. Keep those fields and the evidence locators stable for the same check; update them when the defect or support changes. Omit it when no single check faithfully captures the finding.
+
 The existing complete SUMMARY is the structured source judgment, not a disposable routing guess. Any routing-only correction must preserve all fields, array order and confidence exactly. Never invent a judgment missing from the source. Repeated exact candidate/failure fingerprints terminate incomplete; changing strategy prose alone is not measured progress.
 
 ## Writing integrity verification

@@ -8,8 +8,10 @@ import { validateContract, type StartRequest } from "../dist/contracts.js";
 import {
   DOCUMENTED_SKILL_INGRESS_NAMES,
   generateSkillInvocationManifests,
+  generateSkillWorkerReferences,
 } from "../dist/skill-invocation-docs.js";
 import { resolvePlaybook } from "../dist/playbooks/registry.js";
+import { parsePersistedRoutingSummary } from "../dist/phase-result-projection.js";
 
 const directories: string[] = [];
 const projectRoot = path.resolve(import.meta.dirname, "..", "..", "..");
@@ -53,6 +55,27 @@ describe("generated skill Invocation contracts", () => {
       expect(manifest.match(/<!-- PENNY:GENERATED-INVOCATION:START -->/g)).toHaveLength(1);
       expect(manifest.match(/<!-- PENNY:GENERATED-INVOCATION:END -->/g)).toHaveLength(1);
       expect(manifest).toContain("## Invocation\n");
+    }
+  });
+
+  it("keeps the worker vocabulary and literal prompt examples aligned with every registered phase", () => {
+    generateSkillWorkerReferences({ projectRoot, check: true });
+    for (const skill of DOCUMENTED_SKILL_INGRESS_NAMES) {
+      const registration = resolvePlaybook(skill);
+      if (registration?.worker.kind !== "catalog-agent")
+        throw new Error(`missing phases: ${skill}`);
+      for (const [phase, entry] of registration.worker.phases) {
+        const prompt = `${entry.agent}-${entry.guidance_state_id ?? phase}.md`;
+        const body = readFileSync(
+          path.join(projectRoot, registration.contract.guidance.skill_root, prompt),
+          "utf8"
+        );
+        for (const line of body.split("\n").filter((line) => line.startsWith("SUMMARY:"))) {
+          const parsed = parsePersistedRoutingSummary(line);
+          expect(parsed, `${skill}/${phase}: malformed example`).toBeDefined();
+          validateContract(entry.schema, parsed?.details, `${skill}/${phase} SUMMARY example`);
+        }
+      }
     }
   });
 
@@ -145,5 +168,16 @@ describe("generated skill Invocation contracts", () => {
       "generated Invocation block drifted"
     );
     expect(readFileSync(stale, "utf8")).toBe(before);
+
+    const reference = path.join(root, ".pi/skills/assess/resources/reference.md");
+    const staleWorker = readFileSync(reference, "utf8").replace(
+      "`penny.assess.analysis-summary.v1`",
+      "`wrong.summary`"
+    );
+    writeFileSync(reference, staleWorker);
+    expect(() => generateSkillWorkerReferences({ projectRoot: root, check: true })).toThrow(
+      "worker vocabulary drifted"
+    );
+    expect(readFileSync(reference, "utf8")).toBe(staleWorker);
   });
 });

@@ -103,7 +103,7 @@ or reinterpret a retained call. No table, key, signer, runtime registration or a
 
 `prepareHostEffectArtifacts` derives the logical operation ID from existing project/run,
 state visit/attempt, kind, scope ref, predecessor ref and slot. It validates and persists the
-request with that ID first, then the exact `penny.videogen-effect-intent.v1` referencing it.
+request with that ID first, then the exact `penny.host-effect-intent.v1` referencing it.
 The directive and journal retain both refs and the logical identity. Mismatched IDs, request
 refs, operands or project/state/visit bindings refuse before execution. An interrupted orphan
 request/intent pair refuses; recovery never fills its missing link by scanning artifacts.
@@ -128,13 +128,10 @@ conflicts instead of being overwritten. Terminal retention follows retained exac
 selected refs to preserve producer control/gate/receipt/session cohorts; settled unreferenced
 cohorts can still be evicted. Immutable artifact objects are not garbage-collected here.
 
-`host-effect-protocol.test.ts` exercises reopened real stores and every new wrapper milestone,
-an actual raw-decode adapter with a deterministic subprocess boundary, parent-selection fencing,
-service composition and dependency retention. The Comfy video suite drives actual upload/render
-adapters through the real owner with local HTTP fixtures. These are protocol tests, not live
-decoder, backend, media-playback or production qualification. Domain evidence such as
-`VideoEvidenceV1` remains independently validated by its fixed custody module; this generic
-result wrapper is not a replacement for that evidence.
+`host-effect-protocol.test.ts` exercises reopened real stores and wrapper crash milestones,
+exact binary fixture custody, parent-selection fencing, service composition, and dependency
+retention. These are protocol tests, not backend or production qualification. The generic result
+wrapper cites owner evidence; it does not replace the adapter's result contract or domain evidence.
 
 ## Cancellation, inactivity, and recovery
 
@@ -267,10 +264,6 @@ upgrades use explicit `upgradePennyCatalog` or the project-upgrade entrypoint an
 an external SQLite backup, validated before DDL under the global write lock. Ordinary runtime/setup refuses incompatible retained schemas.
 The project upgrade entrypoint performs this backup-first catalog step before any
 project database upgrade; neither step is an automatic runtime migration.
-
-## Separate SCA operator bootstrap
-
-No SCA-specific operator bootstrap is required by this generic boundary. The retired standalone bootstrap is not a setup, authority or qualification path for ordinary SCA.
 
 ## Compatibility and schema policy
 

@@ -9,7 +9,7 @@
 - [Overview](overview.md): READ WHEN determining whether an engine-backed skill is appropriate — skill architecture and boundaries.
 - [Quick Reference](quick-reference.md): CONSULT WHEN checking a completed skill implementation against its build checklist — concise validation aid.
 - [Resilience](resilience.md): READ WHEN adding retries, failures, repairs, or recovery behavior to a skill — resilience patterns.
-- [SKILL.md Format](skill-md-format.md): READ WHEN creating or editing a `SKILL.md` manifest — required structure and prohibited content.
+- [SKILL.md Format](skill-md-format.md): READ WHEN naming skill fields, phases, artifacts, or schemas, or editing a `SKILL.md` manifest — canonical wire terms, generated references, and manifest rules.
 - [SKILL.md Template](skill-md-template.md): CONSULT WHEN starting a standard artifact-first skill manifest — reusable template.
 - [Skill Standard](skill-standard.md): MUST READ FOR creating or materially changing an engine-backed skill — required architecture and contracts.
 - [Testing](testing.md): MUST READ FOR adding or changing an engine-backed skill — unit, integration, and E2E verification requirements.

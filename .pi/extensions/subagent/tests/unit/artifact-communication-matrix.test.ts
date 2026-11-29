@@ -4,6 +4,7 @@ import path from "node:path";
 
 import {
   ArtifactStore,
+  Checkpointer,
   initializePennyState,
   resolvePennyRuntimeState,
 } from "@penny/orchestration";
@@ -274,6 +275,61 @@ afterEach(() => {
 });
 
 describe("subagent production artifact communication matrix", () => {
+  it.each(["single", "parallel", "chain"] as const)(
+    "%s holds exact inputs before execution and keeps outputs protected after returning",
+    async (mode) => {
+      const seed = await persist({ runId: "source", operationId: "seed", content: "source bytes" });
+      const binding = resolvePennyRuntimeState(projectRoot, { env: process.env });
+      const roots = () =>
+        Checkpointer.inspectArtifactCleanupRuns(
+          binding.paths.orchestration.database,
+          binding.projectId,
+          (_lookup, protection) => {
+            if (protection === null) throw new Error("expected current protection schema");
+            return protection();
+          }
+        );
+      workerBehavior = async () => {
+        expect(roots().directRunIds).toHaveLength(1);
+        expect(roots().directInputIds).toEqual([seed.artifact_id]);
+        return "same output bytes";
+      };
+      const item = { agent: "echo", task: "run held worker", input_artifacts: [seed.artifact_id] };
+      const params =
+        mode === "single"
+          ? item
+          : mode === "parallel"
+            ? { tasks: [item, item] }
+            : { chain: [item, item] };
+      const result = await subagentTool().execute(
+        "test-hold",
+        params,
+        undefined,
+        undefined,
+        context()
+      );
+      expect(result.isError).not.toBe(true);
+      const expected = mode === "single" ? 1 : 2;
+      expect(
+        outputRefs(result.details, expected).every(
+          ({ run_id }) => run_id === result.details.artifactRunId
+        )
+      ).toBe(true);
+      const retained = roots();
+      expect(retained.directRunIds).toEqual([result.details.artifactRunId]);
+      expect(
+        ArtifactStore.inspectCleanupSnapshot(
+          binding.paths.artifacts.root,
+          { projectId: binding.projectId },
+          (_groups, inspect) => inspect(retained.directInputIds, retained.directRunIds)
+        )
+      ).toMatchObject({
+        protected_refs: 1 + expected,
+        protected_digests: 2,
+        unresolved_refs: 0,
+      });
+    }
+  );
   it.each(["single", "parallel", "chain"] as const)(
     "%s preserves pre-spawn cancellation without synthesizing an output artifact",
     async (mode) => {

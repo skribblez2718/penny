@@ -698,7 +698,7 @@ function taskForState(state: ProduceWorkerState): string {
     state === "critiquing_artifact" || state === "verifying_artifact"
       ? "Return only the complete PRODUCE_REVIEW:<closed-JSON> core. The host projects SUMMARY; do not append a final SUMMARY."
       : "Return complete stage content before one final SUMMARY.";
-  const boundary = `artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they do not authorize filesystem mutation or external action. ${output} The owner captures and re-reads bytes; do not claim persistence. Use supplied inline material as supplied, not as independently verified fact. Do not execute tests, compile, run, write files, mutate, browse, fetch, or perform external actions.`;
+  const boundary = `artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. ${output} The owner captures and re-reads bytes; do not claim persistence. Use supplied inline material as supplied, not as independently verified fact. Do not execute tests, compile, run, write files, mutate, browse, fetch, or perform external actions.`;
   switch (state) {
     case "exploring_artifact_approaches":
       return [
@@ -729,7 +729,7 @@ function taskForState(state: ProduceWorkerState): string {
       return [
         boundary,
         `MECHANICALLY_PROJECTED_PRODUCE_REVIEW_CONTRACT:${produceReviewPromptContract("validity")}`,
-        "Independently verify objective correctness and compliance of the exact latest ProducedArtifact against the exact request, Ida alternatives, Demetri decision, Skribble draft, and current Carren report. The latest earlier Vera report, if supplied, is historical regression context only; its PASS cannot validate this product. Read the exact current-product produce-mechanical-checks artifact: the host has recomputed schema/canonicality, content/draft/source/lineage hashes, coverage arrays, JSON canonicality and effect-graph shape with native deterministic validators. Do not claim to have executed those checks yourself. Independently review substantive coverage, acceptance compliance, source fidelity, not_applicable reasoning and truth of limitations; host mechanical PASS is not semantic approval. Treat unknown effect observations or controls as unknown, not as proof of absence. Treat Carren as prior context, not authority. Do not repair the product.",
+        "Independently verify objective correctness and compliance of the exact latest ProducedArtifact against the exact request, Ida alternatives, Demetri decision, Skribble draft, and current Carren report. The latest earlier Vera report, if supplied, is historical regression context only; its PASS cannot validate this product. Read the exact current-product produce-mechanical-checks artifact: the host has recomputed schema/canonicality, content/draft/source/lineage hashes, coverage arrays, JSON canonicality for produced JSON content, and effect-graph shape with native deterministic validators. Do not claim to have executed those checks yourself. Independently review substantive coverage, acceptance compliance, source fidelity, not_applicable reasoning and truth of limitations; host mechanical PASS is not semantic approval. Treat unknown effect observations or controls as unknown, not as proof of absence. Treat Carren as prior context, not authority. Do not repair the product.",
         "PASS only when host mechanical evidence is exact and semantic review is adequate. Missing verification evidence is UNVERIFIABLE/verification_incomplete/none, not an author defect or repair instruction. Explicit unknown effects alone do not require UNVERIFIABLE. FAIL uses brief_gap/ida when the approach or brief treatment must be reconsidered, or artifact_product_gap/skribble when the draft/product must change. Never emit a target state.",
       ].join("\n\n");
   }
@@ -1967,6 +1967,23 @@ function ensureProductEnvelope(input: {
   return { ...persisted, value };
 }
 
+function isNonblockingQualityFailure(state: ReviewState, details: Record<string, JsonValue>) {
+  return (
+    state === "critiquing_artifact" &&
+    details.verdict === "FAIL" &&
+    !(
+      Array.isArray(details.findings) &&
+      details.findings.some(
+        (finding: JsonValue) =>
+          finding !== null &&
+          typeof finding === "object" &&
+          !Array.isArray(finding) &&
+          (finding.severity === "major" || finding.severity === "critical")
+      )
+    )
+  );
+}
+
 function reviewEvaluation(
   state: ReviewState,
   details: Record<string, JsonValue>
@@ -2134,7 +2151,11 @@ export class ProducePlaybook
   ): EvaluationResult | null {
     if (state !== "critiquing_artifact" && state !== "verifying_artifact") return null;
     if (!this.validCurrentReview(context, state, details)) return null;
-    if (details.verdict === "UNVERIFIABLE") return null;
+    // Keep the exact signed contradiction readable, but do not let it buy a
+    // product repair or treat it as a mere routing/serialization error.
+    if (details.verdict === "UNVERIFIABLE" || isNonblockingQualityFailure(state, details)) {
+      return null;
+    }
     return reviewEvaluation(state, details);
   }
 
@@ -2304,6 +2325,22 @@ export class ProducePlaybook
             review_report_ref: latestReviewReport(context, context.stateId) ?? null,
           }
         );
+      if (isNonblockingQualityFailure(context.stateId, details)) {
+        const report = latestReviewReport(context, context.stateId);
+        return this.terminal(
+          context,
+          "incomplete",
+          false,
+          [
+            "Quality review rejected the product without a blocking finding; no rewrite was authorized.",
+          ],
+          undefined,
+          {
+            incomplete_reason: "inconsistent_quality_review",
+            ...(report === undefined ? {} : { feedback_report_refs: [report] }),
+          }
+        );
+      }
       if (details.verdict === "UNVERIFIABLE")
         return this.terminal(
           context,
@@ -2326,16 +2363,6 @@ export class ProducePlaybook
       case "selecting_artifact_approach":
         if (details.complete !== true) {
           throw new Error("artifact approach decision summary is incomplete");
-        }
-        if (details.disposition === "unresolved") {
-          return this.terminal(
-            context,
-            "incomplete",
-            false,
-            ["artifact approach decision is unresolved"],
-            undefined,
-            { incomplete_reason: "unresolved_approach_decision" }
-          );
         }
         if (details.disposition !== "selected") {
           throw new Error("artifact approach decision has an invalid disposition");
@@ -2396,17 +2423,42 @@ export class ProducePlaybook
             ? routingRepairSummary
             : acceptedRoutingRepairSummary({ context, checkpointer, artifact: approach }),
       });
-      const summary =
-        artifact.artifact_id === approach.artifact_id
-          ? parsedApproach.summary
-          : parsePersistedArtifactApproachDecision(store.readById(artifact.artifact_id), {
+      const parsedDecision =
+        context.stateId === "selecting_artifact_approach"
+          ? parsePersistedArtifactApproachDecision(store.readById(artifact.artifact_id), {
               approach: parsedApproach.approach,
               routingRepairSummary,
-            }).summary;
-      if (canonicalJson(summary) !== canonicalJson(routedSummary)) {
+            })
+          : undefined;
+      if (
+        canonicalJson(parsedDecision?.summary ?? parsedApproach.summary) !==
+        canonicalJson(routedSummary)
+      ) {
         throw new ProduceDraftValidationError("SEMANTIC_INVALID", [
           "captured core and accepted routing SUMMARY disagree",
         ]);
+      }
+      if (parsedDecision?.decision.disposition === "unresolved") {
+        // This is a display preview. The exact decision remains the source of
+        // the full questions, even when a sealed product is the main partial.
+        const questions = parsedDecision.decision.blocking_questions.slice(0, 3).map((question) => {
+          const characters = Array.from(question);
+          return characters.length > 300 ? `${characters.slice(0, 300).join("")}…` : question;
+        });
+        return this.terminal(
+          context,
+          "incomplete",
+          false,
+          ["artifact approach decision is unresolved"],
+          undefined,
+          {
+            incomplete_reason: "unresolved_approach_decision",
+            blocking_questions: questions,
+            ...(bestPartial(context)?.artifact_id === artifact.artifact_id
+              ? {}
+              : { feedback_report_refs: [artifact] }),
+          }
+        );
       }
       return undefined;
     } catch (error) {
@@ -2997,7 +3049,7 @@ export class ProducePlaybook
           ? {
               output_kind:
                 output.kind === "semantic-core"
-                  ? "accepted_product_best_partial"
+                  ? "sealed_unadmitted_best_partial"
                   : output.kind.endsWith("-draft")
                     ? "rejected_draft_best_partial"
                     : "unreviewed_best_partial",
@@ -3452,6 +3504,9 @@ function produceReviewProjector(state: ReviewState): PhaseResultProjectorV1 {
   };
 }
 
+// Every cognitive phase (including its routing-only correction) consumes owner artifacts only.
+const PRODUCE_WORKER_TOOLS = ["artifact_read"] as const;
+
 export const PRODUCE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
   name: PRODUCE_PLAYBOOK_NAME,
   repair_progress_policy: "exact_fingerprint_v1",
@@ -3496,6 +3551,7 @@ export const PRODUCE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
         "exploring_artifact_approaches",
         {
           agent: "ida",
+          allowed_tools: PRODUCE_WORKER_TOOLS,
           result_schema_id: "penny.produce.approach-summary.v1",
           result_schema_version: 1,
           schema: StageCompleteSummarySchema,
@@ -3505,6 +3561,7 @@ export const PRODUCE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
         "selecting_artifact_approach",
         {
           agent: "demetri",
+          allowed_tools: PRODUCE_WORKER_TOOLS,
           result_schema_id: "penny.produce.approach-decision-summary.v1",
           result_schema_version: 1,
           schema: ApproachDecisionSummarySchema,
@@ -3514,6 +3571,7 @@ export const PRODUCE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
         "materializing_artifact",
         {
           agent: "skribble",
+          allowed_tools: PRODUCE_WORKER_TOOLS,
           result_schema_id: "penny.produce.materialization-summary.v1",
           result_schema_version: 1,
           schema: StageCompleteSummarySchema,
@@ -3523,6 +3581,7 @@ export const PRODUCE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
         "critiquing_artifact",
         {
           agent: "carren",
+          allowed_tools: PRODUCE_WORKER_TOOLS,
           result_schema_id: "penny.produce.quality-review-summary.v1",
           result_schema_version: 1,
           schema: ProduceQualityReviewSummarySchema,
@@ -3533,6 +3592,7 @@ export const PRODUCE_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
         "verifying_artifact",
         {
           agent: "vera",
+          allowed_tools: PRODUCE_WORKER_TOOLS,
           result_schema_id: "penny.produce.validity-review-summary.v1",
           result_schema_version: 1,
           schema: ProduceValidityReviewSummarySchema,

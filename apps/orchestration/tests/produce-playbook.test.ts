@@ -287,13 +287,15 @@ function violatingEffects(requestValue: EffectEvidenceRequestV1) {
   );
 }
 
+const minorTitleFinding = { severity: "minor", message: "A shorter title is optional." };
+
 function qualityApprove(): string {
   return produceReviewFixture({
     confidence: "PROBABLE",
     verdict: "APPROVE",
     gap_kind: "none",
     repair_owner: "none",
-    findings: [],
+    findings: [minorTitleFinding],
     evidence: ["The current artifact is clear, complete, and fit for the exact brief."],
     strategy_delta: "Preserve this exact current artifact for objective verification.",
   });
@@ -307,7 +309,10 @@ function qualityFail(
     verdict: "FAIL",
     gap_kind: "quality_gap",
     repair_owner: "skribble",
-    findings: [{ severity: "major", message: "The greeting presentation is unclear." }],
+    findings: [
+      minorTitleFinding,
+      { severity: "major", message: "The greeting presentation is unclear." },
+    ],
     evidence: ["The current content does not clearly distinguish supplied material."],
     strategy_delta: strategyDelta,
   });
@@ -1701,63 +1706,70 @@ describe("orchestrated produce workflow", () => {
     }
   );
 
-  it("refuses an active pre-projection binding but exactly replays its committed positive terminal", async () => {
-    const base = PRODUCE_PLAYBOOK_REGISTRATION;
-    if (base.worker.kind !== "catalog-agent") throw new Error("catalog worker absent");
-    const phases = new Map(
-      [...base.worker.phases].map(([state, phase]) => {
-        const { result_projection: _projection, ...unopted } = phase;
-        return [state, unopted] as const;
-      })
-    );
-    const oldRegistration: PlaybookRegistration = { ...base, worker: { ...base.worker, phases } };
-    const env = environment();
-    sequence += 1;
-    const activeRun = `run-produce-pre-projection-active-${sequence}`;
-    const completedRun = `run-produce-pre-projection-terminal-${sequence}`;
-    let committed: Directive;
-    {
-      using before = new OrchestrationService({
+  it.each(["pre-projection", "pre-tool-subset"] as const)(
+    "refuses an active %s binding but exactly replays its committed positive terminal",
+    async (previousBinding) => {
+      const base = PRODUCE_PLAYBOOK_REGISTRATION;
+      if (base.worker.kind !== "catalog-agent") throw new Error("catalog worker absent");
+      const phases = new Map(
+        [...base.worker.phases].map(([state, phase]) => {
+          if (previousBinding === "pre-projection") {
+            const { result_projection: _projection, ...unopted } = phase;
+            return [state, unopted] as const;
+          }
+          const { allowed_tools: _tools, ...unopted } = phase;
+          return [state, unopted] as const;
+        })
+      );
+      const oldRegistration: PlaybookRegistration = { ...base, worker: { ...base.worker, phases } };
+      const env = environment();
+      sequence += 1;
+      const activeRun = `run-produce-${previousBinding}-active-${sequence}`;
+      const completedRun = `run-produce-${previousBinding}-terminal-${sequence}`;
+      let committed: Directive;
+      {
+        using before = new OrchestrationService({
+          projectRoot: PROJECT_ROOT,
+          env,
+          modelClient: new ScriptedProduceClient([
+            persistedApproach(),
+            persistedApproachDecision(),
+            persistedDraft(draft()),
+            qualityApprove(),
+            veraPass(),
+          ]),
+          playbookRegistration: oldRegistration,
+        });
+        expect(before.handle(start(activeRun)).action).toBe("invoke_agent");
+        committed = complete(await before.execute(start(completedRun)));
+      }
+      const client = new ScriptedProduceClient([]);
+      using after = new OrchestrationService({
         projectRoot: PROJECT_ROOT,
         env,
-        modelClient: new ScriptedProduceClient([
-          persistedApproach(),
-          persistedApproachDecision(),
-          persistedDraft(draft()),
-          qualityApprove(),
-          veraPass(),
-        ]),
-        playbookRegistration: oldRegistration,
+        modelClient: client,
+        playbookRegistration: PRODUCE_PLAYBOOK_REGISTRATION,
       });
-      expect(before.handle(start(activeRun)).action).toBe("invoke_agent");
-      committed = complete(await before.execute(start(completedRun)));
+      const activeBefore = after.checkpointer.loadRunById(activeRun);
+      const activeEventsBefore = after.checkpointer.events(activeRun);
+      expect(
+        await after.execute({ schema_version: 2, action: "recover", identity: identity(activeRun) })
+      ).toMatchObject({
+        action: "error",
+        result: { code: "REGISTRATION_CONTRACT_MISMATCH", checkpoint_unchanged: true },
+      });
+      expect(after.checkpointer.loadRunById(activeRun)).toEqual(activeBefore);
+      expect(after.checkpointer.events(activeRun)).toEqual(activeEventsBefore);
+      expect(
+        await after.execute({
+          schema_version: 2,
+          action: "recover",
+          identity: identity(completedRun),
+        })
+      ).toEqual(committed);
+      expect(client.invocations).toHaveLength(0);
     }
-    const client = new ScriptedProduceClient([]);
-    using after = new OrchestrationService({
-      projectRoot: PROJECT_ROOT,
-      env,
-      modelClient: client,
-      playbookRegistration: PRODUCE_PLAYBOOK_REGISTRATION,
-    });
-    const activeBefore = after.checkpointer.loadRunById(activeRun);
-    const activeEventsBefore = after.checkpointer.events(activeRun);
-    expect(
-      await after.execute({ schema_version: 2, action: "recover", identity: identity(activeRun) })
-    ).toMatchObject({
-      action: "error",
-      result: { code: "REGISTRATION_CONTRACT_MISMATCH", checkpoint_unchanged: true },
-    });
-    expect(after.checkpointer.loadRunById(activeRun)).toEqual(activeBefore);
-    expect(after.checkpointer.events(activeRun)).toEqual(activeEventsBefore);
-    expect(
-      await after.execute({
-        schema_version: 2,
-        action: "recover",
-        identity: identity(completedRun),
-      })
-    ).toEqual(committed);
-    expect(client.invocations).toHaveLength(0);
-  });
+  );
 
   it("closes honest UNVERIFIABLE without an author loop, positive receipt or admission and replays exactly", async () => {
     const env = environment();
@@ -1782,7 +1794,10 @@ describe("orchestrated produce workflow", () => {
       expect(terminal).toMatchObject({
         action: "incomplete",
         met: false,
-        result: { incomplete_reason: "verification_incomplete" },
+        result: {
+          incomplete_reason: "verification_incomplete",
+          output_kind: "sealed_unadmitted_best_partial",
+        },
       });
       expect(client.invocations.map((i) => i.agent)).toEqual([
         "ida",
@@ -2455,9 +2470,9 @@ SUMMARY:${JSON.stringify({
         "sealing_artifact",
       ],
     ]);
-    expect(
-      client.invocations.every((invocation) => !("allowed_tools" in invocation.registration))
-    ).toBe(true);
+    for (const invocation of client.invocations) {
+      expect(invocation.registration.allowed_tools).toEqual(["artifact_read"]);
+    }
     expect(
       client.invocations.every((invocation) => /Do not execute tests/iu.test(invocation.task))
     ).toBe(true);
@@ -2593,6 +2608,7 @@ SUMMARY:${JSON.stringify({
       result: {
         incomplete_reason: "effect_policy_violation",
         effect_assurance: "policy_violation",
+        output_kind: "sealed_unadmitted_best_partial",
         effect_limitation: EFFECT_POLICY_VIOLATION_LIMITATION,
       },
     });
@@ -2657,11 +2673,128 @@ SUMMARY:${JSON.stringify({
       unresolved: ["artifact approach decision is unresolved"],
       result: {
         incomplete_reason: "unresolved_approach_decision",
+        blocking_questions: unresolvedApproachDecision().blocking_questions,
+        output_artifact_ref: { kind: "artifact-approach-decision" },
         effect_assurance: "unknown",
         effect_limitation: UNKNOWN_EFFECT_LIMITATION,
         effect_evidence: { assurance: "unknown" },
       },
     });
+  });
+
+  it("preserves the exact latest unresolved decision separately from the earlier sealed partial", async () => {
+    const longQuestion = "Which qualifier is required? " + "🙂".repeat(350);
+    const unresolved: ArtifactApproachDecision = {
+      ...unresolvedApproachDecision(),
+      blocking_questions: [
+        longQuestion,
+        "Which source controls?",
+        "Who is the reader?",
+        "What is the date?",
+      ],
+    };
+    const client = new ScriptedProduceClient([
+      persistedApproach(),
+      persistedApproachDecision(),
+      persistedDraft(draft()),
+      qualityApprove(),
+      veraGap("brief_gap"),
+      persistedApproach(),
+      persistedApproachDecision(unresolved),
+    ]);
+    using service = new OrchestrationService({
+      projectRoot: PROJECT_ROOT,
+      env: environment(),
+      modelClient: client,
+      playbookRegistration: PRODUCE_PLAYBOOK_REGISTRATION,
+    });
+    const runId = `run-produce-unresolved-after-brief-gap-${++sequence}`;
+    const terminal = await service.execute(start(runId));
+    if (terminal.action !== "incomplete") throw new Error("unresolved decision must be incomplete");
+    expect(terminal.met).toBe(false);
+    expect(client.invocations.map((invocation) => invocation.agent)).toEqual([
+      "ida",
+      "demetri",
+      "skribble",
+      "carren",
+      "vera",
+      "ida",
+      "demetri",
+    ]);
+    const context = service.checkpointer.loadRunById(runId);
+    const latestDecision = context?.selectedArtifacts
+      .filter((ref) => ref.kind === "artifact-approach-decision")
+      .at(-1);
+    if (latestDecision === undefined) throw new Error("exact unresolved decision is absent");
+    expect(terminal.result).toMatchObject({
+      incomplete_reason: "unresolved_approach_decision",
+      output_kind: "sealed_unadmitted_best_partial",
+      output_artifact_ref: { kind: "semantic-core" },
+      feedback_report_refs: [latestDecision],
+      blocking_questions: [
+        Array.from(longQuestion).slice(0, 300).join("") + "…",
+        "Which source controls?",
+        "Who is the reader?",
+      ],
+    });
+    expect(service.artifacts.readById(latestDecision.artifact_id).toString("utf8")).toBe(
+      persistedApproachDecision(unresolved)
+    );
+    expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
+    expect(
+      await service.execute({ schema_version: 2, action: "recover", identity: identity(runId) })
+    ).toEqual(terminal);
+  });
+
+  it("retains a signed minor-only rejection without authoring, rereview, or approval", async () => {
+    const client = new ScriptedProduceClient([
+      persistedApproach(),
+      persistedApproachDecision(),
+      persistedDraft(draft()),
+      produceReviewFixture({
+        confidence: "PROBABLE",
+        verdict: "FAIL",
+        gap_kind: "quality_gap",
+        repair_owner: "skribble",
+        findings: [minorTitleFinding],
+        evidence: ["A shorter title is optional."],
+        strategy_delta: "Shorten the title.",
+      }),
+    ]);
+    using service = new OrchestrationService({
+      projectRoot: PROJECT_ROOT,
+      env: environment(),
+      modelClient: client,
+      playbookRegistration: PRODUCE_PLAYBOOK_REGISTRATION,
+    });
+    const runId = `run-produce-inconsistent-quality-${++sequence}`;
+    const terminal = await service.execute(start(runId));
+    expect(
+      client.invocations.map(({ agent, executionPurpose }) => [agent, executionPurpose])
+    ).toEqual([
+      ["ida", "phase"],
+      ["demetri", "phase"],
+      ["skribble", "phase"],
+      ["carren", "phase"],
+    ]);
+    const report = storedReview(service, runId, "critiquing_artifact");
+    expect(terminal).toMatchObject({
+      action: "incomplete",
+      met: false,
+      result: {
+        incomplete_reason: "inconsistent_quality_review",
+        output_kind: "sealed_unadmitted_best_partial",
+        output_artifact_ref: { kind: "semantic-core" },
+        feedback_report_refs: [report.output_artifact],
+      },
+    });
+    const context = service.checkpointer.loadRunById(runId);
+    if (context === undefined) throw new Error("missing run checkpoint");
+    expect(context.iteration).toBe(0);
+    expect(context.selectedArtifacts.map((ref) => ref.kind)).not.toContain(
+      "produce-quality-receipt"
+    );
+    expect(service.checkpointer.completionAdmission(runId)).toBeUndefined();
   });
 
   it("counts a core-only Carren report as one signed source execution group without repair", async () => {

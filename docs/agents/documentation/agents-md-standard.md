@@ -75,6 +75,8 @@ claiming an unimplemented control exists.
 
 ## Retrieval discipline
 
+The routing tree uses [progressive disclosure](../vocabulary/model-and-context.md#progressive-disclosure): each index entry is a [context pointer](../vocabulary/model-and-context.md#context-pointer) to the owning guide. Use the trigger to decide what applies, not the pointer as a substitute for the guide.
+
 Read every mandatory baseline on the active route, every guide triggered by the task's
 features and trust boundaries, and every explicit dependency needed to apply them. Stop
 when additional documents would not change the implementation, review, or verification
@@ -99,6 +101,16 @@ Frame. Operational literals required by universal policy, such as `/tmp/` for sc
 files, are allowed; keep operator-specific paths out of tracked guidance. Documentation
 describes current behavior rather than retaining deprecation ledgers; update or remove
 superseded paths in the same change.
+
+## Shared terminology
+
+When a change introduces or changes a shared concept or relationship type, update its [canonical vocabulary entry](../glossary.md#maintaining-an-entry) alongside the owning contract. Align affected examples in the [human glossary](../../humans/glossary.md); do not give a shared concept two independent definitions. Preserve exact API fields and scoped compatibility spellings.
+
+## Finish an indexed documentation change
+
+The editor owns the graph update. After the final edit in a batch, request one deterministic refresh if any admitted Markdown under `docs/agents/` or `docs/penny/` changed. This includes nested indexes, new or deleted files, moves and renames, byte-only edits (such as line endings), and changes that bring a path into or out of the index. Do not wait for a reader to discover a hash mismatch. Files outside the admitted corpus do not by themselves require a refresh.
+
+In the trusted primary, request `knowledge_base_maintain({action: "refresh"})` and let the operator approve or decline that action. Count the graph as current only on an `unchanged` receipt or a `published` receipt with `freshness: "current"`. If you lack maintenance authority, or the result is refused, failed, unknown or not current, hand the primary the exact changed paths (both endpoints for a rename), the result, and the pending verification. Do not report the graph as updated, retry an unknown publication, or substitute a rebuild or model enrichment. See [Documentation graph](../knowledge-base/documentation-graph.md#change-impact) for impact review when needed.
 
 ## Example
 

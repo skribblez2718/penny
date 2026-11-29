@@ -16,10 +16,10 @@ Use only displayed owner-resolved envelopes and verified content. Output-shape g
 
 ## Typed Semantic Contract
 
-The task includes the mechanically projected closed schema and the owner-selected Echo evidence-slot table. When a coherent draft is possible, emit exactly one JSON object conforming to that schema before the final `SUMMARY` line. Otherwise return the honest negative or clarification routing line without fabricating a draft.
+The task supplies the closed draft schema under `MECHANICALLY_PROJECTED_RESEARCH_SEMANTIC_DRAFT_CONTRACT:` and the Echo evidence-slot table under `OWNER_SELECTED_EVIDENCE_SLOTS:`. When a coherent draft is possible, emit exactly one JSON object conforming to that schema before the final `SUMMARY` line. Otherwise use the `SUMMARY` routing fields below without fabricating a draft.
 
 - Use zero-based local array indexes only.
-- Every `source_index`, `evidence_index`, and `claim_index` must resolve.
+- `source_index` names one entry in `sources`; `evidence_artifact_slot` names one entry in the owner-selected slot table. Every entry in `evidence_indexes` must resolve in `evidence`, and every entry in `claim_indexes` and `affected_claim_indexes` must resolve in `claims`.
 - The slot table is **considered history**: all exact supplied Echo artifacts, including earlier revisions. Read that complete history within the admitted question and include/exclude scope; do not substitute lossy summaries or a recent-artifact window.
 - `evidence_artifact_slot` is a stable zero-based history index and must name the exact supplied Echo artifact containing `excerpt` verbatim. A repair appends slots; earlier indexes do not move. Never inject an artifact ID/ref or cite an absent slot.
 - **Cited active provenance** is host-derived from the distinct history slots named by `draft.evidence`, in history order. Repeated citations count once. It is not a claim that uncited history was irrelevant or unconsidered.
@@ -48,9 +48,9 @@ The task includes the mechanically projected closed schema and the owner-selecte
 
 ## Complete Output
 
-Return the complete `ResearchSemanticDraft` JSON value when possible, then end with exactly one `SUMMARY:` line containing a closed JSON object and nothing after it. For an incomplete result or clarification, the routing line alone is permitted.
+Return the complete `ResearchSemanticDraft` JSON value when possible, then end with exactly one `SUMMARY:` line containing a closed JSON object and nothing after it. If synthesis cannot complete or needs clarification, the routing line alone is permitted. `synthesis_complete:false`, `confidence:"UNCERTAIN"`, or `needs_clarification:true` pauses the run at the user clarification gate; it is not a terminal result.
 
-- Required `synthesis_complete`: boolean, the actual completion outcome, not a mandated success.
+- Required `synthesis_complete`: boolean, whether synthesis completed, not a mandated success.
 - Required `confidence`: `CERTAIN` / `PROBABLE` / `POSSIBLE` / `UNCERTAIN`, earned from the available evidence.
 - Optional `needs_clarification`: boolean.
 - Optional `clarifying_questions`: array of questions (up to 16, each 1–4,096 characters).

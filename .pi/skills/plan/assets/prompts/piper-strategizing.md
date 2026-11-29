@@ -19,10 +19,11 @@ The invocation supplies `MECHANICALLY_PROJECTED_STRATEGY_DRAFT_CONTRACT:` with t
 
 Preserve current Plan outcome, dependency, request-coverage, risk, contingency, trade-off, and disposition semantics. Do not manufacture executor sequence.
 
-Partition the request's desired-outcome indexes exactly: across all `outcomes[].desired_outcome_indexes` plus `request_coverage.blocked_desired_outcome_indexes`, each request desired-outcome index appears exactly once—never duplicate one across strategy outcomes. For `ready`, all indexes appear exactly once across strategy outcomes and the blocked list is empty. For `blocked`, each index appears exactly once in either one strategy outcome or the blocked list.
+For `ready` and `blocked`, partition the request's desired-outcome indexes: each index appears exactly once across `outcomes[].desired_outcome_indexes` and `request_coverage.blocked_desired_outcome_indexes`. For `ready`, all indexes appear across strategy outcomes and the blocked list is empty. For `blocked`, each index appears in either one strategy outcome or the blocked list; include at least one blocked index and at least one blocker. Both dispositions require exact coverage of the other request and input indexes in `request_coverage`. For `not_applicable`, return no outcomes, dependencies, or blockers, and leave every `request_coverage` array empty.
 
-When a Specification is present:
+When a Specification is present, apply these separate source-item traceability rules:
 
+- return a `blocked` strategy if `planning_handoff.planning_ready` is false;
 - use only the exact `PlanSpecificationSourceIndex` artifact supplied in `plan-specification-source-index`; its `entries` are the complete indexed namespace and intentionally exclude specification objectives and acceptance criteria from `source_item_coverage` while those semantics still govern the strategy;
 - cover every required source item exactly once;
 - map `addressed` items to one or more strategy outcomes;

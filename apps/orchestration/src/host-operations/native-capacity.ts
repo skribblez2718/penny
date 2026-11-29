@@ -1,10 +1,3 @@
-import { ManagedComputeRelay } from "./managed-compute-relay.js";
-import { ComfyManagedBindingSchema, type ComfyManagedBinding } from "../comfy/managed-binding.js";
-import { VoiceManagedRelay } from "../videogen/voice-managed-relay.js";
-import {
-  VoicePrivateBindingSchema,
-  type VoicePrivateBinding,
-} from "../videogen/voice-private-client.js";
 import { publishManagedLeaseFile } from "./managed-lease-client.js";
 import { lstatSync, readdirSync, realpathSync, statfsSync } from "node:fs";
 import path from "node:path";
@@ -323,98 +316,27 @@ export class NativeCapacityMeter implements HostCapacityMeasurementSourceV1 {
   readonly #gpu: NativeGpuProbe | undefined;
   readonly #cpu: typeof observeNativeCpu;
   #registry: NativeManagedWorkerRegistry | undefined;
-  readonly #preparedClosures = new Map<string, string>();
-  readonly #services = new Map<
-    string,
-    | { kind: "comfy"; binding: ComfyManagedBinding; relay?: ManagedComputeRelay }
-    | { kind: "voice"; binding: VoicePrivateBinding; backend: string; relay?: VoiceManagedRelay }
-  >();
-  registerComfy(value: ComfyManagedBinding): void {
-    if (this.#bound) throw new Error("managed registration closed after authority binding");
-    const binding = structuredClone(
-      validateSkillSchema(ComfyManagedBindingSchema, value, "Comfy managed binding")
-    );
-    this.requireManagedBinding(
-      binding.worker,
-      binding.transfer_counter_file,
-      binding.worker.worker_id
-    );
-    const prior = this.#services.get(binding.worker.worker_id);
-    if (prior && (prior.kind !== "comfy" || !same(prior.binding, binding)))
-      throw new Error("managed source registration conflict");
-    if (!prior) this.#services.set(binding.worker.worker_id, { kind: "comfy", binding });
+  private requireAvailableClosureSources(capacity: HostCapacityRecordV1): void {
+    const selected = capacity.request.demands.map((d) => d.resource_id);
+    if (
+      this.#config.workers.some((pin) =>
+        this.#config.topology.workers.some(
+          (w) => w.worker_id === pin.worker_id && w.resource_ids.some((r) => selected.includes(r))
+        )
+      )
+    )
+      throw new Error("overlapping managed service closure source missing before baseline");
   }
-  registerVoice(value: VoicePrivateBinding, backend: string): void {
-    if (this.#bound) throw new Error("managed registration closed after authority binding");
-    const binding = structuredClone(
-      validateSkillSchema(VoicePrivateBindingSchema, value, "Voice managed binding")
-    );
-    this.requireManagedBinding(
-      binding.worker,
-      binding.transfer_counter_file,
-      binding.worker.worker_id
-    );
-    if (this.#services.has(binding.worker.worker_id))
-      throw new Error("managed source registration conflict");
-    this.#services.set(binding.worker.worker_id, { kind: "voice", binding, backend });
-  }
-  comfyRelay(workerId: string): ManagedComputeRelay {
-    const s = this.#services.get(workerId);
-    if (!s || s.kind !== "comfy") throw new Error("managed Comfy source missing");
-    const b = s.binding;
-    return (s.relay ??= new ManagedComputeRelay({
-      authority: this.authority(),
-      worker_id: workerId,
-      backend: b.worker.process,
-      backend_uid: b.backend_uid,
-      gate_build_sha256: b.worker.gate_build.sha256,
-      socket_path: b.socket_path,
-      python: b.python,
-      helper: b.helper,
-      state_file: b.worker.state_file,
-      counter_file: b.transfer_counter_file,
-      refresh_ms: Math.max(1, Math.min(1000, Math.floor(b.worker.max_age_ms / 3))),
-    }));
-  }
-  voiceRelay(workerId: string): VoiceManagedRelay {
-    const s = this.#services.get(workerId);
-    if (!s || s.kind !== "voice") throw new Error("managed Voice source missing");
-    return (s.relay ??= new VoiceManagedRelay(s.binding, this.authority(), s.backend));
-  }
-  /** ALL overlapping registered services must actually close before the first GPU probe.
-   * Missing bridges refuse; an inactive PID or a health response is never a permit. */
+
+  /** State exports alone are not proof of actual closure. No external service bridge is installed. */
   async prepareExternalSources(
     input: Parameters<HostCapacityMeasurementSourceV1["read"]>[0]
   ): Promise<void> {
-    if (
-      this.authority().nativeEvent(input.journal.operation_record_id, "native_meter_start_v1") !==
-      undefined
-    )
-      return;
-    const selected = input.capacity.request.demands.map((d) => d.resource_id);
-    for (const pin of this.#config.workers) {
-      const w = this.#config.topology.workers.find((w) => w.worker_id === pin.worker_id);
-      if (!w?.resource_ids.some((r) => selected.includes(r))) continue;
-      const service = this.#services.get(pin.worker_id);
-      if (!service) throw new Error("overlapping managed service closure source missing");
-      if (service.kind === "comfy") await this.comfyRelay(pin.worker_id).close();
-      else {
-        const relay = this.voiceRelay(pin.worker_id);
-        await relay.acquire();
-        await relay.closedState();
-      }
-      this.registry().requireClosed(pin.worker_id);
-    }
-    this.#preparedClosures.set(
-      input.journal.operation_record_id,
-      sha256(capacityJson({ request: input.capacity.request, lease: input.capacity.lease }))
-    );
+    this.authority();
+    this.requireAvailableClosureSources(input.capacity);
   }
   close(): void {
-    for (const s of this.#services.values()) {
-      if (s.kind === "comfy") s.relay?.disconnect();
-      else s.relay?.close();
-    }
+    // This collector does not own external service connections.
   }
   constructor(
     config: NativeCapacityRuntime,
@@ -559,25 +481,7 @@ export class NativeCapacityMeter implements HostCapacityMeasurementSourceV1 {
     )
       throw new Error("native missing baseline after submission; cannot reconstruct");
     const prior = a.nativeEvent(journal.operation_record_id, "native_meter_start_v1");
-    if (prior === undefined) {
-      const selected = capacity.request.demands.map((d) => d.resource_id);
-      const overlaps = this.#config.workers.some((pin) =>
-        this.#config.topology.workers.some(
-          (w) => w.worker_id === pin.worker_id && w.resource_ids.some((r) => selected.includes(r))
-        )
-      );
-      if (
-        overlaps &&
-        this.#preparedClosures.get(journal.operation_record_id) !==
-          sha256(capacityJson({ request: capacity.request, lease: capacity.lease }))
-      )
-        throw new Error("native actual overlapping service closure missing before baseline");
-      for (const pin of this.#config.workers) {
-        const worker = this.#config.topology.workers.find((w) => w.worker_id === pin.worker_id);
-        if (worker?.resource_ids.some((r) => selected.includes(r)))
-          this.registry().requireClosed(pin.worker_id);
-      }
-    }
+    if (prior === undefined) this.requireAvailableClosureSources(capacity);
     this.inventory(capacity);
     if (prior === undefined) {
       this.registry().requireClosed(a.binding(capacity.request.binding_id).worker_id);
@@ -606,6 +510,7 @@ export class NativeCapacityMeter implements HostCapacityMeasurementSourceV1 {
   }
   guarded(input: Parameters<HostCapacityMeasurementSourceV1["read"]>[0]): void {
     this.start(input);
+    this.requireAvailableClosureSources(input.capacity);
     this.inventory(input.capacity);
     this.registry().issue(input.journal, input.capacity);
   }

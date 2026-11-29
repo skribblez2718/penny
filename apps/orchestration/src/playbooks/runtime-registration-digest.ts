@@ -3,11 +3,44 @@ import { validateHostOperationAuthority } from "../host-operations/contracts.js"
 import { validateSealPolicy } from "../skill-contracts/sealing.js";
 import type { PlaybookRegistration } from "./registry.js";
 
+const registrationKeys = {
+  name: true,
+  contract: true,
+  ingress: true,
+  start_admission: true,
+  contextual_inputs: true,
+  caller_documentation: true,
+  liveness: true,
+  worker: true,
+  host_states: true,
+  generic_child: true,
+  seal_policy: true,
+  host_operations: true,
+  repair_progress_policy: true,
+  historical_completion_gate: true,
+  completionReceiptPredicates: true,
+  construct: true,
+} satisfies Record<keyof PlaybookRegistration, true>;
+
+/** Reject unsupported fields before binding or projecting registration authority. */
+export function assertRegistrationKeys(registration: PlaybookRegistration): void {
+  const prototype: unknown = Object.getPrototypeOf(registration);
+  if (prototype !== null && prototype !== Object.prototype) {
+    throw new Error("registration must be a plain object");
+  }
+  for (const key of Reflect.ownKeys(registration)) {
+    if (!Object.hasOwn(registrationKeys, key)) {
+      throw new Error("registration declares an unsupported field");
+    }
+  }
+}
+
 /**
  * Canonical runtime-registration digest, isolated from the registry's concrete imports so
  * composition verification can compare an active producer without creating a module cycle.
  */
 export function runtimeRegistrationSha256(registration: PlaybookRegistration): string {
+  assertRegistrationKeys(registration);
   const worker =
     registration.worker.kind === "catalog-agent"
       ? {
@@ -42,9 +75,6 @@ export function runtimeRegistrationSha256(registration: PlaybookRegistration): s
               ...(phase.required_model === undefined
                 ? {}
                 : { required_model: phase.required_model }),
-              ...(phase.provider_opening_guard === undefined
-                ? {}
-                : { provider_opening_guard: phase.provider_opening_guard }),
               ...(phase.browser_network_allowlist === undefined
                 ? {}
                 : { browser_network_allowlist: phase.browser_network_allowlist }),
@@ -100,12 +130,6 @@ export function runtimeRegistrationSha256(registration: PlaybookRegistration): s
       worker,
       host_states: [...(registration.host_states ?? [])],
       generic_child: registration.generic_child ?? null,
-      ...(registration.information_child === undefined
-        ? {}
-        : { information_child: registration.information_child }),
-      ...(registration.imagegen_child === undefined
-        ? {}
-        : { imagegen_child: registration.imagegen_child }),
       ...(registration.repair_progress_policy === undefined
         ? {}
         : { repair_progress_policy: registration.repair_progress_policy }),
@@ -122,6 +146,9 @@ export function runtimeRegistrationSha256(registration: PlaybookRegistration): s
               ),
             },
           }),
+      ...(registration.historical_completion_gate === undefined
+        ? {}
+        : { historical_completion_gate: registration.historical_completion_gate }),
       completion_receipt_predicate_ids: [...registration.completionReceiptPredicates.keys()].sort(),
     })
   );

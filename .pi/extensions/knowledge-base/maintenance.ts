@@ -5,10 +5,12 @@ import { registerTool } from "../../lib/pi-tool-registration.js";
 import {
   createNeo4jPublisher,
   createNeo4jReader,
+  Neo4jError,
   type Neo4jConfig,
 } from "../../../apps/knowledge-base/src/neo4j.js";
 import {
   refreshKnowledgeBase,
+  type EnrichmentChanges,
   type KnowledgeBaseMaintenancePorts,
 } from "../../../apps/knowledge-base/src/refresh.js";
 import type { ReadCall } from "./index.js";
@@ -24,14 +26,25 @@ const MaintenanceRequest = Type.Object(
   { additionalProperties: false }
 );
 
+type MaintenanceCall = ReadCall & {
+  readonly signal: AbortSignal;
+  readonly projectRoot: string;
+  readonly action: "refresh" | "rebuild";
+};
+
 export interface MaintenanceBinding {
   readonly ports: KnowledgeBaseMaintenancePorts;
   readonly signal?: () => AbortSignal;
   readonly acquire?: () => (() => void) | undefined;
-  /** Verify explicit operator approval for this host project root, exact action and call. */
-  readonly allow: (
-    request: ReadCall & { readonly projectRoot: string; readonly action: "refresh" | "rebuild" }
-  ) => boolean | Promise<boolean>;
+  /** Admit the exact action and call. If no review is supplied, this is the action approval. */
+  readonly allow: (request: MaintenanceCall) => boolean | Promise<boolean>;
+  /** Optional ongoing host authority check; never prompts or grants approval. */
+  readonly isCurrent?: (request: MaintenanceCall) => boolean;
+  /** One decision for the exact candidate, even if a write has no annotations to review. */
+  readonly reviewChanges?: (
+    request: MaintenanceCall,
+    changes: EnrichmentChanges
+  ) => Promise<boolean>;
 }
 
 /** Trusted binding for prepared, separately authorized publication configuration. */
@@ -54,7 +67,7 @@ export function registerKnowledgeBaseMaintenance(
     name: KNOWLEDGE_BASE_MAINTAIN,
     label: "Maintain documentation graph",
     description:
-      "Refresh or rebuild the configured project's local derived Markdown graph and report publication and freshness separately. Use only for explicitly approved primary-session maintenance; refresh or rebuild requires the host's trusted allow decision. Rebuild rotates the retained generation. Do not use for ordinary reads, Markdown edits, or an unverified retry after unknown publication.",
+      "Refresh or rebuild the configured project's local derived Markdown graph and report publication and freshness separately. Use only for explicitly approved primary-session maintenance; publication requires host authorization for the exact action and review of annotation changes. A new generation rotates retained history. Neither action calls a model. Do not use for ordinary reads, Markdown edits, or an unverified retry after unknown publication.",
     exposure: "model-only",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     parameters: MaintenanceRequest,
@@ -70,27 +83,54 @@ export function registerKnowledgeBaseMaintenance(
       const release = binding.acquire?.();
       if (binding.acquire && !release)
         return answer("Unavailable", "Maintenance is already in progress.");
-      const signals = [signal, ctx.signal, binding.signal?.()].filter(
-        (value) => value !== undefined
-      );
-      const operation = signals.length ? AbortSignal.any(signals) : undefined;
       busy = true;
       try {
-        if (
-          operation?.aborted ||
-          (await binding.allow({
-            toolCallId,
-            ctx,
-            signal: operation,
-            projectRoot,
-            action: params.action,
-          })) !== true ||
-          !active() ||
-          operation?.aborted
-        )
+        const signals = [signal, ctx.signal, binding.signal?.()].filter(
+          (value) => value !== undefined
+        );
+        const operation = AbortSignal.any(signals);
+        const request: MaintenanceCall = {
+          toolCallId,
+          ctx,
+          signal: operation,
+          projectRoot,
+          action: params.action,
+        };
+        const permitted = () =>
+          active() &&
+          !operation.aborted &&
+          (binding.isCurrent === undefined || binding.isCurrent(request) === true);
+        if (!permitted() || (await binding.allow(request)) !== true || !permitted())
           return answer("Refused", "No active trusted authorization for this maintenance action.");
-        const result = await refreshKnowledgeBase(projectRoot, binding.ports, {
-          mode: params.action,
+
+        const review = binding.reviewChanges?.bind(binding);
+        let approved = false;
+        const reviewChanges =
+          review &&
+          (async (changes: EnrichmentChanges) => {
+            approved = permitted() && (await review(request, changes)) === true && permitted();
+            return approved;
+          });
+        const ports: KnowledgeBaseMaintenancePorts = {
+          reader: (worktreeId) => binding.ports.reader(worktreeId),
+          publisher: (worktreeId) => ({
+            async publish(expected, candidate, publishSignal) {
+              const checkAuthority = () => {
+                if (operation.aborted || publishSignal?.aborted) throw new Neo4jError("cancelled");
+                if (!permitted()) throw new Neo4jError("refused");
+              };
+              checkAuthority();
+              // The writer is reachable only after the core-reviewed candidate passed its fences.
+              if (review && !approved) throw new Neo4jError("refused");
+              return binding.ports
+                .publisher(worktreeId)
+                .publish(expected, candidate, publishSignal);
+            },
+          }),
+        };
+        const result = await refreshKnowledgeBase(projectRoot, ports, {
+          mode: request.action,
+          reviewChanges,
           signal: operation,
         });
         const verified =

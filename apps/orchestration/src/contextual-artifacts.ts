@@ -14,7 +14,13 @@ export function nativeArtifactInputs(
 }
 
 export function nativeStartRequest(request: StartRequest): StartRequest {
-  const { input_artifacts: all, ...rest } = request;
+  const {
+    input_artifacts: all,
+    model: _model,
+    model_profile: _profile,
+    model_selector_origin: _origin,
+    ...rest
+  } = request;
   const native = nativeArtifactInputs(all);
   return { ...rest, ...(native === undefined ? {} : { input_artifacts: native }) };
 }

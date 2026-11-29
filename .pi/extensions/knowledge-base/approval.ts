@@ -5,23 +5,30 @@ import {
   type ModelAssistScope,
   type PiModelRuntime,
 } from "../../../apps/knowledge-base/src/model-assist.js";
-import type { EnrichmentSelection } from "../../../apps/knowledge-base/src/enrichment.js";
+import type {
+  EnrichmentSelection,
+  EnrichmentSummary,
+} from "../../../apps/knowledge-base/src/enrichment.js";
+import type { EnrichmentChanges } from "../../../apps/knowledge-base/src/refresh.js";
 
 import { isEligibleMarkdownPath } from "../../../apps/knowledge-base/src/corpus-path.js";
 
 export const TERRA_MODEL_ID = "gpt-6.1-terra";
-export const APPROVAL_MS = 120_000;
+const APPROVAL_MS = 120_000;
+// Keep the native dialogs short; Pi wraps these plain-text lines to terminal width.
+const PAGE_CHARS = 420;
+
+const escapeControls = (line: string) =>
+  line.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) =>
+    ch
+      .split("")
+      .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+      .join("")
+  );
 
 /** Lossless display as JSON, without terminal controls or Unicode bidi formatting. */
-export function preview(value: unknown) {
-  return JSON.stringify(value, null, 2).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) =>
-    ch === "\n"
-      ? ch
-      : ch
-          .split("")
-          .map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)
-          .join("")
-  );
+function preview(value: unknown) {
+  return JSON.stringify(value, null, 2).split("\n").map(escapeControls).join("\n");
 }
 
 export function modelRuntime(ctx: ExtensionContext, permitted: () => boolean): PiModelRuntime {
@@ -114,8 +121,6 @@ async function reviewEnrichment(
     requestDigest: scope.requestDigest,
     corpus: disclosure.corpus,
   });
-  // A prompt title is not a scrollable document in Pi. Present all data in
-  // deliberately short pages and require the operator to advance every page.
   const body = preview({
     excerpts: disclosure.excerpts.map(({ id, locator, text }) => ({
       id,
@@ -124,38 +129,124 @@ async function reviewEnrichment(
       text,
     })),
   });
-  return reviewDisclosure(
-    ctx,
-    `${metadata}\n${body}`,
-    "Send this exact public selection once",
+  return reviewPages(ctx, {
+    title: "KB disclosure review",
+    display: `${metadata}\n${body}`,
+    instruction: "Continue only if public and fully visible",
+    approve: "Send this exact public selection once",
     allowed,
-    signal
-  );
+    signal,
+  });
 }
 
-/** Native, lossless per-call review. Advancing a page is not approval. */
-async function reviewDisclosure(
+type Publication =
+  | { action: "enrich"; summary: EnrichmentSummary }
+  | { action: "refresh" | "rebuild"; changes: EnrichmentChanges };
+
+/** Only the installed operator path uses this UI; the core binds the applied candidate. */
+export function reviewPublication(
   ctx: ExtensionContext,
-  display: string,
-  approve: string,
+  root: string,
+  publication: Publication,
   allowed: () => boolean,
   signal: AbortSignal
 ): Promise<boolean> {
-  const review = AbortSignal.any([signal, AbortSignal.timeout(APPROVAL_MS)]);
-  const pages = Array.from(display).reduce<string[]>((out, ch, i) => {
-    const page = Math.floor(i / 420);
-    out[page] = (out[page] ?? "") + ch;
-    return out;
-  }, []);
-  for (const [index, page] of pages.entries()) {
-    if (review.aborted || !allowed()) return false;
-    const next = index + 1 === pages.length ? approve : "Continue reviewing";
-    const choice = await ctx.ui.select(
-      `KB disclosure review (${index + 1}/${pages.length}) — cancel if not public or not fully visible\n${page}`,
-      ["Cancel", next],
-      { signal: review }
-    );
-    if (choice !== next) return false;
+  const { action } = publication;
+  const { added, retained, removed } =
+    action === "enrich" ? publication.summary.changes : publication.changes;
+  const counts = `Added: ${added.length} · Retained: ${retained.length} · Removed: ${removed.length}`;
+  const scope =
+    action === "refresh"
+      ? "Refresh publishes only if the derived graph changes."
+      : action === "rebuild"
+        ? "Rebuild forces a new derived generation."
+        : "Publish the checked enrichment candidate if the derived graph changes.";
+  const effect = "Publication rotates retained history and leaves Markdown unchanged.";
+  const approve = action === "enrich" ? "Publish checked batch once" : `Approve ${action} once`;
+  if (action !== "enrich" && !added.length && !retained.length && !removed.length)
+    return reviewPages(ctx, {
+      title: `KB ${action}: ${preview(root)}\n${scope} ${effect}\n${counts}`,
+      approve,
+      allowed,
+      signal,
+    });
+
+  const sections = [
+    `Project: ${preview(root)}\n${scope}\n${effect}\n${counts}`,
+    ...(action === "enrich"
+      ? [
+          `Checked batch: ${publication.summary.selected} selected, ${publication.summary.admitted} admitted, ${publication.summary.rejected} rejected, ${publication.summary.ignored} ignored.`,
+        ]
+      : []),
+    ...[
+      { label: "Added — new checked annotations", entries: added },
+      { label: "Retained — evidence still matches", entries: retained },
+      { label: "Removed — reason follows each annotation", entries: removed },
+    ].flatMap(({ label, entries }) =>
+      entries.length ? [label, ...entries.map((entry) => `• ${escapeControls(entry)}`)] : []
+    ),
+  ];
+  return reviewPages(ctx, {
+    title: `KB ${action} publication review`,
+    display: sections.join("\n"),
+    instruction: "Continue only if fully visible",
+    approve,
+    allowed,
+    signal,
+  });
+}
+
+/** Preserve short lines; split only labels too long to fit a page. */
+function reviewPagesFor(display: string): string[] {
+  const pages: string[] = [];
+  let page = "";
+  for (const line of display.split("\n")) {
+    const chars = Array.from(line);
+    for (let offset = 0; offset < chars.length; offset += PAGE_CHARS) {
+      const part = chars.slice(offset, offset + PAGE_CHARS).join("");
+      if (page && page.length + part.length + 1 > PAGE_CHARS) {
+        pages.push(page);
+        page = "";
+      }
+      page = page ? `${page}\n${part}` : part;
+    }
   }
-  return !review.aborted && allowed();
+  if (page) pages.push(page);
+  return pages;
+}
+
+/** Advancing a page is not approval. Pi emits dialog titles in events, not confirm bodies. */
+async function reviewPages(
+  ctx: ExtensionContext,
+  {
+    title,
+    display,
+    instruction,
+    approve,
+    allowed,
+    signal,
+  }: {
+    title: string;
+    display?: string;
+    instruction?: string;
+    approve: string;
+    allowed: () => boolean;
+    signal: AbortSignal;
+  }
+): Promise<boolean> {
+  const review = AbortSignal.any([signal, AbortSignal.timeout(APPROVAL_MS)]);
+  const permitted = () => !review.aborted && allowed();
+  const pages = display === undefined ? [] : reviewPagesFor(display);
+  for (const [index, page] of pages.entries()) {
+    if (!permitted()) return false;
+    if (
+      (await ctx.ui.confirm(`${title} (${index + 1}/${pages.length}) — ${instruction}?`, page, {
+        signal: review,
+      })) !== true
+    )
+      return false;
+  }
+  if (!permitted()) return false;
+  const choice = await ctx.ui.select(title, ["Cancel", approve], { signal: review });
+  return choice === approve && permitted();
 }

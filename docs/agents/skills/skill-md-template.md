@@ -22,15 +22,16 @@ metadata:
 
 ## Invocation
 
-`skill({ skill_name: "[skill-name]", goal: "[goal]" })`
+[Generate this block from the registration’s caller example, constraints schema and I/O ports.]
 
 ## Exact Artifact Handoff
 
 Every cognitive directive declares execution-owner `input_artifacts` and an
 `output_artifact` contract. Workers read needed exact IDs with `artifact_read`, repeat
 with `next_range` until `truncated` is false, return complete stage content, and append
-only the active state's routing `SUMMARY`. The owner persists and re-reads exact bytes
-before parsing routing.
+only the active state's routing `SUMMARY` when the phase requires it. For a registered
+host projection, name the captured core that supplies routing instead. The owner persists
+and re-reads exact bytes before routing.
 
 If a required ID/path is absent, return `missing_input:`; never discover predecessors through
 memory, temporary files, repository search, or another channel. Workers do not claim persistence.

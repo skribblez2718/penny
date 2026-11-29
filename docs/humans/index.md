@@ -8,7 +8,7 @@ This is the starting point for Penny's human-facing documentation. Use the readi
 - **Understand the system:** read the [architecture overview](architecture/overview.md), then [agents](agents/overview.md) and [skills](skills/overview.md).
 - **Operate or extend Penny:** read the [documentation system](documentation/overview.md), [project standards](architecture/project-standards.md), and the relevant coding or extension guide.
 - **Understand trust and continuity:** read [agent security](agents/system-prompt-security.md), [memory integration](memory/integration.md), and [state management](state-management/state-management.md).
-- **Look up terminology:** use the [glossary](glossary.md).
+- **Look up terminology:** use the [human glossary](glossary.md) for examples or the [agent vocabulary](../agents/glossary.md) for preferred names, scoped aliases and relationship definitions.
 
 ## Subject areas
 

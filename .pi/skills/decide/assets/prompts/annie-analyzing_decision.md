@@ -16,6 +16,7 @@ Produce a decision analysis, not a decision. Map the exact admitted `DecisionReq
 - Do not select, rank, recommend, write a DecisionDraft, taskify, or execute.
 - Do not invent alternatives, preferences, facts, or acquisition authority.
 - Request Echo only for one closed missing fact whose answer could change feasibility, selection, ranking, or a material sensitivity statement. A broad desire for more information is not an evidence gap.
+- Compare the prior acquisition and its exact result before asking again. Only retry for a concrete new source, changed availability, or a materially different method permitted by the original request. Identify the change in the report; a new phrase for the same search or a new `strategy_delta` is not a new lead.
 - When admitted evidence is sufficient for an honest decision assessment—including a valid `unresolved` or `not_applicable` assessment—mark analysis complete.
 
 # Complete Output
@@ -24,4 +25,4 @@ Emit a concise analysis report followed by exactly one compact final SUMMARY lin
 
 SUMMARY:{"confidence":"PROBABLE","analysis_complete":true,"gap_kind":"none","repair_owner":"none","findings":[],"strategy_delta":"Proceed to decision drafting from the complete analysis."}
 
-Use `true/none/none` when complete. Use `false/evidence_gap/echo` only for the closed decision-sensitive gap. Never emit a target state.
+Use `true/none/none` when complete. For `false/evidence_gap/echo`, include at least one entry in `findings` and include `acquisition` with two nonblank strings: `fact` is the specific missing fact and `lead` is the permitted source or method, including any concrete change in availability. Reuse the same wording for the same fact or lead; the host does not infer paraphrase equivalence. Example: `"acquisition":{"fact":"Option B’s current renewal price","lead":"The renewal row in the newly published rate sheet"}`. Never emit a target state.

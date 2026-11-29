@@ -16,14 +16,6 @@
       "scratch_prefixes": ["plan-", "jsa-gj-"],
       "curated_rooms": ["jsa-learnings", "bug_bounty_methodology", "vulnerability_research"],
       "ttl_days": 30
-    },
-    "sca": {
-      "status": "legacy-corpus",
-      "convention": "dedicated-wing",
-      "wing": "wing_sca",
-      "scratch_prefixes": [""],
-      "curated_rooms": ["sca-learnings"],
-      "ttl_days": 30
     }
   }
 }

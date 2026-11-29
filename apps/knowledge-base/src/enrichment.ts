@@ -8,9 +8,12 @@ import { buildProvenanceGraph, type SourceLocator } from "./provenance.js";
 import {
   knowledgeBaseStatus,
   refreshKnowledgeBase,
+  type EnrichmentChanges,
   type KnowledgeBaseMaintenancePorts,
   type KnowledgeBaseRefreshResult,
 } from "./refresh.js";
+
+export type { EnrichmentChanges } from "./refresh.js";
 
 export const ENRICHMENT_MAX_SECTIONS = 4;
 const LIMITS = {
@@ -31,14 +34,21 @@ export interface EnrichmentSelection {
   }[];
 }
 
-interface EnrichmentSummary {
+export interface EnrichmentSummary {
   readonly corpus: Readonly<CorpusIdentity>;
   readonly headId: string | null;
   readonly selected: number;
   readonly admitted: number;
   readonly rejected: number;
   readonly ignored: number;
+  readonly changes: EnrichmentChanges;
 }
+
+const noChanges = Object.freeze({
+  added: Object.freeze([]),
+  retained: Object.freeze([]),
+  removed: Object.freeze([]),
+});
 
 interface EnrichmentHost {
   readonly runtime: NonNullable<ModelAssistOptions["runtime"]>;
@@ -96,7 +106,11 @@ export async function enrichKnowledgeBase(
       before.kind !== "current" &&
       !(before.kind === "stale" && before.indexedCorpusRevision !== undefined)
     )
-      return { kind: "unavailable", reason: "local-publication-binding-unverified" };
+      return {
+        kind: "unavailable",
+        reason:
+          before.kind === "incomplete" ? before.reason : "local-publication-binding-unverified",
+      };
     if (
       before.corpus?.revision !== corpus.revision ||
       before.corpus.worktreeId !== corpus.worktreeId
@@ -125,25 +139,36 @@ export async function enrichKnowledgeBase(
           : analysis.status;
       return { kind, reason: analysis.reason };
     }
-    const summary = Object.freeze({
+    const base = {
       corpus,
       headId,
       selected: ids.length,
       admitted: analysis.graph.model.candidates.length,
       rejected: analysis.graph.model.rejected.length,
       ignored: analysis.ignoredProposals,
-    });
-    if (!summary.admitted)
-      return { kind: "not-published", reason: "no-admitted-proposals", summary };
-    if (!(await host.authorizePublication(summary)) || signal.aborted)
-      return signal.aborted
-        ? interrupted()
-        : { kind: "not-published", reason: "publication-denied", summary };
+    };
+    const summarize = (changes: EnrichmentChanges): EnrichmentSummary =>
+      Object.freeze({ ...base, changes });
+    if (!base.admitted)
+      return {
+        kind: "not-published",
+        reason: "no-admitted-proposals",
+        summary: summarize(noChanges),
+      };
+    let reviewed: EnrichmentSummary | undefined;
     const result = await refreshKnowledgeBase(root, ports, {
       batch: analysis.batch,
       expected: { corpus, headId },
       signal,
+      reviewChanges: async (changes) => {
+        reviewed = summarize(changes);
+        return host.authorizePublication(reviewed);
+      },
     });
+    const summary = reviewed ?? summarize(noChanges);
+    if (result.kind === "interrupted") return interrupted();
+    if (result.kind === "refused" && result.reason === "enrichment-review-declined")
+      return { kind: "not-published", reason: "publication-denied", summary };
     return { kind: "publication", result, summary };
   } catch (error) {
     if (signal.aborted) return interrupted();

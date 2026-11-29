@@ -15,6 +15,4 @@ project orientation, see the [Penny README](../../../README.md).
 | [Tiered Memory](tiered-memory.md)                   | The conceptual T0–T4 memory model and the boundary between memory, artifacts, and checkpoints                |
 | [Binary Image Artifacts](binary-artifacts.md)       | Exact-ID PNG delivery, canonicalization, bounded decoding, and model capability checks                       |
 | [Asynchronous Host Operations](host-operations.md)  | Registered host adapters, durable operation journals, global leases, fencing, and quarantine                 |
-| [Safe Image Generation](image-generation.md)        | Private profiles, typed admission, deterministic candidates, conservative retry, PNG validation, and export  |
-| [Video Generation Foundation](video-generation.md)  | What provider-free checks establish, and why finished video/native delivery remains blocked                  |
 | [Skill Tool Modes](skill-tool-modes.md)             | A compatibility pointer to the canonical skill capability and orchestration documentation                    |

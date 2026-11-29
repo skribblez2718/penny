@@ -2,6 +2,7 @@ import { PRODUCT_IDENTITY } from "../skill-contracts/product-identities.js";
 import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
 import { sealAttempt } from "./seal-attempt.js";
 import { Type, type TSchema } from "typebox";
+import { Value } from "typebox/value";
 
 import {
   type ArtifactHostStore,
@@ -26,6 +27,7 @@ import {
 import { RunContext } from "../context.js";
 import { ordinaryLivenessPolicy } from "../liveness.js";
 import { validateSourceRoutingSummary } from "../source-routing-summary.js";
+import { OpaqueIdSchema } from "../skill-contracts/common.js";
 import {
   assertDecisionLineage,
   DecisionRequestConstraintsSchema,
@@ -151,6 +153,7 @@ export const DECIDE_SEAL_POLICY: SealPolicyV1 = {
   draft_kind: "decision-draft",
   product_kind: "semantic-core",
   correction_limit: null,
+  stall_on_identical_rejection: true,
   diagnostic_schema: "penny.seal-diagnostic.v1",
 };
 
@@ -163,9 +166,24 @@ const FindingSchema = Type.String({ minLength: 1, maxLength: 4_096 });
 const StrategyDeltaSchema = Type.String({ minLength: 1, maxLength: 4_096 });
 const FindingsSchema = Type.Array(FindingSchema, { maxItems: 32 });
 const EvidenceChecksSchema = Type.Array(FindingSchema, { minItems: 1, maxItems: 64 });
+const QualifiedText = Type.String({ maxLength: 1_024, pattern: "\\S" });
+const AcquisitionSchema = Type.Object(
+  { fact: QualifiedText, lead: QualifiedText },
+  { additionalProperties: false }
+);
+const BlockingCheckSchema = Type.Object(
+  {
+    subject_id: OpaqueIdSchema,
+    requirement: QualifiedText,
+    observed: QualifiedText,
+    needed_change: QualifiedText,
+  },
+  { additionalProperties: false }
+);
+const BlockingSeveritySchema = Type.Union([Type.Literal("major"), Type.Literal("critical")]);
 const CritiqueFindingSchema = Type.Object(
   {
-    severity: Type.Union([Type.Literal("minor"), Type.Literal("major"), Type.Literal("critical")]),
+    severity: Type.Union([Type.Literal("minor"), BlockingSeveritySchema]),
     message: FindingSchema,
   },
   { additionalProperties: false }
@@ -193,6 +211,7 @@ const AnalysisSummarySchema = Type.Union([
       repair_owner: Type.Literal("echo"),
       findings: Type.Array(FindingSchema, { minItems: 1, maxItems: 32 }),
       strategy_delta: StrategyDeltaSchema,
+      acquisition: AcquisitionSchema,
     },
     { additionalProperties: false }
   ),
@@ -229,6 +248,7 @@ function verificationFailureSchema(gapKind: RepairGapKind, repairOwner: RepairOw
       findings: Type.Array(FindingSchema, { minItems: 1, maxItems: 32 }),
       evidence: EvidenceChecksSchema,
       strategy_delta: StrategyDeltaSchema,
+      blocking_check: Type.Optional(BlockingCheckSchema),
     },
     { additionalProperties: false }
   );
@@ -268,9 +288,15 @@ function critiqueRevisionSchema(gapKind: RepairGapKind, repairOwner: RepairOwner
       verdict: Type.Literal("NEEDS_REVISION"),
       gap_kind: Type.Literal(gapKind),
       repair_owner: Type.Literal(repairOwner),
-      findings: Type.Array(CritiqueFindingSchema, { minItems: 1, maxItems: 32 }),
+      findings: Type.Array(CritiqueFindingSchema, {
+        minItems: 1,
+        maxItems: 32,
+        contains: Type.Object({ severity: BlockingSeveritySchema }),
+        minContains: 1,
+      }),
       evidence: EvidenceChecksSchema,
       strategy_delta: StrategyDeltaSchema,
+      blocking_check: Type.Optional(BlockingCheckSchema),
     },
     { additionalProperties: false }
   );
@@ -765,7 +791,16 @@ function refsForState(context: RunContext, state: DecideWorkerState): readonly A
   }
   if (state === "gathering_decision_evidence") {
     if (analysis === undefined) throw new Error("Echo requires the exact Annie analysis");
-    return uniqueRefs([request, ...inputs, analysis, admission, product, veraReport, carrenReport]);
+    return uniqueRefs([
+      request,
+      ...inputs,
+      analysis,
+      admission,
+      evidence,
+      product,
+      veraReport,
+      carrenReport,
+    ]);
   }
   if (state === "deciding") {
     if (analysis === undefined) throw new Error("Demetri requires the exact Annie analysis");
@@ -849,18 +884,18 @@ function taskForState(state: DecideWorkerState): string {
       return [
         common,
         "Analyze only. Map every supplied alternative to every hard constraint, objective, preference, evidence item, and material uncertainty. Do not select, rank, recommend, invent preferences, or execute.",
-        "Emit one closed gap decision in SUMMARY. basis_sufficient is analysis_complete=true/gap_kind=none/repair_owner=none. Only a concrete decision-sensitive missing fact whose answer could change feasibility, selection, ranking, or sensitivity may use analysis_complete=false/gap_kind=evidence_gap/repair_owner=echo. Never emit a target state.",
+        "Emit one closed gap decision in SUMMARY. An evidence gap (false/evidence_gap/echo) requires acquisition:{fact,lead}: one decision-sensitive fact and a concrete, permitted acquisition lead. Compare prior attempts and reuse the same fact and lead wording when unchanged. Request a retry only for a new source, changed availability, or a materially different permitted method. If the existing basis supports an honest assessment, including unresolved, emit true/none/none. Never emit a target state.",
       ].join("\n\n");
     case "gathering_decision_evidence":
       return [
         common,
-        "Resolve only the exact host-admitted decision-sensitive gap. When compatible with caller constraints, use narrowly targeted read-only local inspection or web retrieval only for that gap; do not broaden into open-ended research, use memory as evidence acquisition, mutate anything, or execute application business logic. Record a precise source locator for every acquired item (a path plus line/range, or a URL plus relevant section and date), distinguish source-backed findings from inference, and report the gap honestly as unresolved when evidence is unavailable, conflicting, disallowed, or the bounded budget is exhausted. Do not recommend, rank, select, or execute.",
+        "Resolve only the exact host-admitted decision-sensitive gap, following the acquisition fact and lead in Annie’s SUMMARY. When compatible with caller constraints, use narrowly targeted read-only local inspection or web retrieval only for that gap; do not broaden into open-ended research, use memory as evidence acquisition, mutate anything, or execute application business logic. Record a precise source locator for every acquired item (a path plus line/range, or a URL plus relevant section and date), distinguish source-backed findings from inference, and report the gap honestly as unresolved when evidence is unavailable, conflicting, disallowed, or the bounded budget is exhausted. Do not recommend, rank, select, or execute.",
       ].join("\n\n");
     case "deciding":
       return [
         common,
         `MECHANICALLY_PROJECTED_DECISION_DRAFT_CONTRACT:${decisionDraftPromptContract()}`,
-        "Read the request directly; analysis/evidence are supporting inputs, not authority. Produce one complete replacement DecisionDraft. Request, analysis, evidence-packet, draft, review, receipt, and seal-feedback artifact IDs are transport lineage and are forbidden from basis_ids_used and sensitivity[].basis_ids. Exact admitted GroundedSynthesis and EvidenceContext IDs may be semantic bases only when their content is actually used; EvidenceContext remains contextual input, not native evidence admission or proof. Decide only; do not taskify or execute.",
+        "Read the request directly; analysis/evidence are supporting inputs, not authority. If a repeat acquisition was declined, use the existing evidence and its limitations; use unresolved if the unknown blocks disposition. Produce one complete replacement DecisionDraft. Request, analysis, evidence-packet, draft, review, receipt, and seal-feedback artifact IDs are transport lineage and are forbidden from basis_ids_used and sensitivity[].basis_ids. Exact admitted GroundedSynthesis and EvidenceContext IDs may be semantic bases only when their content is actually used; EvidenceContext remains contextual input, not native evidence admission or proof. Decide only; do not taskify or execute.",
       ].join("\n\n");
     case "verifying_decision":
       return [
@@ -872,7 +907,7 @@ function taskForState(state: DecideWorkerState): string {
       return [
         common,
         "Critique the exact Vera-passed latest Decision for balance, clarity, defensibility, uncertainty calibration, decision usefulness, and non-misleading framing. The prior host validity receipt is evidence, not authority to overlook defects.",
-        "APPROVE only with no major or critical finding; minor nonblocking findings may remain. NEEDS_REVISION emits exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/annie, or product_gap/demetri. APPROVE uses none/none. Never emit a target state.",
+        "APPROVE only with no major or critical finding; minor nonblocking findings may remain. NEEDS_REVISION requires a major or critical finding and exactly one matching gap_kind and repair_owner: evidence_gap/echo, analysis_gap/annie, or product_gap/demetri. APPROVE uses none/none. Never emit a target state.",
       ].join("\n\n");
   }
 }
@@ -959,6 +994,55 @@ function persistVersionedHostArtifact(input: {
   return { artifact: reread, added: addSelectedArtifact(input.context, reread) };
 }
 
+/** Compare a declared acquisition with actual accepted attempts in this run. A
+ * new lead is not proof of new evidence, permission, or semantic novelty. */
+function priorDecisionAcquisition(
+  input: Parameters<typeof persistDecisionEvidenceAdmission>[0],
+  proposed: JsonValue | undefined
+): ArtifactRef | undefined {
+  if (!Value.Check(AcquisitionSchema, proposed)) {
+    throw new Error("decision evidence gap lacks a closed acquisition fact and lead");
+  }
+  for (const attempt of input.context.selectedArtifacts) {
+    if (
+      attempt.phase !== "gathering_decision_evidence" ||
+      attempt.kind !== "agent-output" ||
+      attempt.run_id !== input.context.identity.run_id
+    )
+      continue;
+    const upstream = input.store.metadata(attempt).upstream_refs;
+    const admissionRef = upstream.find((ref) => ref.kind === "evidence-admission");
+    const analysis = upstream.find(
+      (ref) => ref.phase === "analyzing_decision" && ref.kind === "agent-output"
+    );
+    if (admissionRef === undefined || analysis === undefined) {
+      throw new Error("prior decision evidence attempt lacks its admission and analysis");
+    }
+    const { routed } = exactAcceptedExecutionGroup({ ...input, artifact: analysis });
+    const prior = routed.details.acquisition;
+    if (!Value.Check(AcquisitionSchema, prior)) {
+      throw new Error("prior decision evidence attempt lacks an acquisition basis");
+    }
+    if (prior.fact.trim() !== proposed.fact.trim() || prior.lead.trim() !== proposed.lead.trim())
+      continue;
+    const admission = assertEvidenceAdmissionExecutionBinding({
+      ...input,
+      reader: input.store,
+      admissionRef,
+      analysisRef: analysis,
+    });
+    if (!admission.evidence_required)
+      throw new Error("prior decision evidence attempt was not admitted");
+    exactAcceptedExecutionGroup({ ...input, artifact: attempt });
+    const bytes = input.store.readById(attempt.artifact_id);
+    if (bytes.byteLength !== attempt.byte_length || sha256(bytes) !== attempt.content_digest) {
+      throw new Error("prior decision evidence attempt failed exact re-read");
+    }
+    return attempt;
+  }
+  return undefined;
+}
+
 function persistDecisionEvidenceAdmission(input: {
   readonly context: RunContext;
   readonly store: ArtifactHostStore;
@@ -967,6 +1051,7 @@ function persistDecisionEvidenceAdmission(input: {
   readonly artifact: ArtifactRef;
   readonly value: EvidenceAdmissionV1;
   readonly added: boolean;
+  readonly repeatedAttempt: ArtifactRef | undefined;
 } {
   const analysis = latestAnalysisArtifact(input.context);
   if (analysis === undefined) throw new Error("decision evidence gate requires Annie analysis");
@@ -976,6 +1061,10 @@ function persistDecisionEvidenceAdmission(input: {
     artifact: analysis,
   });
   const gap = execution.routed.details.analysis_complete !== true;
+  const repeatedAttempt = gap
+    ? priorDecisionAcquisition(input, execution.routed.details.acquisition)
+    : undefined;
+  const evidenceRequired = gap && repeatedAttempt === undefined;
   const body: Omit<EvidenceAdmissionV1, "admission_id"> = {
     schema_id: "penny.evidence-admission.v1",
     schema_version: 1,
@@ -985,8 +1074,10 @@ function persistDecisionEvidenceAdmission(input: {
     source_artifact_ref: analysis,
     routing_result_sha256: sha256(canonicalJson(execution.routed)),
     source_execution_receipt_ids: [...execution.receiptIds],
-    classification: gap ? "decision_sensitive_evidence_gap" : "basis_sufficient",
-    evidence_required: gap,
+    // basis_sufficient here permits an assessment, not a claim that the gap
+    // was resolved. The bound analysis still records the missing fact.
+    classification: evidenceRequired ? "decision_sensitive_evidence_gap" : "basis_sufficient",
+    evidence_required: evidenceRequired,
     minted_by: "host:evidence-gate",
   };
   const value = validateEvidenceAdmission({
@@ -1002,10 +1093,10 @@ function persistDecisionEvidenceAdmission(input: {
     operationLabel: "evidence-admission",
     producer: "host:evidence-gate",
     contentSchema: { schema_id: "penny.evidence-admission.v1", schema_version: 1 },
-    upstreamRefs: [analysis],
+    upstreamRefs: uniqueRefs([analysis, repeatedAttempt]),
     content: canonicalJson(value),
   });
-  return { ...persisted, value };
+  return { ...persisted, value, repeatedAttempt };
 }
 
 function boundedSealDetail(issue: string): string {
@@ -1575,33 +1666,18 @@ function reviewEvaluation(
       : Array.isArray(details.findings)
         ? details.findings.filter((finding): finding is string => typeof finding === "string")
         : [];
-  const majorOnApprove =
-    state === "critiquing_decision" &&
-    verdict === "APPROVE" &&
-    Array.isArray(details.findings) &&
-    details.findings.some(
-      (finding) =>
-        finding !== null &&
-        typeof finding === "object" &&
-        !Array.isArray(finding) &&
-        (finding.severity === "major" || finding.severity === "critical")
-    );
   const accepted = state === "verifying_decision" ? verdict === "PASS" : verdict === "APPROVE";
-  if (accepted && !majorOnApprove) {
+  if (accepted) {
     if (rawKind !== "none" || rawOwner !== "none") {
       throw new Error(`${state} accepted verdict must use gap_kind=none and repair_owner=none`);
     }
     return null;
   }
-  const kind: RepairGapKind = majorOnApprove
-    ? "product_gap"
-    : rawKind === "evidence_gap" || rawKind === "analysis_gap" || rawKind === "product_gap"
-      ? rawKind
-      : (() => {
-          throw new Error(`${state} non-acceptance requires one closed repair gap kind`);
-        })();
-  const owner = majorOnApprove ? "demetri" : rawOwner;
-  if (owner !== gapOwner(kind)) {
+  if (rawKind !== "evidence_gap" && rawKind !== "analysis_gap" && rawKind !== "product_gap") {
+    throw new Error(`${state} non-acceptance requires one closed repair gap kind`);
+  }
+  const kind = rawKind;
+  if (rawOwner !== gapOwner(kind)) {
     throw new Error(`${state} gap kind and repair owner disagree`);
   }
   return {
@@ -1830,7 +1906,12 @@ export class DecidePlaybook
     const lines = bytes.toString("utf8").split("\n");
     if (lines.at(-1) === "") lines.pop();
     lines.pop(); // The validator established exactly one final SUMMARY line.
-    const { strategy_delta: _strategyDelta, ...details } = source.details;
+    // A different lead alone does not show changed analysis or evidence, but a
+    // different decision-sensitive fact is a different analysis basis.
+    const { strategy_delta: _strategyDelta, acquisition, ...details } = source.details;
+    if (Value.Check(AcquisitionSchema, acquisition)) {
+      details.acquisition = { fact: acquisition.fact };
+    }
     return { report: lines.join("\n"), confidence: source.confidence, details };
   }
 
@@ -1847,8 +1928,9 @@ export class DecidePlaybook
       this.mechanicalChecks(context);
       const draftRef = latestDecisionDraftArtifact(context);
       if (draftRef === undefined || this.artifactStore === undefined) return null;
+      const request = canonicalDecisionRequest(this.artifactStore, context);
       const draft = parsePersistedDecisionDraft(this.artifactStore.readById(draftRef.artifact_id), {
-        request: canonicalDecisionRequest(this.artifactStore, context),
+        request,
         exactInputArtifactIds: exactDecisionInputRefs(context).map((ref) => ref.artifact_id),
       }).draft;
       const subject = currentReviewSubject(context);
@@ -1873,6 +1955,30 @@ export class DecidePlaybook
         validateEvidenceAdmission
       );
       const { strategy_delta: _strategyDelta, ...failedChecks } = details;
+      const check = details.blocking_check;
+      const subjects = [
+        ...request.alternatives.map((x) => x.alternative_id),
+        ...request.hard_constraints.map((x) => x.constraint_id),
+        ...request.objectives.map((x) => x.objective_id),
+        ...request.preferences.map((x) => x.preference_id),
+        ...request.uncertainties.map((x) => x.uncertainty_id),
+        ...request.evidence.map((x) => x.evidence_id),
+      ];
+      // Compare the exact structured check only when it covers the sole finding
+      // and names a verified subject. Keep evidence and severity in the measure.
+      const findings = details.findings;
+      if (
+        Value.Check(BlockingCheckSchema, check) &&
+        subjects.includes(check.subject_id) &&
+        Array.isArray(findings) &&
+        findings.length === 1
+      ) {
+        const finding = findings[0];
+        failedChecks.findings =
+          finding !== null && typeof finding === "object" && !Array.isArray(finding)
+            ? [{ severity: finding.severity ?? null }]
+            : [];
+      }
       return sha256(
         canonicalJson({
           candidate: draft,
@@ -2238,6 +2344,7 @@ export class DecidePlaybook
           run_id: context.identity.run_id,
           admission_artifact_id: admission.artifact.artifact_id,
           evidence_required: admission.value.evidence_required,
+          repeated_attempt_artifact_id: admission.repeatedAttempt?.artifact_id ?? null,
         },
       };
     }
@@ -2288,10 +2395,17 @@ export class DecidePlaybook
     if (admissionArtifact === undefined) throw new Error("exact evidence admission is absent");
     // Host operands are trusted exact inputs. A bad request/import is not an author retry.
     const request = canonicalDecisionRequest(store, context);
+    const upstreamRefs = [
+      requestArtifact,
+      analysisArtifact,
+      admissionArtifact,
+      ...evidenceRefs,
+      ...inputRefs,
+    ];
     const anchor = latestDecisionArtifact(context);
     const previous = currentSealDiagnostic(context, store);
     if (previous !== undefined && previous.diagnostic.disposition !== "correction_offered")
-      throw new Error("exhausted seal diagnostic cannot authorize another draft");
+      throw new Error("terminal seal diagnostic cannot authorize another draft");
     const attempt = persistSealOperation({
       context,
       store,
@@ -2316,21 +2430,30 @@ export class DecidePlaybook
             status: "sealed",
             content: canonicalJson(product),
             content_schema: PRODUCT_IDENTITY.decision,
-            upstream_refs: [
-              requestArtifact,
-              analysisArtifact,
-              admissionArtifact,
-              ...evidenceRefs,
-              ...inputRefs,
-            ],
+            upstream_refs: upstreamRefs,
             revision_parent_ref: anchor ?? null,
           };
         } catch (error) {
           if (!(error instanceof DecisionDraftValidationError)) throw error;
           if (error.failureClass === "LINEAGE_INVALID") throw error;
+          // The sealer verifies the epoch and compares the rejected bytes separately.
+          // Bind the exact remaining operands and full failure, not display-truncated issues.
+          for (const ref of upstreamRefs) {
+            if (canonicalJson(store.refById(ref.artifact_id)) !== canonicalJson(ref)) {
+              throw new Error("decision seal rejection operand has invalid custody");
+            }
+            store.readById(ref.artifact_id);
+          }
           return {
             status: "rejected",
             failure_class: error.failureClass,
+            rejection_basis_sha256: sha256(
+              canonicalJson({
+                upstreamRefs,
+                failureClass: error.failureClass,
+                issues: error.issues,
+              })
+            ),
             issues: sealIssues(error),
           };
         }
@@ -2340,9 +2463,10 @@ export class DecidePlaybook
     if (attempt.status === "rejected") {
       const added = addSelectedArtifact(context, attempt.diagnostic_ref);
       if (added) this.hostFault?.("sealing_decision:feedback-persistence");
-      if (attempt.diagnostic.disposition === "exhausted") {
+      if (attempt.diagnostic.disposition !== "correction_offered") {
+        const stalled = attempt.diagnostic.disposition === "stalled";
         return {
-          event_type: "decide_seal_repair_exhausted",
+          event_type: stalled ? "decide_seal_repair_stalled" : "decide_seal_repair_exhausted",
           payload: {
             run_id: context.identity.run_id,
             diagnostic_artifact_id: attempt.diagnostic_ref.artifact_id,
@@ -2353,15 +2477,23 @@ export class DecidePlaybook
             "incomplete",
             false,
             [
-              `seal repair exhausted: ${attempt.diagnostic.failure_class}`,
+              stalled
+                ? `seal repair stopped: the same draft was rejected again on unchanged inputs (${attempt.diagnostic.failure_class})`
+                : `seal repair exhausted: ${attempt.diagnostic.failure_class}`,
               `latest seal diagnostic: ${attempt.diagnostic_ref.artifact_id}`,
             ],
             undefined,
-            {
-              incomplete_reason: "seal_repair_exhausted",
-              exhausted: true,
-              exhaustion_reason: "seal_defect",
-            }
+            stalled
+              ? {
+                  incomplete_reason: "seal_repair_stalled",
+                  stalled: true,
+                  stall_reason: attempt.diagnostic.stall_reason ?? null,
+                }
+              : {
+                  incomplete_reason: "seal_repair_exhausted",
+                  exhausted: true,
+                  exhaustion_reason: "seal_defect",
+                }
           ),
         };
       }
@@ -2401,18 +2533,21 @@ export class DecidePlaybook
     extraResult: Readonly<Record<string, JsonValue>> = {}
   ): Directive {
     const origin = context.stateId;
+    const sealStalled = extraResult.incomplete_reason === "seal_repair_stalled";
+    const sealExhausted = extraResult.incomplete_reason === "seal_repair_exhausted";
     const sealFailure =
-      action === "incomplete" && extraResult.incomplete_reason === "seal_repair_exhausted"
-        ? this.artifactStore === undefined
-          ? undefined
-          : currentSealDiagnostic(context, this.artifactStore)
+      action === "incomplete" && (sealStalled || sealExhausted) && this.artifactStore !== undefined
+        ? currentSealDiagnostic(context, this.artifactStore)
         : undefined;
-    const output =
-      sealFailure === undefined
-        ? met
+    if ((sealStalled || sealExhausted) && sealFailure === undefined)
+      throw new Error("seal repair terminal has no exact diagnostic");
+    const output = sealStalled
+      ? (sealFailure?.diagnostic.epoch_anchor_ref ?? undefined)
+      : sealExhausted
+        ? sealFailure?.diagnostic.rejected_draft_ref
+        : met
           ? latestDecisionArtifact(context)
-          : bestPartial(context)
-        : latestDecisionDraftArtifact(context);
+          : bestPartial(context);
     if (met && output === undefined) throw new Error("positive decide terminal has no product");
     const reports = uniqueRefs([
       latestReviewReportArtifact(context, "verifying_decision"),
@@ -2444,7 +2579,11 @@ export class DecidePlaybook
                 sealFailure.ref,
                 runSealPolicy(context, DECIDE_SEAL_POLICY)
               ),
-              output_artifact_label: "rejected draft (not a sealed product)",
+              ...(sealExhausted
+                ? { output_artifact_label: "rejected draft (not a sealed product)" }
+                : output === undefined
+                  ? {}
+                  : { output_artifact_label: "prior sealed decision (best partial only)" }),
             }),
         ...(met ? {} : { feedback_report_refs: reports }),
         ...extraResult,
@@ -2697,7 +2836,7 @@ function decideRegistration(input: {
       "analyzing_decision",
       {
         agent: "annie",
-        result_schema_id: "penny.decide.analysis-summary.v1",
+        result_schema_id: "penny.decide.analysis-summary.v2",
         result_schema_version: 1 as const,
         schema: AnalysisSummarySchema,
       },
@@ -2725,7 +2864,7 @@ function decideRegistration(input: {
       "verifying_decision",
       {
         agent: "vera",
-        result_schema_id: "penny.decide.verification-summary.v1",
+        result_schema_id: "penny.decide.verification-summary.v2",
         result_schema_version: 1 as const,
         schema: VerificationSummarySchema,
         routing_repair_policy: "preserve_source_summary_v1" as const,
@@ -2735,7 +2874,7 @@ function decideRegistration(input: {
       "critiquing_decision",
       {
         agent: "carren",
-        result_schema_id: "penny.decide.critique-summary.v1",
+        result_schema_id: "penny.decide.critique-summary.v2",
         result_schema_version: 1 as const,
         schema: CritiqueSummarySchema,
         routing_repair_policy: "preserve_source_summary_v1" as const,
@@ -2764,7 +2903,8 @@ function decideRegistration(input: {
           evidence: [],
         },
       },
-      semantic_caveat: "Selects among supplied alternatives; it does not execute the choice.",
+      semantic_caveat:
+        "Returns a reviewed selection, complete feasible ranking, no-feasible-option finding, unresolved assessment, or not-applicable assessment. It does not execute a choice.",
     },
     liveness: {
       resolver_id: "decideLivenessPolicy",

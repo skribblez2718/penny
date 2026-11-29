@@ -32,6 +32,8 @@ export const SealPolicyV1Schema = Type.Object(
     ]),
     diagnostic_schema: DiagnosticIdentity,
     stall_on_unchanged_rejection: Type.Optional(Type.Boolean()),
+    /** Exact-only opt-in: same draft bytes AND the same host rejection basis. */
+    stall_on_identical_rejection: Type.Optional(Type.Literal(true)),
   },
   { additionalProperties: false }
 );
@@ -63,6 +65,7 @@ export const SealDiagnosticV1Schema = Type.Object(
     epoch_anchor_ref: Type.Union([ArtifactRefSchema, Type.Null()]),
     rejection_ordinal: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
     previous_diagnostic_ref: Type.Union([ArtifactRefSchema, Type.Null()]),
+    rejection_basis_sha256: Type.Optional(Sha256Schema),
     failure_class: Type.Union([
       Type.Literal("FRAMING_INVALID"),
       Type.Literal("JSON_INVALID"),
@@ -118,6 +121,9 @@ export type SealDiagnosticsProjectionV1 = Readonly<
 
 export function validateSealPolicy(value: unknown): SealPolicyV1 {
   const policy = validateSkillSchema(SealPolicyV1Schema, value, "SealPolicyV1");
+  if (policy.stall_on_identical_rejection && policy.stall_on_unchanged_rejection) {
+    throw new Error("registered seal stall policies are mutually exclusive");
+  }
   if (
     !/^[a-z][a-z0-9-]*$/u.test(policy.draft_kind) ||
     !/^[a-z][a-z0-9-]*$/u.test(policy.product_kind)
@@ -173,12 +179,15 @@ export function validateSealDiagnostic(value: unknown, policy: SealPolicyV1): Se
       diagnostic.previous_diagnostic_ref.kind !== "seal-diagnostic") ||
     (diagnostic.rejection_ordinal === 1) !== (diagnostic.previous_diagnostic_ref === null) ||
     diagnostic.corrections_used !== diagnostic.rejection_ordinal - 1 ||
+    (diagnostic.rejection_basis_sha256 !== undefined) !==
+      (bound.stall_on_identical_rejection === true) ||
     (bound.correction_limit !== null &&
       diagnostic.rejection_ordinal > bound.correction_limit + 1) ||
     (diagnostic.disposition === "stalled"
-      ? bound.stall_on_unchanged_rejection !== true ||
+      ? (bound.stall_on_identical_rejection === true
+          ? diagnostic.stall_reason !== "identical_rejected_digest"
+          : bound.stall_on_unchanged_rejection !== true || diagnostic.stall_reason === undefined) ||
         diagnostic.previous_diagnostic_ref === null ||
-        diagnostic.stall_reason === undefined ||
         (bound.correction_limit !== null && diagnostic.corrections_used >= bound.correction_limit)
       : diagnostic.stall_reason !== undefined ||
         diagnostic.disposition !==

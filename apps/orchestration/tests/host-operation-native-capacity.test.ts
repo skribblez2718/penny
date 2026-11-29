@@ -3,18 +3,10 @@ import {
   HostOperationCapacityAuthority,
 } from "../dist/host-operations/capacity-authority.js";
 import { CapacityFixture } from "./helpers/capacity-fixtures.js";
-import {
-  minimalVideogenManifest,
-  ManifestVideogenFixture,
-} from "./helpers/videogen-manifest-fixture.js";
-import {
-  bootstrapVideogenRuntime,
-  buildVideogenRuntimeManifest,
-  parseVideogenRuntimeManifest,
-  VIDEOGEN_RUNTIME_MANIFEST_ENV,
-} from "../dist/videogen/runtime-manifest.js";
-import { OrchestrationService } from "../dist/service.js";
-import { chmodSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { ArtifactStore } from "../dist/artifact-store.js";
+import { Checkpointer } from "../dist/checkpointer.js";
+import { initializePennyState } from "../dist/state/index.js";
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fork } from "node:child_process";
 import { once } from "node:events";
@@ -34,6 +26,7 @@ import {
 } from "../dist/host-operations/native-capacity.js";
 import { publishManagedLeaseFile } from "../dist/host-operations/managed-lease-client.js";
 import {
+  NativeCapacityRuntimeSchema,
   NativeMeterFinalSchema,
   NativeMeterStartSchema,
   ManagedWorkerStateSchema,
@@ -44,7 +37,7 @@ import { HostOperationCapacityRuntimeBinding } from "../dist/host-operations/cap
 import { HostOperationSimulatedCrashError } from "../dist/host-operations/owner.js";
 import { syntheticCapacityAdapter } from "./helpers/capacity-runtime-fixtures.js";
 import { nativeCapacityFixture, nativeProcessPin } from "./helpers/native-capacity-fixture.js";
-import { requireValue } from "./helpers/narrowing.js";
+import { parseJson, requireValue } from "./helpers/narrowing.js";
 
 function bind(n: ReturnType<typeof nativeCapacityFixture>): void {
   new HostOperationCapacityRuntimeBinding(n.f.capacity, n.f.project, n.f.demands);
@@ -58,67 +51,38 @@ function baseline(n: ReturnType<typeof nativeCapacityFixture>, id: string) {
 }
 
 describe("native capacity: actual Linux identity, controlled CPU/GPU counters (not GPU qualification)", () => {
-  it("default JSON composition builds the real native collector and refuses an uninstalled policy without installing one", () => {
+  it("constructs the native collector from its closed JSON contract without installing capacity policy", () => {
     const n = nativeCapacityFixture(true);
     using f = n.f;
-    using target = new ManifestVideogenFixture();
-    const template = minimalVideogenManifest(target);
-    const capacity = {
-      policy: f.policy,
-      native: n.config,
-      demands: f.policy.bindings.map((b) => ({
-        operation_kind: b.operation_kind,
-        binding_id: b.binding_id,
-        demands: b.resource_ids.map((resource_id) => ({
-          resource_id,
-          slots: 1,
-          meters: {
-            gpu_milliseconds: 10000,
-            cpu_milliseconds: 10000,
-            stored_bytes: 10000,
-            egress_bytes: 10000,
-            cost_microcredits: 10000,
-            attempts: 1,
-            engine_steps: 1,
-          },
-        })),
-      })),
-    };
-    const manifest = buildVideogenRuntimeManifest({ ...template, capacity });
-    const providers = bootstrapVideogenRuntime({
-      manifest,
-      store: target.store,
-      project_id: target.project_id,
-    });
-    expect(providers.capacity_options?.measurements).toBeInstanceOf(NativeCapacityMeter);
-    expect(() =>
-      parseVideogenRuntimeManifest({
-        ...manifest,
-        capacity: { ...capacity, measurement_file: "/not-a-source" },
-      })
-    ).toThrow();
-    const file = path.join(target.root, "native-runtime.json");
-    writeFileSync(file, canonicalJson(manifest), { mode: 0o600 });
-    const create = () =>
-      new OrchestrationService({
-        projectRoot: target.root,
-        env: { PENNY_STATE_ROOT: target.stateRoot, [VIDEOGEN_RUNTIME_MANIFEST_ENV]: file },
-        playbookName: "videogen",
-      });
-    expect(create).toThrow("durable policy absent");
-    expect(create).toThrow("durable policy absent");
-    const drift = structuredClone(capacity);
-    requireValue(drift.native.topology.resources[0], "physical resource").device = {
+    const parse = (value: unknown) =>
+      validateSkillSchema(NativeCapacityRuntimeSchema, value, "native capacity runtime");
+    const config = parse(parseJson(canonicalJson(n.config)));
+    expect(() => parse({ ...config, measurement_file: "/not-a-source" })).toThrow();
+    const source = new NativeCapacityMeter(config, f.policy, config.gpu_probe);
+    const drift = structuredClone(config);
+    requireValue(drift.topology.resources[0], "physical resource").device = {
       kind: "gpu",
       uuid: "GPU-5678",
     };
-    expect(() =>
-      bootstrapVideogenRuntime({
-        manifest: { ...manifest, capacity: drift },
-        store: target.store,
-        project_id: target.project_id,
-      })
-    ).toThrow("topology drift");
+    expect(() => new NativeCapacityMeter(drift, f.policy, drift.gpu_probe)).toThrow(
+      "topology drift"
+    );
+
+    const projectRoot = path.join(f.root, "fresh-project");
+    mkdirSync(projectRoot, { mode: 0o700 });
+    const stateRoot = path.join(f.root, "fresh-state");
+    const { projectId, paths } = initializePennyState(projectRoot, {
+      env: { PENNY_STATE_ROOT: stateRoot },
+    });
+    using checkpointer = Checkpointer.openExisting(paths.orchestration.database, undefined, {
+      projectId,
+    });
+    using artifacts = ArtifactStore.openExisting(paths.artifacts.root, { projectId });
+    const project = new HostCapacityProjectAuthority(projectId, checkpointer, artifacts, source);
+    const create = () =>
+      new HostOperationCapacityAuthority({ stateRoot, policy: f.policy, projects: [project] });
+    expect(create).toThrow("durable policy absent");
+    expect(create).toThrow("durable policy absent");
   });
   it("checks a foreign project's managed grant through the SAME live catalog fence, without opening its project database", () => {
     using f = new CapacityFixture();
@@ -492,6 +456,7 @@ describe("native capacity: actual Linux identity, controlled CPU/GPU counters (n
     expect(
       f.capacity.nativeEvent(journal.operation_record_id, "managed_lease_grant_v1")
     ).toBeUndefined();
+    expect(f.counter.submissions).toBe(0);
   });
   it("accepts another properly gated resident Linux process, but unknown PIDs, wrong devices and stale gate states block", async () => {
     const fixture = path.join(

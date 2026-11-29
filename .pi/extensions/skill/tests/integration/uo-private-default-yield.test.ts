@@ -271,9 +271,7 @@ function assertWorkers(f: Fixture, service: OrchestrationService, id: string, ca
     const workflowTools = [...maximum];
     if (entry.invocation.stateId === "researching") {
       expect(entry.invocation.agent).toBe("echo");
-      const expected = workflowTools.filter(
-        (name) => name !== "knowledge_base_read" && !name.startsWith("sca_")
-      );
+      const expected = workflowTools.filter((name) => name !== "knowledge_base_read");
       expect(expected).toHaveLength(49);
       expect(entry.session.getActiveToolNames().sort()).toEqual(expected.sort());
     } else {

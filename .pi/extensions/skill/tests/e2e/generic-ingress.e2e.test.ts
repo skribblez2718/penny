@@ -116,13 +116,13 @@ const IMAGE_BYTES = Buffer.from(
   })
 );
 
-function imagegenArtifactRef(runId: string): ArtifactRef {
+function pngArtifactRef(runId: string): ArtifactRef {
   const identity = {
     run_id: runId,
-    phase: "generating_candidate",
+    phase: "complete",
     branch_id: null,
-    kind: "generated-image",
-    operation_id: "imagegen-slot-0-revision-0",
+    kind: "selected-image",
+    operation_id: "selected-image-v1",
     version: 1,
   };
   const digest = createHash("sha256").update(IMAGE_BYTES).digest("hex");
@@ -130,7 +130,7 @@ function imagegenArtifactRef(runId: string): ArtifactRef {
     schema_version: 2,
     artifact_id: artifactIdFor(identity),
     ...identity,
-    producer: "host:imagegen-provider-free-test",
+    producer: "host:png-fixture",
     media_type: "image/png",
     byte_length: IMAGE_BYTES.byteLength,
     content_digest: digest,
@@ -159,7 +159,6 @@ function terminal(
     result: {
       met,
       output_artifact_ref: outputRef,
-      ...(request.identity.playbook === "imagegen" ? { selected_image_ref: outputRef } : {}),
       best_partial_artifact_refs: met ? [] : [outputRef],
     },
     artifacts: [outputRef],
@@ -197,14 +196,11 @@ beforeEach(async () => {
   executeMock.mockImplementation(async (request) => terminal(request));
 
   const production = resolvePlaybook("research");
-  const imagegen = resolvePlaybook("imagegen");
   const define = resolvePlaybook("define");
   const plan = resolvePlaybook("plan");
   if (
     production === undefined ||
     production.worker.kind !== "catalog-agent" ||
-    imagegen === undefined ||
-    imagegen.worker.kind !== "catalog-agent" ||
     define === undefined ||
     plan === undefined
   ) {
@@ -239,13 +235,6 @@ beforeEach(async () => {
             ok: true,
             registration,
             contract_sha256: skillContractSha256(registration.contract),
-          };
-        }
-        if (name === "imagegen") {
-          return {
-            ok: true,
-            registration: imagegen,
-            contract_sha256: skillContractSha256(imagegen.contract),
           };
         }
         return { ok: false, code: "SKILL_NOT_REGISTERED", message: "fixture only" };
@@ -608,40 +597,39 @@ describe("generic skill ingress E2E", () => {
     expect(readArtifactMock.mock.calls.map(([input]) => input.ref)).toEqual([partial, report]);
   });
 
-  it("projects imagegen's selected PNG from its generic terminal output ref", async () => {
+  it("projects a verified PNG from a generic terminal output ref", async () => {
     executeMock.mockImplementationOnce(async (request) =>
-      terminal(request, "complete", imagegenArtifactRef(request.identity.run_id))
+      terminal(request, "complete", pngArtifactRef(request.identity.run_id))
     );
     readArtifactMock.mockResolvedValueOnce(IMAGE_BYTES);
 
     const response = await requireTool().execute(
-      "imagegen",
-      { skill_name: "imagegen", goal: "return selected PNG", session_id: "generic-imagegen" },
+      "terminal-png",
+      { skill_name: "generic-fixture", goal: "return selected PNG", session_id: "generic-png" },
       undefined,
       undefined,
       context()
     );
 
-    const outputRef = imagegenArtifactRef("generic-imagegen");
+    const outputRef = pngArtifactRef("generic-png");
     expect(response.details).toMatchObject({
       success: true,
-      skill_name: "imagegen",
+      skill_name: "generic-fixture",
       output_artifact_ref: outputRef,
-      result: { output_artifact_ref: outputRef, selected_image_ref: outputRef },
+      result: { output_artifact_ref: outputRef },
     });
-    expect(executeMock.mock.calls.at(-1)?.[0].identity.playbook).toBe("imagegen");
+    expect(executeMock.mock.calls.at(-1)?.[0].identity.playbook).toBe("generic-fixture");
     const artifactRead = readArtifactMock.mock.calls[0]?.[0];
-    if (artifactRead === undefined)
-      throw new Error("generic imagegen ingress did not re-read output");
+    if (artifactRead === undefined) throw new Error("generic PNG ingress did not re-read output");
     expect(artifactRead.ref.artifact_id).toBe(outputRef.artifact_id);
     const metadata = response.content[0];
     const image = response.content[1];
     if (metadata?.type !== "text" || image?.type !== "image") {
-      throw new Error("generic imagegen ingress did not produce a terminal image presentation");
+      throw new Error("generic PNG ingress did not produce a terminal image presentation");
     }
     expect(JSON.parse(metadata.text)).toMatchObject({
-      skill_name: "imagegen",
-      artifact_ref: { artifact_id: outputRef.artifact_id, kind: "generated-image" },
+      skill_name: "generic-fixture",
+      artifact_ref: { artifact_id: outputRef.artifact_id, kind: "selected-image" },
       content_digest: outputRef.content_digest,
     });
     expect(image).toEqual({

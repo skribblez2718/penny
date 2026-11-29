@@ -60,6 +60,7 @@ export const SkillClarificationContinuationSchema = Type.Object(
             })
           ),
           model: Type.Optional(NonEmptyText),
+          model_profile: Type.Optional(NonEmptyText),
         },
         { additionalProperties: false }
       )
@@ -129,6 +130,7 @@ export const SkillResultSchema = Type.Cyclic(
             Type.Literal("SKILL_NOT_REGISTERED"),
             Type.Literal("SKILL_ENTRYPOINT_MISMATCH"),
             Type.Literal("SKILL_PACKAGE_INVALID"),
+            Type.Literal("MODEL_PROFILE_REFUSED"),
           ])
         ),
         state_failure: Type.Optional(

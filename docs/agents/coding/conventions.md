@@ -67,3 +67,4 @@ merely because a guide or earlier model proposed it.
 - [Accessibility](accessibility.md) is mandatory for user-facing UI changes.
 - [Security Invariants](security/security-invariants.md#applies-when): MUST READ FOR every code-affecting task — start with the baseline and use its Security routes to select every triggered specialist guide.
 - [Library documentation](library-docs.md) governs current upstream API lookup.
+- [AI coding vocabulary](../vocabulary/coding-practice.md) distinguishes checks, reviews, coding assignments and supervision. These terms do not change the evidence or authorization requirements above.

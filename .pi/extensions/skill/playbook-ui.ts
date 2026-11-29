@@ -1,5 +1,4 @@
 import type { OrchestrationService, Directive } from "@penny/orchestration";
-import { prepareVideogenPlaybackUi } from "./videogen-human-review-driver.js";
 import { createLogger } from "../../lib/logger/logger.js";
 
 const logger = createLogger("playbook-ui");
@@ -18,10 +17,9 @@ export interface PlaybookUiInput {
 type PlaybookUiProvider = (input: PlaybookUiInput) => Promise<PreparedPlaybookUi | undefined>;
 
 /** Fixed compiled machine-interface mapping, not prompt/keyword-selected routing. Providers only
- * present an existing engine wait. They cannot dispatch workers or answer another human gate. */
-const PROVIDERS: ReadonlyMap<string, PlaybookUiProvider> = new Map([
-  ["videogen", prepareVideogenPlaybackUi],
-]);
+ * present an existing engine wait. They cannot dispatch workers or answer another human gate.
+ * No playbook supplies a native UI; waits use the generic clarification fallback. */
+const PROVIDERS: ReadonlyMap<string, PlaybookUiProvider> = new Map<string, PlaybookUiProvider>();
 
 /** Session-local resource custody for the existing generic clarification route. Durable workflow
  * truth remains in the engine. Nothing here is serialized or reconstructed after restart. */

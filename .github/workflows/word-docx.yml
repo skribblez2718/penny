@@ -85,7 +85,7 @@ jobs:
       - name: TypeScript format, lint, and type checks
         run: |
           bunx prettier --check \
-            .pi/extensions/word \
+            ".pi/extensions/word/**/*.{ts,json}" \
             .github/workflows/word-docx.yml
           bunx eslint --no-ignore \
             .pi/extensions/word/index.ts \

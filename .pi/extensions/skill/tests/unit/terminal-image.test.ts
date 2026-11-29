@@ -67,13 +67,13 @@ describe("synthetic terminal image presentation", () => {
     });
   });
 
-  it("presents the exact selected imagegen semantic artifact without changing its identity", () => {
+  it("presents the exact selected PNG artifact without changing its identity", () => {
     const item = fixture();
     const identity = {
       branch_id: null,
-      kind: "generated-image",
-      operation_id: "imagegen-slot-0-revision-0",
-      phase: "generating_candidate",
+      kind: "review-image",
+      operation_id: "select-review-image-v1",
+      phase: "reviewing",
       run_id: item.ref.run_id,
       version: 1,
     };
@@ -82,18 +82,22 @@ describe("synthetic terminal image presentation", () => {
       ...identity,
       artifact_id: `art_${createHash("sha256").update(canonicalJson(identity)).digest("hex")}`,
     };
-    const result = terminalImagePresentation({ skillName: "imagegen", ref, bytes: item.bytes });
+    const result = terminalImagePresentation({
+      skillName: "synthetic-image",
+      ref,
+      bytes: item.bytes,
+    });
     const metadata = result.content[0];
     const image = result.content[1];
     if (metadata?.type !== "text" || image?.type !== "image") {
-      throw new Error("imagegen terminal presentation has the wrong content shape");
+      throw new Error("terminal PNG presentation has the wrong content shape");
     }
     expect(JSON.parse(metadata.text)).toMatchObject({
-      skill_name: "imagegen",
+      skill_name: "synthetic-image",
       artifact_ref: {
         artifact_id: ref.artifact_id,
-        kind: "generated-image",
-        phase: "generating_candidate",
+        kind: "review-image",
+        phase: "reviewing",
       },
       content_digest: ref.content_digest,
     });

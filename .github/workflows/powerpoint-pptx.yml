@@ -81,7 +81,7 @@ jobs:
       - name: TypeScript format, lint, and type checks
         run: |
           bunx prettier --check \
-            .pi/extensions/powerpoint \
+            ".pi/extensions/powerpoint/**/*.{ts,json}" \
             .github/workflows/powerpoint-pptx.yml
           bunx eslint --no-ignore \
             .pi/extensions/powerpoint/index.ts \

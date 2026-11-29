@@ -39,10 +39,6 @@ import {
   DEFINE_SKILL_CONTRACT,
 } from "../dist/playbooks/define.js";
 import {
-  IMAGEGEN_PLAYBOOK_REGISTRATION,
-  IMAGEGEN_SKILL_CONTRACT,
-} from "../dist/playbooks/imagegen.js";
-import {
   PLAN_AGENT_BY_STATE,
   PLAN_PLAYBOOK_REGISTRATION,
   PLAN_SKILL_CONTRACT,
@@ -201,7 +197,6 @@ describe("closed prompt-guidance surfaces", () => {
       ["plan", PLAN_SKILL_CONTRACT],
       ["produce", PRODUCE_SKILL_CONTRACT],
       ["research", RESEARCH_SKILL_CONTRACT],
-      ["imagegen", IMAGEGEN_SKILL_CONTRACT],
     ] as const;
     for (const [name, contract] of workflows) {
       const declarations = contract.guidance.documentation;
@@ -375,8 +370,8 @@ describe("closed prompt-guidance surfaces", () => {
     for (const file of actualPromptFiles(DIAGNOSE_SKILL_CONTRACT)) {
       const prompt = readFileSync(path.join(promptRoot, file), "utf8");
       expect(prompt).toContain("`artifact_read` is mandatory");
-      expect(prompt).toContain("catalog agent's YAML surface");
-      expect(prompt).not.toMatch(/only `artifact_read` is active/iu);
+      expect(prompt).toContain("The only active worker tool is `artifact_read`");
+      expect(prompt).toContain("nonbinding context is not supplied evidence");
       expect(prompt).toContain("Do not claim persistence");
       expect(prompt).toContain("begin remediation");
       expect(prompt).not.toContain("host:diagnosis-validity-receipt-authority");
@@ -458,10 +453,14 @@ describe("closed prompt-guidance surfaces", () => {
     expect(author).toContain("requirement.category` is scalar");
     expect(author).toContain("never fix one absence by removing or renaming another");
     expect(author).toContain("sole model-authored source-to-product relation");
-    expect(author).toContain("Do not emit `product_item_refs`");
+    expect(author).toContain("Do not emit `product_item_ids` in the draft");
+    expect(author).not.toContain("product_item_refs");
+    expect(author).toContain("Every standard must use `evidence_artifact_slots: []`");
+    expect(author).toContain("`claim` and `support`, not `status` or `rationale`");
     expect(author).toContain(
-      "host derives the sealed reciprocal product-item index from the item-side links"
+      "Copy `base_draft_ref`, `base_draft_sha256`, and `diagnostic_ref` verbatim"
     );
+    expect(author).toContain("only one single-line `SPECIFICATION_REPAIR:<json>`");
     expect(author).toContain("fix the authoritative item-side links or source dispositions");
     expect(author).toContain("latest same-run sealed specification");
     expect(author).toContain("In `create`, emit `supersession_intents: []`");
@@ -512,10 +511,29 @@ describe("closed prompt-guidance surfaces", () => {
       expect(() =>
         validateContract(registration.schema, routing?.details, `${phase} prompt example`)
       ).not.toThrow();
+      if (phase === "verifying_strategy" || phase === "critiquing_strategy") {
+        expect(prompt).toContain("`PLAN_REVIEW_SOURCES:`");
+        expect(prompt).toContain("Copy the exact canonical `source_slot`");
+        expect(prompt).toContain("Read the matching exact `artifact_id` with `artifact_read`");
+        expect(prompt).toContain("report `missing_input:` rather than guessing");
+        expect(prompt).toContain("occurs exactly once in that artifact");
+        expect(prompt).toContain("A ref in `input_artifacts` is not automatically citable");
+        const fixtureQuote = /^> (.+)$/mu.exec(prompt)?.[1];
+        if (!fixtureQuote) throw new Error(`missing illustrative product excerpt for ${phase}`);
+        expect(routing?.details).toMatchObject({
+          verdict: phase === "verifying_strategy" ? "FAIL" : "NEEDS_REVISION",
+          blocker: { source_slot: "latest-strategy", excerpt: fixtureQuote },
+        });
+      }
     }
     const strategist = readFileSync(path.join(promptRoot, "piper-strategizing.md"), "utf8");
-    expect(strategist).toContain("each request desired-outcome index appears exactly once");
-    expect(strategist).toContain("never duplicate one across strategy outcomes");
+    expect(strategist).toContain("For `ready` and `blocked`, partition");
+    expect(strategist).toContain("each index appears exactly once across");
+    expect(strategist).toContain("For `not_applicable`, return no outcomes");
+    expect(strategist).toContain("leave every `request_coverage` array empty");
+    expect(strategist).toContain(
+      "return a `blocked` strategy if `planning_handoff.planning_ready` is false"
+    );
     expect(strategist).toContain("PlanSpecificationSourceIndex");
     expect(strategist).toContain("plan-specification-source-index");
     expect(strategist).not.toContain("MECHANICALLY_PROJECTED_SPECIFICATION_SOURCE_ITEMS");
@@ -549,10 +567,10 @@ describe("closed prompt-guidance surfaces", () => {
     for (const file of actualPromptFiles(PRODUCE_SKILL_CONTRACT)) {
       const prompt = readFileSync(path.join(promptRoot, file), "utf8");
       expect(prompt).toContain("`artifact_read` is mandatory");
-      expect(prompt).toContain("catalog agent's YAML surface");
-      expect(prompt).not.toMatch(/only `artifact_read` is active/iu);
+      expect(prompt).toContain("No other tool or channel may substitute");
+      expect(prompt).not.toContain("Other tools in the assigned catalog agent");
       expect(prompt).toContain("Do not claim persistence");
-      expect(prompt).toContain("do not authorize filesystem mutation");
+      expect(prompt).toContain("Filesystem mutation, execution, testing, external research");
       expect(prompt).not.toContain("filesystem write is permitted");
     }
     const critic = readFileSync(path.join(promptRoot, "carren-critiquing_artifact.md"), "utf8");
@@ -661,66 +679,6 @@ describe("closed prompt-guidance surfaces", () => {
     expect(skribble).toContain("effect claims");
     expect(skribble).not.toContain("filesystem_writes_performed:false");
     expect(skribble).not.toContain("tests_executed:false");
-  });
-
-  it("keeps Imagegen guidance equal to its exact Annie/Synthia/Vera/Carren machine", () => {
-    if (IMAGEGEN_PLAYBOOK_REGISTRATION.worker.kind !== "catalog-agent") {
-      throw new Error("Imagegen must use catalog agents");
-    }
-    const phases = [...IMAGEGEN_PLAYBOOK_REGISTRATION.worker.phases].map(
-      ([phase, registration]) => ({
-        agent: registration.agent,
-        phase: registration.guidance_state_id ?? phase,
-      })
-    );
-    expectClosedPromptSurface(IMAGEGEN_SKILL_CONTRACT, phases);
-    expectSummaryExamplesMatchRegistration(
-      "Imagegen",
-      IMAGEGEN_SKILL_CONTRACT,
-      IMAGEGEN_PLAYBOOK_REGISTRATION
-    );
-    const promptRoot = path.join(
-      PROJECT_ROOT,
-      ...IMAGEGEN_SKILL_CONTRACT.guidance.skill_root.split("/")
-    );
-    for (const [phase, registration] of IMAGEGEN_PLAYBOOK_REGISTRATION.worker.phases) {
-      const prompt = readFileSync(
-        path.join(
-          promptRoot,
-          `${registration.agent}-${registration.guidance_state_id ?? phase}.md`
-        ),
-        "utf8"
-      );
-      expect(registration.allowed_tools).toEqual(["artifact_read"]);
-      expect(prompt).toContain("exact");
-      expect(prompt).toContain("`artifact_read`");
-      expect(prompt).toContain("`next_range`");
-      expect(prompt).toContain("memory");
-      expect(prompt).toContain("`/tmp`");
-      expect(prompt).toContain("repository search");
-      expect(prompt).toContain("conversation history");
-      expect(prompt).toContain("name-only pointer");
-      expect(prompt).toContain("missing_input:");
-      expect(prompt).toContain("The owner captures and persists your output");
-      expect(prompt).toContain("Do not claim persistence");
-      expect(prompt).toContain("Do not write files");
-      expect(prompt).toMatch(/^IMAGE_[A-Z_]+:/mu);
-      expect(prompt).toMatch(/^SUMMARY:/mu);
-      expect(prompt).not.toMatch(/endpoint URL|filesystem root|model file/iu);
-    }
-    expect(
-      IMAGEGEN_PLAYBOOK_REGISTRATION.worker.phases.get("critiquing_candidates_vera")
-    ).toMatchObject({ requires_image_input: true });
-    expect(
-      IMAGEGEN_PLAYBOOK_REGISTRATION.worker.phases.get("critiquing_candidates_carren")
-    ).toMatchObject({ requires_image_input: true });
-    const composing = readFileSync(path.join(promptRoot, "synthia-composing.md"), "utf8");
-    expect(composing).toContain("byte-for-byte");
-    expect(composing).toContain("wordless image");
-    const vera = readFileSync(path.join(promptRoot, "vera-critiquing_candidates.md"), "utf8");
-    const carren = readFileSync(path.join(promptRoot, "carren-critiquing_candidates.md"), "utf8");
-    expect(vera).toMatch(/visually inspect every exact current/iu);
-    expect(carren).toContain("total ranking");
   });
 });
 

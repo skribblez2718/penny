@@ -61,7 +61,6 @@ const REQUIRED_ROOT_COMMANDS = [
   "bun run test:typescript",
   "bun run test:skill-conformance",
   "bun run build:observability",
-  "bun run build:sca-service",
   "bun run security:secrets:provision",
   'bun run security:secrets:range -- "$scan_base..$scan_head"',
 ];

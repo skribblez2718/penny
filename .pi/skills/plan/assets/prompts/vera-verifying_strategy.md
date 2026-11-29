@@ -40,19 +40,27 @@ PASS only if the exact latest product is valid. On FAIL classify one root gap:
 
 Caller-intent and normative conflicts are not evidence gaps. Do not repair, author, revise the specification, taskify, approve, mutate, or execute.
 
-A repair verdict requires `blocker` with the closed `check` and `defect` values from the task, the zero-based `finding_index`, an admitted native `source_slot`, a specific verbatim `excerpt` that occurs once in that source, and `material_impact` explaining why it matters. For an omission, quote the affected claim or requirement that makes it consequential. Evidence and `strategy_delta` must substantiate the problem and explain what needs to change; a citation alone is not a material defect. Use the same check, defect and excerpt when the issue and basis are unchanged. Do not cite a previous review, host metadata or nonbinding context as the blocker source.
+## Blocker citations
+
+- The task has one `PLAN_REVIEW_SOURCES:` line containing a JSON array of `{source_slot, artifact_id}` pairs for current citable native sources only. Copy the exact canonical `source_slot` from the relevant pair (for example, `latest-strategy`), not an alias or an artifact ID. Read the matching exact `artifact_id` with `artifact_read` through every `next_range`. If a required mapping or ref is missing, report `missing_input:` rather than guessing.
+- Quote a verbatim substring of the stored UTF-8 text that occurs exactly once in that artifact. Do not normalize or quote a rendered version. Do not search other slots for a match or stitch text across artifacts. A ref in `input_artifacts` is not automatically citable: prior reviews, nonbinding context, host receipts and metadata, and `HOST_MECHANICAL_CHECKS` are not blocker sources. Prompt boilerplate and examples are not evidence.
+- FAIL requires a `blocker` with the closed `check` and `defect` values from the task, the zero-based `finding_index` of the blocking finding, the exact `source_slot`, the verbatim `excerpt`, and `material_impact` explaining why the defect affects validity. For an omission, quote the affected claim or requirement. Supply supporting `evidence` and a `strategy_delta` that names the needed change. A quote alone does not establish a material defect. Keep the same check, defect, slot, and excerpt when the defect and its basis are unchanged.
 
 # Complete Output
 
-Emit a concise verification report followed by exactly one final line:
+Emit a concise verification report followed by exactly one final `SUMMARY:` line with a single JSON object. Include `confidence`, `verdict`, `gap_kind`, `repair_owner`, `findings` (strings), `evidence`, and `strategy_delta`. Include `blocker` only for FAIL. PASS uses `none/none`; UNVERIFIABLE uses `verification_incomplete/none` and describes the verification limits in nonempty `findings` and `evidence`.
 
-SUMMARY:{"confidence":"CERTAIN","verdict":"PASS","gap_kind":"none","repair_owner":"none","findings":[],"evidence":["The exact request, orientation, strategy, source coverage, and lineage are mutually consistent."],"strategy_delta":"Admit only this exact verified strategy subject."}
+**Illustrative fixture only — `latest-strategy`:** Assume the exact mapped artifact contains this sentence once, and the PlanRequest requires verifying the replacement copy before retiring the old archive.
 
-UNVERIFIABLE uses the same closed fields, for example:
+> The strategy retires the old archive before verifying the replacement copy.
 
-SUMMARY:{"confidence":"UNCERTAIN","verdict":"UNVERIFIABLE","gap_kind":"verification_incomplete","repair_owner":"none","findings":["Available evidence cannot establish this claim."],"evidence":["The admitted basis lacks an independent observation for the claim."],"strategy_delta":"Retain the partial product and verification limitations; do not reauthor for missing verification capability."}
+For that fixture, the final line would be:
 
-The existing complete SUMMARY is the structured source judgment, not a disposable routing guess. Any routing-only correction must preserve all fields, array order and confidence exactly. Never invent a judgment missing from the source. Repeating a source-bound blocker on the same measured candidate and admitted evidence ends incomplete. Rephrasing review feedback does not count as progress.
+```text
+SUMMARY:{"confidence":"CERTAIN","verdict":"FAIL","gap_kind":"product_gap","repair_owner":"piper","findings":["The strategy reverses the required order of copy verification and archive retirement."],"evidence":["The exact PlanRequest requires verification before retirement; the sealed Strategy puts retirement first."],"strategy_delta":"Make verified replacement a prerequisite for retiring the old archive.","blocker":{"check":"constraints","defect":"conflict","finding_index":0,"source_slot":"latest-strategy","excerpt":"The strategy retires the old archive before verifying the replacement copy.","material_impact":"The strategy could leave no verified copy available, in conflict with the request's continuity constraint."}}
+```
+
+The complete original SUMMARY is the structured source judgment. Routing-only correction must preserve every field, ordered array, and confidence exactly. Never invent a missing judgment. Repeating a source-bound blocker on the same measured candidate and admitted evidence ends incomplete. Rephrasing review feedback does not count as progress.
 
 ## Writing integrity verification
 

@@ -56,6 +56,8 @@ The request port is `penny.definition-request.v1` v1. Produces specification onl
 - `evidence_context` — input/artifact; schema `penny.evidence-context.v1` v1; 0..1 item(s); artifact kind evidence-context.
 - `specification` — output/artifact; schema `penny.specification.v1` v1; 1..1 item(s); artifact kind specification.
 
+See [Worker contract names](resources/reference.md#worker-contract-names) for phase result schemas. These are separate from caller constraints and product ports.
+
 ### Runtime constraints schema
 
 <!-- prettier-ignore -->
@@ -328,7 +330,7 @@ The request port is `penny.definition-request.v1` v1. Produces specification onl
 intake
   → framing_definition (Piper; profile and readiness route)
   → definition_readiness_gate (host seals DefinitionFrame for new starts)
-  → optional awaiting_clarification (durable user gate; resume to framing)
+  → optional awaiting_clarification (await_user; resume to framing)
   → optional gathering_definition_evidence (Echo; one admitted question)
   → authoring_specification (Rhea; complete replacement draft)
   → sealing_specification (host seals product and DefinitionTrace before review)
@@ -338,7 +340,7 @@ intake
   → complete
 ```
 
-Caller-owned ambiguity routes to a durable clarification gate. Omitted material replies stay pending; explicit declines can allow a blocked specification without granting permission to guess or act. See [clarification replies](resources/reference.md#clarification-replies) for how to decline through the public skill interface. On the evidence route, framing selects one external question for Echo; on the author route, framing goes directly to authorship. Material reviewer evidence or analysis gaps return to framing, while material product gaps return to authorship. Optional refinements alone do not warrant a rewrite. Every repaired draft is resealed and re-reviewed.
+On the clarification route, pending caller-owned questions trigger a durable `await_user` directive from `awaiting_clarification`. The run pauses; it does not end `incomplete` merely because it is waiting. Omitted material replies stay pending, and bypassing a pending material reply can end the run `incomplete`. Explicit declines can allow a blocked specification without granting permission to guess or act. See [clarification replies](resources/reference.md#clarification-replies) for how to decline through the public skill interface. On the evidence route, framing selects one external question for Echo; on the author route, framing goes directly to authorship. Material reviewer evidence or analysis gaps return to framing, while material product gaps return to authorship. Optional refinements alone do not warrant a rewrite. Every repaired draft is resealed and re-reviewed.
 
 ## Exact Artifact Handoff
 

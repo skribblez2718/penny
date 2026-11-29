@@ -107,6 +107,7 @@ import { validateContract, type Directive } from "../dist/contracts.js";
 import { assertCurrentShippingBuild } from "../dist/build-provenance.js";
 import { initializePennyState } from "../dist/state/setup.js";
 import { OrchestrationEngine } from "../dist/engine.js";
+import { OrchestrationService } from "../dist/service.js";
 import { TEST_RECEIPT_AUTHORITY } from "./fixtures/test-receipt-authority.js";
 import {
   PiAgentClient,
@@ -132,6 +133,8 @@ import {
 } from "../dist/skill-contracts/research.js";
 import { WorkerExecutor } from "../dist/worker.js";
 import { writeModelSelectionFixture } from "./helpers/model-selection-fixture.js";
+import { ordinaryContextFixture } from "./helpers/ordinary-context-fixtures.js";
+import { bindProduceReviewFixture } from "./helpers/produce-review-fixture.js";
 import { unavailableMemoryReplacement } from "./helpers/unavailable-memory-replacement.js";
 import { CORE_ONLY_PLAYBOOK_NAME, CORE_ONLY_REGISTRATION } from "./fixtures/core-only-playbook.js";
 import {
@@ -866,6 +869,190 @@ describe("TypeScript skill worker exact tool surfaces", () => {
       rmSync(directory, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it.each(
+    TRUST_PROFILES.flatMap((profile) =>
+      (["diagnose", "produce"] as const).map((skill) => ({ profile, skill }))
+    )
+  )(
+    "runs $skill with only artifact_read, including routing repair ($profile)",
+    async ({ profile: trustProfile, skill }) => {
+      sessionCaptures.length = 0;
+      const directory = mkdtempSync(path.join(tmpdir(), `penny-${skill}-artifact-sdk-`));
+      const env = {
+        PENNY_STATE_ROOT: path.join(directory, "state"),
+        PI_OBSERVABILITY_ENABLED: "false",
+        PI_OBSERVABILITY_AUTO_START: "false",
+      };
+      try {
+        initializePennyState(PROJECT_ROOT, { env });
+        const client = new PiAgentClient({
+          workerExtensions: [
+            async (pi) => {
+              const helper: unknown = await import(
+                new URL("../dist/artifact-worker.js", import.meta.url).href
+              );
+              if (!isInstalledArtifactWorker(helper))
+                throw new Error("Installed artifact reader unavailable");
+              await helper.createArtifactReadExtension({ projectRoot: PROJECT_ROOT, env })(pi);
+            },
+          ],
+          sessionRuntime: {
+            settingsManager: SettingsManager.inMemory(),
+            noAmbientExtensions: true,
+            attach: () => () => {},
+          },
+          testOnlySessionManagerFactory: () => SessionManager.inMemory(PROJECT_ROOT),
+        });
+        let activeInvocation: AgentInvocation | undefined;
+        const runAgent = client.runAgent.bind(client);
+        vi.spyOn(client, "runAgent").mockImplementation((invocation) => {
+          activeInvocation = invocation;
+          return runAgent(invocation);
+        });
+        using service = new OrchestrationService({
+          projectRoot: PROJECT_ROOT,
+          env,
+          playbookName: skill,
+          modelClient: client,
+        });
+        const { goal, constraints, outputs } = ordinaryContextFixture(skill);
+        const [first, ...rest] = outputs;
+        if (first === undefined) throw new Error("missing first phase fixture");
+        const summaryStart = first.indexOf("\nSUMMARY:");
+        if (summaryStart < 0) throw new Error("fixture SUMMARY is missing");
+        const states =
+          skill === "diagnose"
+            ? [
+                "decomposing_causes",
+                "generating_hypotheses",
+                "adjudicating_diagnosis",
+                "verifying_diagnosis",
+              ]
+            : [
+                "exploring_artifact_approaches",
+                "selecting_artifact_approach",
+                "materializing_artifact",
+                "critiquing_artifact",
+                "verifying_artifact",
+              ];
+        const firstState = states[0];
+        if (firstState === undefined) throw new Error("first phase absent");
+        expect(outputs).toHaveLength(states.length);
+        // Diagnose's generic core may use prose; Produce's exact native core must
+        // remain canonical for routing-only repair to be legitimate.
+        const core =
+          skill === "diagnose"
+            ? `${"Exact fixture evidence: β🙂漢.\n".repeat(700)}Causal decomposition without a SUMMARY.`
+            : first.slice(0, summaryStart);
+        const phases = [
+          [firstState, "phase", core],
+          [firstState, "routing_repair", first.slice(summaryStart + 1)],
+          ...rest.map((output, index) => [states[index + 1], "phase", output] as const),
+        ] as const;
+        const runId = `sdk-${skill}-artifact-only-${trustProfile}`;
+        const identity = {
+          schema_version: 2,
+          run_id: runId,
+          session_id: runId,
+          playbook: skill,
+          engine_owner: "typescript",
+        } as const;
+        let pending = service.handle({
+          schema_version: 2,
+          action: "start",
+          identity,
+          goal,
+          constraints,
+          project_root: PROJECT_ROOT,
+          trust_profile: trustProfile,
+        });
+        let readAcrossRanges = false;
+        for (const [state, purpose, output] of phases) {
+          if (pending.action !== "invoke_agent")
+            throw new Error(`Missing artifact-only assignment: ${state}/${purpose}`);
+          expect(pending.state_id).toBe(state);
+          expect(pending.execution_purpose ?? "phase").toBe(purpose);
+          const inputs = pending.input_artifacts.artifacts;
+          expect(inputs.length).toBeGreaterThan(0);
+          promptCompletion.complete = async (session) => {
+            expect(session.getActiveToolNames()).toEqual(["artifact_read"]);
+            const reader = session.agent.state.tools.find((tool) => tool.name === "artifact_read");
+            if (reader === undefined)
+              throw new Error("Artifact-only phase has no SDK artifact reader");
+            for (const { ref } of inputs) {
+              let range: { start: number; end?: number } | undefined;
+              let body = "";
+              do {
+                const result = await reader.execute("read-assigned-artifact", {
+                  artifact: ref.artifact_id,
+                  ...(range === undefined ? {} : { range }),
+                });
+                const text = result.content[0];
+                if (text?.type !== "text") throw new Error("Missing SDK artifact read result");
+                const chunk = validateContract(
+                  ArtifactChunkSchema,
+                  JSON.parse(text.text),
+                  "Artifact-only exact read"
+                );
+                expect(chunk.artifact_ref.artifact_id).toBe(ref.artifact_id);
+                expect(chunk.content_digest).toBe(ref.content_digest);
+                expect(chunk.returned_range.start).toBe(Buffer.byteLength(body, "utf8"));
+                body += chunk.content;
+                if (!chunk.truncated) break;
+                if (
+                  chunk.next_range === null ||
+                  chunk.next_range.start <= chunk.returned_range.start
+                ) {
+                  throw new Error("Artifact continuation did not advance");
+                }
+                if (purpose === "routing_repair") readAcrossRanges = true;
+                range = chunk.next_range;
+              } while (range !== undefined);
+              expect(Buffer.from(body, "utf8")).toEqual(
+                service.artifacts.readById(ref.artifact_id)
+              );
+            }
+            if (skill !== "produce") return output;
+            if (activeInvocation === undefined) throw new Error("missing Produce invocation");
+            return bindProduceReviewFixture(activeInvocation, output);
+          };
+          const [result] = await service.workers.execute(pending);
+          if (result === undefined)
+            throw new Error("Artifact-only SDK worker returned no signed result");
+          pending = service.handle({ schema_version: 2, action: "step", identity, result });
+        }
+        if (skill === "diagnose") expect(readAcrossRanges).toBe(true);
+        expect(sessionCaptures).toHaveLength(phases.length);
+        for (const capture of sessionCaptures) {
+          expect(capture.requested).toEqual(["artifact_read"]);
+          expect(capture.active).toEqual(["artifact_read"]);
+        }
+        expect(promptCompletion.providerCalls).toBe(0);
+        expect(pending).toMatchObject({
+          action: "complete",
+          met: true,
+          result: {
+            output_artifact_ref: {
+              content_schema: {
+                schema_id:
+                  skill === "diagnose" ? "penny.diagnosis.v2" : "penny.produced-artifact.v2",
+              },
+            },
+            ...(skill === "diagnose"
+              ? { tests_executed: false, remediation_started: false }
+              : { effect_assurance: "unknown" }),
+          },
+        });
+        expect(service.checkpointer.completionAdmission(runId)).toBeDefined();
+      } finally {
+        promptCompletion.complete = undefined;
+        vi.restoreAllMocks();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    60_000
+  );
 
   it("keeps exact Echo YAML equality for document-only, approved-KB-only, and combined overlays", async () => {
     sessionCaptures.length = 0;

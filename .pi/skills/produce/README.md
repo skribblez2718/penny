@@ -1,4 +1,4 @@
-# Produce candidate
+# Produce
 
 `produce` is a registered universal orchestration workflow for one durable artifact content product from a closed brief and inline supplied material. It is model-visible through Pi native discovery and Penny's model-facing catalog; explicit `skill` invocation is routed through the sole executable playbook registry and its bound contract. Model visibility grants no authority to bypass host consequence boundaries.
 
@@ -27,23 +27,23 @@ The Carren-before-Vera order is an explicit product requirement for this candida
 
 ## Boundaries
 
-- Accepts one inline closed brief and no caller artifact inputs.
+- Accepts one inline closed brief and no binding `input_artifacts`. Optional `context_artifacts` may reference exact accepted terminal products as nonbinding background; they do not replace inline `source_material` or grant authority.
 - Supported kinds are exactly `text`, `markdown`, `json`, `yaml`, `typescript`, `javascript`, `python`, and `shell`.
 - Supplied source statements are task material, not independently verified facts.
-- Ordinary workflow phases omit `allowed_tools`, so runtime activates each assigned catalog agent's exact YAML tool list. `artifact_read` is mandatory for exact predecessors and no other channel may replace a missing ref. Other YAML tools are usable only when materially relevant and allowed by caller/task and phase boundaries; Skribble's write-capable YAML surface does not authorize filesystem mutation in Produce.
+- All Produce worker phases, including routing-only correction, activate only `artifact_read` from the assigned role’s catalog tools. Read exact predecessors completely; no other channel may replace a missing ref. This tool subset is not process or filesystem confinement.
 - Ordinary permitted work has no invented model-turn, phase-admission, tool-call, external-call, or total elapsed-work quota; actual operator limits still apply; calibrated renewable inactivity leases stop stalled workers, host operations use independent renewable inactivity leases, and routing-only repair remains separate, governed by actual operator policy and measured-error/inactivity controls. Those controls do not authorize file writes, code execution, compilation, tests, browsing, fetching, deployment, publication, or direct approval.
-- Demetri returns a justified selection with sensitivity, or an honest `unresolved` disposition when the brief cannot support a defensible choice; unresolved selection ends non-positive before materialization.
+- Demetri returns a justified selection with sensitivity, or an honest `unresolved` disposition when the brief cannot support a defensible choice; unresolved selection ends non-positive before materialization and shows a bounded question preview and the exact decision ID for a revised brief.
 - `not_applicable` can complete when required supplied material is absent or hard constraints make production impossible; it contains no artifact content.
 - Missing exact material, malformed products, stale/wrong-run evidence, and exhausted repair remain non-positive.
 
 ## Repair routes
 
-- Carren `quality_gap` → Skribble.
+- Carren `quality_gap` with at least one major or critical finding → Skribble. Minor feedback may accompany approval; minor-only `FAIL` ends incomplete as an inconsistent review, not an artifact defect.
 - Vera `brief_gap` → Ida → Demetri → Skribble.
 - Vera `artifact_product_gap` → Skribble.
 - Host-seal rejection → Skribble with the exact diagnostic; no correction-count ceiling is inferred. Any actual operator-supplied exhaustion remains `incomplete` with its final diagnostic.
 
-All revisions return through host sealing, Carren, and Vera. There is no user-response or approval state.
+All revisions return through host sealing, Carren, and Vera. A sealed partial from an incomplete run is not admitted. There is no user-response or approval state.
 
 Produce opts into `repair_progress_policy:exact_fingerprint_v1` for valid Carren and Vera FAIL repairs. Before measuring, the host rechecks the immutable review core and signed assignment binding, exact current operands, native draft/product lineage and current mechanical evidence. The fingerprint covers the complete parsed `ProducedArtifactDraft` (including exact content, rationale, assumptions, uncertainties, coverage and confidence), validated Ida alternatives and Demetri selection, plus every failed-check detail except `strategy_delta`. Native approach IDs are mapped to full canonical option content in assessments and selection; regenerated IDs or reordering unranked alternatives/assessments do not count as progress. Descriptions, tradeoffs, feasibility/comparisons, rationale, sensitivity and the selected option remain significant for both reviewers, even when the draft is unchanged. Other authored strings and array order remain exact; no free-text identifier rewriting or semantic-equivalence inference occurs. Host refs, revisions, receipt/time identities, effect snapshots and wire framing are not candidate meaning. An unsupported route or unmeasurable native mapping returns `null` (no recurrence inference), not a guessed cap; invalid native bytes, custody or review binding still fail closed.
 

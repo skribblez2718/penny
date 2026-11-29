@@ -5,7 +5,11 @@
  * in single, parallel, and chain modes.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { initializePennyState } from "@penny/orchestration";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 
 import { createTestExtensionApi, createTestToolInfos } from "../../../../lib/tests/pi-test-host.js";
 import { isRecord } from "../../../../lib/tests/test-narrowers.js";
@@ -148,8 +152,16 @@ function getModelOverride(callIndex: number): string | undefined {
 }
 
 describe("subagent tool model override", () => {
+  let root: string;
   beforeEach(() => {
     vi.clearAllMocks();
+    root = mkdtempSync(join(tmpdir(), "penny-subagent-overrides-"));
+    vi.stubEnv("PENNY_STATE_ROOT", join(root, "state"));
+    initializePennyState(process.cwd(), { env: process.env });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
   });
 
   it("single mode: forwards params.model as modelOverride", async () => {

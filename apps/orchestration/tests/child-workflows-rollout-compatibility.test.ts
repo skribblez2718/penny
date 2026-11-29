@@ -30,7 +30,7 @@ const CURRENT_BOUND_REGISTRATION_DIGESTS = {
   assess: "408dac0728f578493829fab529ebe8e9194c3381c20ae2d2051f063d7bc68f86",
   decide: "521cd76bbe586309fd66ab7406cb7b0890691a1f3c78ea0d29423dd60a426d73",
   define: "20abb424ccbf9505b4a928b813cee5f236c0fa176cdb3e67323d586535646e2e",
-  diagnose: "d59f2abd191f4efd862a6ca4c811ba2822b0ecd627cec8ca013f70915c0aa3a5",
+  diagnose: "64b1fba074ac44164f3bcd89daf691c3381775fff74e2f689de2397d2bb0f099",
   plan: "4fc0973f37832703795063fe4e5bc4726d1388aafe6374ac2842072f55c36776",
   produce: "8c966c49f9a17ef060ee92513e26621d24005b6d327ed382c4737d3e0ecc3e83",
   research: "9711a573e83a5527534c840f00b7f91994d44e40d08139e5f7da87f0fb15fa83",
@@ -570,6 +570,30 @@ describe("CW-01-T3 rollout and registration-digest freeze", () => {
       expect(bound.worker.documentation_sources, name).toEqual(expectedDocumentation);
     }
   );
+
+  it("advertises the v2 Diagnosis product at every ordinary parent and only replays v1", () => {
+    const diagnosis = resolvePlaybook("diagnose");
+    if (diagnosis === undefined) throw new Error("missing Diagnose registration");
+    expect(diagnosis.contract.completion_gate.latest_product).toMatchObject({
+      schema_id: "penny.diagnosis.v2",
+      product_schema_version: 2,
+    });
+    expect(diagnosis.historical_completion_gate?.latest_product).toMatchObject({
+      schema_id: "penny.diagnosis.v1",
+      product_schema_version: 1,
+    });
+    for (const registration of PLAYBOOK_REGISTRY.values()) {
+      if (registration.generic_child === undefined) continue;
+      expect(
+        registration.generic_child.parent_policy.targets.find(
+          (target) => target.child_name === "diagnose"
+        )?.expected_output
+      ).toMatchObject({
+        schema_id: "penny.diagnosis.v2",
+        schema_version_required: 2,
+      });
+    }
+  });
 
   it("keeps the registry membership and ordinary provider qualifications unchanged", () => {
     expect([...PLAYBOOK_REGISTRY.keys()]).toEqual([...AUTHORIZED_PLAYBOOK_NAMES]);

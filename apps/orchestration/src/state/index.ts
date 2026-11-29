@@ -10,3 +10,5 @@ export * from "./reconciliation.js";
 export * from "./setup.js";
 export * from "./upgrade.js";
 export * from "./sqlite-health.js";
+export * from "./skill-chain-checkpoint.js";
+export { acquireProjectStateAccess, ProjectStateBusyError } from "./project-maintenance.js";

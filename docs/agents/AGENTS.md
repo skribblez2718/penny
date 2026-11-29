@@ -1,5 +1,7 @@
 # Agents Documentation Index
 
+- [Canonical Vocabulary](glossary.md): READ WHEN naming, changing or resolving Penny or AI coding concepts, aliases or relationship types — shared meanings, glossary approval and maintenance.
+- [Vocabulary References](vocabulary/AGENTS.md): CONSULT WHEN a subsystem term or its relationship to another concept is unclear — context-specific definitions and directed relationships.
 - [Public Repository Boundary](public-repository-boundary.md): MUST READ FOR creating, changing, or reviewing tracked Penny content — caller-supplied paths, downstream ownership, private inputs, and ignored staging.
 - [Pi Platform](pi-platform.md): READ WHEN explaining, configuring, extending, reviewing, or troubleshooting the Pi runtime — installed upstream documentation, topic routing, and examples.
 - [Agents](agents/AGENTS.md): READ WHEN defining, invoking, routing to, or reviewing catalog agents and artifact handoff — catalog contracts, tool authority, and exact communication.
@@ -9,7 +11,7 @@
 - [Documentation Graph](knowledge-base/AGENTS.md): READ WHEN using or operating the installed Markdown graph for navigation, original reads, or impact and drift review — evidence, freshness, and tool authority.
 - [Memory](memory/AGENTS.md): READ WHEN changing, reviewing, or operating durable recall, curation, advisory logs, or temporal facts — retention and authority boundaries.
 - [Orchestration](orchestration/AGENTS.md): READ WHEN changing or reviewing workflow state machines, checkpoints, contracts, retries, or recovery — shared-engine behavior.
-- [Capabilities](capabilities/AGENTS.md): READ WHEN implementing, modifying, reviewing, evaluating, or troubleshooting a Penny capability — capability-specific contracts.
+- [Capabilities](capabilities/AGENTS.md): READ WHEN explaining, implementing, modifying, reviewing, evaluating, or troubleshooting a Penny capability — capability-specific contracts, including session boundaries for retained work.
 - [State Management](state-management/AGENTS.md): READ WHEN designing, changing, or reviewing durable state, run context, or orchestration integration — playbook state and recovery patterns.
 - [Writing](writing/AGENTS.md): READ WHEN drafting, substantially revising, explaining, or editorially reviewing human-readable material — shared writing standards, review criteria, and genre guidance.
 - [Architecture](architecture/AGENTS.md): MUST READ FOR changes to or reviews of Penny's canonical architecture, platform alignment, or protected project standards — approved designs and invariants.

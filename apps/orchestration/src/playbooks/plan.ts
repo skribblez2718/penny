@@ -7,11 +7,8 @@ import {
   validateCompositionAssurance,
   assertSelectedSpecificationAssurance,
   assertExistingStartAssurance,
-  CompositionAssuranceCapabilityUnavailableError,
-  type CompositionAssuranceV1,
-  type CompositionAdmissionInput,
+  startCompositionAssuranceInput,
 } from "../composition-assurance.js";
-import type { StartAdmissionReadOnlyHostV1 } from "./registry.js";
 import { Type, type TSchema } from "typebox";
 
 import {
@@ -200,12 +197,18 @@ const REVIEW_CHECKS = [
   "strategic_framing",
 ] as const;
 const REVIEW_DEFECTS = ["omission", "conflict", "unsupported_claim", "misleading_framing"] as const;
+const REVIEW_SOURCES_MARKER = "PLAN_REVIEW_SOURCES:";
+const STRATEGY_SOURCE_SLOT = "latest-strategy";
 const ReviewBlockerSchema = Type.Object(
   {
     check: Type.Union(REVIEW_CHECKS.map((check) => Type.Literal(check))),
     defect: Type.Union(REVIEW_DEFECTS.map((defect) => Type.Literal(defect))),
     finding_index: Type.Integer({ minimum: 0, maximum: 31 }),
-    source_slot: Type.String({ minLength: 1, maxLength: 256 }),
+    source_slot: Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description: `Copy the source_slot from the current ${REVIEW_SOURCES_MARKER} list. Use ${STRATEGY_SOURCE_SLOT} for the sealed Strategy.`,
+    }),
     excerpt: Type.String({ minLength: 1, maxLength: 1024, pattern: "\\S" }),
     material_impact: Type.String({ minLength: 1, maxLength: 4096, pattern: "\\S" }),
   },
@@ -869,30 +872,6 @@ function persistPlanSourceIndex(
   return reread;
 }
 
-function planAssuranceInput(
-  request: import("../contracts.js").StartRequest,
-  native: PlanRequest,
-  mode: CompositionAssuranceV1["mode"],
-  host: StartAdmissionReadOnlyHostV1
-): CompositionAdmissionInput {
-  if (host.assurance === undefined) throw new CompositionAssuranceCapabilityUnavailableError();
-  const specificationRefs =
-    request.input_artifacts?.artifacts
-      .map((binding) => binding.ref)
-      .filter(
-        (ref) => ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
-      ) ?? [];
-  if (specificationRefs.length > 1) throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID");
-  return {
-    ...host.assurance,
-    invocation: request.constraints,
-    request_bytes: canonicalJson(native),
-    request_schema: { schema_id: "penny.plan-request.v1", schema_version: 1 },
-    specification_ref: specificationRefs[0] ?? null,
-    mode: specificationRefs.length === 0 ? "not_applicable" : mode,
-  };
-}
-
 export const PLAN_START_ADMISSION: StartAdmissionV1 = {
   schema_id: "penny.plan-request.v1",
   schema_version: 1,
@@ -922,7 +901,13 @@ export const PLAN_START_ADMISSION: StartAdmissionV1 = {
         assurance: host.assurance?.checkpointer.runExists(request.identity.run_id)
           ? null
           : requirePreparedAssurance(
-              planAssuranceInput(request, planRequest, invocation.specification_assurance, host)
+              startCompositionAssuranceInput(
+                request,
+                planRequest,
+                "penny.plan-request.v1",
+                invocation.specification_assurance,
+                host
+              )
             ),
       },
     };
@@ -933,9 +918,10 @@ export const PLAN_START_ADMISSION: StartAdmissionV1 = {
       throw new Error("Plan start admission data is missing");
     const request = validatePlanRequest(data.native);
     const invocation = validatePlanInvocation(prepared.request.constraints);
-    const assuranceInput = planAssuranceInput(
+    const assuranceInput = startCompositionAssuranceInput(
       prepared.request,
       request,
+      "penny.plan-request.v1",
       invocation.specification_assurance,
       host
     );
@@ -1113,16 +1099,66 @@ function slotForRef(ref: ArtifactRef): string {
   if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.decision.schema_id)
     return "prior-decision";
   if (ref.content_schema?.schema_id === PRODUCT_IDENTITY.strategy.schema_id)
-    return "latest-strategy";
+    return STRATEGY_SOURCE_SLOT;
   return `input-${ref.artifact_id.slice(-12)}`;
+}
+
+type ReviewBlockerResolution =
+  | {
+      supported: true;
+      anchor: {
+        check: (typeof REVIEW_CHECKS)[number];
+        defect: (typeof REVIEW_DEFECTS)[number];
+        source_slot: string;
+        excerpt: string;
+      };
+    }
+  | {
+      supported: false;
+      reason:
+        | "source_unverified"
+        | "unknown_source_slot"
+        | "finding_not_material"
+        | "missing_review_support"
+        | "excerpt_not_found"
+        | "excerpt_not_unique";
+    };
+
+type ReviewSource = { slot: string; ref: ArtifactRef };
+
+/** Only native review operands can support a blocker. Reports, receipts, source-index
+ * projections and nonbinding inputs are deliberately not derived from the whole directive. */
+function reviewSources(context: RunContext): ReviewSource[] {
+  const subject = currentReviewSubject(context);
+  const sources = [
+    subject.request_ref,
+    subject.analysis_ref,
+    subject.draft_ref,
+    subject.product_ref,
+    ...subject.evidence_refs,
+    ...subject.imported_input_refs,
+  ].map((ref) => ({ slot: slotForRef(ref), ref }));
+  if (new Set(sources.map(({ slot }) => slot)).size !== sources.length) {
+    throw new Error("ambiguous Plan review source slots");
+  }
+  return sources;
+}
+
+function reviewSourcesLine(sources: readonly ReviewSource[]): string {
+  return (
+    REVIEW_SOURCES_MARKER +
+    canonicalJson(
+      sources.map(({ slot, ref }) => ({ source_slot: slot, artifact_id: ref.artifact_id }))
+    )
+  );
 }
 
 function taskForState(state: PlanWorkerState): string {
   const blockerGuidance =
     `A repair verdict requires a blocker object: check (one of ${REVIEW_CHECKS.join(", ")}); ` +
     `defect (one of ${REVIEW_DEFECTS.join(", ")}); finding_index (zero-based index of the ` +
-    "blocking finding, major or critical for Carren); source_slot (current native request, " +
-    "orientation, draft, product, admitted evidence, or imported planning input); excerpt " +
+    `blocking finding, major or critical for Carren); source_slot (copy the canonical slot from ` +
+    `the ${REVIEW_SOURCES_MARKER} list; use ${STRATEGY_SOURCE_SLOT} for the sealed Strategy); excerpt ` +
     "(specific verbatim text appearing once in that artifact); and material_impact (why the " +
     "issue changes planning validity or usefulness). For an omission, cite the affected claim " +
     "or requirement that makes the omission consequential. Cite the same check, defect and " +
@@ -1995,6 +2031,9 @@ export class PlanPlaybook
       }
     }
     const refs = refsForState(context, state);
+    if (state === "verifying_strategy" || state === "critiquing_strategy") {
+      task += `\n\n${reviewSourcesLine(reviewSources(context))}`;
+    }
     const next = validateDirective({
       schema_version: 2,
       action: "invoke_agent",
@@ -2048,7 +2087,7 @@ export class PlanPlaybook
     if (
       (state === "verifying_strategy" || state === "critiquing_strategy") &&
       reviewRequiresRepair(state, details) &&
-      this.supportedReviewBlocker(context, state, details) !== undefined
+      this.resolveReviewBlocker(context, state, details).supported
     ) {
       return reviewEvaluation(state, details);
     }
@@ -2057,20 +2096,20 @@ export class PlanPlaybook
 
   /** A locatable excerpt supports the review, but does not prove its materiality claim.
    * Resolve only current Plan inputs, never previous review prose or a worker-supplied ID. */
-  private supportedReviewBlocker(
+  private resolveReviewBlocker(
     context: RunContext,
     state: ReviewState,
     details: Record<string, JsonValue>
-  ) {
+  ): ReviewBlockerResolution {
+    if (this.artifactStore === undefined) return { supported: false, reason: "source_unverified" };
     if (
-      this.artifactStore === undefined ||
       typeof details.strategy_delta !== "string" ||
       details.strategy_delta.trim().length === 0 ||
       !Array.isArray(details.findings) ||
       !Array.isArray(details.evidence) ||
       !details.evidence.some((value) => typeof value === "string" && value.trim().length > 0)
     )
-      return undefined;
+      return { supported: false, reason: "missing_review_support" };
     try {
       const blocker = validateContract(ReviewBlockerSchema, details.blocker, "Plan review blocker");
       const finding = details.findings[blocker.finding_index];
@@ -2078,38 +2117,37 @@ export class PlanPlaybook
         state === "critiquing_strategy"
           ? isMaterialCritiqueFinding(finding)
           : typeof finding === "string" && finding.trim().length > 0;
-      if (!substantial) return undefined;
-      const subject = currentReviewSubject(context);
-      const native = [
-        subject.request_ref,
-        subject.analysis_ref,
-        subject.draft_ref,
-        subject.product_ref,
-        ...subject.evidence_refs,
-        ...subject.imported_input_refs,
-      ].map((ref) => ({ slot: slotForRef(ref), ref }));
-      const sources = native.filter(({ slot }) => slot === blocker.source_slot);
-      const source = sources.length === 1 ? sources[0]?.ref : undefined;
-      if (source === undefined || !/^(?:text\/|application\/json\b)/u.test(source.media_type))
-        return undefined;
+      if (!substantial) return { supported: false, reason: "finding_not_material" };
+      // Compatibility applies to the lookup only; never rewrite the signed reviewer report.
+      const sourceSlot =
+        blocker.source_slot === "product" ? STRATEGY_SOURCE_SLOT : blocker.source_slot;
+      const source = reviewSources(context).find(({ slot }) => slot === sourceSlot)?.ref;
+      if (source === undefined) return { supported: false, reason: "unknown_source_slot" };
+      if (!/^(?:text\/|application\/json\b)/u.test(source.media_type))
+        return { supported: false, reason: "source_unverified" };
       const bytes = this.artifactStore.readById(source.artifact_id);
       if (
         bytes.length !== source.byte_length ||
         sha256(bytes) !== source.content_digest ||
         canonicalJson(this.artifactStore.refById(source.artifact_id)) !== canonicalJson(source)
       )
-        return undefined;
+        return { supported: false, reason: "source_unverified" };
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       const start = text.indexOf(blocker.excerpt);
-      if (start < 0 || start !== text.lastIndexOf(blocker.excerpt)) return undefined;
+      if (start < 0) return { supported: false, reason: "excerpt_not_found" };
+      if (start !== text.lastIndexOf(blocker.excerpt))
+        return { supported: false, reason: "excerpt_not_unique" };
       return {
-        check: blocker.check,
-        defect: blocker.defect,
-        source_slot: blocker.source_slot,
-        excerpt: blocker.excerpt,
+        supported: true,
+        anchor: {
+          check: blocker.check,
+          defect: blocker.defect,
+          source_slot: sourceSlot,
+          excerpt: blocker.excerpt,
+        },
       };
     } catch {
-      return undefined;
+      return { supported: false, reason: "source_unverified" };
     }
   }
 
@@ -2243,8 +2281,8 @@ export class PlanPlaybook
   ): string | null {
     if (state !== "verifying_strategy" && state !== "critiquing_strategy") return null;
     try {
-      const blocker = this.supportedReviewBlocker(context, state, details);
-      if (blocker === undefined) return null;
+      const resolution = this.resolveReviewBlocker(context, state, details);
+      if (!resolution.supported) return null;
       // Request, imported and contextual inputs are frozen for the run. Native analysis,
       // admission and gathered evidence can change on repair; historical feedback and
       // host lineage/receipt identities must not manufacture a changed measurement.
@@ -2293,9 +2331,9 @@ export class PlanPlaybook
       return sha256(
         canonicalJson({
           // This preimage revision ships with the new review SUMMARY schemas below.
-          contract: "plan-material-review-recurrence-v1",
+          contract: "plan-material-review-recurrence-v2",
           gap_kind: details.gap_kind,
-          blocker,
+          blocker: resolution.anchor,
           candidate: draft,
           analysis,
           evidence,
@@ -2361,13 +2399,17 @@ export class PlanPlaybook
     ) {
       // A negative review reaches this path only when review repair was not admitted.
       // Retain the review and selected product; this is neither a pass nor an author defect.
+      const resolution = this.resolveReviewBlocker(context, state, details);
+      const reason = resolution.supported ? "repair_not_admitted" : resolution.reason;
       return this.terminal(
         context,
         "incomplete",
         false,
-        ["The review did not substantiate a material blocker in the admitted planning material."],
+        [
+          `The ${PLAN_AGENT_BY_STATE[state]} review did not establish a repair (${reason}). No author repair or approval occurred.`,
+        ],
         undefined,
-        { incomplete_reason: "review_blocker_unsubstantiated" }
+        { incomplete_reason: "review_blocker_unsubstantiated", review_blocker_reason: reason }
       );
     }
     switch (state) {
@@ -2510,6 +2552,37 @@ export class PlanPlaybook
           {
             incomplete_reason: "host_mechanical_validation_failed",
           }
+        );
+      }
+    }
+    if (state === "verifying_strategy" || state === "critiquing_strategy") {
+      try {
+        const sources = reviewSources(context);
+        const lines = pending.task
+          .split("\n")
+          .filter((line) => line.trimStart().startsWith(REVIEW_SOURCES_MARKER));
+        if (lines.length !== 1 || lines[0] !== reviewSourcesLine(sources))
+          throw new Error("review source table diverged");
+        for (const { slot, ref } of sources) {
+          const matches = pending.input_artifacts.artifacts.filter(
+            (binding) => binding.slot === slot || binding.ref.artifact_id === ref.artifact_id
+          );
+          if (
+            matches.length !== 1 ||
+            matches[0]?.slot !== slot ||
+            matches[0].designation === "context" ||
+            canonicalJson(matches[0].ref) !== canonicalJson(ref)
+          )
+            throw new Error("review source binding diverged");
+        }
+      } catch {
+        return this.terminal(
+          context,
+          "incomplete",
+          false,
+          ["Frozen review sources could not be verified."],
+          undefined,
+          { incomplete_reason: "review_sources_unverified" }
         );
       }
     }
@@ -3223,7 +3296,7 @@ function planRegistration(input: {
       "verifying_strategy",
       {
         agent: "vera",
-        result_schema_id: "penny.plan.verification-summary.v2",
+        result_schema_id: "penny.plan.verification-summary.v3",
         result_schema_version: 1 as const,
         schema: VerificationSummarySchema,
         routing_repair_policy: "preserve_source_summary_v1" as const,
@@ -3233,7 +3306,7 @@ function planRegistration(input: {
       "critiquing_strategy",
       {
         agent: "carren",
-        result_schema_id: "penny.plan.critique-summary.v2",
+        result_schema_id: "penny.plan.critique-summary.v3",
         result_schema_version: 1 as const,
         schema: CritiqueSummarySchema,
         routing_repair_policy: "preserve_source_summary_v1" as const,

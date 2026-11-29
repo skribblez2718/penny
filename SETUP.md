@@ -67,6 +67,5 @@ Launch `pi` from `$PROJECT_ROOT` with the selected provider credentials and matc
 - **Browser:** `make setup-browser` downloads lockfile-matched Chromium using the installed Playwright CLI. It deliberately does not install OS libraries; use the [Browser guide](.pi/extensions/browser/README.md) and stop if host packages or a different trust/proxy configuration need approval.
 - **Web search/fetch, YouTube:** consult the [search](.pi/extensions/search/README.md) and [YouTube](.pi/extensions/youtube/README.md) requirements.
 - **Document exports:** [Word](.pi/extensions/word/README.md) and [PowerPoint](.pi/extensions/powerpoint/README.md) use the workspace packages. LibreOffice checks are separate from generation.
-- **Operator-backed runtimes:** the [imagegen](.pi/skills/imagegen/README.md) and [videogen](.pi/skills/videogen/resources/private-runtime.md) manifests are not deployed by core setup.
 
 Hand back the observed status of core, memory, provider access, and any requested extras. Mark unrun checks as unverified, give the first actionable blocker and decision for each incomplete component, and name any services left running. Do not claim the machine is fully set up from a build, a static test, or a partial readiness receipt.

@@ -1,4 +1,8 @@
-# T02/T10: isolated routing comparison and transition
+# Routing trials
+
+For the **fresh document vs GraphRAG terminal comparison**, use the [native Pi launcher and runbook](TERMINAL.md). It compares two workflows in ordinary interactive Pi, with KB tools excluded only in the document arm. It does not replay the controlled SDK benchmark.
+
+## Historical T02/T10: isolated routing comparison and transition
 
 **Pretrial rules accepted 2026-11-18. No live trial, installed-path qualification, adoption decision, or cutover is recorded here.** These tools use the installed graph's local projection code, not Pi, a live graph, a provider, maintenance, or the retired advisory knowledge base. Run Bun with `--no-env-file`. Drafting reads the authorized checkout; preflight and staging write only new disposable fixtures outside Git checkouts. Neither installs the candidate or changes any existing bootstrap.
 

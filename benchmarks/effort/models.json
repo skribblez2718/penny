@@ -1,0 +1,12 @@
+{
+  "sol": { "provider": "openai-codex", "id": "gpt-6.2-sol" },
+  "terra": { "provider": "openai-codex", "id": "gpt-6.1-terra" },
+  "luna": { "provider": "openai-codex", "id": "gpt-6-luna" },
+  "deepseek": {
+    "provider": "ollama",
+    "id": "deepseek-v4.1-flash:cloud",
+    "responseIds": ["deepseek-v4.1-flash"]
+  },
+  "glm": { "provider": "ollama", "id": "glm-5.3:cloud", "responseIds": ["glm-5.3"] },
+  "qwen": { "provider": "ollama", "id": "qwen3.8:latest" }
+}

@@ -8,7 +8,10 @@ import type { ArtifactReader } from "./artifact-store.js";
 import type { ArtifactRef, InputArtifacts, SkillContract } from "./contracts.js";
 import { validateCanonicalAssessmentBytes } from "./skill-contracts/assess.js";
 import { validateCanonicalDecisionBytes } from "./skill-contracts/decide.js";
-import { validateCanonicalDiagnosisBytes } from "./skill-contracts/diagnose.js";
+import {
+  LEGACY_DIAGNOSIS_IDENTITY,
+  validateCanonicalDiagnosisBytes,
+} from "./skill-contracts/diagnose.js";
 import { validateCanonicalSpecificationBytes } from "./skill-contracts/define.js";
 import { validateCanonicalProducedArtifactBytes } from "./skill-contracts/produce.js";
 import { validateCanonicalGroundedSynthesisBytes } from "./skill-contracts/research.js";
@@ -63,6 +66,14 @@ export const SEMANTIC_PRODUCT_VALIDATORS: ReadonlyMap<string, SemanticProductVal
         ...PRODUCT_IDENTITY.specification,
         artifact_kind: "specification",
         validateCanonicalBytes: validateCanonicalSpecificationBytes,
+      },
+    ],
+    [
+      LEGACY_DIAGNOSIS_IDENTITY.schema_id,
+      {
+        ...LEGACY_DIAGNOSIS_IDENTITY,
+        artifact_kind: "semantic-core",
+        validateCanonicalBytes: validateCanonicalDiagnosisBytes,
       },
     ],
     [

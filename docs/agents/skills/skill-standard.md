@@ -19,9 +19,7 @@ Skill directories contain no executable delegate. The skill extension invokes th
 registry in-process. Each registration owns `ingress`, typed start admission, liveness/thinking,
 worker identity, opening/guidance, phase schemas, optional fixed phase tool subsets, and model
 policy. Tool selection follows the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule);
-[catalog checks](../agents/tool-profiles.md) validate the static YAML maximum. A guarded zero-tool phase is
-permitted only under that rule's registration-bound model/payload/disclosure/opening conditions,
-never from task or runtime selection. `ingress:skill` requires start admission.
+[catalog checks](../agents/tool-profiles.md) validate the static YAML maximum. `ingress:skill` requires start admission.
 
 Ordinary generic-child phases use exact YAML by default. Echo phases named in the
 [documentation graph rollout](../agents/tool-profiles.md#documentation-graph-reads) bind a fixed
@@ -36,9 +34,11 @@ packages load through native Pi discovery; the manifest flag controls only model
 Unregistered packages cannot execute regardless of visibility. Package location and model visibility
 confer no execution authority; apply the [manifest rules](skill-md-format.md#rules).
 
+Use the [canonical wire terms](skill-md-format.md#canonical-wire-terms) when naming caller fields, slots, schema identities, phase results and terminal products. The generated Invocation and Worker contract names blocks expose the actual registered interfaces; neither replaces semantic validation.
+
 Before run creation, generic composition re-reads every canonical input ref, resolves exactly one
 compatible port by source/kind/schema/version, checks cardinality, and validates exact bytes for
-semantic products. The initial semantic validator is `penny.grounded-synthesis.v1`.
+semantic products. Use the exact schema identity of the receiving port; a matching artifact kind alone is insufficient.
 
 ## Exact artifact handoff
 
@@ -99,6 +99,6 @@ A worker prompt must:
 [Testing](testing.md#required-coverage) owns the evidence matrix for these requirements. Distinguish
 shared-runtime evidence from skill-specific routes, prompts, contracts, flow drift, and package
 behavior. Cover applicable direct/default YAML equality, real registered subsets,
-the guarded zero-tool exception, invalid/dynamic refusal, and separate host-private matrices.
+invalid/dynamic refusal, and separate host-private matrices.
 Do not claim OS/process or extension-code isolation from a tool subset. Execute the applicable
 engine/extension suites for implementation changes; report unrun checks and qualification limits.

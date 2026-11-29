@@ -769,6 +769,24 @@ export const RESEARCH_COMPLETION_RECEIPT_PREDICATES: ReadonlyMap<
  * the W1 extraction is faithful, so the interfaces cannot drift away from the one
  * implementation they were extracted from.
  */
+/** The optional phase preferences, independent of an admitted caller-specific verifier. */
+export function researchOptionalModel(
+  state: string,
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+  const phase =
+    state === "validating"
+      ? env.RESEARCH_VERA?.trim() || env.PENNY_RESEARCH_VERA_MODEL?.trim()
+      : undefined;
+  return (
+    phase ||
+    env[`PENNY_RESEARCH_${state.toUpperCase()}_MODEL`]?.trim() ||
+    env.RESEARCH_DEFAULT?.trim() ||
+    env.PENNY_RESEARCH_DEFAULT_MODEL?.trim() ||
+    undefined
+  );
+}
+
 export class ResearchPlaybook
   implements
     PlaybookCore,
@@ -870,19 +888,8 @@ export class ResearchPlaybook
       if (explicit.length > 0) {
         return explicit;
       }
-      const verifier = env.RESEARCH_VERA?.trim() || env.PENNY_RESEARCH_VERA_MODEL?.trim();
-      if (verifier) {
-        return verifier;
-      }
     }
-    const stateKey = `PENNY_RESEARCH_${state.toUpperCase()}_MODEL`;
-    const stateModel = env[stateKey]?.trim();
-    return (
-      stateModel ||
-      env.RESEARCH_DEFAULT?.trim() ||
-      env.PENNY_RESEARCH_DEFAULT_MODEL?.trim() ||
-      undefined
-    );
+    return researchOptionalModel(state, env);
   }
 
   initialize(context: RunContext): Directive {

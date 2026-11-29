@@ -46,7 +46,7 @@ Context / instruction authority         Runtime controls (enforcement)
 
 The agent runner force-loads Penny's project extension modules regardless of agent working
 directory. The [binding runtime rule](discovery-and-tools.md#binding-runtime-rule) owns the
-selected model-visible surface, including the guarded zero-tool exception and separate
+selected model-visible surface, including separate
 host-private matrices. Module execution and model tool authority are separate trust surfaces:
 neither allowlist form prevents extension code from loading.
 

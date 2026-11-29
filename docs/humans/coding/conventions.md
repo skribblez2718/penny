@@ -52,8 +52,7 @@ catalog or reasoning script. They do not authorize unrelated cleanup, prescribe 
 framework for every problem, or replace security and delivery evidence. Cross-cutting engineering practice
 covers requirements, reversible choices, learning experiments, tools and communication.
 
-Navigation: [agent coding index](../../agents/coding/AGENTS.md). The detailed guidance
-lives there rather than being duplicated in the human documentation.
+Navigation: [agent coding index](../../agents/coding/AGENTS.md). For terms used when working with Penny on code, see the [AI coding glossary](../glossary.md#how-do-we-work-on-code-together), including the difference between running a check, getting an agent review, and having a person inspect the diff.
 
 ## Related documents
 

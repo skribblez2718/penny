@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { initializePennyState } from "@penny/orchestration";
+import { executeStateCommand, initializePennyState } from "@penny/orchestration";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import artifactExtension from "../../../artifacts/index.js";
@@ -557,12 +557,24 @@ describe("PG0 V5 current-session compaction recovery", () => {
     expect(
       first.compaction.details.artifact_refs.find((ref) => ref.artifact_id === handoffIndexId)?.kind
     ).toBe("handoff-index");
+    // The callback has returned, but its summary has not yet been published by Pi.
+    // Inspect independently opened databases in that gap.
+    const inventory = () =>
+      executeStateCommand(["artifact-cleanup", `--project-root=${projectRoot}`]);
+    expect(await inventory()).toMatchObject({
+      manifest_refs: 16,
+      known_protection: { protected_refs: 14, unresolved_refs: 0, coverage_limited: false },
+    });
 
     const second = await compaction.emitRequired(
       compactionEvent({ messages: [], previousSummary: first.compaction.summary, repeated: true })
     );
     expect(second.compaction.details.compaction_seq).toBe(1);
     expect(parseResumeRefs(second.compaction.summary).refs).toEqual(firstRefs);
+    expect(await inventory()).toMatchObject({
+      manifest_refs: 16,
+      known_protection: { protected_refs: 14 },
+    });
 
     vi.stubEnv("PENNY_TOOL_RESULT_MAX_BYTES", "");
     vi.stubEnv("PENNY_TOOL_RESULT_MAX_CHARACTERS", "");

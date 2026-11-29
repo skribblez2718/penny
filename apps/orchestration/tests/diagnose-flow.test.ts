@@ -84,6 +84,7 @@ const EDGES = [
   "adjudicating_diagnosis→sealing_diagnosis",
   "sealing_diagnosis→adjudicating_diagnosis",
   "sealing_diagnosis→verifying_diagnosis",
+  "sealing_diagnosis→incomplete",
   "verifying_diagnosis→decomposing_causes",
   "verifying_diagnosis→adjudicating_diagnosis",
   "verifying_diagnosis→admitting_diagnosis",
@@ -91,7 +92,7 @@ const EDGES = [
   "admitting_diagnosis→complete",
 ] as const;
 
-describe("diagnose candidate flow descriptor", () => {
+describe("diagnose flow descriptor", () => {
   it("matches the normative machine and strict-JSON diagram topology", () => {
     expect([...DIAGNOSE_FLOW.states]).toEqual(STATES);
     expect(DIAGNOSE_FLOW.edges.map(([from, to]) => `${from}→${to}`)).toEqual(EDGES);

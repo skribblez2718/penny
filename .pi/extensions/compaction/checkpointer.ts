@@ -9,7 +9,12 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 
-import { PennyStateResolutionError, resolvePennyRuntimeState } from "@penny/orchestration";
+import {
+  acquireProjectStateAccess,
+  PennyStateResolutionError,
+  resolvePennyRuntimeState,
+  type ResolvedProjectState,
+} from "@penny/orchestration";
 
 import { createLogger } from "../../lib/logger/logger.js";
 import {
@@ -58,7 +63,7 @@ function canonicalRunId(value: unknown): string | null {
 }
 
 type ConfiguredDatabase =
-  | { readonly ok: true; readonly databasePath: string; readonly projectId: string }
+  | { readonly ok: true; readonly binding: ResolvedProjectState }
   | { readonly ok: false; readonly issue: string };
 
 function configuredDatabase(projectRoot: string): ConfiguredDatabase {
@@ -66,8 +71,7 @@ function configuredDatabase(projectRoot: string): ConfiguredDatabase {
     const state = resolvePennyRuntimeState(projectRoot);
     return {
       ok: true,
-      databasePath: state.paths.orchestration.database,
-      projectId: state.projectId,
+      binding: state,
     };
   } catch (error) {
     if (error instanceof PennyStateResolutionError) {
@@ -203,22 +207,28 @@ export function readExactCheckpoints(
   if (!configured.ok) {
     return { runs: [], artifactRefs: [], issues: [configured.issue] };
   }
-  if (!existsSync(configured.databasePath)) {
+  const { binding } = configured;
+  const databasePath = binding.paths.orchestration.database;
+  if (!existsSync(databasePath)) {
     return { runs: [], artifactRefs: [], issues: ["checkpointer database is unavailable"] };
   }
 
-  let database: SqliteDatabaseBoundary | undefined;
   try {
+    using resources = new DisposableStack();
+    resources.use(acquireProjectStateAccess(binding));
     const sqliteRuntime: unknown = createRequire(import.meta.url)("node:sqlite");
     if (!isSqliteRuntimeBoundary(sqliteRuntime)) {
       throw new TypeError("node:sqlite has an invalid DatabaseSync export");
     }
-    database = new sqliteRuntime.DatabaseSync(configured.databasePath, { readOnly: true });
+    const database = resources.adopt(
+      new sqliteRuntime.DatabaseSync(databasePath, { readOnly: true }),
+      (connection) => connection.close()
+    );
     database.exec("PRAGMA query_only = ON");
     const metadata = asRecord(
       database.prepare("SELECT project_id FROM store_metadata WHERE singleton = 1").get()
     );
-    if (String(metadata.project_id ?? "") !== configured.projectId) {
+    if (String(metadata.project_id ?? "") !== binding.projectId) {
       throw new Error("orchestration database project binding does not match the catalog");
     }
     const placeholders = exactIds.map(() => "?").join(",");
@@ -252,7 +262,5 @@ export function readExactCheckpoints(
       error: error instanceof Error ? error.message : String(error),
     });
     return { runs: [], artifactRefs: [], issues: ["checkpointer read failed"] };
-  } finally {
-    database?.close();
   }
 }

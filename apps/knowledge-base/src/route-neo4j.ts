@@ -10,6 +10,7 @@ import {
 import { createNeo4jTransport } from "./neo4j-http.js";
 import { array, edge, integer, itemId, record } from "./neo4j-model.js";
 import { ROUTE_MAX_CANDIDATES, ROUTE_MAX_RESULTS, ROUTE_MAX_TERMS } from "./route-contract.js";
+import { ROUTE_SEARCH_PATH_WHERE, ROUTE_SUBSTRING_WEIGHTS } from "./route-selector.js";
 
 export type RouteSelection = Extract<Neo4jSelection, { mode: "current" }>;
 export interface RouteCandidate {
@@ -43,16 +44,17 @@ export interface RouteReader extends Pick<Neo4jReader, "status" | "getItem" | "n
 // edge-by-ID or document-plus-sections direction selector. Return ranked IDs,
 // not all graph text, and keep all arguments in driver parameters.
 const ownedGeneration = `MATCH (:PennyKbGeneration {worktree: $worktree, generationId: $generationId})`;
+const { path: pathWeight, heading: headingWeight, body: bodyWeight } = ROUTE_SUBSTRING_WEIGHTS;
 const candidateQuery = `
   ${ownedGeneration}
   MATCH (d:PennyKbItem:PennyKbDocument {generationId: $generationId})
     -[:PENNY_KB_HAS_CHUNK]->(n:PennyKbItem:PennyKbChunk {generationId: $generationId})
-  WHERE (NOT d.path STARTS WITH 'docs/penny/' OR d.path = 'docs/penny/AGENTS.md')
+  WHERE ${ROUTE_SEARCH_PATH_WHERE}
   WITH n, toLower(d.path) AS path, toLower(coalesce(n.heading, '')) AS heading, toLower(n.text) AS body
   WITH n, reduce(score = 0, term IN $terms | score +
-    CASE WHEN path CONTAINS term THEN 2 ELSE 0 END +
-    CASE WHEN heading CONTAINS term THEN 3 ELSE 0 END +
-    CASE WHEN body CONTAINS term THEN 1 ELSE 0 END) AS score
+    CASE WHEN path CONTAINS term THEN ${pathWeight} ELSE 0 END +
+    CASE WHEN heading CONTAINS term THEN ${headingWeight} ELSE 0 END +
+    CASE WHEN body CONTAINS term THEN ${bodyWeight} ELSE 0 END) AS score
   WHERE score > 0 OR $semantic
   RETURN {id: n.id, score: score} AS candidate ORDER BY score DESC, n.id LIMIT $take`;
 const edgeProjection = `{id: e.id, kind: e.kind, from: startNode(e).id, to: endNode(e).id,
@@ -147,7 +149,11 @@ export function createNeo4jRouteReader(config: Neo4jConfig): RouteReader {
             const row = record(raw);
             return {
               id: itemId(row.id),
-              score: integer(row.score, semantic ? 0 : 1, terms.length * 6),
+              score: integer(
+                row.score,
+                semantic ? 0 : 1,
+                terms.length * (pathWeight + headingWeight + bodyWeight)
+              ),
             };
           });
           if (new Set(items.map(({ id }) => id)).size !== items.length)

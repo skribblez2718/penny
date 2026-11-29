@@ -1,0 +1,10 @@
+[Unit]
+Description=Retire explicitly released Penny artifacts daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=artifact-retirement.service
+
+[Install]
+WantedBy=timers.target

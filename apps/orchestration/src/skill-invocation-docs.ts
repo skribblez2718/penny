@@ -1,8 +1,10 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { IsObject, IsUnion, type TSchema } from "typebox";
+
 import { canonicalJson } from "./checkpointer.js";
-import { GENERIC_CHILD_WORKFLOW_NAMES, resolvePlaybook } from "./playbooks/registry.js";
+import { PLAYBOOK_REGISTRY, resolvePlaybook } from "./playbooks/registry.js";
 
 const START = "<!-- PENNY:GENERATED-INVOCATION:START -->";
 const END = "<!-- PENNY:GENERATED-INVOCATION:END -->";
@@ -12,20 +14,18 @@ export interface InvocationManifestOptions {
   readonly check?: boolean;
 }
 
-function assertSafeManifestPath(projectRoot: string, skill: string): string {
+function packageDocument(
+  projectRoot: string,
+  skill: string,
+  file: "SKILL.md" | "resources/reference.md"
+): string {
   const root = realpathSync(projectRoot);
   const skillsRoot = path.join(root, ".pi", "skills");
   const skillRoot = path.join(skillsRoot, skill);
-  const target = path.join(skillRoot, "SKILL.md");
-  if (!existsSync(target) || lstatSync(target).isSymbolicLink()) {
-    throw new Error(`unsafe or missing skill manifest for '${skill}'`);
-  }
-  const realSkillRoot = realpathSync(skillRoot);
-  if (
-    path.dirname(realpathSync(target)) !== realSkillRoot ||
-    !realSkillRoot.startsWith(`${skillsRoot}${path.sep}`)
-  ) {
-    throw new Error(`skill manifest escapes the declared skills root for '${skill}'`);
+  const target = path.join(skillRoot, file);
+  const stat = existsSync(target) ? lstatSync(target) : undefined;
+  if (!stat?.isFile() || stat.nlink !== 1 || realpathSync(target) !== target) {
+    throw new Error(`unsafe or missing ${file} for '${skill}'`);
   }
   return target;
 }
@@ -68,6 +68,8 @@ function renderInvocation(skill: string): string {
     "",
     ...portLines,
     "",
+    "See [Worker contract names](resources/reference.md#worker-contract-names) for phase result schemas. These are separate from caller constraints and product ports.",
+    "",
     "### Runtime constraints schema",
     "",
     "<!-- prettier-ignore -->",
@@ -84,7 +86,9 @@ function replaceInvocationBlock(source: string, rendered: string): string {
   const ends = source.split(END).length - 1;
   if (starts === 1 && ends === 1) {
     const begin = source.indexOf(START);
-    const finish = source.indexOf(END, begin) + END.length;
+    const end = source.indexOf(END, begin);
+    if (end < begin) throw new Error("invocation generation markers are reversed");
+    const finish = end + END.length;
     return `${source.slice(0, begin)}${rendered}${source.slice(finish)}`;
   }
   if (starts !== 0 || ends !== 0)
@@ -111,12 +115,72 @@ function replaceInvocationBlock(source: string, rendered: string): string {
   return `${source.slice(0, insertAt)}${rendered}\n\n${source.slice(insertAt)}`;
 }
 
-export const DOCUMENTED_SKILL_INGRESS_NAMES = GENERIC_CHILD_WORKFLOW_NAMES;
+// Documentation follows skill ingress, not child-workflow eligibility or model visibility.
+export const DOCUMENTED_SKILL_INGRESS_NAMES = [...PLAYBOOK_REGISTRY.values()]
+  .filter((registration) => registration.ingress === "skill")
+  .map((registration) => registration.name)
+  .sort();
 
-/** Generate or check every registered model-visible skill invocation section. */
+function phaseDetailFields(schema: TSchema): string[] {
+  if (IsUnion(schema)) return [...new Set(schema.anyOf.flatMap(phaseDetailFields))].sort();
+  if (IsObject(schema)) return Object.keys(schema.properties).sort();
+  throw new Error("unsupported phase details schema in worker vocabulary");
+}
+
+const WORKER_START = "<!-- PENNY:GENERATED-WORKER-VOCABULARY:START -->";
+const WORKER_END = "<!-- PENNY:GENERATED-WORKER-VOCABULARY:END -->";
+
+/** Write the executable phase names beside each skill's semantic contract, not into worker prompts. */
+export function generateSkillWorkerReferences(options: InvocationManifestOptions): void {
+  for (const skill of DOCUMENTED_SKILL_INGRESS_NAMES) {
+    const registration = resolvePlaybook(skill);
+    if (registration?.worker.kind !== "catalog-agent")
+      throw new Error(`missing worker phases: ${skill}`);
+    const rows = [...registration.worker.phases].map(([phase, entry]) => {
+      const guidance = `${entry.agent}-${entry.guidance_state_id ?? phase}.md`;
+      const keys = phaseDetailFields(entry.schema)
+        .map((key) => `\`${key}\``)
+        .join(", ");
+      const projection = entry.result_projection?.declaration.schema_id;
+      return `- [\`${phase}\`](../assets/prompts/${guidance}) · ${entry.agent} · \`${entry.result_schema_id}\` (version ${entry.result_schema_version})${projection === undefined ? "" : `; host projection \`${projection}\``}: ${keys}.`;
+    });
+    const block = [
+      WORKER_START,
+      "",
+      "## Worker contract names",
+      "",
+      "Generated from the active registration. Each row names a worker phase, agent, result schema ID, and its top-level detail keys across all branches. These are not caller parameters or a template: the linked prompt and closed schema determine which keys apply together. `confidence` travels alongside the details. See [Invocation](../SKILL.md#invocation) for request and product ports.",
+      "",
+      ...rows,
+      "",
+      WORKER_END,
+    ].join("\n");
+    const target = packageDocument(options.projectRoot, skill, "resources/reference.md");
+    const current = readFileSync(target, "utf8");
+    const start = current.indexOf(WORKER_START),
+      end = current.indexOf(WORKER_END);
+    const hasBothMarkers = start !== -1 && end !== -1;
+    if (
+      (!hasBothMarkers && (start !== -1 || end !== -1)) ||
+      end < start ||
+      start !== current.lastIndexOf(WORKER_START) ||
+      end !== current.lastIndexOf(WORKER_END)
+    )
+      throw new Error(`invalid worker vocabulary markers for '${skill}'`);
+    const next =
+      start === -1
+        ? `${current.trimEnd()}\n\n${block}\n`
+        : current.slice(0, start) + block + current.slice(end + WORKER_END.length);
+    if (next === current) continue;
+    if (options.check) throw new Error(`generated worker vocabulary drifted for '${skill}'`);
+    writeFileSync(target, next, "utf8");
+  }
+}
+
+/** Generate or check every skill-ingress invocation, independent of discovery visibility. */
 export function generateSkillInvocationManifests(options: InvocationManifestOptions): void {
   for (const skill of DOCUMENTED_SKILL_INGRESS_NAMES) {
-    const target = assertSafeManifestPath(options.projectRoot, skill);
+    const target = packageDocument(options.projectRoot, skill, "SKILL.md");
     const current = readFileSync(target, "utf8");
     const next = replaceInvocationBlock(current, renderInvocation(skill));
     if (options.check === true) {

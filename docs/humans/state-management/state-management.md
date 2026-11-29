@@ -73,8 +73,7 @@ or changed selections cannot be overwritten by an older prepared continuation.
 Retention holds linked control/gate/receipt cohorts and correlated catalog sessions together while
 live, retained, or custody-blocked, including unconsumed/quarantined host effects. Eligible controls
 are evicted atomically before safe session cleanup; immutable artifact bytes are preserved, not
-garbage-collected. Separate opt-in imagegen reuse requires its own policy and concrete enabled
-asset/runtime owners; it is not an eighth ordinary peer or a deployment qualification.
+garbage-collected.
 
 The [engine feature-status table](../../agents/orchestration/overview.md#child-workflow-feature-status)
 is the agent-facing status owner. Storage-only tests do not prove dispatch, active-runtime tests
@@ -182,6 +181,41 @@ node "$STATE_CLI" status --project-root="$PROJECT_ROOT"
 `status` is stronger only in scope: it performs the readiness checks and then checks the
 observability database. Observability availability does not gate ordinary runtime
 readiness.
+
+### Inspect artifact cleanup readiness
+
+```bash
+node "$STATE_CLI" artifact-cleanup --project-root="$PROJECT_ROOT"
+```
+
+This command only reports. It uses the named project's existing stores and does not read artifact bodies, expire references, delete objects, or enable a timer. Its byte totals describe manifest content, not disk usage or available space.
+
+`lifecycle` compares the last checkpoint save with the 24-hour cutoff. `terminal_writes` separately counts manifest references by the terminal-write time their run owner recorded in orchestration schema v14. That record can survive eviction of a run's checkpoint. The upgrade does not reconstruct times for older terminals, and standalone subagent outputs are not covered by these records. A verified schema-v13 store can still be inventoried without migrating it; `terminal_writes` and `known_protection` are `null` on that schema.
+
+Report schema v5 extends `known_protection` to include retained run artifacts, exact references in orchestration recovery and replay records, and saved skill-chain inputs and outputs. It also includes operator pins, admitted direct subagent handoffs, and their dependencies in the manifest. It counts shared bytes once and reports unresolved references or an incomplete scan. A direct handoff remains held after the tool returns, including across restart; there is no automatic release yet.
+
+To keep an exact artifact reference, pin it by ID. To remove just that operator pin, unpin the same ID:
+
+```bash
+node "$STATE_CLI" artifact-pin --project-root="$PROJECT_ROOT" --artifact-id="$ARTIFACT_ID"
+node "$STATE_CLI" artifact-unpin --project-root="$PROJECT_ROOT" --artifact-id="$ARTIFACT_ID"
+```
+
+Unpinning does not release any handoff or delete any data. The lock-aware build also commits a durable hold before returning a compaction summary or successful `artifact_read` result with an exact artifact reference. Those holds survive session exit; they do not cover all older Pi recovery records. The report's independent snapshots cannot authorize deletion. It leaves `reclaimable_bytes: null` and does not identify objects safe to delete. The optional [`artifact-cleanup` user timer](../../../services/artifact-cleanup/README.md) runs the same read-only command.
+
+### Check whether maintenance would have to wait
+
+```bash
+node "$STATE_CLI" artifact-cleanup-check-lock --project-root="$PROJECT_ROOT"
+```
+
+`busy` means an operation already holds the project's lock. Automation can skip the project and try later without interrupting that operation. `available` describes only the instant the probe ran; it is not permission to delete anything. The probe does not change artifact data, and the timer still only reports.
+
+A separate staged command can clean up temporary files from interrupted writes in a disposable partition. It cannot delete published blobs or expire artifact IDs. See the [timer guide](../../../services/artifact-cleanup/README.md) for Linux requirements and what still blocks published-artifact cleanup.
+
+### Schedule retirement of released artifacts
+
+The read-only inventory timer never deletes artifacts. A separate [retirement timer](../../../services/artifact-cleanup/README.md#first-published-artifact-rollout-separate-opt-in-timer) is available after a cold cutover and verified backup. It only considers post-cutover IDs explicitly released by their owners, and skips any release that has since acquired a recovery hold or other live dependency. A retired ID returns `ARTIFACT_EXPIRED`; a shared object stays available to its remaining live references.
 
 ### Upgrade a recognized retained schema
 

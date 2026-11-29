@@ -1,4 +1,4 @@
-import type { VideogenRuntimeProvidersV1 } from "@penny/orchestration";
+import { registerModelProfileTool } from "./model-profile-tool.js";
 import { registerTool } from "../../lib/pi-tool-registration.js";
 /**
  * Skill Invocation Extension
@@ -26,6 +26,7 @@ import {
   type BrowserDispatcher,
 } from "@penny/orchestration/browser-dispatcher";
 import * as path from "path";
+import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "crypto";
 import type {
   BeforeAgentStartEvent,
@@ -42,6 +43,11 @@ import { Container, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 import {
   PRODUCT_IDENTITY,
+  composeModelSelector,
+  ModelProfileError,
+  PROFILE_NAME_PATTERN,
+  validateModelSelector,
+  type ModelProfileSelector,
   OrchestrationService,
   PLAYBOOK_REGISTRY,
   selectedCompositionAssurance,
@@ -54,7 +60,9 @@ import {
   recoverAdmittedArtifactInputs,
   JsonValueSchema,
   validateContract,
+  acquireProjectStateAccess,
   PennyStateResolutionError,
+  ProjectStateBusyError,
   resolvePennyRuntimeState,
   resolvePngMediaLimits,
   type OrchestrationProgressEvent,
@@ -123,6 +131,7 @@ import { mapWithConcurrencyLimit } from "../subagent/agent-runner.js";
 type SkillIngressResolver = typeof resolveSkillIngress;
 
 function stateFailureDiagnostic(error: PennyStateResolutionError): string {
+  if (error.code === "STATE_MAINTENANCE_BUSY") return error.message;
   const details = error.details;
   const versions =
     details.actualSchemaVersion === undefined || details.requiredSchemaVersion === undefined
@@ -390,6 +399,8 @@ async function executeTypeScriptSkillUnchecked(
     constraints?: Record<string, unknown>;
     /** Caller-approved override applied to every worker without changing SSOT defaults. */
     model?: string;
+    model_profile?: string;
+    model_selector_origin?: ModelProfileSelector["model_selector_origin"];
     /** Exact IDs supplied explicitly by the caller, from any run. */
     input_artifacts?: string[];
     context_artifacts?: string[];
@@ -504,15 +515,13 @@ async function executeTypeScriptSkillUnchecked(
   const service = new OrchestrationService({
     projectRoot,
     env: process.env,
+    profileProjectRoot: pennyProfileRoot(),
     ...(params.model === undefined ? {} : { modelOverride: params.model }),
     workerExtensionReplacements,
     ...(hostRuntime.browserDispatcher === undefined
       ? {}
       : { browserDispatcher: hostRuntime.browserDispatcher }),
     playbookName: skillName,
-    ...(skillName === "videogen" && hostRuntime.videogen !== undefined
-      ? { videogen: hostRuntime.videogen }
-      : {}),
   });
   let serviceRetained = false;
   try {
@@ -528,6 +537,25 @@ async function executeTypeScriptSkillUnchecked(
     };
 
     const existing = service.checkpointer.loadRunById(runId);
+    const modelSelection = {
+      ...(params.model === undefined ? {} : { model: params.model }),
+      ...(params.model_profile === undefined ? {} : { model_profile: params.model_profile }),
+      ...(params.model_selector_origin === undefined
+        ? {}
+        : { model_selector_origin: params.model_selector_origin }),
+    };
+    validateModelSelector(modelSelection);
+    if (
+      existing !== undefined &&
+      (params.model_profile !== undefined ||
+        (existing.modelSelection !== undefined && params.model !== undefined)) &&
+      (existing.modelSelection?.model_profile !== params.model_profile ||
+        existing.modelSelection?.model !== params.model)
+    ) {
+      throw new Error(
+        "SKILL_RECOVERY_BINDING_INVALID: reuse the original model selector for this run; edit its publication or start a new run"
+      );
+    }
     if (inputArtifacts !== undefined && existing === undefined) {
       for (const binding of inputArtifacts.artifacts) service.artifacts.read(binding.ref);
     }
@@ -664,6 +692,7 @@ async function executeTypeScriptSkillUnchecked(
         constraints: workflowConstraints,
         project_root: projectRoot,
         trust_profile: trustedProject ? "trusted-interactive" : "hardened-untrusted",
+        ...modelSelection,
         ...(inputArtifacts ? { input_artifacts: inputArtifacts } : {}),
       };
       const revisionSignal = hostRuntime.singleRevisionSession;
@@ -756,7 +785,12 @@ async function executeTypeScriptSkillUnchecked(
               : params.input_artifacts === undefined
                 ? {}
                 : { input_artifacts: params.input_artifacts }),
-            ...(params.model === undefined ? {} : { model: params.model }),
+            ...((existing?.modelSelection?.model ?? params.model)
+              ? { model: existing?.modelSelection?.model ?? params.model }
+              : {}),
+            ...((existing?.modelSelection?.model_profile ?? params.model_profile)
+              ? { model_profile: existing?.modelSelection?.model_profile ?? params.model_profile }
+              : {}),
           },
         },
         escalation: {
@@ -848,6 +882,10 @@ async function executeTypeScriptSkillUnchecked(
   }
 }
 
+function pennyProfileRoot(): string {
+  return process.env.PROJECT_ROOT || fileURLToPath(new URL("../../..", import.meta.url));
+}
+
 /** Admission/recovery binding refusals are failed invocations, never downgraded runs. */
 async function executeTypeScriptSkill(
   ...args: Parameters<typeof executeTypeScriptSkillUnchecked>
@@ -856,16 +894,18 @@ async function executeTypeScriptSkill(
     return await executeTypeScriptSkillUnchecked(...args);
   } catch (error) {
     const code =
-      error instanceof DefineRevisionInquiry
-        ? error.message
-        : error instanceof CompositionAssuranceAdmissionError
-          ? error.refusal.code
-          : error instanceof Error &&
-              /^(?:SPECIFICATION_(?:ASSURANCE|REVISION)_|SKILL_RECOVERY_BINDING_INVALID:)/u.test(
-                error.message
-              )
-            ? error.message.split(":")[0]
-            : undefined;
+      error instanceof ModelProfileError
+        ? "MODEL_PROFILE_REFUSED"
+        : error instanceof DefineRevisionInquiry
+          ? error.message
+          : error instanceof CompositionAssuranceAdmissionError
+            ? error.refusal.code
+            : error instanceof Error &&
+                /^(?:SPECIFICATION_(?:ASSURANCE|REVISION)_|SKILL_RECOVERY_BINDING_INVALID:)/u.test(
+                  error.message
+                )
+              ? error.message.split(":")[0]
+              : undefined;
     if (code === undefined) throw error;
     return {
       success: false,
@@ -875,7 +915,10 @@ async function executeTypeScriptSkill(
       requires_approval: false,
       steps_total: 0,
       agents_invoked: [],
-      errors: [code],
+      errors: [error instanceof ModelProfileError ? error.message : code],
+      ...(error instanceof ModelProfileError
+        ? { refusal_code: "MODEL_PROFILE_REFUSED" as const }
+        : {}),
     };
   }
 }
@@ -907,6 +950,12 @@ const InputArtifactIdsSchema = Type.Array(ArtifactIdSchema, {
 /**
  * Single skill step shape — used in both skills[] and chain[] arrays.
  */
+const ModelProfileName = Type.String({
+  pattern: PROFILE_NAME_PATTERN,
+  description:
+    "Exact registered skill profile name, or 'default' for its local default/ordinary selection. Never a path; cannot be combined with model at the same level.",
+});
+
 const SkillStep = Type.Object({
   skill_name: Type.String({
     description: "Name of the skill to invoke (e.g., 'research')",
@@ -941,6 +990,7 @@ const SkillStep = Type.Object({
         "Per-step registered invocation. Define and Plan require {schema_version:2,request:<native constraints>,specification_assurance:'reviewed_definition'|'semantic_only'}. Chain inputs do not select the assurance policy.",
     })
   ),
+  model_profile: Type.Optional(ModelProfileName),
   model: Type.Optional(
     Type.String({ description: "Override the model for all agents in this skill step" })
   ),
@@ -992,6 +1042,7 @@ const SkillParams = Type.Object({
         "Registered invocation constraints. Define and Plan require {schema_version:2,request:<native constraints>,specification_assurance:'reviewed_definition'|'semantic_only'}. The policy is required even without a Specification input.",
     })
   ),
+  model_profile: Type.Optional(ModelProfileName),
   model: Type.Optional(
     Type.String({
       description:
@@ -1060,6 +1111,8 @@ async function executeSkillsParallel(
     session_id?: string;
     constraints?: Record<string, unknown>;
     model?: string;
+    model_profile?: string;
+    model_selector_origin?: ModelProfileSelector["model_selector_origin"];
   }>,
   cwd: string,
   signal: AbortSignal | undefined,
@@ -1122,6 +1175,8 @@ async function executeSkillsParallel(
           session_id: skill.session_id,
           constraints: skill.constraints,
           model: skill.model,
+          model_profile: skill.model_profile,
+          model_selector_origin: skill.model_selector_origin,
         },
         cwd,
         signal,
@@ -1174,6 +1229,8 @@ async function executeSkillsChain(
     session_id?: string;
     constraints?: Record<string, unknown>;
     model?: string;
+    model_profile?: string;
+    model_selector_origin?: ModelProfileSelector["model_selector_origin"];
   }>,
   cwd: string,
   signal: AbortSignal | undefined,
@@ -1380,6 +1437,8 @@ async function executeSkillsChain(
         session_id: step.session_id || `${step.skill_name}-${randomUUID()}`,
         status: "pending" as const,
         model: step.model,
+        model_profile: step.model_profile,
+        model_selector_origin: step.model_selector_origin,
         constraints: step.constraints,
       };
     });
@@ -1404,6 +1463,8 @@ async function executeSkillsChain(
         previous_artifact_designation: step.previous_artifact_designation,
         session_id: step.session_id,
         model: step.model,
+        model_profile: step.model_profile,
+        model_selector_origin: step.model_selector_origin,
         constraints: step.constraints,
       })),
       created_at: createdAt,
@@ -1501,6 +1562,8 @@ async function executeSkillsChain(
         session_id: stepEntry.session_id,
         constraints: step.constraints,
         model: step.model,
+        model_profile: step.model_profile,
+        model_selector_origin: step.model_selector_origin,
         chain_input_artifacts: chainInputArtifacts,
       },
       cwd,
@@ -1784,13 +1847,7 @@ async function executeSkillsChain(
 // Extension Registration
 // ============================================================
 
-/** Private host construction. Never read from model-visible tool parameters, discovered
- * package frontmatter, environment guesses or persisted workflow data. */
-export interface SkillExtensionRuntimeOptions {
-  readonly videogen?: VideogenRuntimeProvidersV1;
-}
-
-interface SkillInvocationRuntime extends SkillExtensionRuntimeOptions {
+interface SkillInvocationRuntime {
   readonly browserDispatcher?: BrowserDispatcher;
   readonly ui?: PlaybookUiOwner;
   /** Set only by single dispatch, not inherited by chain/parallel/recovery. */
@@ -1804,8 +1861,7 @@ export interface SkillExtensionTestDependencies {
 
 export default function skillExtension(
   pi: ExtensionAPI,
-  testDependencies: SkillExtensionTestDependencies = {},
-  hostRuntime: SkillExtensionRuntimeOptions = {}
+  testDependencies: SkillExtensionTestDependencies = {}
 ): void {
   const ui = new PlaybookUiOwner();
   const revisionSession = new AbortController();
@@ -1818,6 +1874,10 @@ export default function skillExtension(
       process.env.PENNY_SKILLS_DIR ||
       path.join(process.env.PROJECT_ROOT || process.cwd(), ".pi", "skills"),
   };
+
+  if (process.env.PENNY_RUNTIME_ROLE !== "worker-read") {
+    registerModelProfileTool(pi, pennyProfileRoot());
+  }
 
   const discoveredSkills = discoverSkills();
   const ingressResolver: SkillIngressResolver =
@@ -1899,6 +1959,7 @@ export default function skillExtension(
       "Penny decides WHEN to invoke; skills decide HOW to execute.",
       "Exact agent output is owner-persisted and re-read before SUMMARY routing; single and step inputs may include exact IDs from any run.",
       "Use for engine-backed skills whose listed description matches the task or whose model-hidden contract the user explicitly invokes; do not use for a skill with a dedicated typed Pi-tool entrypoint.",
+      "Select an exact per-skill model_profile name, or default; omit it for the local default. Use skill_model_profiles to inspect or manage these lineups. Do not guess a name or combine model and model_profile at the same level.",
       "Use a registered skill name from Pi's <available_skills> system catalog or an explicitly user-invoked model-hidden /skill:<name> contract; descriptions are not repeated here. Before invoking an unfamiliar generic skill, read its SKILL.md Invocation contract (already supplied by native command expansion when explicitly invoked) and supply only its compatible fields. Hidden visibility does not grant registration, private activation, approval or execution authority.",
       "",
       "Modes:",
@@ -1915,7 +1976,6 @@ export default function skillExtension(
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
       const browserDispatcher = requestBrowserDispatcher(pi.events, ctx.sessionManager);
       const invocationRuntime: SkillInvocationRuntime = {
-        ...hostRuntime,
         ui,
         ...(browserDispatcher === undefined ? {} : { browserDispatcher }),
       };
@@ -1938,7 +1998,24 @@ export default function skillExtension(
       // ── Mode detection + routing ──
       const detected = detectSkillMode(params);
 
-      if (detected.error) {
+      let selectionError: string | undefined;
+      try {
+        validateModelSelector(params);
+        for (const step of [...(params.skills ?? []), ...(params.chain ?? [])])
+          validateModelSelector(step);
+        if (
+          detected.mode === "resume" &&
+          (params.model !== undefined || params.model_profile !== undefined)
+        ) {
+          throw new Error(
+            "Chain resume uses the saved selector; edit its publication or start a new chain."
+          );
+        }
+      } catch (error) {
+        selectionError = error instanceof Error ? error.message : "Invalid model selector";
+      }
+      const invocationError = detected.error ?? selectionError;
+      if (invocationError !== undefined) {
         const errorResult: SkillResult = {
           success: false,
           session_id: "error",
@@ -1947,16 +2024,24 @@ export default function skillExtension(
           requires_approval: false,
           steps_total: 0,
           agents_invoked: [],
-          errors: [detected.error],
+          errors: [invocationError],
         };
         return textResult(errorResult);
       }
 
       let result: SkillResult;
-
+      // Keep the lease through chain publication, including between successive services.
+      using access = new DisposableStack();
       try {
-        resolvePennyRuntimeState(path.resolve(ctx.cwd), { env: process.env });
-      } catch (error) {
+        const binding = resolvePennyRuntimeState(path.resolve(ctx.cwd), { env: process.env });
+        access.use(acquireProjectStateAccess(binding));
+      } catch (failure) {
+        const error =
+          failure instanceof ProjectStateBusyError
+            ? new PennyStateResolutionError(failure.code, failure.message, failure, {
+                retryable: true,
+              })
+            : failure;
         if (!(error instanceof PennyStateResolutionError)) throw error;
         const errorResult: SkillResult = {
           success: false,
@@ -2011,6 +2096,7 @@ export default function skillExtension(
             session_id: params.session_id,
             constraints: params.constraints,
             model: params.model,
+            model_profile: params.model_profile,
           };
           result = await executeTypeScriptSkill(
             skillName,
@@ -2034,7 +2120,7 @@ export default function skillExtension(
         case "parallel": {
           const parallelSkills = (params.skills ?? []).map((step) => ({
             ...step,
-            model: step.model ?? params.model,
+            ...composeModelSelector(step, params),
           }));
           if (parallelSkills.length > MAX_PARALLEL_SKILLS) {
             const errResult: SkillResult = {
@@ -2065,7 +2151,7 @@ export default function skillExtension(
         case "chain": {
           const chainSteps = (params.chain ?? []).map((step) => ({
             ...step,
-            model: step.model ?? params.model,
+            ...composeModelSelector(step, params),
           }));
           if (chainSteps.length > MAX_CHAIN_STEPS) {
             const errResult: SkillResult = {
@@ -2438,13 +2524,4 @@ export default function skillExtension(
       ctx.ui.notify(`Available skills:\n${skillList}`, "info");
     },
   });
-}
-
-/** A host may register this factory with explicit project-bound private videogen providers.
- * The default extension can also load the explicit private runtime manifest from the host
- * environment. With neither binding, videogen refuses before run creation. */
-export function createSkillExtension(
-  hostRuntime: SkillExtensionRuntimeOptions
-): (pi: ExtensionAPI) => void {
-  return (pi) => skillExtension(pi, {}, hostRuntime);
 }

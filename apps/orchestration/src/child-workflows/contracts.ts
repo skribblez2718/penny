@@ -1,3 +1,4 @@
+import { PROFILE_NAME_PATTERN, validateProfileName } from "../model-profile-selector.js";
 import { Type, type Static } from "typebox";
 
 import { canonicalJson, sha256 } from "../canonical-json.js";
@@ -91,6 +92,7 @@ export const ChildWorkflowRequestV1Schema = Type.Object(
     provider_request_schema_id: SchemaIdSchema,
     provider_request_schema_version: Type.Integer({ minimum: 1 }),
     provider_request: Type.Unknown(),
+    model_profile: Type.Optional(Type.String({ pattern: PROFILE_NAME_PATTERN })),
     /** Explicit Define/Plan invocation policy; required for these providers. */
     invocation_policy: Type.Optional(ChildSpecificationPolicySchema),
     policy_binding: ChildWorkflowPolicyBindingV1Schema,
@@ -218,6 +220,7 @@ export function validateChildWorkflowRequest(value: unknown): ChildWorkflowReque
     "ChildWorkflowRequestV1"
   );
   assertOpaqueId(request.child_name, "ChildWorkflowRequestV1.child_name");
+  if (request.model_profile !== undefined) validateProfileName(request.model_profile);
   if (
     (request.child_name === "define" || request.child_name === "plan") &&
     request.invocation_policy === undefined

@@ -1,3 +1,4 @@
+import { ModelProfileSelectorSchema } from "./model-profile-selector.js";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 
@@ -208,6 +209,7 @@ export const StartRequestSchema = Type.Object(
     constraints: Type.Record(Type.String(), JsonValueSchema),
     project_root: Type.String({ minLength: 1 }),
     trust_profile: TrustProfileSchema,
+    ...ModelProfileSelectorSchema.properties,
     /** Optional owner-persisted inputs seeded before the first playbook state. */
     input_artifacts: Type.Optional(InputArtifactsSchema),
   },

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Penny's artifact inventory daily (report only)
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=artifact-cleanup.service
+
+[Install]
+WantedBy=timers.target

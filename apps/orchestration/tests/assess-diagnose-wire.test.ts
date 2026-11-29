@@ -339,6 +339,29 @@ describe.each(CASES)("$name framing versus JSON content", (contract) => {
   });
 });
 
+it("accepts either compact Assess footer key order without normalizing other wire forms", () => {
+  const draft = assessment("The supplied evidence supports the greeting criterion.");
+  const parse = (footer: string) =>
+    parsePersistedAssessmentDraft(
+      Buffer.from(`ASSESSMENT_DRAFT:${canonicalJson(draft)}\nSUMMARY:${footer}`),
+      { request: ASSESS_REQUEST }
+    );
+  for (const footer of [
+    '{"complete":true,"confidence":"PROBABLE"}',
+    '{"confidence":"PROBABLE","complete":true}',
+  ]) {
+    expect(parse(footer)).toEqual({ draft, summary: { complete: true, confidence: "PROBABLE" } });
+  }
+  for (const footer of [
+    '{"complete":true,"complete":true,"confidence":"PROBABLE"}',
+    '{"complete":true,"confidence":"CERTAIN","confidence":"PROBABLE"}',
+    '{"complete":true, "confidence":"PROBABLE"}',
+    '{"complete":true,"confidence":"PROBABLE","extra":false}',
+    '{"complete":true,"confidence":"CERTAIN"}',
+  ])
+    expect(() => parse(footer)).toThrow();
+});
+
 it("keeps the active Assess V2 canonical-core and version contract", () => {
   const draft = assessment("The supplied evidence supports the greeting criterion.");
   const output = `ASSESSMENT_DRAFT:${canonicalJson(draft)}\n${SUMMARY}`;

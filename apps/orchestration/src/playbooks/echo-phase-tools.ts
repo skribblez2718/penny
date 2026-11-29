@@ -1,6 +1,4 @@
-// Fixed non-SCA subset for the five registered Echo workflow phases. Compared with
-// pre-GraphRAG YAML inheritance, this removes both SCA tools and does not add the
-// direct catalog's documentation reader. Do not derive it from mutable YAML.
+// Fixed tool subset for the five registered Echo workflow phases.
 export const ECHO_WORKFLOW_TOOLS = Object.freeze([
   "read",
   "grep",

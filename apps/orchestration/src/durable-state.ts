@@ -25,6 +25,8 @@ import {
   PageRevisionRefSchema,
 } from "./legacy-advisory-checkpoint-contracts.js";
 
+import { ModelProfileSelectorSchema } from "./model-profile-selector.js";
+
 const JsonObjectSchema = Type.Record(Type.String(), JsonValueSchema);
 export type JsonObject = Static<typeof JsonObjectSchema>;
 
@@ -189,6 +191,7 @@ export const RunContextSnapshotSchema = Type.Object(
     schema_version: Type.Literal(2),
     completion_protocol_version: Type.Optional(Type.Literal(1)),
     registration_contract_binding: Type.Optional(CheckpointRegistrationBindingSchema),
+    model_selection: Type.Optional(ModelProfileSelectorSchema),
     seal_correction_limit: Type.Optional(
       Type.Union([Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER - 1 }), Type.Null()])
     ),
@@ -270,6 +273,7 @@ const RUN_CONTEXT_OPTIONAL_KEYS = [
   "seal_correction_limit",
   "playbook_data",
   "admitted_input_artifacts",
+  "model_selection",
 ] as const;
 
 const KB_DURABLE_PROJECTION_KEYS = [

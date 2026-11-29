@@ -1,0 +1,160 @@
+{
+  "worker-effort": ["12", ["low", "argv"], ["high", "role"]],
+  "model-lineup": ["12", ["pine-8", "north"], ["refuse", "north"]],
+  "graph-read": ["12", [true, "9c4"], [false, "14a"]],
+  "review-revision": ["23", ["R3", ["V8"]], [null, []]],
+  "statusline": ["13", ["[###--] cedar", 3], ["[#####] cedar", 5]],
+  "byte-range": ["13", [[23, 30], 25], [[], 32]],
+  "chain-profile": ["234", [["a1", "b2", "c3"], 1], [["a1", "b1", "c3"], 2]],
+  "rank-audit": ["13", [[2, 2], 1], [[2, 1], 0]],
+  "ocr-export": [
+    "134",
+    ["`openBatch` Starts a new batch.", "p5"],
+    ["`open_batch_v2` Starts a new batch.", "p4"]
+  ],
+  "repair-routing": ["13", ["synthesizer", "P4"], ["collector", null]],
+  "job-readiness": ["124", [["transcribe"], 1], [["preview", "transcribe"], 0]],
+  "fan-recovery": ["123", [["ash", "elm"], "H905629"], [["ash"], "H905629"]],
+  "candidate-pool": ["12", ["display", 4], ["seed", null]],
+  "lease-race": ["234", ["live", 26], ["expired", 17]],
+  "migration-cutover": ["124", ["restore", 85], ["replay", 82]],
+  "orphan-cleanup": [
+    "234",
+    [["E"], ["A", "B", "C", "D"]],
+    [
+      ["D", "E"],
+      ["A", "B", "C"]
+    ]
+  ],
+  "interval-bind": [
+    "124",
+    [
+      ["cedar4", "cedar5"],
+      ["r4", "r5"]
+    ],
+    [
+      ["cedar4", "cedar4"],
+      ["r4", "r4"]
+    ]
+  ],
+  "graph-impact": ["124", [["K", "L", "R"], 1], [["L", "R"], 0]],
+  "profile-release": ["123", ["block-unverified", [1, 0]], ["block-mismatch", [1, 1]]],
+  "archive-replay": ["1345", [["E"], ["D"]], [[], ["D"]]],
+  "release-regression": ["1235", ["hold-regression", ["cancel"]], ["ship", []]],
+  "matched-replay": ["1234", [40, [3, 1, 1]], [20, [2, 1, 2]]],
+  "chain-revision": [
+    "134",
+    [["synth", "plan", "verify", "release"], ["Q"]],
+    [["collect", "synth", "plan", "verify", "release"], []]
+  ],
+  "invoice-credit": ["23", [10600, 1800], [10000, 2400]],
+  "waiting-list": ["23", ["C", 2], ["B", 1]],
+  "dispatch-label": ["13", ["Orchard Jam\nLOT: 070", "070"], ["Orchard Jam\nLOT: 007", "007"]],
+  "warranty-window": ["23", ["covered", "2025-10-03"], ["expired", "2025-10-02"]],
+  "stock-reorder": ["12", [1, 84], [2, 75]],
+  "sensor-triage": ["13", ["drift", 1], ["reference-fault", 4]],
+  "capacity-plan": ["13", [14, "staff"], [20, "benches"]],
+  "basket-median": ["13", [800, 4], [700, 5]],
+  "paged-inventory": ["12", [["M"], 4], [[], 5]],
+  "notice-template": [
+    "12",
+    ["Fern: use West Gate until 18:30.", 34],
+    ["Fern: use East Gate until 17:00.", 32]
+  ],
+  "batch-source": ["12", ["packaging", ["S1", "S3"]], ["oven", ["S1", "S3"]]],
+  "shipping-rule": ["23", ["Ridge", [840, 850]], ["Bay", [850]]],
+  "survey-claim": ["13", [true, 51], [false, 50]],
+  "school-delivery": ["23", ["09:04", "09:04"], ["09:20", "09:10"]],
+  "ledger-close": ["23", [10300, ["M1", "M2", "M4"]], [9400, ["M1", "M2"]]],
+  "resource-overlap": ["12", ["09:45", 9], [null, 8]],
+  "edition-merge": ["234", [["08–16", "11–15", "closed"], 3], [["09–17", "08–16", "closed"], 2]],
+  "tender-score": ["12", ["Cedar", 34], ["Alder", 33]],
+  "maintenance-policy": ["13", [["01:40", "02:05"], 30], [[], 20]],
+  "depot-transfer": ["2345", [[61, 37, 0], []], [[61, 31, 6], ["T1"]]],
+  "print-deadline": [
+    "123",
+    ["10:45", ["10:05", "10:29", "10:40"]],
+    ["11:15", ["10:40", "10:54", "11:05"]]
+  ],
+  "benefit-review": ["123", [16000, ["M1", "M2", "T1", "T2"]], [12500, ["M2", "T1", "T2"]]],
+  "cohort-diagnosis": ["124", ["adopt", [3, 1, 1]], ["hold", [2, 1, 2]]],
+  "deliver-product": ["12", ["00000111", 3], ["00000010", 0]],
+  "progress-filter": ["23", ["00000111", 3], ["00000011", 1]],
+  "docs-route": ["23", ["01000101", 3], ["00000101", 3]],
+  "retention-rule": ["12", ["00001000", 1], ["00001100", 3]],
+  "input-port": ["12", ["00010011", 2], ["00000010", 0]],
+  "verification-route": ["13", ["00001011", 2], ["00000011", 1]],
+  "freight-release": ["13", ["00000111", 3], ["00000010", 0]],
+  "roster-publish": ["12", ["00001101", 4], ["00001100", 3]],
+  "vendor-payment": ["23", ["01001100", 3], ["00000100", 2]],
+  "lab-intake": ["13", ["00001101", 4], ["00001100", 3]],
+  "license-seat": ["12", ["00001101", 4], ["00001111", 4]],
+  "rebate-rules": ["23", ["00001101", 4], ["00001100", 3]],
+  "profile-patch": [
+    "124",
+    [
+      [
+        { "op": "replace", "path": "/writer/model", "value": "birch" },
+        { "op": "replace", "path": "/writer/effort", "value": "medium" }
+      ],
+      "elm"
+    ],
+    [
+      [
+        { "op": "replace", "path": "/reviewer/model", "value": "birch" },
+        { "op": "replace", "path": "/reviewer/effort", "value": "high" }
+      ],
+      "elm"
+    ]
+  ],
+  "index-patch": [
+    "234",
+    [
+      [
+        { "op": "replace", "path": "/index/owner", "value": "manual/custody" },
+        { "op": "replace", "path": "/guide/target", "value": "manual/custody" }
+      ],
+      2
+    ],
+    [[{ "op": "replace", "path": "/index/reader", "value": "manual/client" }], 1]
+  ],
+  "scope-patch": [
+    "123",
+    [
+      [
+        { "op": "remove", "path": "/active/legacyPort" },
+        { "op": "remove", "path": "/template/legacyPort" }
+      ],
+      8765
+    ],
+    [[{ "op": "remove", "path": "/template/legacyPort" }], 8765]
+  ],
+  "notification-patch": [
+    "124",
+    [
+      [
+        { "op": "replace", "path": "/ordinary/channel", "value": "digest" },
+        { "op": "replace", "path": "/ordinary/delay", "value": 120 }
+      ],
+      30
+    ],
+    [[{ "op": "replace", "path": "/audit/delay", "value": 120 }], 60]
+  ],
+  "tariff-patch": [
+    "234",
+    [[{ "op": "replace", "path": "/bike/base", "value": 350 }], 550],
+    [[{ "op": "replace", "path": "/van/base", "value": 850 }], 1850]
+  ],
+  "depot-patch": [
+    "134",
+    [
+      [
+        { "op": "replace", "path": "/east/cutoff", "value": "12:00" },
+        { "op": "remove", "path": "/east/fallback" },
+        { "op": "replace", "path": "/calendar/holiday", "value": true }
+      ],
+      "west"
+    ],
+    [[{ "op": "replace", "path": "/west/cutoff", "value": "12:00" }], "east"]
+  ]
+}

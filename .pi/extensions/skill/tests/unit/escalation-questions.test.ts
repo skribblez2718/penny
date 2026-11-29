@@ -1,7 +1,7 @@
 /**
  * Skill Extension Unit Tests — Escalation question normalization
  *
- * Regression coverage for the sca charter-gate crash:
+ * Regression coverage for an escalation gate crash:
  *   "Cannot read properties of undefined (reading 'map')"
  * caused by the escalate_to_user handler calling `q.options.map(...)` on a
  * free-text gate question that legitimately omits `options`.

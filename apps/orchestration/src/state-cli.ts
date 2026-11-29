@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { executeStateCommand } from "./state/command.js";
+import { ProjectStateBusyError } from "./state/project-maintenance.js";
 import { PennyStateResolutionError } from "./state/setup.js";
 
 try {
@@ -17,7 +18,9 @@ try {
           message,
           details: error.details,
         }
-      : { error: "PennyStateError", message };
+      : error instanceof ProjectStateBusyError
+        ? { error: "PennyStateError", code: error.code, retryable: error.retryable, message }
+        : { error: "PennyStateError", message };
   process.stderr.write(`${JSON.stringify(failure)}\n`);
   process.exitCode = 1;
 }

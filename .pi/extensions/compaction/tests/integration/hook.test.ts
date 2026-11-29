@@ -368,10 +368,12 @@ describe("compactionExtension", () => {
     }
   );
 
-  it("yields to Pi default when recognized worker project binding fails", async () => {
+  it("cancels when project state access cannot be established", async () => {
     process.env.PENNY_STATE_ROOT = "relative-state-root-is-invalid";
     const pi = createMockCompactionPi({ cwd: projectRoot });
     compactionExtension(pi.api);
+    const handler = pi.handlers[0];
+    if (handler === undefined) throw new Error("compaction handler is not registered");
     const identity = {
       schema_version: 1 as const,
       project_id: projectId,
@@ -384,7 +386,7 @@ describe("compactionExtension", () => {
       agent: "echo",
       purpose: "phase" as const,
     };
-    const result = await pi.emit(
+    const result = await handler(
       createMockEvent({
         extraEntries: [
           { customType: CATALOG_WORKER_SESSION_METADATA, data: identity },
@@ -402,10 +404,11 @@ describe("compactionExtension", () => {
             },
           },
         ],
-      })
+      }),
+      { cwd: projectRoot }
     );
 
-    expect(result).toBeUndefined();
+    expect(result).toEqual({ cancel: true });
   });
 
   it("yields to Pi default when exact worker continuity cannot verify every input", async () => {

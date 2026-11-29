@@ -3,11 +3,14 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { createAssistantMessageEventStream, type Model, type Api } from "@earendil-works/pi-ai";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runCli } from "../src/cli.js";
 import { captureCorpus } from "../src/corpus.js";
 import { DEFAULT_KB_HTTP_PORT } from "../src/config.js";
+import { enrichKnowledgeBase, type EnrichmentSummary } from "../src/enrichment.js";
+import { PI_MODEL_ASSIST_TARGET } from "../src/model-assist.js";
 import { generation as parseGeneration } from "../src/neo4j-model.js";
 import {
   Neo4jError,
@@ -20,12 +23,17 @@ import {
 import {
   isProjectionCompanion,
   projectionDocumentId,
+  projectionIndexIdentity,
+  projectionManifestId,
   projectionMetadataId,
   readProjectionMetadata,
   reconstructProjectionSource,
   resolveProjectionSpan,
   type ProjectedSection,
 } from "../src/projection.js";
+import { projectionEnrichmentId } from "../src/projection-enrichment.js";
+import { projectionCompanion } from "../src/projection-metadata.js";
+import { sha256 } from "../src/provenance-source.js";
 import {
   buildProvenanceGraph,
   type ModelProposal,
@@ -35,6 +43,7 @@ import {
   knowledgeBaseStatus,
   readProjectionManifest,
   refreshKnowledgeBase,
+  type EnrichmentChanges,
   type KnowledgeBaseMaintenancePorts,
 } from "../src/refresh.js";
 
@@ -174,7 +183,10 @@ async function published(
   store: FixtureStore,
   options?: Parameters<typeof refreshKnowledgeBase>[2]
 ) {
-  const result = await refreshKnowledgeBase(root, store, options);
+  const result = await refreshKnowledgeBase(root, store, {
+    ...(options?.batch ? { reviewChanges: async () => true } : {}),
+    ...options,
+  });
   expect(result).toMatchObject({ kind: "published", freshness: "current" });
   if (result.kind !== "published" || result.freshness !== "current")
     throw new Error("Expected fixture publication.");
@@ -206,6 +218,10 @@ describe("maintenance over exact admitted originals", () => {
         to: quote(targetPath, "Badge ledger"),
       },
     ]);
+    expect(await refreshKnowledgeBase(root, store, { batch: firstBatch })).toMatchObject({
+      kind: "refused",
+      reason: "enrichment-addition-review-required",
+    });
     const first = await published(root, store, { batch: firstBatch });
     const worktreeId = first.corpus.worktreeId;
     const old = store.lookup(worktreeId).current;
@@ -240,7 +256,19 @@ describe("maintenance over exact admitted originals", () => {
     const secondBatch = await batch(root, (quote) => [
       { kind: "entity", evidence: quote(survivorPath, "Badge ledger") },
     ]);
-    const second = await published(root, store, { batch: secondBatch });
+    const reviewChanges = vi.fn<(changes: EnrichmentChanges) => Promise<boolean>>(async () => true);
+    const second = await published(root, store, { batch: secondBatch, reviewChanges });
+    expect(reviewChanges).toHaveBeenCalledWith({
+      added: [],
+      retained: [expect.stringContaining(`"${survivorPath}"`)],
+      removed: [
+        expect.any(String),
+        expect.any(String),
+        expect.any(String),
+        expect.any(String),
+        expect.any(String),
+      ],
+    });
     const { current, previous } = store.lookup(worktreeId);
     expect(previous?.ref).toEqual(first.generation);
     expect(current.projection.edges.map((edge) => edge.kind)).toEqual(["entity-mention"]);
@@ -313,7 +341,7 @@ describe("maintenance over exact admitted originals", () => {
     await rename(join(root, targetPath), join(root, renamedPath));
     await rm(join(root, survivorPath));
     await file(root, indexPath, indexBody); // Points to the removed path again.
-    const third = await published(root, store);
+    const third = await published(root, store, { reviewChanges });
     expect(third.counts).toMatchObject({
       brokenLinks: 1,
       unresolvedReferences: 1,
@@ -450,9 +478,8 @@ it("does not report current or unchanged across a same-content head rotation aft
   };
   expect(await knowledgeBaseStatus(root, rotating)).toMatchObject({ kind: "stale" });
   expect(await refreshKnowledgeBase(root, rotating)).toMatchObject({ kind: "stale" });
-  expect(await refreshKnowledgeBase(root, rotating, { mode: "rebuild" })).toMatchObject({
-    kind: "published",
-    freshness: "superseded",
+  expect(await refreshKnowledgeBase(root, rotating, { mode: "rebuild" })).toEqual({
+    kind: "conflict",
   });
 });
 
@@ -552,6 +579,501 @@ describe("publication outcomes", () => {
       reason: "limit",
     });
     expect((await knowledgeBaseStatus(root, store)).current).toEqual(first.generation);
+  });
+});
+
+async function enrichFixture(
+  root: string,
+  paths: readonly string[],
+  modelId: string,
+  rows: unknown[]
+) {
+  const { documents } = await captureCorpus(root);
+  const { sections } = buildProvenanceGraph(documents);
+  const ids = paths.map((path) => {
+    const section = sections.find(({ locator }) => locator.path === path);
+    if (!section) throw new Error("Missing selected fixture section.");
+    return section.id;
+  });
+  const model: Model<Api> = {
+    ...PI_MODEL_ASSIST_TARGET,
+    id: modelId,
+    name: modelId,
+    input: ["text"],
+    reasoning: false,
+    contextWindow: 16_384,
+    maxTokens: 1024,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+  const host: Parameters<typeof enrichKnowledgeBase>[3] = {
+    signal: new AbortController().signal,
+    runtime: {
+      getPhysicalModel: () => model,
+      streamSimple: () => {
+        const stream = createAssistantMessageEventStream();
+        const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+        stream.push({
+          type: "done",
+          reason: "stop",
+          message: {
+            role: "assistant",
+            ...PI_MODEL_ASSIST_TARGET,
+            model: modelId,
+            content: [{ type: "text", text: JSON.stringify(rows) }],
+            stopReason: "stop",
+            timestamp: 0,
+            usage: { ...zero, totalTokens: 0, cost: { ...zero, total: 0 } },
+          },
+        });
+        return stream;
+      },
+    },
+    authorize: ({ requestDigest }) => ({
+      requestDigest,
+      dataClass: "synthetic",
+      provider: model.provider,
+      modelId,
+      expiresAt: Date.now() + 10_000,
+    }),
+    authorizePublication: async () => true,
+  };
+  return { ids, host };
+}
+
+function manifestOf(projection: Neo4jGeneration) {
+  const manifest = readProjectionMetadata(
+    projection.entities.find(({ id }) => id === projectionManifestId) ?? null
+  );
+  if (manifest?.kind !== "manifest") throw new Error("Missing fixture manifest.");
+  return manifest;
+}
+
+function edgeSupport(projection: Neo4jGeneration, kind: string) {
+  return projection.edges
+    .filter((edge) => edge.kind === kind)
+    .map(({ id }) => {
+      const value = readProjectionMetadata(
+        projection.entities.find((row) => row.id === projectionMetadataId("edge", id)) ?? null
+      );
+      if (!value) throw new Error("Missing fixture edge support.");
+      return value;
+    });
+}
+
+describe("incremental enrichment publication", () => {
+  it("commits the union of two independent model batches, keeps first attribution, rebases on refresh, and reproduces on rebuild", async () => {
+    const root = await fixture();
+    const store = new FixtureStore();
+    await file(root, targetPath, targetBody);
+    await file(root, survivorPath, survivorBody);
+    const firstModel = "fixture-first";
+    const secondModel = "fixture-second";
+    const mention = { kind: "entity", evidence: { id: "s1", quote: "Badge ledger" } };
+    const lead = {
+      kind: "inferred",
+      from: { id: "s2", quote: "Badge ledger is required." },
+      to: mention.evidence,
+      relation: "depends on the ledger",
+    };
+    const first = await enrichFixture(root, [targetPath, survivorPath], firstModel, [
+      mention,
+      lead,
+    ]);
+    const initialReview = vi.fn(first.host.authorizePublication);
+    const initial = await enrichKnowledgeBase(root, store, first.ids, {
+      ...first.host,
+      authorizePublication: initialReview,
+    });
+    expect(initial).toMatchObject({
+      kind: "publication",
+      result: { kind: "published", freshness: "current" },
+    });
+    if (initial.kind !== "publication" || initial.result.kind !== "published")
+      throw new Error("Initial batch not published.");
+    const { corpus, generation } = initial.result;
+    expect(initialReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headId: null,
+        changes: {
+          added: [expect.any(String), expect.any(String)],
+          retained: [],
+          removed: [],
+        },
+      })
+    );
+
+    const second = await enrichFixture(root, [targetPath, survivorPath], secondModel, [
+      mention,
+      {
+        kind: "span",
+        evidence: { id: "s2", quote: "Badge ledger is required." },
+      },
+    ]);
+    const secondReview = vi.fn<Parameters<typeof enrichKnowledgeBase>[3]["authorizePublication"]>(
+      async (summary) => {
+        expect(Object.isFrozen(summary)).toBe(true);
+        expect(Object.isFrozen(summary.changes)).toBe(true);
+        expect(Object.isFrozen(summary.changes.added)).toBe(true);
+        expect(store.lookup(corpus.worktreeId).current.ref).toEqual(generation);
+        return true;
+      }
+    );
+    const merged = await enrichKnowledgeBase(root, store, second.ids, {
+      ...second.host,
+      authorizePublication: secondReview,
+    });
+    expect(merged).toMatchObject({
+      kind: "publication",
+      result: {
+        kind: "published",
+        freshness: "current",
+        counts: { semantic: { status: "checked", admitted: 3 } },
+      },
+    });
+    const summary = secondReview.mock.calls[0]?.[0];
+    if (!summary) throw new Error("Missing incremental approval.");
+    expect(summary.headId).toBe(generation.generationId);
+    expect(summary.corpus).toEqual(corpus);
+    expect(summary.changes.added).toEqual([expect.stringContaining(`"${survivorPath}"`)]);
+    expect(summary.changes.removed).toEqual([]);
+    expect(summary.changes.retained).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("depends on the ledger"),
+        expect.stringContaining(`entity: "${targetPath}"`),
+      ])
+    );
+    expect(summary.changes.retained).toHaveLength(2);
+
+    const before = store.lookup(corpus.worktreeId).current;
+    const firstAttribution = `${PI_MODEL_ASSIST_TARGET.provider}/${firstModel}`;
+    const secondAttribution = `${PI_MODEL_ASSIST_TARGET.provider}/${secondModel}`;
+    expect(edgeSupport(before.projection, "inferred")).toMatchObject([
+      { modelId: firstAttribution },
+    ]);
+    expect(edgeSupport(before.projection, "entity-mention")).toMatchObject([
+      { modelId: firstAttribution },
+    ]);
+    expect(edgeSupport(before.projection, "model-span")).toMatchObject([
+      { modelId: secondAttribution },
+    ]);
+    expect(manifestOf(before.projection).semantic).toMatchObject({
+      modelId: null,
+      modelIds: [firstAttribution, secondAttribution],
+    });
+
+    const inserted = "# Preamble 🐈\r\nUnrelated guidance.\r\n";
+    await file(root, targetPath, inserted + targetBody);
+    const refreshed = await published(root, store); // no new batch and no removals to approve
+    const updated = store.lookup(corpus.worktreeId).current.projection;
+    const rebased = edgeSupport(updated, "inferred")[0];
+    if (rebased?.kind !== "inferred") throw new Error("Omitted inference disappeared.");
+    expect(rebased.to.locator).toMatchObject({
+      start: inserted.length + targetBody.indexOf("Badge ledger"),
+      startLine: 4,
+    });
+    expect(
+      resolveProjectionSpan({ path: targetPath, text: inserted + targetBody }, rebased.to.locator)
+    ).toBe("Badge ledger");
+    expect(
+      updated.edges.filter(({ kind }) =>
+        ["inferred", "entity-mention", "model-span"].includes(kind)
+      )
+    ).toHaveLength(3);
+    expect(await refreshKnowledgeBase(root, store)).toMatchObject({
+      kind: "unchanged",
+      generation: refreshed.generation,
+    });
+    const rebuilt = await published(root, store, { mode: "rebuild" });
+    expect(rebuilt.generation.generationId).not.toBe(refreshed.generation.generationId);
+    expect(rebuilt.generation.indexIdentity).toBe(refreshed.generation.indexIdentity);
+    expect(store.lookup(corpus.worktreeId).current.projection).toEqual(updated);
+  });
+
+  it("requires removal review even when the quote survives in an edited section; never retargets an old confirmation", async () => {
+    const root = await fixture();
+    const store = new FixtureStore();
+    const index = "docs/agents/read.md";
+    const reading = "# Help\nRead [Policy][policy].\n\n# Definitions\n[policy]: target.md\n";
+    await file(root, index, reading);
+    await file(root, targetPath, targetBody);
+    await file(root, survivorPath, survivorBody);
+    const first = await published(root, store, {
+      batch: await batch(root, (q) => [
+        { kind: "explicit", from: q(index, "[Policy][policy]"), to: q(targetPath, "Badge ledger") },
+        { kind: "span", evidence: q(survivorPath, "Badge ledger") },
+      ]),
+    });
+    // The original link token and endpoint quotation still match after the definition
+    // selects a new scope covering the same quote. This is not the approved link.
+    await file(root, index, reading.replace("target.md", "target.md#policy"));
+    await file(root, survivorPath, survivorBody.replace("is required", "is prohibited"));
+    for (const mode of ["refresh", "rebuild"] as const)
+      expect(await refreshKnowledgeBase(root, store, { mode })).toMatchObject({
+        kind: "refused",
+        reason: "enrichment-removal-review-required",
+      });
+    const declined = vi.fn<(changes: EnrichmentChanges) => Promise<boolean>>(async () => false);
+    expect(await refreshKnowledgeBase(root, store, { reviewChanges: declined })).toMatchObject({
+      kind: "refused",
+      reason: "enrichment-review-declined",
+    });
+    expect(store.attempts).toHaveLength(1);
+    expect(store.lookup(first.corpus.worktreeId).current.ref).toEqual(first.generation);
+    const reviewed = declined.mock.calls[0]?.[0];
+    if (!reviewed) throw new Error("Missing removal review.");
+    expect(reviewed).toMatchObject({ added: [], retained: [] });
+    expect(reviewed.removed).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /explicit link confirmation: .*target\.md.*authored link definition or destination changed/u
+        ),
+        expect.stringMatching(/span: .*survivor\.md.*Badge ledger.*context no longer matches/u),
+      ])
+    );
+    expect(reviewed.removed).toHaveLength(2);
+    const updated = await published(root, store, {
+      mode: "rebuild",
+      reviewChanges: async (changes) => {
+        expect(changes).toEqual(reviewed);
+        return true;
+      },
+    });
+    const { current, previous } = store.lookup(first.corpus.worktreeId);
+    expect(current.ref).toEqual(updated.generation);
+    expect(previous?.ref).toEqual(first.generation);
+    expect(manifestOf(current.projection).semantic).toBeNull();
+    expect(current.projection.entities.some(({ id }) => id === projectionEnrichmentId)).toBe(false);
+    expect(edgeSupport(current.projection, "explicit")).toMatchObject([
+      { kind: "reference", confirmations: [] },
+    ]);
+    expect(edgeSupport(current.projection, "model-span")).toEqual([]);
+  });
+
+  it.each(["decline", "edit", "rotate", "cancel"])(
+    "never publishes a reviewed enriched plan after %s",
+    async (duringReview) => {
+      const root = await fixture();
+      const store = new FixtureStore();
+      await file(root, targetPath, targetBody);
+      await file(root, survivorPath, survivorBody);
+      const first = await published(root, store, {
+        batch: await batch(root, (q) => [
+          { kind: "entity", evidence: q(targetPath, "Badge ledger") },
+        ]),
+      });
+      const { worktreeId } = first.corpus;
+      const next = await enrichFixture(root, [survivorPath], "fixture-next", [
+        { kind: "span", evidence: { id: "s1", quote: "Badge ledger is required." } },
+      ]);
+      const controller = new AbortController();
+      const approve = vi.fn(async (summary: EnrichmentSummary) => {
+        expect(summary.headId).toBe(first.generation.generationId);
+        expect(summary.changes).toEqual({
+          added: [expect.stringContaining(`"${survivorPath}"`)],
+          retained: [expect.stringContaining(`"${targetPath}"`)],
+          removed: [],
+        });
+        if (duringReview === "edit") await file(root, survivorPath, "# Office\nRules changed.\n");
+        if (duringReview === "rotate") await published(root, store, { mode: "rebuild" });
+        if (duringReview === "cancel") controller.abort();
+        return duringReview !== "decline";
+      });
+      const result = await enrichKnowledgeBase(root, store, next.ids, {
+        ...next.host,
+        signal: controller.signal,
+        authorizePublication: approve,
+      });
+      expect(approve).toHaveBeenCalledTimes(1);
+      const expected =
+        duringReview === "edit"
+          ? { kind: "publication", result: { kind: "stale", reason: "corpus-changed" } }
+          : duringReview === "rotate"
+            ? { kind: "publication", result: { kind: "conflict" } }
+            : duringReview === "cancel"
+              ? { kind: "interrupted" }
+              : { kind: "not-published", reason: "publication-denied" };
+      expect(result).toMatchObject(expected);
+      expect(store.attempts).toHaveLength(duringReview === "rotate" ? 2 : 1);
+      const current = store.lookup(worktreeId).current;
+      expect(current.ref.indexIdentity).toBe(first.generation.indexIdentity);
+      expect(edgeSupport(current.projection, "model-span")).toEqual([]);
+    }
+  );
+
+  it.each(["missing", "digest mismatch", "schema", "bytes", "count", "legacy", "former legacy"])(
+    "fails closed on %s retained state",
+    async (damage) => {
+      const root = await fixture();
+      const store = new FixtureStore();
+      await file(root, targetPath, targetBody);
+      const original = await published(root, store, {
+        batch: await batch(root, (q) => [
+          { kind: "entity", evidence: q(targetPath, "Badge ledger") },
+        ]),
+      });
+      const stored = store.lookup(original.corpus.worktreeId).current;
+      const { entities } = stored.projection;
+      const manifest = manifestOf(stored.projection);
+      const state = entities.find(({ id }) => id === projectionEnrichmentId);
+      if (!state) throw new Error("Publication failed to commit retained state.");
+      let candidate = stored.projection;
+      if (damage === "former legacy") {
+        const { kind, worktreeId, corpusRevision, semantic } = manifest;
+        candidate = {
+          ...candidate,
+          indexIdentity: sha256(
+            JSON.stringify([
+              "penny.kb.projection.v3",
+              corpusRevision,
+              semantic?.fingerprint ?? null,
+            ])
+          ),
+          entities: entities
+            .filter(({ id }) => id !== projectionEnrichmentId)
+            .map((row) =>
+              row.id === projectionManifestId
+                ? {
+                    ...row,
+                    name: JSON.stringify({
+                      version: 3,
+                      metadata: { kind, worktreeId, corpusRevision, semantic },
+                    }),
+                  }
+                : row
+            ),
+        };
+      } else if (damage === "legacy") {
+        const { enrichmentDigest, ...former } = manifest;
+        expect(enrichmentDigest).toBeDefined();
+        candidate = {
+          ...candidate,
+          indexIdentity: projectionIndexIdentity(former, former.rowsDigest),
+          entities: entities
+            .filter(({ id }) => id !== projectionEnrichmentId)
+            .map((row) => (row.id === projectionManifestId ? projectionCompanion(former) : row)),
+        };
+      } else if (damage === "missing") {
+        candidate = {
+          ...candidate,
+          entities: entities.filter(({ id }) => id !== projectionEnrichmentId),
+        };
+      } else {
+        const badName =
+          damage === "bytes"
+            ? "é".repeat(70_000)
+            : damage === "count"
+              ? JSON.stringify({ version: 1, annotations: Array.from({ length: 129 }, () => null) })
+              : '{"version":9}';
+        const fingerprint = sha256(badName);
+        const corrupt = {
+          ...manifest,
+          enrichmentDigest: fingerprint,
+          semantic: { modelId: "fixture", fingerprint },
+        };
+        const preserveDigest = damage === "digest mismatch";
+        candidate = {
+          ...candidate,
+          indexIdentity: preserveDigest
+            ? candidate.indexIdentity
+            : projectionIndexIdentity(corrupt, corrupt.rowsDigest),
+          entities: entities.map((row) => {
+            if (row.id === projectionEnrichmentId) return { ...row, name: badName };
+            return row.id === projectionManifestId && !preserveDigest
+              ? projectionCompanion(corrupt)
+              : row;
+          }),
+        };
+      }
+      // Surface invalid committed input via a new reconstructed host reader, not a process cache.
+      stored.projection = candidate;
+      stored.ref = { ...stored.ref, indexIdentity: candidate.indexIdentity };
+      const reason = damage.includes("legacy")
+        ? "legacy-enrichment-unverified"
+        : damage === "bytes" || damage === "count"
+          ? "retained-enrichment-limit"
+          : "retained-enrichment-unverified";
+      expect(await knowledgeBaseStatus(root, store)).toMatchObject({ kind: "incomplete", reason });
+      const reviewChanges = vi.fn(async () => true);
+      for (const mode of ["refresh", "rebuild"] as const)
+        expect(await refreshKnowledgeBase(root, store, { mode, reviewChanges })).toEqual({
+          kind: "incomplete",
+          stage: "status",
+          reason,
+        });
+      expect(reviewChanges).not.toHaveBeenCalled();
+      expect(store.attempts).toHaveLength(1);
+    }
+  );
+
+  it("refuses a union beyond the retained count without truncating the approved head", async () => {
+    const root = await fixture();
+    const store = new FixtureStore();
+    const names = Array.from({ length: 130 }, (_, i) => `Badge-${String(i).padStart(3, "0")}`);
+    await file(root, targetPath, `# Badges\n${names.join("\n")}\n`);
+    const proposals = async (subset: string[]) => ({
+      ...(await batch(root, (q) =>
+        subset.map((quote) => ({ kind: "entity", evidence: q(targetPath, quote) }))
+      )),
+      maxBytes: 32_768,
+      maxItems: 80,
+    });
+    const first = await published(root, store, { batch: await proposals(names.slice(0, 65)) });
+    const reviewChanges = vi.fn(async () => true);
+    expect(
+      await refreshKnowledgeBase(root, store, {
+        batch: await proposals(names.slice(65)),
+        reviewChanges,
+      })
+    ).toEqual({ kind: "refused", stage: "build", reason: "retained-enrichment-limit" });
+    expect(reviewChanges).not.toHaveBeenCalled();
+    expect(store.attempts).toHaveLength(1);
+    const current = store.lookup(first.corpus.worktreeId).current;
+    expect(current.ref).toEqual(first.generation);
+    expect(edgeSupport(current.projection, "entity-mention")).toHaveLength(65);
+  });
+
+  it("distinguishes a checked-empty snapshot from an unanalysed one without carrying coverage onto new source", async () => {
+    const root = await fixture();
+    const store = new FixtureStore();
+    await file(root, targetPath, targetBody);
+    const empty = await published(root, store, { batch: await batch(root, () => []) });
+    expect(empty.counts.semantic).toEqual({ status: "checked", admitted: 0, rejected: 0 });
+    expect(
+      manifestOf(store.lookup(empty.corpus.worktreeId).current.projection).semantic
+    ).toMatchObject({ modelId: "fixture" });
+    expect((await published(root, store, { mode: "rebuild" })).generation.indexIdentity).toBe(
+      empty.generation.indexIdentity
+    );
+    await file(root, survivorPath, survivorBody);
+    const current = await published(root, store);
+    expect(current.counts.semantic).toEqual({ status: "not-requested" });
+    expect(
+      manifestOf(store.lookup(empty.corpus.worktreeId).current.projection).semantic
+    ).toBeNull();
+  });
+
+  it("does not hand off or publish a truncated review when the complete diff exceeds its byte bound", async () => {
+    const root = await fixture();
+    const store = new FixtureStore();
+    await file(root, targetPath, targetBody);
+    await file(root, survivorPath, survivorBody);
+    const proposed = await batch(root, (q) =>
+      Array.from({ length: 100 }, (_, i) => ({
+        kind: "inferred",
+        from: q(targetPath, "Badge ledger"),
+        to: q(survivorPath, "Badge ledger"),
+        relation: `${i} ${"relationship ".repeat(40)}`,
+      }))
+    );
+    const reviewChanges = vi.fn(async () => true);
+    expect(
+      await refreshKnowledgeBase(root, store, {
+        batch: { ...proposed, maxItems: 100, maxBytes: 100_000 },
+        reviewChanges,
+      })
+    ).toEqual({ kind: "refused", stage: "build", reason: "enrichment-review-limit" });
+    expect(reviewChanges).not.toHaveBeenCalled();
+    expect(store.attempts).toEqual([]);
   });
 });
 

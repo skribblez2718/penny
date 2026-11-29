@@ -16,12 +16,14 @@ import {
   type ArtifactRef,
   type JsonValue,
   type CompletionAdmissionEnvelope,
+  type StartRequest,
   type StateVisitRef,
   validateContract,
 } from "./contracts.js";
 import { validateCanonicalSpecificationBytes } from "./skill-contracts/define.js";
 import { DEFINE_PLAYBOOK_REGISTRATION } from "./playbooks/define.js";
 import { evaluateCompletionGate } from "./playbooks/playbook.js";
+import type { StartAdmissionReadOnlyHostV1 } from "./playbooks/registry.js";
 import type { ExecutionReceiptVerifier } from "./receipts.js";
 import {
   parsePersistedPhaseObject,
@@ -283,6 +285,44 @@ export class CompositionAssuranceCapabilityUnavailableError extends Error {
     super("SPECIFICATION_ASSURANCE_UNAVAILABLE: project-bound verifier is required");
     this.name = "CompositionAssuranceCapabilityUnavailableError";
   }
+}
+
+/** Project-bound admission for native Define/Plan requests, after nonbinding context is separated. */
+export function startCompositionAssuranceInput(
+  request: StartRequest,
+  native: unknown,
+  requestSchemaId: string,
+  policy: "reviewed_definition" | "semantic_only",
+  host: StartAdmissionReadOnlyHostV1
+): CompositionAdmissionInput {
+  const authority = host.assurance;
+  if (authority === undefined) throw new CompositionAssuranceCapabilityUnavailableError();
+  const refs =
+    request.input_artifacts?.artifacts
+      .map((binding) => binding.ref)
+      .filter(
+        (ref) => ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id
+      ) ?? [];
+  if (refs.length > 1) throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+  const mode = refs.length === 0 ? "not_applicable" : policy;
+  // Do not spread authority: reading the producer digest binds Define's live prompts.
+  return {
+    artifacts: authority.artifacts,
+    checkpointer: authority.checkpointer,
+    project_root: authority.project_root,
+    project_id: authority.project_id,
+    consumer: authority.consumer,
+    ...(authority.historicalDefineReview === undefined
+      ? {}
+      : { historicalDefineReview: authority.historicalDefineReview }),
+    supported_define_registration_sha256:
+      mode === "reviewed_definition" ? authority.supported_define_registration_sha256 : null,
+    invocation: request.constraints,
+    request_bytes: canonicalJson(native),
+    request_schema: { schema_id: requestSchemaId, schema_version: 1 },
+    specification_ref: refs[0] ?? null,
+    mode,
+  };
 }
 
 export class CompositionAssuranceAdmissionError extends Error {

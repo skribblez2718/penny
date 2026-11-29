@@ -9,7 +9,8 @@ import type {
 } from "./neo4j.js";
 import { compareText, identity, sha256, sourceCoordinates } from "./provenance-source.js";
 import {
-  buildProvenanceGraph,
+  prepareProvenanceGraph,
+  type ModelAdmission,
   type ModelCandidate,
   type ModelProposalBatch,
   type SourceLocator,
@@ -22,6 +23,14 @@ import {
   type ProjectionManifest,
   type ProjectionSectionMetadata,
 } from "./projection-metadata.js";
+import {
+  enrichmentBatchFits,
+  projectionEnrichmentId,
+  reconcileEnrichment,
+  type EnrichmentBuildRefusal,
+  type EnrichmentChanges,
+  type RetainedEnrichment,
+} from "./projection-enrichment.js";
 
 export {
   isProjectionCompanion,
@@ -37,16 +46,16 @@ export type {
   ProjectionSectionMetadata,
 } from "./projection-metadata.js";
 
-export type ProjectionRefusal = Exclude<
-  ReturnType<typeof buildProvenanceGraph>["model"],
-  { status: "checked" }
->["reason"];
+export type ProjectionRefusal =
+  | Exclude<ModelAdmission, { status: "checked" }>["reason"]
+  | EnrichmentBuildRefusal;
 export type ProjectionBuild =
   | {
       kind: "ready";
       generation: Neo4jGeneration;
       manifest: ProjectionManifest;
       counts: ProjectionCounts;
+      changes: EnrichmentChanges;
     }
   | { kind: "refused"; reason: ProjectionRefusal };
 
@@ -68,6 +77,7 @@ export function projectionIndexIdentity(manifest: ProjectionManifest, rowsDigest
       manifest.corpusRevision,
       manifest.semantic?.fingerprint ?? null,
       rowsDigest,
+      ...(manifest.enrichmentDigest ? [manifest.enrichmentDigest, manifest.semantic] : []),
     ])
   );
 }
@@ -158,32 +168,45 @@ function candidateOrder(a: ModelCandidate, b: ModelCandidate): number {
   );
 }
 
-/** Re-derive the whole graph; never import old edges, entities, chunks or model output. */
+/** Re-derive all rows from current source and revalidated (never copied) annotations. */
 export function buildProjection(
   corpus: CorpusCapture,
-  batch?: ModelProposalBatch
+  batch?: ModelProposalBatch,
+  previous: RetainedEnrichment = { annotations: [] }
 ): ProjectionBuild {
-  const graph = buildProvenanceGraph(corpus.documents, batch, corpus.missingTargets);
-  const model = graph.model;
+  if (batch && !enrichmentBatchFits(batch.proposalsJson))
+    return { kind: "refused", reason: "batch-limit" };
+  const prepared = prepareProvenanceGraph(corpus.documents, corpus.missingTargets);
+  const { graph } = prepared;
+  const model = prepared.admit(batch);
   if (batch && model.status !== "checked") return { kind: "refused", reason: model.reason };
-  const candidates = model.status === "checked" ? [...model.candidates] : [];
-  candidates.sort(candidateOrder);
+  const reconciliation = reconcileEnrichment(
+    prepared,
+    previous,
+    model.status === "checked" ? model : undefined
+  );
+  if (reconciliation.kind === "refused") return reconciliation;
+  const { name, models, changes } = reconciliation;
+  const candidates = [...reconciliation.candidates].sort((a, b) =>
+    candidateOrder(a.candidate, b.candidate)
+  );
+  const enrichmentDigest = name === null ? null : sha256(name);
+  const modelId = models[0];
   const manifest: ProjectionManifest = {
     kind: "manifest",
     worktreeId: corpus.worktreeId,
     corpusRevision: corpus.revision,
     semantic:
-      model.status === "checked"
-        ? {
-            modelId: model.modelId,
-            fingerprint: sha256(
-              JSON.stringify([model.modelId, candidates.map(({ id }) => id).sort(compareText)])
-            ),
-          }
+      enrichmentDigest && modelId !== undefined
+        ? models.length === 1
+          ? { modelId, fingerprint: enrichmentDigest }
+          : { modelId: null, modelIds: [...models], fingerprint: enrichmentDigest }
         : null,
+    ...(enrichmentDigest ? { enrichmentDigest } : {}),
   };
 
-  const entities: Neo4jEntity[] = [];
+  const entities: Neo4jEntity[] =
+    name === null ? [] : [{ kind: "entity", id: projectionEnrichmentId, name }];
   const edges: Neo4jEdge[] = [];
   const originals = new Map(graph.documents.map((source) => [source.path, source]));
   function sourceSpan({ path, start, end }: SourceLocator): string {
@@ -224,7 +247,10 @@ export function buildProjection(
     };
   });
 
-  const confirmations = new Map<string, { from: SupportedClaim; to: SupportedClaim }[]>();
+  const confirmations = new Map<
+    string,
+    { from: SupportedClaim; to: SupportedClaim; modelId: string }[]
+  >();
   // A model edge identity is structural: section IDs + exact supported quotes + relation,
   // not a whole-file digest/offset. Occurrence distinguishes equal quotations in a section.
   const occurrences = new Map<string, number>();
@@ -235,11 +261,11 @@ export function buildProjection(
     return `${key}:${ordinal}`;
   }
   const entityIds = new Set<string>();
-  for (const candidate of candidates) {
+  for (const { candidate, modelId } of candidates) {
     switch (candidate.kind) {
       case "explicit-confirmation": {
         const existing = confirmations.get(candidate.referenceId) ?? [];
-        existing.push({ from: candidate.from, to: candidate.to });
+        existing.push({ from: candidate.from, to: candidate.to, modelId });
         confirmations.set(candidate.referenceId, existing);
         break;
       }
@@ -259,6 +285,7 @@ export function buildProjection(
           from,
           to,
           relation,
+          modelId,
         });
         break;
       }
@@ -280,6 +307,7 @@ export function buildProjection(
           kind: "entity-mention",
           id,
           evidence,
+          modelId,
         });
         break;
       }
@@ -291,7 +319,7 @@ export function buildProjection(
           evidence.sectionId,
           projectionMetadataId("edge", id),
           evidence.sectionId,
-          { kind: "model-span", id, evidence }
+          { kind: "model-span", id, evidence, modelId }
         );
         break;
       }
@@ -343,6 +371,7 @@ export function buildProjection(
   return {
     kind: "ready",
     manifest: storedManifest,
+    changes,
     counts: {
       documents: documents.length,
       sections: chunks.length,
@@ -351,8 +380,12 @@ export function buildProjection(
       excludedTargets,
       brokenLinks,
       semantic:
-        model.status === "checked"
-          ? { status: "checked", admitted: candidates.length, rejected: model.rejected.length }
+        name !== null || model.status === "checked"
+          ? {
+              status: "checked",
+              admitted: candidates.length,
+              rejected: model.status === "checked" ? model.rejected.length : 0,
+            }
           : { status: "not-requested" },
     },
     generation: {

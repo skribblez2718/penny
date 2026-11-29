@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { throws } from "node:assert/strict";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Type } from "typebox";
@@ -55,13 +56,17 @@ import { bindGenericChildYamlAuthority, resolvePlaybook } from "../dist/playbook
 import { validateGroundedSynthesis } from "../dist/skill-contracts/research.js";
 import { decisionDraft, decisionRequest } from "./fixtures/decision-fixtures.js";
 import { persistEvidenceContext } from "./helpers/evidence-context.js";
+import {
+  copyAdmissionPromptCatalog,
+  defineAuthorPrompt,
+} from "./helpers/admission-prompt-catalog.js";
 
 const projectRoot = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-function environment(): NodeJS.ProcessEnv {
+function environment(project = projectRoot): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-assurance-"));
   roots.push(root);
   const env = {
@@ -70,7 +75,7 @@ function environment(): NodeJS.ProcessEnv {
     PI_OBSERVABILITY_ENABLED: "false",
     PI_OBSERVABILITY_AUTO_START: "false",
   };
-  initializePennyState(projectRoot, { env });
+  initializePennyState(project, { env });
   return env;
 }
 const orientation = `Framed.\nSUMMARY:${canonicalJson({
@@ -191,7 +196,7 @@ async function completed(
       schema_version: 2,
       artifacts: imports.map((ref, index) => ({ slot: `prior-skill-import-${index}`, ref })),
     },
-    project_root: projectRoot,
+    project_root: service.config.projectRoot,
     trust_profile: "hardened-untrusted",
   });
   if (terminal.action !== "complete" || !terminal.met)
@@ -875,6 +880,120 @@ describe("project-bound composition assurance", () => {
       ).toThrow();
       expect(consumer.checkpointer.runExists(runId)).toBe(false);
     }
+  });
+
+  it("requires a fresh Define registration for strict Plan admission even after a successful start", async () => {
+    const project = mkdtempSync(path.join(tmpdir(), "penny-plan-catalog-"));
+    roots.push(project);
+    copyAdmissionPromptCatalog(projectRoot, project);
+    const env = environment(project);
+    using producer = new OrchestrationService({
+      projectRoot: project,
+      env,
+      playbookName: "define",
+      modelClient: new Client(),
+    });
+    const spec = await completed(producer);
+    const client = new Client([], false);
+    using plan = new OrchestrationService({
+      projectRoot: project,
+      env,
+      playbookName: "plan",
+      modelClient: client,
+    });
+    const start = (runId: string) => ({
+      ...planStart(runId, spec, "reviewed_definition"),
+      project_root: project,
+    });
+    const acceptedId = "strict-plan-present-define-prompt";
+    expect(plan.engine.handle(start(acceptedId)).action).toBe("invoke_agent");
+    const proof = plan.checkpointer
+      .loadRunById(acceptedId)
+      ?.selectedArtifacts.find((ref) => ref.kind === "composition-assurance");
+    if (proof === undefined) throw new Error("strict Plan assurance missing");
+    expect(
+      validateCompositionAssurance(JSON.parse(plan.artifacts.read(proof).toString("utf8")))
+    ).toMatchObject({ mode: "reviewed_definition", specification_ref: spec });
+
+    const missingPrompt = path.join(project, defineAuthorPrompt);
+    unlinkSync(missingPrompt);
+    const refusedId = "strict-plan-missing-define-prompt";
+    throws(() => plan.engine.handle(start(refusedId)), { code: "ENOENT", path: missingPrompt });
+    assertNoProspectiveWrites(plan, refusedId);
+    // The same missing prompt must not prevent canonical-only or absent-spec admission.
+    for (const [id, ref, mode, expected] of [
+      ["plan-semantic-missing-prompt", spec, "semantic_only", "semantic_only"],
+      ["plan-no-spec-missing-prompt", null, "reviewed_definition", "not_applicable"],
+    ] as const) {
+      expect(
+        plan.engine.handle({ ...planStart(id, ref, mode), project_root: project }).action
+      ).toBe("invoke_agent");
+      const proofRef = plan.checkpointer
+        .loadRunById(id)
+        ?.selectedArtifacts.find((artifact) => artifact.kind === "composition-assurance");
+      if (proofRef === undefined) throw new Error("missing Plan assurance");
+      expect(
+        validateCompositionAssurance(JSON.parse(plan.artifacts.read(proofRef).toString("utf8")))
+      ).toMatchObject({ mode: expected, producer: null, specification_ref: ref });
+    }
+    expect(client.invocations).toEqual([]);
+  });
+
+  it("refuses a historical Define revision approval after the active prompt changes again", async () => {
+    const project = mkdtempSync(path.join(tmpdir(), "penny-revision-catalog-"));
+    roots.push(project);
+    copyAdmissionPromptCatalog(projectRoot, project);
+    const env = environment(project);
+    using producer = new OrchestrationService({
+      projectRoot: project,
+      env,
+      playbookName: "define",
+      modelClient: new Client(),
+    });
+    const prior = await completed(producer);
+    const prompt = path.join(project, defineAuthorPrompt);
+    appendFileSync(prompt, "\nFixture revision of the active author guidance.\n");
+    const client = new Client([], false);
+    using reviser = new OrchestrationService({
+      projectRoot: project,
+      env,
+      playbookName: "define",
+      modelClient: client,
+    });
+    const runId = "historical-revision-prompt-drift";
+    const { request } = genericSpecificationFixture();
+    const pending = reviser.engine.prepareDefineRevisionReview(
+      {
+        schema_version: 2,
+        action: "start",
+        identity: {
+          schema_version: 2,
+          run_id: runId,
+          session_id: runId,
+          playbook: "define",
+          engine_owner: "typescript",
+        },
+        project_root: project,
+        goal: request.goal,
+        trust_profile: "trusted-interactive",
+        constraints: {
+          schema_version: 2,
+          request: { ...definitionRequestConstraints(request), mode: "revise" },
+          specification_assurance: "reviewed_definition",
+        },
+        input_artifacts: {
+          schema_version: 2,
+          artifacts: [{ slot: "prior-specification", ref: prior }],
+        },
+      },
+      null
+    );
+    expect(pending.review.specification).toEqual(prior);
+    expect(pending.review.currentRegistration).not.toBe(pending.review.producerRegistration);
+    appendFileSync(prompt, "\nFixture drift after the review was prepared.\n");
+    expect(() => pending.start()).toThrow("SPECIFICATION_REVISION_APPROVAL_STALE");
+    assertNoProspectiveWrites(reviser, runId);
+    expect(client.invocations).toEqual([]);
   });
 
   it("strict starts refuse synthetic, wrong-project and unfinished sources without runs or workers", async () => {

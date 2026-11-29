@@ -95,6 +95,7 @@ export const ASSESS_SEAL_POLICY: SealPolicyV1 = {
   product_kind: "semantic-core",
   correction_limit: null,
   diagnostic_schema: "penny.seal-diagnostic.v1",
+  stall_on_identical_rejection: true,
 };
 
 export const ASSESS_AGENT_BY_STATE = {
@@ -526,7 +527,9 @@ export const ASSESS_START_ADMISSION: StartAdmissionV1 = {
   schema_version: 1,
   prepare: (request): PreparedStartV1 => {
     if (request.input_artifacts !== undefined) {
-      throw new Error("Assess accepts a closed inline target and no caller artifact inputs");
+      throw new Error(
+        "Assess requires a closed inline target and rejects binding caller artifact inputs"
+      );
     }
     const assessmentRequest = canonicalizeAssessmentRequest({
       goal: request.goal,
@@ -624,7 +627,7 @@ function taskForState(state: AssessWorkerState): string {
       return [
         boundary,
         `MECHANICALLY_PROJECTED_ASSESSMENT_DRAFT_CONTRACT:${assessmentDraftPromptContract()}`,
-        "As the subjective quality judge, author one complete replacement AssessmentDraft from the exact request and current Annie analysis. Include one outcome per exact criterion, evidence-linked strengths and gaps, bounded advice-only improvements, assumptions, uncertainties, complete request coverage, and the truthful categorical disposition. Use no numeric score. Repair all applicable Vera or current-epoch seal-diagnostic findings in one replacement draft.",
+        "As the subjective quality judge, author one complete replacement AssessmentDraft from the exact request and current Annie analysis. Include one outcome per exact criterion and a truthful overall disposition. Consider both strengths and gaps; report only supported findings, and leave either list empty when warranted. Give bounded advice where it helps, disclose assumptions and uncertainties, and cover the complete request. Use no numeric score. Repair all applicable Vera or current-epoch seal-diagnostic findings in one replacement draft.",
       ].join("\n\n");
     case "verifying_assessment":
       return [
@@ -1356,7 +1359,8 @@ export class AssessPlaybook
     // excludes embedded source refs, receipts, revisions and transport SUMMARYs.
     if (details.gap_kind !== "assessment_product_gap") return null;
     const analysisBytes = this.artifactStore.readById(subject.analysis.artifact_id);
-    for (const ref of context.selectedArtifacts) {
+    let basisStart = subject.analysis;
+    for (const ref of [...context.selectedArtifacts].reverse()) {
       if (
         ref.run_id !== context.identity.run_id ||
         ref.phase !== subject.analysis.phase ||
@@ -1370,14 +1374,17 @@ export class AssessPlaybook
         sha256(bytes) !== ref.content_digest
       )
         throw new Error("assessment repair operand custody diverged");
-      // Every historical fingerprint must have the same opaque basis. A byte
-      // change disables measurement, even if it might only be volatile metadata;
-      // hashing that prose would manufacture progress from transport churn.
-      if (!bytes.equals(analysisBytes)) return null;
+      // Anchor to the first selection in this uninterrupted stretch of identical bytes.
+      // New refs alone do not reset it; a return from A through B to A does.
+      if (!bytes.equals(analysisBytes)) break;
+      basisStart = ref;
     }
     const { strategy_delta: _strategy, ...failure } = details;
     return sha256(
       canonicalJson({
+        // Domain separation prevents matches against persisted pre-epoch fingerprints.
+        measurement: "assessment_product_gap_contiguous_basis_v1",
+        basis_start: basisStart.artifact_id,
         request: canonicalAssessmentRequest(this.artifactStore, context),
         candidate: draft,
         failure,
@@ -1763,10 +1770,21 @@ export class AssessPlaybook
       )
         throw error;
       const failureClass = error.failureClass;
+      const policy = runSealPolicy(context, ASSESS_SEAL_POLICY);
+      // Compare exact operands and the full failure, before bounding issue text for display.
+      // The sealer separately checks same-epoch custody and exact rejected draft bytes.
+      for (const ref of [request, analysis]) {
+        if (canonicalJson(store.refById(ref.artifact_id)) !== canonicalJson(ref)) {
+          throw new Error("assess seal rejection operand has invalid custody");
+        }
+      }
+      const rejectionBasis = sha256(
+        canonicalJson({ request, analysis, failureClass, issues: error.issues })
+      );
       const attempt = sealAttempt({
         store,
-        policy: runSealPolicy(context, ASSESS_SEAL_POLICY),
-        registered_policy_sha256: sealPolicySha256(runSealPolicy(context, ASSESS_SEAL_POLICY)),
+        policy,
+        registered_policy_sha256: sealPolicySha256(policy),
         run_id: context.identity.run_id,
         branch_id: null,
         phase: "sealing_assessment",
@@ -1777,6 +1795,7 @@ export class AssessPlaybook
         project: () => ({
           status: "rejected",
           failure_class: failureClass,
+          rejection_basis_sha256: rejectionBasis,
           issues: error.issues.map((detail, index) => ({
             code: error.failureClass.toLowerCase(),
             path: `/issues/${index}`,
@@ -1798,9 +1817,12 @@ export class AssessPlaybook
       }
       const added = addSelectedArtifact(context, attempt.diagnostic_ref);
       if (added) this.hostFault?.("sealing_assessment:feedback-persistence");
-      if (attempt.diagnostic.disposition === "exhausted") {
+      if (attempt.diagnostic.disposition !== "correction_offered") {
+        const stalled = attempt.diagnostic.disposition === "stalled";
         return {
-          event_type: "assessment_seal_repair_exhausted",
+          event_type: stalled
+            ? "assessment_seal_repair_stalled"
+            : "assessment_seal_repair_exhausted",
           payload: {
             run_id: context.identity.run_id,
             diagnostic_artifact_id: attempt.diagnostic_ref.artifact_id,
@@ -1809,17 +1831,29 @@ export class AssessPlaybook
             context,
             "incomplete",
             false,
-            [`seal repair exhausted: ${attempt.diagnostic.failure_class}`],
+            [
+              stalled
+                ? `identical correction rejected on unchanged seal inputs: ${attempt.diagnostic.failure_class}`
+                : `seal repair exhausted: ${attempt.diagnostic.failure_class}`,
+            ],
             undefined,
             {
-              incomplete_reason: "seal_repair_exhausted",
-              exhausted: true,
-              exhaustion_reason: "seal_defect",
-              output_kind: "rejected_draft",
+              ...(stalled
+                ? {
+                    incomplete_reason: "seal_repair_stalled",
+                    stalled: true,
+                    stall_reason: attempt.diagnostic.stall_reason ?? null,
+                  }
+                : {
+                    incomplete_reason: "seal_repair_exhausted",
+                    exhausted: true,
+                    exhaustion_reason: "seal_defect",
+                    output_kind: "rejected_draft",
+                  }),
               seal_diagnostics: sealDiagnosticsProjection(
                 attempt.diagnostic,
                 attempt.diagnostic_ref,
-                runSealPolicy(context, ASSESS_SEAL_POLICY)
+                policy
               ),
             }
           ),
@@ -1889,11 +1923,13 @@ export class AssessPlaybook
       !met && this.artifactStore !== undefined
         ? currentSealDiagnostic(context, this.artifactStore)
         : undefined;
-    const output = met
-      ? latestAssessmentArtifact(context)
-      : extraResult.incomplete_reason === "seal_repair_exhausted"
-        ? latestDraftArtifact(context)
-        : bestPartial(context);
+    const sealStalled = extraResult.incomplete_reason === "seal_repair_stalled";
+    const output =
+      met || sealStalled
+        ? latestAssessmentArtifact(context)
+        : extraResult.incomplete_reason === "seal_repair_exhausted"
+          ? latestDraftArtifact(context)
+          : bestPartial(context);
     const effects = this.terminalEffectEvidence(context, effectEvidence);
     if (met && output === undefined) throw new Error("positive assess terminal has no product");
     const graph = met
@@ -1918,8 +1954,9 @@ export class AssessPlaybook
         best_partial_artifact_refs: met || output === undefined ? [] : [output],
         ...(!met && output !== undefined
           ? {
-              output_kind:
-                output.kind === "semantic-core"
+              output_kind: sealStalled
+                ? "sealed_product_best_partial"
+                : output.kind === "semantic-core"
                   ? "accepted_product_best_partial"
                   : output.kind.endsWith("-draft")
                     ? "rejected_draft_best_partial"
@@ -2162,7 +2199,8 @@ export const ASSESS_PLAYBOOK_REGISTRATION: PlaybookRegistration = {
         known_uncertainties: [],
       },
     },
-    semantic_caveat: "Accepts no caller artifacts; assess only caller-supplied evidence.",
+    semantic_caveat:
+      "Binding `input_artifacts` are rejected. Optional `context_artifacts` must be exact, accepted prior terminal products; they provide nonbinding context, not criteria, evidence or authority. Supply the complete request inline.",
   },
   liveness: {
     resolver_id: "assessLivenessPolicy",

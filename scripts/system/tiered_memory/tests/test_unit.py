@@ -99,12 +99,6 @@ class TestClassifyDrawer:
             assert tier == "T3", room
             assert ttl == -1, room
 
-    def test_sca_wing_scratch_decays_but_learnings_kept(self):
-        scratch = DrawerMeta("d1", "wing_sca", "charter-abc", "2026-04-01T00:00:00Z")
-        assert classify_drawer(scratch) == ("T2", 30)
-        learnings = DrawerMeta("d2", "wing_sca", "sca-learnings", "2020-01-01T00:00:00Z")
-        assert classify_drawer(learnings) == ("T3", -1)
-
 
 class TestShouldArchive:
     def test_diary_older_than_90_days(self):

@@ -75,7 +75,9 @@ function outcome(
   };
 }
 
-function draft(disposition: AssessmentDraft["disposition"] = "meets"): AssessmentDraft {
+type LegacyDraft = Exclude<AssessmentDraft, { disposition_semantics: string }>;
+
+function draft(disposition: LegacyDraft["disposition"] = "meets"): LegacyDraft {
   const criterionOutcomes =
     disposition === "meets"
       ? [outcome(0, "met", 0), outcome(1, "met", 1)]
@@ -200,6 +202,45 @@ describe("AssessmentDraft categorical semantics and framing", () => {
       expect(validateAssessmentDraft(draft(disposition), { request: request() }).disposition).toBe(
         disposition
       );
+    }
+  });
+
+  it("preserves clean, deficient and mixed findings without forced balance", () => {
+    const failed = draft("does_not_meet");
+    const base = {
+      ...failed,
+      gaps: failed.gaps.map((g) => ({ ...g, statement: "The note omits the maintenance time." })),
+    };
+    const req = request();
+    for (const [value, target] of [
+      [draft("meets"), req.target],
+      [
+        {
+          ...base,
+          strengths: [],
+          criterion_outcomes: [outcome(0, "not_met"), outcome(1, "not_met")],
+        },
+        "Maintenance.",
+      ],
+      [base, "Maintenance soon. Thanks for your patience."],
+    ] as const) {
+      const requestValue = { ...req, target, supplied_evidence: [] };
+      const candidate = {
+        ...value,
+        criterion_outcomes: value.criterion_outcomes.map((criterion) => ({
+          ...criterion,
+          supporting_evidence_indexes: [],
+          contradicting_evidence_indexes: [],
+        })),
+        strengths: value.strengths.map((entry) => ({ ...entry, evidence_indexes: [] })),
+        gaps: value.gaps.map((entry) => ({ ...entry, evidence_indexes: [] })),
+        request_coverage: {
+          ...value.request_coverage,
+          supplied_evidence_indexes: [],
+          target_statement_indexes: typeof target === "string" ? [0] : [0, 1],
+        },
+      };
+      expect(validateAssessmentDraft(candidate, { request: requestValue })).toEqual(candidate);
     }
   });
 

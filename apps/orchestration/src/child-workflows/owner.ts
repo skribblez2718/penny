@@ -14,13 +14,6 @@ import {
 import type { ArtifactRef, Directive, StartRequest } from "../contracts.js";
 import { RunContext } from "../context.js";
 import { ProjectedChildResponseV1Schema, projectChildGate } from "./gates.js";
-import {
-  assertImagegenChildAuthority,
-  imagegenChildStartParts,
-  imagegenChildOutput,
-  type ImagegenChildRuntimeAuthority,
-} from "./imagegen.js";
-import { IMAGEGEN_CHILD_OUTPUT, validateImagegenChildPolicy } from "./imagegen-policy.js";
 import { validateContract } from "../contracts.js";
 import type { OrchestrationEngine } from "../engine.js";
 import { childExecutionProgressLeaseBinding } from "../liveness-profiles.js";
@@ -121,8 +114,6 @@ export interface ChildWorkflowRuntimeOwnerOptions {
   /** Explicit host-owned activation. The owner remains internal and depth-one. */
   readonly executionEnabled: true;
   readonly engines: ChildWorkflowEngineFactory;
-  readonly imagegenChildren?: ImagegenChildRuntimeAuthority;
-  readonly imagegenChildrenForRun?: (parentRunId: string) => ImagegenChildRuntimeAuthority;
 }
 
 function utcNow(): string {
@@ -255,7 +246,17 @@ export class ChildWorkflowRuntimeOwner {
       contract_sha256: skillContractSha256(registration.contract),
       registration_sha256: runtimeRegistrationSha256(registration),
     };
-    const defineTemplate = PLAYBOOK_REGISTRY.get("define");
+    const specificationRefs = record.input_artifacts.artifacts
+      .map((binding) => binding.ref)
+      .filter((ref) => ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id);
+    if (specificationRefs.length > 1) throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID");
+    const policy = start.constraints.specification_assurance;
+    if (policy !== "semantic_only" && policy !== "reviewed_definition")
+      throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID: missing child invocation policy");
+    const mode: CompositionAdmissionInput["mode"] =
+      specificationRefs.length === 0 ? "not_applicable" : policy;
+    const defineTemplate =
+      mode === "reviewed_definition" ? PLAYBOOK_REGISTRY.get("define") : undefined;
     const defineRegistration =
       defineTemplate === undefined
         ? undefined
@@ -282,15 +283,6 @@ export class ChildWorkflowRuntimeOwner {
     ) {
       throw new Error("child native request and prospective start diverged");
     }
-    const specificationRefs = record.input_artifacts.artifacts
-      .map((binding) => binding.ref)
-      .filter((ref) => ref.content_schema?.schema_id === PRODUCT_IDENTITY.specification.schema_id);
-    if (specificationRefs.length > 1) throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID");
-    const policy = start.constraints.specification_assurance;
-    if (policy !== "semantic_only" && policy !== "reviewed_definition")
-      throw new Error("SPECIFICATION_ASSURANCE_BINDING_INVALID: missing child invocation policy");
-    const mode: CompositionAdmissionInput["mode"] =
-      specificationRefs.length === 0 ? "not_applicable" : policy;
     const input = {
       ...assurance,
       invocation: start.constraints,
@@ -348,9 +340,6 @@ export class ChildWorkflowRuntimeOwner {
     }
   }
 
-  private imageAuthority(runId: string): ImagegenChildRuntimeAuthority | undefined {
-    return this.options.imagegenChildren ?? this.options.imagegenChildrenForRun?.(runId);
-  }
   private boundRegistry(): PlaybookRegistry {
     return new Map(
       [...this.options.registry.entries()].map(([name, registration]) => [
@@ -467,46 +456,20 @@ export class ChildWorkflowRuntimeOwner {
     if (childRegistration === undefined) {
       throw new Error(`child workflow '${value.child_name}' is not registered`);
     }
-    const imagePolicy =
-      value.child_name === "imagegen" ? parentEngine.registration.imagegen_child : undefined;
-    const controlledImage = imagePolicy !== undefined;
-    const imageAuthority = controlledImage
-      ? this.imageAuthority(parent.identity.run_id)
-      : undefined;
-    if (controlledImage)
-      assertImagegenChildAuthority(
-        imageAuthority,
-        this.options.artifacts,
-        this.options.checkpointer
-      );
     if (
-      !controlledImage &&
-      (!isGenericChildWorkflowEligible(
+      !isGenericChildWorkflowEligible(
         parent.identity.playbook,
         value.child_name,
         registry,
         this.options.projectRoot
-      ) ||
-        (parentEngine.registration.information_child !== undefined &&
-          !parentEngine.registration.information_child.parent_states.some(
-            (state) => state === value.state_id
-          )))
+      )
     ) {
       throw new Error(
         `child workflow '${parent.identity.playbook}->${value.child_name}' is not eligible`
       );
     }
-    const target =
-      imagePolicy === undefined
-        ? (
-            parentEngine.registration.generic_child?.parent_policy ??
-            parentEngine.registration.information_child?.parent_policy
-          )?.targets.find((candidate) => candidate.child_name === value.child_name)
-        : {
-            schema_version: 2 as const,
-            expected_output: IMAGEGEN_CHILD_OUTPUT,
-            progress_lease: validateImagegenChildPolicy(imagePolicy).progress_lease,
-          };
+    const policy = parentEngine.registration.generic_child?.parent_policy;
+    const target = policy?.targets.find((candidate) => candidate.child_name === value.child_name);
     if (
       target === undefined ||
       target.schema_version !== (value.schema_version === 3 ? 2 : 1) ||
@@ -519,11 +482,6 @@ export class ChildWorkflowRuntimeOwner {
     ) {
       throw new Error("child workflow directive diverges from the registered parent target");
     }
-    const policy =
-      imagePolicy === undefined
-        ? (parentEngine.registration.generic_child?.parent_policy ??
-          parentEngine.registration.information_child?.parent_policy)
-        : { ...validateImagegenChildPolicy(imagePolicy), schema_version: 2 as const };
     if (
       policy === undefined ||
       policy.max_nesting_depth !== 1 ||
@@ -533,9 +491,7 @@ export class ChildWorkflowRuntimeOwner {
     ) {
       throw new Error("parent registration has no executable depth-one child policy");
     }
-    const calls = this.options.checkpointer
-      .childWorkflowCallsForParent(parent.identity.run_id)
-      .filter((call) => (call.child_identity.playbook === "imagegen") === controlledImage);
+    const calls = this.options.checkpointer.childWorkflowCallsForParent(parent.identity.run_id);
     if (value.schema_version === 2) {
       if (policy.schema_version !== 1) {
         throw new Error("legacy child directive requires the exact legacy parent policy");
@@ -594,15 +550,12 @@ export class ChildWorkflowRuntimeOwner {
     ) {
       throw new Error("child workflow request does not bind the directive identity and policy");
     }
-    const start =
-      imagePolicy !== undefined && imageAuthority !== undefined
-        ? imagegenChildStartParts(imageAuthority, request, value, imagePolicy, childRegistration)
-        : genericChildStartParts(
-            parent.identity.playbook,
-            request,
-            registry,
-            this.options.projectRoot
-          );
+    const start = genericChildStartParts(
+      parent.identity.playbook,
+      request,
+      registry,
+      this.options.projectRoot
+    );
     if (start.child_name !== value.child_name) {
       throw new Error("child workflow start adapter selected a different provider");
     }
@@ -628,9 +581,7 @@ export class ChildWorkflowRuntimeOwner {
       constraints: start.constraints,
       project_root: parent.projectRoot,
       trust_profile: parent.trustProfile,
-      // Imagegen's native source/mask ports live in its typed asset request, not generic
-      // semantic composition. They remain exact call operands and initial selected artifacts.
-      ...(controlledImage || value.input_artifacts.artifacts.length === 0
+      ...(value.input_artifacts.artifacts.length === 0
         ? {}
         : { input_artifacts: value.input_artifacts }),
     };
@@ -654,6 +605,14 @@ export class ChildWorkflowRuntimeOwner {
       maxSteps: child.maxSteps,
       maxIterations: child.engine.maxIterations,
       sealCorrectionLimit: childRegistration.seal_policy?.correction_limit,
+      ...(request.model_profile === undefined
+        ? {}
+        : {
+            modelSelection: {
+              model_profile: request.model_profile,
+              model_selector_origin: "invocation",
+            },
+          }),
       initialArtifacts: [
         ...value.input_artifacts.artifacts.map((binding) => binding.ref),
         ...(preparedAssurance === undefined ? [] : [preparedAssurance]),
@@ -862,21 +821,8 @@ export class ChildWorkflowRuntimeOwner {
     );
   }
 
-  private validateOutput(
-    record: ChildWorkflowCallRecord,
-    output: ArtifactRef | null
-  ): readonly ArtifactRef[] {
-    if (record.child_identity.playbook === "imagegen") {
-      const imageAuthority = this.imageAuthority(record.parent_identity.run_id);
-      assertImagegenChildAuthority(
-        imageAuthority,
-        this.options.artifacts,
-        this.options.checkpointer
-      );
-      return imagegenChildOutput(imageAuthority, record, output);
-    }
+  private validateOutput(record: ChildWorkflowCallRecord, output: ArtifactRef | null): void {
     validateExactOutputCore(this.options.artifacts, output, record.expected_output);
-    return [];
   }
 
   private captureBoundary(
@@ -1041,6 +987,14 @@ export class ChildWorkflowRuntimeOwner {
         identity: record.child_identity,
       })
     );
+    if (
+      terminal.action === "complete" &&
+      this.options.checkpointer.hasLateModelSelectionMismatch(record.child_identity.run_id)
+    ) {
+      throw new Error(
+        "MODEL_PROFILE_REFUSED: late child session-model mismatch fences new parent acceptance"
+      );
+    }
     const child = this.options.checkpointer.loadRun(record.child_identity);
     if (
       child.terminalDirective === null ||
@@ -1070,18 +1024,18 @@ export class ChildWorkflowRuntimeOwner {
       usage: record.usage,
     });
     const resultRef = existingResultRef ?? this.persistResult(record, result, output);
+    this.validateOutput(record, output);
     const prepared = parentEngine.prepareChildWorkflowContinuation({
       record,
       outputArtifact: output,
       resultArtifact: resultRef,
-      importedArtifacts: this.validateOutput(record, output),
     });
     const consumed = encodeChildWorkflowCallRecord({
       ...record,
       lifecycle: "consumed",
       updated_at: utcNow(),
     }).record;
-    // Continuation preparation can run host code: recheck live custody/rights/G1 immediately at import.
+    // Continuation preparation can run host code, so recheck output custody before consumption.
     this.validateOutput(record, output);
     this.state.consume({
       call_id: record.call_id,
@@ -1143,9 +1097,7 @@ export class ChildWorkflowRuntimeOwner {
     ) {
       throw new Error("child workflow result artifact failed exact re-read");
     }
-    // Serial asset results have separate exact operation IDs, not competing first revisions.
-    // Parent selection is committed with consumption. Preserve ordinary single-call replay.
-    if (record.child_identity.playbook !== "imagegen") this.options.artifacts.select(artifact);
+    this.options.artifacts.select(artifact);
     return artifact;
   }
 }

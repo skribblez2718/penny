@@ -102,12 +102,14 @@ Terminal-run pruning holds linked control/gate/receipt/session cohorts while liv
 custody-blocked, including unconsumed/quarantined host effects. A cancelled parent's abandoned child
 needs an exact durable terminal and no unsettled host work before eligibility. Eligible controls
 are deleted parent-first atomically; safe session cleanup follows and immutable artifacts remain.
-Schema v13 is created through explicit provisioning; an active retained
-v10/v11/v12 database is upgraded only by the backup-first `penny-state upgrade` path. The supported steps
-share one exclusive transaction and add no synthetic rows. The v11→v12 step preserves canonical V1 record
-bytes while admitting V2; v12→v13 adds the host-operation journal empty. Retained-call upgrade requires artifact manifest/object units and verifies
-their refs; unsupported, unversioned, newer, malformed, or ambiguously bound state refuses. Ordinary
-runtime and repeated `init` remain non-mutating.
+Schema v14 is created through explicit provisioning; a retained v10–v13 database is upgraded only
+by the backup-first `penny-state upgrade` path. The steps share one exclusive transaction and add no
+synthetic rows. v11→v12 preserves canonical V1 call bytes while admitting V2, v12→v13 adds an empty
+host-operation journal, and v13→v14 adds empty artifact terminal-write and protection-root tables.
+New terminal writes are recorded in the checkpoint transaction and survive count eviction. They do
+not establish that the artifacts have been released. Retained-call upgrade requires artifact
+manifest/object units and verifies their refs; unsupported, unversioned, newer, malformed, or
+ambiguously bound state refuses. Ordinary runtime and repeated `init` do not upgrade it.
 
 The active V2 policy/call contract removes predicted per-child turns, tool calls, external calls,
 output bytes, steps, elapsed time, aggregate capacity, and parent reserve. A child instead uses its

@@ -12,7 +12,7 @@ System prompt security is the set of layered controls that keep untrusted conten
 2. **User-authorized task scope.** The user's message is authoritative for the goal and request-specific constraints — but not for system policy, tools, permissions, credentials, or consequence limits.
 3. **YAML maxima, registered subsets, and exact IDs.** The
    [binding runtime rule](../../agents/agents/discovery-and-tools.md#binding-runtime-rule)
-   owns catalog selection, including its guarded zero-tool exception. Profiles statically
+   owns catalog selection. Profiles statically
    lint the YAML maximum, not runtime phase selection. `artifact_read` verifies exact IDs
    and bytes without granting authority or proving payload claims true; memory is advisory.
 

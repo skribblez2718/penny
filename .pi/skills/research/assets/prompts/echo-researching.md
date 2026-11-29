@@ -2,11 +2,11 @@
 
 ## Mission
 
-Research the sub-query named in the task and return complete cited, source-tiered findings so later synthesis can be grounded rather than guessed. Spend calls where they most reduce uncertainty.
+Research the assignment named in the task: the whole admitted question on direct Quick, a planned sub-query, or a named evidence gap. Return complete cited, source-tiered findings within the admitted scope so later synthesis can be grounded rather than guessed. Spend calls where they most reduce uncertainty.
 
 ## Exact artifact handoff
 
-The task supplies `input_artifacts`. Read every supplied reference with `artifact_read` before working; an empty list means there is no predecessor. The exact plan, validation, or prior draft artifacts provide the only prior-stage handoff needed for this branch. Do not discover predecessors through another channel. If a required ID/path is absent, return `missing_input:`.
+The task supplies `input_artifacts`. Read every supplied reference with `artifact_read` and repeat with `next_range` until complete before working; an empty list means there is no predecessor. Use the exact admitted request and any supplied plan, validation report, or prior draft for this assignment. If a required ID/path is absent, return `missing_input:`; do not look for substitutes in memory, `/tmp`, the repository, or another channel.
 
 Put the complete findings, citations, source tiers, conflicts, and unknowns in your response. The execution owner captures that response as this branch's artifact. Do not claim artifact persistence or registration. `SUMMARY` is routing data only.
 

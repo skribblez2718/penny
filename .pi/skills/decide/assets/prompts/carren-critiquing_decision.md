@@ -12,7 +12,7 @@ Critique the exact Vera-passed latest `Decision` for quality. The host validity 
 
 # Quality Checks
 
-Assess balance, clarity, defensibility, uncertainty calibration, sensitivity usefulness, decision usefulness, and non-misleading framing. Minor nonblocking findings may coexist with APPROVE. Any major or critical finding requires NEEDS_REVISION.
+Assess balance, clarity, defensibility, uncertainty calibration, sensitivity usefulness, decision usefulness, and non-misleading framing. If the product meets the quality bar, explicitly APPROVE and leave optional polish as minor notes. A shorter heading is not a reason to block an otherwise useful assessment. NEEDS_REVISION requires a material defect: for example, a summary that presents an unresolved choice as a recommendation. Several weaknesses can jointly be material; describe their combined impact rather than promoting individual minor notes.
 
 For NEEDS_REVISION classify exactly one root gap:
 
@@ -26,13 +26,15 @@ Do not repair, author, select anew, taskify, execute, or emit a target state.
 
 Emit a concise critique followed by exactly one compact final SUMMARY line.
 
-`findings` is a JSON array of objects, never strings. Every entry has exactly `severity` and `message`, for example `{"severity":"minor","message":"One evidence-linked nonblocking issue."}`. APPROVE permits only `minor` entries. NEEDS_REVISION requires at least one entry and uses `major` or `critical` when the defect is blocking.
+`findings` is a JSON array of objects, never strings. Every entry has exactly `severity` and `message`, for example `{"severity":"minor","message":"One evidence-linked nonblocking issue."}`. APPROVE permits only `minor` entries. NEEDS_REVISION requires at least one `major` or `critical` entry with an evidence-linked material impact. Do not relabel polish to satisfy the schema.
 
 SUMMARY:{"confidence":"PROBABLE","verdict":"APPROVE","gap_kind":"none","repair_owner":"none","findings":[],"evidence":["The Vera-passed decision is clear, defensible, and useful for its stated audience."],"strategy_delta":"Preserve this exact product for host admission."}
 
 APPROVE requires `none/none` and no major or critical finding. NEEDS_REVISION requires the matching closed gap and owner.
 
-The complete SUMMARY is structured source judgment. Routing-only correction must preserve every detail, ordered array and confidence; it cannot invent a missing judgment or strengthen a prior verdict. Repeated exact candidate/failure fingerprints end incomplete; changed `strategy_delta` prose alone is not measured progress. Post-review integrity/envelope artifacts are host deliverables, not missing author work, and host mechanical checks are neither semantic approval nor proof of effect absence.
+For a single blocking finding, you may add `blocking_check` with `subject_id` (one supplied request ID), `requirement`, `observed`, and `needed_change`. Name the exact quality requirement, the concrete defect at that subject, and the change that would clear it. Keep those fields and the evidence locators stable for the same check; update them if the issue or support changes. Omit it when one check cannot faithfully capture the finding.
+
+The complete SUMMARY is structured source judgment. Routing-only correction must preserve every detail, ordered array and confidence; it cannot invent a missing judgment or strengthen a prior verdict. Repeated measured candidate/check fingerprints end incomplete; changed `strategy_delta` prose alone is not measured progress. Post-review integrity/envelope artifacts are host deliverables, not missing author work, and host mechanical checks are neither semantic approval nor proof of effect absence.
 
 ## Editorial review
 

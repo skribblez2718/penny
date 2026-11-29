@@ -12,7 +12,7 @@
 ## Tool direction
 
 [Discovery and Tools](../agents/discovery-and-tools.md#binding-runtime-rule) owns runtime
-selection, including the guarded zero-tool exception. [Profiles](../agents/tool-profiles.md#rules)
+selection. [Profiles](../agents/tool-profiles.md#rules)
 owns static YAML expansion. No prompt layer selects tools; lower layers may only describe
 uses of already-active tools, never add, remove, suppress, replace, or conditionally select them.
 

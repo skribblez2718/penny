@@ -58,6 +58,8 @@ Missing tests are a risk, not permission for a broad rewrite. Narrow the change,
 
 Run the checks applicable to the changed contracts. Investigate flaky, ignored or skipped tests instead of counting them as passes. Keep expensive environment-dependent checks distinguishable from fast feedback, without silently skipping an applicable delivery gate. A configured command, test source or reviewer agreement is not an observed execution.
 
+Distinguish an [automated check](../../vocabulary/coding-practice.md#automated-check) from [automated review](../../vocabulary/coding-practice.md#automated-review), even inside the same CI job. Report the property the check exercised and the exact change the reviewer saw. Neither says a person examined the diff; report [human review](../../vocabulary/coding-practice.md#human-review) separately when it occurred or is required.
+
 Report exact commands, results, failures and boundaries not exercised. Distinguish a fixture's engine conformance from live-provider behavior and deployment qualification. See [Coding Conventions](../conventions.md) for task modes and required evidence and [Project Standards](../../architecture/project-standards.md#task-completion-protocol) for completion gates.
 
 ## Sources and scope

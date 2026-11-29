@@ -11,16 +11,13 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   initializePennyState,
-  ArtifactStore,
-  WorkerExecutor,
-  type Directive,
   PiAgentClient,
   PLAYBOOK_REGISTRY,
+  profileRoster,
+  SkillModelProfiles,
   parseSsotTools,
   type AgentInvocation,
 } from "@penny/orchestration";
-import { SCA_P04_CANDIDATE_REGISTRATION } from "../../../../../apps/orchestration/dist/sca/p04-playbook.js";
-import { SCA_P04_REQUIRED_MODEL } from "../../../../../apps/orchestration/dist/sca/p04-contracts.js";
 import { ssotModel, ssotProvider } from "../../../../../apps/orchestration/dist/model-client.js";
 import {
   FIXTURE_HEAVY_MODEL_ID,
@@ -82,10 +79,17 @@ interface SkillTool {
     context: unknown
   ): Promise<unknown>;
 }
+type ProfileTool = Omit<SkillTool, "name"> & { name: "skill_model_profiles" };
 function isSkillTool(value: unknown): value is SkillTool {
   return isRecord(value) && value.name === "skill" && typeof value.execute === "function";
 }
+function isProfileTool(value: unknown): value is ProfileTool {
+  return (
+    isRecord(value) && value.name === "skill_model_profiles" && typeof value.execute === "function"
+  );
+}
 let tool: SkillTool | undefined;
+let profilesTool: ProfileTool | undefined;
 function skillTool(): SkillTool {
   if (tool === undefined) throw new Error("public skill tool was not registered");
   return tool;
@@ -273,10 +277,12 @@ beforeEach(() => {
   boundary.disposed = false;
   boundary.waitForSiblings = undefined;
   tool = undefined;
+  profilesTool = undefined;
   createSkillExtension(
     createTestExtensionApi({
       onRegisterTool(definition) {
         if (isSkillTool(definition)) tool = definition;
+        if (isProfileTool(definition)) profilesTool = definition;
       },
     })
   );
@@ -285,6 +291,126 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
+});
+
+function fixtureLineup(skill: string, provider: string, id: string): string {
+  const registration = PLAYBOOK_REGISTRY.get(skill);
+  if (registration === undefined) throw new Error("fixture skill not registered");
+  return (
+    profileRoster(registration)
+      .map((agent) => `${agent} ${provider} ${id}`)
+      .join("\n") + "\n"
+  );
+}
+function profileFile(skill: string, name: string): string {
+  return path.join(project, ".pi", "skills", skill, "resources", "profiles", `${name}.profile`);
+}
+
+describe("R3 profile selection through the public compiled service", () => {
+  it("publishes through the conversational adapter and binds the same alternate-provider lineup", async () => {
+    if (profilesTool === undefined) throw new Error("profile management tool not registered");
+    const skill = "research";
+    const name = "edited";
+    const lineup = fixtureLineup(skill, "fixture-other", FIXTURE_OVERRIDE_MODEL_ID);
+    const target = { skill_name: skill, name };
+    const result = await profilesTool.execute(
+      "profile-publish",
+      { ...target, action: "publish", lineup },
+      undefined,
+      undefined,
+      context()
+    );
+    expect(result).toMatchObject({
+      content: [{ type: "text", text: expect.stringContaining("complete lineup published") }],
+    });
+    expect(readFileSync(profileFile(skill, name), "utf8")).toBe(lineup);
+    const preview = await profilesTool.execute(
+      "profile-preview",
+      { ...target, action: "preview" },
+      undefined,
+      undefined,
+      context()
+    );
+    expect(preview).toMatchObject({
+      content: [{ type: "text", text: expect.stringContaining("Preview only (nonbinding)") }],
+    });
+    expect(boundary.options).toHaveLength(0);
+    await invoke({ ...step(skill), model_profile: name });
+    expect(boundary.options).toHaveLength(1);
+    assertIdentity(captured(), "fixture-other", FIXTURE_OVERRIDE_MODEL_ID);
+  });
+
+  it.each(["default", "experiment"])(
+    "refuses resume after an invalid %s replacement and binds only the next valid publication",
+    async (name) => {
+      const skill = "research";
+      const input = {
+        ...step(skill),
+        session_id: `fixture-profile-${name}`,
+        ...(name === "default" ? {} : { model_profile: name }),
+      };
+      const profile = profileFile(skill, name);
+      const registry = PLAYBOOK_REGISTRY.get(skill);
+      if (registry === undefined) throw new Error("missing registered fixture");
+      const profiles = new SkillModelProfiles(project);
+      await profiles.publish(
+        registry,
+        name,
+        fixtureLineup(skill, "fixture-other", FIXTURE_OVERRIDE_MODEL_ID)
+      );
+      await invoke(input);
+      expect(boundary.options).toHaveLength(1);
+      assertIdentity(captured(), "fixture-other", FIXTURE_OVERRIDE_MODEL_ID);
+      writeFileSync(profile, "invalid publication\n");
+      const refused = await invoke({ ...step(skill), session_id: input.session_id });
+      expect(refused, JSON.stringify(refused)).toMatchObject({
+        details: { success: false, refusal_code: "MODEL_PROFILE_REFUSED" },
+      });
+      expect(boundary.options).toHaveLength(1);
+      await profiles.publish(
+        registry,
+        name,
+        fixtureLineup(skill, "openai-codex", FIXTURE_MID_MODEL_ID)
+      );
+      expect(boundary.options).toHaveLength(1);
+      await invoke({ ...step(skill), session_id: input.session_id });
+      expect(boundary.options).toHaveLength(2);
+      assertIdentity(captured(), "openai-codex", FIXTURE_MID_MODEL_ID);
+    }
+  );
+
+  it("resolves a shared group name independently per skill and clears a missing inherited name with explicit default", async () => {
+    writeFileSync(
+      profileFile("assess", "experiment"),
+      fixtureLineup("assess", "openai-codex", FIXTURE_HEAVY_MODEL_ID)
+    );
+    writeFileSync(
+      profileFile("diagnose", "experiment"),
+      fixtureLineup("diagnose", "fixture-other", FIXTURE_OVERRIDE_MODEL_ID)
+    );
+    let release: (() => void) | undefined;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    boundary.waitForSiblings = async () => {
+      if (boundary.options.length === 2) release?.();
+      await ready;
+    };
+    await invoke({ model_profile: "experiment", skills: [step("assess"), step("diagnose")] });
+    boundary.waitForSiblings = undefined;
+    expect(boundary.options.map((entry) => entry.model?.id).sort()).toEqual(
+      [FIXTURE_HEAVY_MODEL_ID, FIXTURE_OVERRIDE_MODEL_ID].sort()
+    );
+    writeFileSync(
+      profileFile("assess", "default"),
+      fixtureLineup("assess", "openai-codex", FIXTURE_MID_MODEL_ID)
+    );
+    await invoke({
+      model_profile: "does-not-exist",
+      chain: [{ ...step("assess"), model_profile: "default" }],
+    });
+    assertIdentity(captured(), "openai-codex", FIXTURE_MID_MODEL_ID);
+  });
 });
 
 describe("generic catalog model selection (provider execution NOT RUN)", () => {
@@ -480,65 +606,20 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
     assertIdentity(captured(), "fixture-other", FIXTURE_OVERRIDE_MODEL_ID);
     expect(process.env.PENNY_RESEARCH_DEFAULT_MODEL).toBe("openai-codex/terra");
   });
-  it.each([
-    ["conflicting invocation override", SCA_P04_REQUIRED_MODEL.override, "fixture-other/approved"],
-    ["mismatched directive", "fixture-other/approved", SCA_P04_REQUIRED_MODEL.override],
-  ])(
-    "refuses %s at the real guarded-zero-tool SCA required-model boundary before any session",
-    async (_label, directiveOverride, invocationOverride) => {
-      using store = new ArtifactStore(path.join(root, "required-model-artifacts"));
-      const registration = SCA_P04_CANDIDATE_REGISTRATION;
-      const workers = new WorkerExecutor(new PiAgentClient(), store, {
-        projectRoot: project,
-        parallelConcurrency: 1,
-        registration,
-        modelOverride: invocationOverride,
-      });
-      const directive: Extract<Directive, { action: "invoke_agent" }> = {
-        schema_version: 2,
-        action: "invoke_agent",
-        identity: {
-          schema_version: 2,
-          run_id: "required-conflict",
-          session_id: "required-conflict",
-          playbook: registration.name,
-          engine_owner: "typescript",
-        },
-        state_id: "selecting_surfaces",
-        agent: "annie",
-        attempt: 1,
-        task: "Provider-free required-model conflict check",
-        trust_profile: "hardened-untrusted",
-        input_artifacts: { schema_version: 2, artifacts: [] },
-        output_artifact: {
-          schema_version: 2,
-          run_id: "required-conflict",
-          phase: "selecting_surfaces",
-          branch_id: null,
-          kind: "agent-output",
-          operation_id: "required-conflict",
-          version: 1,
-          producer: "agent:annie",
-          media_type: "text/plain",
-          parent_ref: null,
-          upstream_refs: [],
-        },
-        model_override: directiveOverride,
-      };
-      await expect(workers.execute(directive)).rejects.toMatchObject({
-        blockerCode: "opening_policy_denied",
-      });
-      expect(boundary.options).toHaveLength(0);
-    }
-  );
-
   it("does not let a matching required override omit admission/dispatch fences", async () => {
     const invocation = catalogInvocation();
+    const requiredModel = {
+      schema_version: 1 as const,
+      alias: "approved",
+      override: "fixture-other/approved",
+      provider: "fixture-other",
+      model: "approved",
+    };
     await expect(
       client().runAgent({
         ...invocation,
-        modelOverride: SCA_P04_REQUIRED_MODEL.override,
-        registration: { ...invocation.registration, required_model: SCA_P04_REQUIRED_MODEL },
+        modelOverride: requiredModel.override,
+        registration: { ...invocation.registration, required_model: requiredModel },
       })
     ).rejects.toThrow(/lacks required model admission or dispatch fencing/u);
     expect(boundary.options).toHaveLength(0);

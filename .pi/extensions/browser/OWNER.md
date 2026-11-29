@@ -421,7 +421,7 @@ The pending scoped caller is installed before `createWorkerResourceLoader()` and
 through session creation/prompt. Public SDK `prepareRequest` and `streamFunction` guards compare
 actual active names and final projected conversational declarations before owner activation,
 then recheck after readiness. Native compaction/branch and bug-report summaries may deliberately
-declare no tools; they do not activate the browser. Original model/image/zero-tool guards remain.
+declare no tools; they do not activate the browser. Original model and image guards remain.
 Failed backing hosts return `BrowserCaller.failed()` so YAML tools remain visible with typed
 errors. Early loader/model/session failure, prompt failure, cancellation, reload or replacement
 retires only that join. Root retirement fences and awaits its outstanding leases. Rejected

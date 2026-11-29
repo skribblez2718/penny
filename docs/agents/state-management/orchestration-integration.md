@@ -81,11 +81,12 @@ skill tool
     the [engine status owner](../orchestration/overview.md#child-workflow-feature-status).
     Unconsumed work/custody/quarantined effects hold cohorts; safe cleanup preserves immutable
     artifacts. Provider promotion/live qualification remain separate; Gate 2 stays `not_run`.
-19. Schema v13 creation occurs only through explicit provisioning. Retained active-project upgrades
+19. Schema v14 creation occurs only through explicit provisioning. Retained active-project upgrades
     occur only through `penny-state upgrade` after non-mutating inspection, project/artifact/key
     validation, an owner-only administrative lock, and a verified external pre-upgrade SQLite backup.
-    All 10/11/12→13 orchestration steps share one exclusive transaction; no call or operation rows are inferred. The v11→v12 step
-    preserves exact canonical V1 rows while admitting V2 rows. Retained-call migration requires
+    All supported v10–v13 upgrades share one exclusive transaction. No call, operation, or terminal-write
+    record is inferred. The v11→v12 step preserves exact canonical V1 rows while admitting V2 rows.
+    Retained-call migration requires
     artifact manifest/object units and verifies their exact refs. Unsupported, unversioned, newer,
     malformed, or ambiguously bound stores refuse. Ordinary runtime and repeated `init` never mutate
     incompatible retained state.
@@ -125,9 +126,8 @@ state integration deltas. [Testing](../skills/testing.md#required-coverage) owns
 - [ ] Playbook is registered; active worker phases, guidance, optional tool subsets, repair
       routes, canonical registration digest, and completion contract validate.
 - [ ] Apply the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule):
-      subset-absent YAML equality, real registered strict subsets (including SCA), exact Pi handoff,
-      and invalid/dynamic pre-session refusal. The guarded zero-tool exception must retain its
-      exact model/payload/disclosure/final-opening checks. Profiles own static maxima; tool
+      subset-absent YAML equality, real registered strict subsets, exact Pi handoff,
+      and invalid/dynamic pre-session refusal. Profiles own static maxima; tool
       subsets do not provide OS/process or extension-code isolation; host-private matrices stay separate.
 - [ ] Start/step/respond/recover/cancel all fail closed on wrong identity.
 - [ ] Missing/corrupt input IDs are rejected before worker use; cross-run fan-in succeeds.

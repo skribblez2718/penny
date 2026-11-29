@@ -396,7 +396,16 @@ describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
     const contract = specificationDraftPromptContract();
     expect(contract).toContain(canonicalJson(specificationProfile("software")));
     expect(contract).toContain("objective_keys, requirement_keys, standard_key");
-    expect(contract).toContain("exact immutable DefinitionSourceManifest ordinals");
+    expect(contract).toContain(
+      "exact immutable DefinitionSourceManifest ordinals. Do not author product_item_ids"
+    );
+    expect(contract).toContain(
+      "Question claims name the exact question target and carry status and rationale"
+    );
+    expect(contract).toContain("standard claims target standard_key and carry neither");
+    expect(contract).toContain(
+      "Every standard requires evidence_artifact_slots: []. A satisfied_with_evidence standard cites exact admitted evidence only via its target-specific support_claims[].support"
+    );
     const projected: unknown = JSON.parse(contract);
     expect(projected).toMatchObject({ schema: SpecificationDraftFooterSchema });
   });
