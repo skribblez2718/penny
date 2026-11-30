@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import test from "node:test";
+import { fileURLToPath, URL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -34,7 +35,19 @@ const OLD_VERSION = "0.84.4";
 const NEW_VERSION = "0.85.0";
 const OLD_TYPEBOX_VERSION = "1.2.0";
 const NEW_TYPEBOX_VERSION = "1.3.0";
+const KNOWLEDGE_BASE_MANIFEST = "apps/knowledge-base/package.json";
+const KNOWLEDGE_BASE_PI_PACKAGES = ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent"];
+const SNAPSHOT_FILES = [
+  "package.json",
+  "apps/orchestration/package.json",
+  KNOWLEDGE_BASE_MANIFEST,
+  "bun.lock",
+];
 const temporaryDirectories = [];
+
+function snapshot(projectRoot) {
+  return new Map(SNAPSHOT_FILES.map((file) => [file, readFileSync(path.join(projectRoot, file))]));
+}
 
 function writeJson(filePath, value) {
   mkdirSync(path.dirname(filePath), { recursive: true });
@@ -73,6 +86,14 @@ function createFixture(version = OLD_VERSION, typeboxVersion = OLD_TYPEBOX_VERSI
     dependencies: {
       "@earendil-works/pi-coding-agent": version,
       typebox: typeboxVersion,
+    },
+  });
+  writeJson(path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST), {
+    name: "@penny/knowledge-base",
+    dependencies: { typebox: typeboxVersion, "markdown-it": "14.1.0" },
+    devDependencies: {
+      ...Object.fromEntries(KNOWLEDGE_BASE_PI_PACKAGES.map((name) => [name, version])),
+      typescript: "6.0.3",
     },
   });
   writeFileSync(path.join(projectRoot, "bun.lock"), `lock:${version}:${typeboxVersion}\n`, "utf8");
@@ -483,6 +504,46 @@ test("pin updates coordinate Pi and TypeBox declarations without requiring a REA
   const pins = readPinnedVersions(projectRoot);
   assert.equal(pinsMatchVersion(pins, NEW_VERSION), true);
   assert.deepEqual(pinnedTypeboxVersions(projectRoot), [NEW_TYPEBOX_VERSION, NEW_TYPEBOX_VERSION]);
+  assert.deepEqual(
+    pins.knowledgeBase,
+    Object.fromEntries(KNOWLEDGE_BASE_PI_PACKAGES.map((name) => [name, NEW_VERSION]))
+  );
+  const manifest = JSON.parse(
+    readFileSync(path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST), "utf8")
+  );
+  assert.deepEqual(manifest.dependencies, {
+    typebox: OLD_TYPEBOX_VERSION,
+    "markdown-it": "14.1.0",
+  });
+  assert.equal(manifest.devDependencies.typescript, "6.0.3");
+});
+
+test("reads the actual knowledge-base devDependency pins", () => {
+  const projectRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+  const manifest = JSON.parse(
+    readFileSync(path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST), "utf8")
+  );
+  const pins = readPinnedVersions(projectRoot);
+  assert.deepEqual(
+    pins.knowledgeBase,
+    Object.fromEntries(
+      KNOWLEDGE_BASE_PI_PACKAGES.map((name) => [name, manifest.devDependencies[name]])
+    )
+  );
+});
+
+test("refuses a non-exact knowledge-base Pi pin before writing any manifest", () => {
+  const projectRoot = createFixture();
+  const file = path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST);
+  const manifest = JSON.parse(readFileSync(file, "utf8"));
+  manifest.devDependencies[KNOWLEDGE_BASE_PI_PACKAGES[0]] = `^${OLD_VERSION}`;
+  writeJson(file, manifest);
+  const before = snapshot(projectRoot);
+  assert.throws(
+    () => updatePinnedFiles(projectRoot, NEW_VERSION, NEW_TYPEBOX_VERSION),
+    /exact semantic version/u
+  );
+  assert.deepEqual(snapshot(projectRoot), before);
 });
 
 test("a non-latest explicit target fails before compatibility or mutation", () => {
@@ -567,12 +628,7 @@ test("a Pi package-name migration fails before compatibility or mutation", () =>
 
 test("a broken clean-consumer package fails before Penny project mutation", () => {
   const projectRoot = createFixture();
-  const snapshot = new Map(
-    ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
-      file,
-      readFileSync(path.join(projectRoot, file)),
-    ])
-  );
+  const originalFiles = snapshot(projectRoot);
   const { runner, state } = createFakeRunner(projectRoot, {
     failCandidatePackageImport: true,
   });
@@ -593,7 +649,7 @@ test("a broken clean-consumer package fails before Penny project mutation", () =
     }
   );
 
-  for (const [file, content] of snapshot) {
+  for (const [file, content] of originalFiles) {
     assert.deepEqual(readFileSync(path.join(projectRoot, file)), content);
   }
   assert.equal(
@@ -682,6 +738,33 @@ test("an already aligned installation exits without compatibility or install wor
   );
 });
 
+for (const stale of KNOWLEDGE_BASE_PI_PACKAGES) {
+  test(`a stale knowledge-base ${stale} pin cannot skip validation`, () => {
+    const projectRoot = createFixture(NEW_VERSION);
+    const file = path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST);
+    const manifest = JSON.parse(readFileSync(file, "utf8"));
+    manifest.devDependencies[stale] = OLD_VERSION;
+    writeJson(file, manifest);
+    const { runner, state } = createFakeRunner(projectRoot, { globalVersion: NEW_VERSION });
+    assert.equal(pinsMatchVersion(readPinnedVersions(projectRoot), NEW_VERSION), false);
+    assert.deepEqual(
+      runPiUpdate({
+        projectRoot,
+        globalPiExecutable: "pi",
+        runCommand: runner,
+        log: () => {},
+        acquireLock: false,
+      }),
+      { status: "updated", version: NEW_VERSION }
+    );
+    assert.equal(readPinnedVersions(projectRoot).knowledgeBase[stale], NEW_VERSION);
+    assert.equal(
+      state.calls.filter((call) => call.args.join(" ") === "run typecheck:all").length,
+      2
+    );
+  });
+}
+
 test("an update-required clean checkout restores the frozen baseline before checks", () => {
   const projectRoot = createFixture();
   rmSync(path.join(projectRoot, "node_modules"), { recursive: true, force: true });
@@ -716,17 +799,18 @@ test("an update-required clean checkout restores the frozen baseline before chec
     "clean-consumer preflight must run before touching Penny's dependency graph"
   );
   assert.ok(frozenInstallIndex < firstCheckIndex);
+  assert.deepEqual(state.calls[firstCheckIndex].args, ["run", "build:orchestration"]);
 });
 
-for (const failedCommand of ["typescript:architecture", "typecheck:all", "test:pi-compat"]) {
+for (const failedCommand of [
+  "build:orchestration",
+  "typescript:architecture",
+  "typecheck:all",
+  "test:pi-compat",
+]) {
   test(`baseline ${failedCommand} failure stops before candidate staging or global update`, () => {
     const projectRoot = createFixture();
-    const snapshot = new Map(
-      ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
-        file,
-        readFileSync(path.join(projectRoot, file)),
-      ])
-    );
+    const originalFiles = snapshot(projectRoot);
     const { runner, state } = createFakeRunner(projectRoot, {
       failBaselineCommand: failedCommand,
     });
@@ -748,7 +832,7 @@ for (const failedCommand of ["typescript:architecture", "typecheck:all", "test:p
       }
     );
 
-    for (const [file, content] of snapshot) {
+    for (const [file, content] of originalFiles) {
       assert.deepEqual(readFileSync(path.join(projectRoot, file)), content);
     }
     assert.equal(state.globalVersion, OLD_VERSION);
@@ -808,6 +892,7 @@ test("a successful update runs compatibility checks once per graph before updati
   assert.deepEqual(
     compatibilityCalls.map((call) => [call.graphVersion, call.command, ...call.args]),
     [OLD_VERSION, NEW_VERSION].flatMap((version) => [
+      [version, "bun", "run", "build:orchestration"],
       [version, "bun", "run", "typescript:architecture"],
       [version, "bun", "run", "typecheck:all"],
       [version, "bun", "run", "test:pi-compat"],
@@ -913,12 +998,7 @@ test("checkout validation overrides hostile inherited roots in a real local chil
 test("candidate failure restores exact project files and does not update global Pi", () => {
   const environmentBefore = { ...process.env };
   const projectRoot = createFixture();
-  const snapshot = new Map(
-    ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
-      file,
-      readFileSync(path.join(projectRoot, file)),
-    ])
-  );
+  const originalFiles = snapshot(projectRoot);
   const { runner, state } = createFakeRunner(projectRoot, {
     failCandidateCommand: "typecheck:all",
   });
@@ -942,7 +1022,7 @@ test("candidate failure restores exact project files and does not update global 
   );
 
   assert.equal(state.globalVersion, OLD_VERSION);
-  for (const [file, content] of snapshot) {
+  for (const [file, content] of originalFiles) {
     assert.deepEqual(readFileSync(path.join(projectRoot, file)), content);
   }
   assert.equal(pinsMatchVersion(readPinnedVersions(projectRoot), OLD_VERSION), true);
@@ -976,6 +1056,12 @@ test("candidate failure restores exact project files and does not update global 
 
 for (const scenario of [
   {
+    name: "candidate orchestration build failure",
+    options: { failCandidateCommand: "build:orchestration" },
+    code: PI_UPDATE_ERROR_CODES.PENNY_BUILD_FAILED,
+    phase: "build:orchestration",
+  },
+  {
     name: "candidate architecture failure",
     options: { failCandidateCommand: "typescript:architecture" },
     code: PI_UPDATE_ERROR_CODES.PENNY_ARCHITECTURE_FAILED,
@@ -996,12 +1082,7 @@ for (const scenario of [
 ]) {
   test(`${scenario.name} restores exact project files and skips global update`, () => {
     const projectRoot = createFixture();
-    const snapshot = new Map(
-      ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
-        file,
-        readFileSync(path.join(projectRoot, file)),
-      ])
-    );
+    const originalFiles = snapshot(projectRoot);
     const { runner, state } = createFakeRunner(projectRoot, scenario.options);
 
     assert.throws(
@@ -1020,7 +1101,7 @@ for (const scenario of [
       }
     );
 
-    for (const [file, content] of snapshot) {
+    for (const [file, content] of originalFiles) {
       assert.deepEqual(readFileSync(path.join(projectRoot, file)), content);
     }
     assert.equal(state.globalVersion, OLD_VERSION);

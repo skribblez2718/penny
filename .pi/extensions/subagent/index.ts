@@ -28,7 +28,6 @@ import {
 } from "@penny/orchestration/browser-dispatcher";
 import * as os from "node:os";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { StringEnum } from "@earendil-works/pi-ai";
 import {
   type ExtensionAPI,
   type ExtensionContext,
@@ -352,7 +351,8 @@ const ChainItem = Type.Object({
   ),
 });
 
-const AgentScopeSchema = StringEnum(["user", "project", "both"] as const, {
+const AgentScopeSchema = Type.Enum(["user", "project", "both"], {
+  type: "string",
   description:
     'Which agent directories to use. Default: "project". All scopes resolve to the project\'s .pi/agents/ directory.',
   default: "project",

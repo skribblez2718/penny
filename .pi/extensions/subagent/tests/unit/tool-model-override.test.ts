@@ -86,12 +86,6 @@ vi.mock("../../agent-runner.js", async () => {
   };
 });
 
-vi.mock("@earendil-works/pi-ai", () => ({
-  StringEnum: (values: readonly string[], _opts?: Record<string, unknown>) => ({
-    anyOf: values.map((v: string) => ({ type: "string", const: v })),
-  }),
-}));
-
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()),
   getMarkdownTheme: () => ({}),

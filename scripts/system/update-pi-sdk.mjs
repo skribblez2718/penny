@@ -34,8 +34,15 @@ const CODING_AGENT_PACKAGE = "@earendil-works/pi-coding-agent";
 const TYPEBOX_PACKAGE = "typebox";
 const ROOT_MANIFEST = "package.json";
 const ORCHESTRATION_MANIFEST = "apps/orchestration/package.json";
+const KNOWLEDGE_BASE_MANIFEST = "apps/knowledge-base/package.json";
+const KNOWLEDGE_BASE_PI_PACKAGES = Object.freeze(["@earendil-works/pi-ai", CODING_AGENT_PACKAGE]);
 const LOCKFILE = "bun.lock";
-const SNAPSHOT_FILES = Object.freeze([ROOT_MANIFEST, ORCHESTRATION_MANIFEST, LOCKFILE]);
+const SNAPSHOT_FILES = Object.freeze([
+  ROOT_MANIFEST,
+  ORCHESTRATION_MANIFEST,
+  KNOWLEDGE_BASE_MANIFEST,
+  LOCKFILE,
+]);
 const VERSION_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
 const PI_LATEST_RELEASE_URL = "https://pi.dev/api/latest-version";
@@ -53,6 +60,7 @@ export const PI_UPDATE_ERROR_CODES = Object.freeze({
   CANDIDATE_INSTALL_FAILED: "CANDIDATE_INSTALL_FAILED",
   CANDIDATE_PACKAGE_INVALID: "CANDIDATE_PACKAGE_INVALID",
   CANDIDATE_STAGE_FAILED: "CANDIDATE_STAGE_FAILED",
+  PENNY_BUILD_FAILED: "PENNY_BUILD_FAILED",
   PENNY_ARCHITECTURE_FAILED: "PENNY_ARCHITECTURE_FAILED",
   PENNY_TYPE_COMPATIBILITY_FAILED: "PENNY_TYPE_COMPATIBILITY_FAILED",
   PENNY_RUNTIME_COMPATIBILITY_FAILED: "PENNY_RUNTIME_COMPATIBILITY_FAILED",
@@ -63,8 +71,14 @@ export const PI_UPDATE_ERROR_CODES = Object.freeze({
   PI_UPDATE_FAILED: "PI_UPDATE_FAILED",
 });
 
-// Architecture includes inventory findings; follow it with the compiler-only script.
+// Build the current graph's declarations before either type-aware gate.
 const COMPATIBILITY_COMMANDS = Object.freeze([
+  Object.freeze({
+    command: "bun",
+    args: ["run", "build:orchestration"],
+    phase: "build:orchestration",
+    candidateErrorCode: PI_UPDATE_ERROR_CODES.PENNY_BUILD_FAILED,
+  }),
   Object.freeze({
     command: "bun",
     args: ["run", "typescript:architecture"],
@@ -196,7 +210,21 @@ function stringField(record, field, label) {
   return value;
 }
 
+function readKnowledgeBasePins(dependencies) {
+  const label = `${KNOWLEDGE_BASE_MANIFEST}.devDependencies`;
+  if (!isRecord(dependencies)) throw new PiUpdateError(`${label} must be an object`);
+  return Object.fromEntries(
+    KNOWLEDGE_BASE_PI_PACKAGES.map((name) => [
+      name,
+      parseExactVersion(stringField(dependencies, name, label), `${label}.${name}`),
+    ])
+  );
+}
+
 export function readPinnedVersions(projectRoot) {
+  const knowledgeBase = readKnowledgeBasePins(
+    parseJsonFile(path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST)).devDependencies
+  );
   const rootManifest = parseJsonFile(path.join(projectRoot, ROOT_MANIFEST));
   const orchestrationManifest = parseJsonFile(path.join(projectRoot, ORCHESTRATION_MANIFEST));
   const developmentDependencies = rootManifest.devDependencies;
@@ -222,13 +250,14 @@ export function readPinnedVersions(projectRoot) {
     ),
     `${ORCHESTRATION_MANIFEST} ${CODING_AGENT_PACKAGE}`
   );
-  return { root, orchestration };
+  return { root, orchestration, knowledgeBase };
 }
 
 export function pinsMatchVersion(pins, version) {
   return (
     PI_PACKAGES.every((packageName) => pins.root[packageName] === version) &&
-    pins.orchestration === version
+    pins.orchestration === version &&
+    KNOWLEDGE_BASE_PI_PACKAGES.every((packageName) => pins.knowledgeBase[packageName] === version)
   );
 }
 
@@ -257,8 +286,12 @@ export function updatePinnedFiles(projectRoot, candidateVersion, candidateTypebo
   const candidateTypebox = parseExactVersion(candidateTypeboxVersion, "candidate TypeBox version");
   const rootPath = path.join(projectRoot, ROOT_MANIFEST);
   const orchestrationPath = path.join(projectRoot, ORCHESTRATION_MANIFEST);
+  const knowledgeBasePath = path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST);
   const rootManifest = parseJsonFile(rootPath);
   const orchestrationManifest = parseJsonFile(orchestrationPath);
+  const knowledgeBaseManifest = parseJsonFile(knowledgeBasePath);
+  const knowledgeBaseDependencies = knowledgeBaseManifest.devDependencies;
+  readKnowledgeBasePins(knowledgeBaseDependencies);
   const developmentDependencies = rootManifest.devDependencies;
   const orchestrationDependencies = orchestrationManifest.dependencies;
   if (!isRecord(developmentDependencies) || !isRecord(orchestrationDependencies)) {
@@ -277,10 +310,13 @@ export function updatePinnedFiles(projectRoot, candidateVersion, candidateTypebo
   }
   for (const packageName of PI_PACKAGES) developmentDependencies[packageName] = candidate;
   orchestrationDependencies[CODING_AGENT_PACKAGE] = candidate;
+  for (const packageName of KNOWLEDGE_BASE_PI_PACKAGES)
+    knowledgeBaseDependencies[packageName] = candidate;
   developmentDependencies[TYPEBOX_PACKAGE] = candidateTypebox;
   orchestrationDependencies[TYPEBOX_PACKAGE] = candidateTypebox;
   writeJsonFile(rootPath, rootManifest);
   writeJsonFile(orchestrationPath, orchestrationManifest);
+  writeJsonFile(knowledgeBasePath, knowledgeBaseManifest);
 }
 
 function captureSnapshots(projectRoot) {

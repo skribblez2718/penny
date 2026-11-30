@@ -12,17 +12,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 // Mock Pi dependencies that require runtime packages
-vi.mock("@earendil-works/pi-ai", async () => {
-  const { Type } = await import("typebox");
-  return {
-    StringEnum: (values: readonly string[], options?: Record<string, unknown>) =>
-      Type.Union(
-        values.map((value) => Type.Literal(value)),
-        options
-      ),
-  };
-});
-
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()),
   getMarkdownTheme: vi.fn().mockReturnValue({
