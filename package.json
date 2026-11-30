@@ -59,7 +59,7 @@
     "test:orchestration:parity": "(cd apps/orchestration && bun run test:parity)",
     "test:skill-conformance": "(cd apps/orchestration && bun run test:skill-conformance)",
     "test": "bun run test:unit",
-    "test:typescript": "bun run typescript:inventory && bun run typescript:architecture && bun run build:orchestration && bun run test:lib && bun run test:node-update && node scripts/system/checks/typescript-tests.mjs",
+    "test:typescript": "bun run build:orchestration && bun run typescript:inventory && bun run typescript:architecture && bun run test:lib && bun run test:node-update && node scripts/system/checks/typescript-tests.mjs",
     "test:lib": "vitest run --config .pi/lib/tests/vitest.config.ts",
     "test:pi-compat": "bun run test:pi-update && bun run build:orchestration && bun run test:pi-harness && (cd apps/orchestration && bun run test:pi-compat)",
     "test:pi-harness": "vitest run --config .pi/lib/tests/vitest.config.ts .pi/lib/tests/pi-test-host.test.ts .pi/lib/tests/test-narrowers.test.ts .pi/lib/tests/pi-tool-registration.test.ts .pi/lib/tests/pi-tool-registration.runtime.test.ts",

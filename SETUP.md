@@ -36,13 +36,13 @@ Run from the checkout root (`$PROJECT_ROOT`), as the account that will run Pi.
 
 ## Update the Node runtime pin
 
-From a clean checkout on Linux with Bun and nvm already installed, select an exact newer Node release:
+From a clean checkout on Linux with Bun, nvm, and Python 3.12 or newer available as `python3`, select an exact newer Node release:
 
 ```bash
 bun run node:update --target 24.22.3
 ```
 
-The command uses your existing nvm installation to install the target alongside the old runtime if needed. It runs the Node and bundled SQLite preflight, a frozen Bun install, and the TypeScript and Pi compatibility checks in a temporary checkout with no live `.env` or Pi settings. It updates `.nvmrc` only after all checks pass. The minimum supported versions and dependency lockfile are unchanged; SQLite comes with Node and is not installed separately. A failed validation leaves the pin unchanged and can leave the candidate installed under nvm.
+The command uses your existing nvm installation to install the target alongside the old runtime if needed. It runs the Node and bundled SQLite preflight, a frozen Bun install, and the TypeScript and Pi compatibility checks in a temporary checkout with no live `.env` or Pi settings. The relay test uses Python's standard library and does not need a `.venv`. The command updates `.nvmrc` only after all checks pass. The minimum supported versions and dependency lockfile are unchanged; SQLite comes with Node and is not installed separately. A failed validation leaves the pin unchanged and can leave the candidate installed under nvm.
 
 The command does not switch the calling shell, replace an existing nvm default alias, restart services, or migrate retained state. To use the approved pin locally, stop processes using the build outputs, run `nvm use`, make sure the checkout-local Pi is first on `PATH`, and run `make verify-runtime STATE_MODE=existing` before restarting. If a service is supervised separately, verify that it launches the intended Node binary. Keep the previous Node version installed for rollback.
 

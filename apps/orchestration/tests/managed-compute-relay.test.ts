@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -82,7 +82,13 @@ describe("private compute relay: authenticated local gate control and fenced met
     async (ending) => {
       using f = new CapacityFixture();
       const root = path.resolve("../..");
-      const python = realpathSync(path.join(root, ".venv/bin/python"));
+      // The fixture uses only the standard library; clean Node validation has no .venv.
+      const python = realpathSync(
+        execFileSync("python3", ["-I", "-c", "import sys; print(sys.executable)"], {
+          encoding: "utf8",
+          timeout: 5_000,
+        }).trim()
+      );
       const service = spawn(python, ["-B", "-c", controlOnlyFixture, f.root], {
         stdio: "pipe",
         env: { ...process.env, PYTHONPATH: path.join(root, "scripts/system") },

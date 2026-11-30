@@ -224,6 +224,8 @@ describe("opt-in generic host capacity runtime", () => {
     "before_consume",
     "consumed",
   ] as const)("refuses current demand drift at %s before effects or replay", async (point) => {
+    // Reach the injected crash even if the test host pauses before persistence.
+    useFakeClock();
     using f = new CapacityRuntimeFixture();
     const directive = f.prepare(`drift-${point}`);
     if (point === "consumed") await f.owner().dispatch(f.engine, directive);

@@ -146,6 +146,18 @@ ${editPinDuringValidation ? `if [[ "$*" = 'run test:pi-compat' ]]; then printf '
   };
 }
 
+test("the Node updater's TypeScript gate builds orchestration before checking its types", () => {
+  const { scripts } = JSON.parse(
+    readFileSync(new URL("../../../../package.json", import.meta.url), "utf8")
+  );
+  const commands = scripts["test:typescript"].split(/\s*&&\s*/u);
+  const build = commands.indexOf("bun run build:orchestration");
+  assert.notEqual(build, -1, "the gate must build orchestration in a clean checkout");
+  for (const check of ["typescript:inventory", "typescript:architecture"]) {
+    assert(commands.indexOf(`bun run ${check}`) > build, `${check} needs the built declarations`);
+  }
+});
+
 test("installs the exact target and publishes only .nvmrc after the real SQLite preflight and both suites", (t) => {
   const f = fixture(t);
   const result = f.run("--target", TARGET);
