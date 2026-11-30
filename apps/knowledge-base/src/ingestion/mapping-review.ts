@@ -36,12 +36,17 @@ export function readEligibleReview(
   return reviewMatches(review, revision.corpusPin, revision.vocabularyPin) ? review : null;
 }
 
+export function isClaimId(value: unknown): value is string {
+  return isKey(value) && /^claim-v1:[a-f0-9]{64}$/u.test(value);
+}
+
 /** Check the binding of already authenticated journal records, not the identity of an issuer. */
 export function reviewMatches(
-  { revision, decision }: EligibleReview,
+  review: EligibleReview,
   corpusPin: string,
   vocabularyPin: string
 ): boolean {
+  const { revision, decision } = review;
   const {
     kind: revisionKind,
     pin: revisionPin,
@@ -59,9 +64,10 @@ export function reviewMatches(
     ...extra
   } = decision;
   return (
+    isDeepStrictEqual(review, { revision, decision }) &&
     revisionKind === "revision" &&
     decisionKind === "decision" &&
-    isKey(claimId) &&
+    isClaimId(claimId) &&
     Object.keys(extra).length === 0 &&
     parseDraft(draft) !== undefined &&
     parseDecision(intent) !== undefined &&

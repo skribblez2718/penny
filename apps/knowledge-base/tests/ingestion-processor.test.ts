@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  captureInventory,
+  type CaptureManifest,
+  type CaptureOriginal,
+  type CapturePin,
+  type CaptureSourceKey,
+} from "../src/ingestion/capture.js";
+import {
   createCandidateProcessor,
   describeCandidateRun,
+  describeCapturedCandidateRun,
+  type CapturedProcessorInput,
   type ProcessorCheckpoint,
   type ProcessorControls,
   type ProcessorInput,
@@ -100,7 +109,7 @@ function complete(
   request: ProcessorSubmission,
   proposals: readonly unknown[] = [],
   usage = finalUsage
-): ProcessorReceipt {
+): Extract<ProcessorReceipt, { status: "complete" }> {
   const { inputPin, namespace } = payload(request);
   return {
     status: "complete",
@@ -136,7 +145,7 @@ function proposal(request: ProcessorSubmission, quote = "Écho is a lamp."): Sem
 
 type Simulate = ProcessorTransport["submit"];
 function harness(
-  approvedInput: ProcessorInput,
+  approvedInput: ProcessorInput | CapturedProcessorInput,
   simulate: Simulate = async (request) => complete(request)
 ) {
   const approved = describeCandidateRun(approvedInput);
@@ -148,7 +157,10 @@ function harness(
   let afterAdmission: (() => void | Promise<void>) | undefined;
   let allowed = true;
   let entered = 0;
+  let bindingCalls = 0;
+  const saves: ProcessorCheckpoint[] = [];
   const sends: ProcessorSubmission[] = [];
+  const deserialize = (saved: ProcessorCheckpoint): unknown => JSON.parse(JSON.stringify(saved));
   const deps = {
     cancelled: cancelRun.signal,
     authority: {
@@ -157,14 +169,18 @@ function harness(
         allowed && scope.runId === approved.runId && scope.runPin === approved.runPin,
     },
     store: {
-      load: () => structuredClone(checkpoint),
+      load: () => (checkpoint === undefined ? undefined : deserialize(checkpoint)),
       save: (_runId: string, next: ProcessorCheckpoint) => {
         afterSave?.();
         checkpoint = structuredClone(next);
+        saves.push(checkpoint);
       },
     },
     transport: {
-      binding: () => ({ ...selected }),
+      binding: () => {
+        bindingCalls++;
+        return { ...selected };
+      },
       async submit(request: ProcessorSubmission, controls: ProcessorControls) {
         entered++;
         const waiting = afterAdmission?.();
@@ -177,10 +193,17 @@ function harness(
   };
   return {
     open: (values = approvedInput) => createCandidateProcessor(values, deps),
+    openCheckpoint: (saved: unknown) =>
+      createCandidateProcessor(approvedInput, {
+        ...deps,
+        store: { ...deps.store, load: () => structuredClone(saved) },
+      }),
     revoke,
     cancelRun,
+    saves,
     sends,
     entered: () => entered,
+    bindingCalls: () => bindingCalls,
     select: (binding: ProcessorSelection) => {
       selected = binding;
     },
@@ -264,10 +287,27 @@ describe("candidate processor use-time binding", () => {
       dispositions: { untouched: 4, "reviewed-results": 0, "results-awaiting-review": 1 },
       usage: { knownUnits: 3n, knownSpend: 2n, uncertainAttempts: 0 },
     });
-    expect(await sim.open().submit(request(values))).toEqual({
+    expect(sim.saves).toHaveLength(2);
+    expect(at(sim.saves, 0).recorded).toEqual([]);
+    expect(at(sim.saves, 1).recorded).toEqual([
+      {
+        sectionId: send.attempt.sectionId,
+        number: 1,
+        responseBase64: Buffer.from(complete(send, [proposal(send)]).bytes).toString("base64"),
+      },
+    ]);
+    const reopened = sim.open();
+    const bindings = sim.bindingCalls();
+    expect(reopened.recordedResults()).toEqual([
+      { attempt: result.attempt, semantic: result.semantic },
+    ]);
+    expect(reopened.coverage().usage).toEqual(processor.coverage().usage);
+    expect(sim.bindingCalls()).toBe(bindings);
+    expect(await reopened.submit(request(values))).toEqual({
       status: "existing",
       disposition: "results-awaiting-review",
     });
+    expect(sim.saves).toHaveLength(2);
     expect(sim.sends).toHaveLength(1);
   });
 
@@ -457,6 +497,8 @@ describe("candidate processor metering and retirement", () => {
       uncertainAttempts: 0,
     });
     expect(await processor.submit(request(values))).toEqual({ status: "denied" });
+    expect(() => processor.recordedResults()).toThrow("not authorized");
+    expect(() => sim.open().recordedResults()).toThrow("not authorized");
   });
 
   it.each([
@@ -632,8 +674,17 @@ describe("candidate processor metering and retirement", () => {
       });
       return complete(submission, [proposal(submission)]);
     });
-    expect(await late.open().submit(request(values))).toEqual({ status: "storage-error" });
-    expect(await late.open().submit(request(values))).toEqual({
+    const failed = late.open();
+    expect(await failed.submit(request(values))).toEqual({ status: "storage-error" });
+    expect(() => failed.recordedResults()).toThrow("checkpoint unavailable");
+    const reopened = late.open();
+    expect(reopened.recordedResults()).toEqual([]);
+    expect(reopened.coverage().usage).toEqual({
+      knownUnits: 0n,
+      knownSpend: 0n,
+      uncertainAttempts: 1,
+    });
+    expect(await reopened.submit(request(values))).toEqual({
       status: "existing",
       disposition: "unresolved",
     });
@@ -740,5 +791,384 @@ describe("candidate processor semantic isolation", () => {
       },
     });
     expect(processor.coverage().dispositions["results-awaiting-review"]).toBe(0);
+  });
+});
+
+describe("candidate checkpoint replay integrity", () => {
+  it("rejects missing, substituted, oversized and orphaned output bodies and mismatched refs", async () => {
+    const values = input();
+    const sim = harness(values, async (submission) => complete(submission, [proposal(submission)]));
+    await sim.open().submit(request(values));
+    const saved = at(sim.saves, 1);
+    const body = at(saved.recorded, 0);
+    const { runPin, work } = saved;
+    const replaceBody = (bytes: Uint8Array) => ({
+      ...saved,
+      recorded: [{ ...body, responseBase64: Buffer.from(bytes).toString("base64") }],
+    });
+    const sent = at(sim.sends, 0);
+    const candidate = proposal(sent);
+    const changedWork = structuredClone(work);
+    const { record } = at(changedWork.entries, 0);
+    if (record.kind !== "attempted") throw new Error("Expected attempted work");
+    const { state } = at(record.attempts, 0);
+    if (state.kind !== "finished" || state.outcome.kind !== "valid")
+      throw new Error("Expected valid work");
+    state.outcome.resultRefs = ["other-candidate-reference"];
+    for (const bad of [
+      { runPin, work }, // Legacy refs-only snapshot.
+      { ...saved, recorded: [] },
+      { ...saved, recorded: [body, body] },
+      { ...saved, recorded: [{ ...body, number: 2 }] },
+      { ...saved, recorded: [{ ...body, sectionId: request(values, 1).sectionId }] },
+      { ...saved, recorded: [{ ...body, responseBase64: ` ${body.responseBase64}` }] },
+      { ...saved, work: changedWork },
+      { ...at(sim.saves, 0), recorded: [body] },
+      replaceBody(Buffer.alloc(values.policy.maxResponseBytes + 1)),
+      replaceBody(complete(sent, [proposal(sent, "A forged original quote")]).bytes),
+      replaceBody(complete(sent, [{ ...candidate, id: "substituted-id" }]).bytes),
+      replaceBody(
+        complete(sent, [{ ...candidate, definition: "Same ID and quote, different body" }]).bytes
+      ),
+      replaceBody(
+        Buffer.from(
+          JSON.stringify({
+            version: 1,
+            namespace: values.namespace,
+            inputPin: "different-input",
+            proposals: [candidate],
+          })
+        )
+      ),
+    ]) {
+      expect(() => sim.openCheckpoint(bad)).toThrow("checkpoint results inconsistent");
+    }
+    expect(sim.entered()).toBe(1);
+    expect(sim.saves).toHaveLength(2);
+  });
+
+  it("reopens legacy in-flight and zero-result checkpoints without resetting attempts", async () => {
+    const values = input();
+    const sim = harness(values);
+    await sim.open().submit(request(values));
+    const { runPin, work } = at(sim.saves, 0);
+    const interrupted = sim.openCheckpoint({ runPin, work });
+    expect(interrupted.recordedResults()).toEqual([]);
+    expect(interrupted.coverage().usage.uncertainAttempts).toBe(1);
+    expect(await interrupted.submit(request(values))).toMatchObject({
+      status: "existing",
+      disposition: "unresolved",
+    });
+    expect(await interrupted.submit(request(values, 1))).toMatchObject({
+      status: "reconciliation-required",
+    });
+    const { work: zero } = at(sim.saves, 1);
+    const finished = sim.openCheckpoint({ runPin, work: zero });
+    expect(finished.recordedResults()).toEqual([]);
+    expect(finished.coverage().usage).toEqual({
+      knownUnits: 3n,
+      knownSpend: 2n,
+      uncertainAttempts: 0,
+    });
+    expect(await finished.submit(request(values))).toMatchObject({
+      status: "existing",
+      disposition: "valid-zero-awaiting-review",
+    });
+    expect(sim.entered()).toBe(1);
+    expect(sim.saves).toHaveLength(2);
+  });
+
+  it("preserves earlier candidate bodies alongside a later uncertain attempt", async () => {
+    const values = input();
+    const sim = harness(values, async (submission, controls) => {
+      if (submission.attempt.sectionId === request(values).sectionId)
+        return complete(submission, [proposal(submission)]);
+      expect(controls.reportUsage({ knownUnits: 2, knownSpend: 1, uncertain: true })).toBe(true);
+      throw new Error("synthetic lost receipt");
+    });
+    const processor = sim.open();
+    const result = await processor.submit(request(values));
+    if (result.status !== "recorded") throw new Error("Expected recorded result");
+    expect(await processor.submit(request(values, 1))).toMatchObject({ status: "unresolved" });
+    const reopened = sim.open();
+    expect(reopened.recordedResults()).toEqual([
+      { attempt: result.attempt, semantic: result.semantic },
+    ]);
+    expect(reopened.coverage().usage).toEqual({
+      knownUnits: 5n,
+      knownSpend: 3n,
+      uncertainAttempts: 1,
+    });
+    expect(await reopened.submit(request(values, 2))).toMatchObject({
+      status: "reconciliation-required",
+    });
+    expect(sim.sends).toHaveLength(2);
+  });
+
+  it("detaches results from submit and preview values and denies preview after loss of approval", async () => {
+    const values = input();
+    const sim = harness(values, async (submission) => complete(submission, [proposal(submission)]));
+    const processor = sim.open();
+    const submitted = await processor.submit(request(values));
+    if (submitted.status !== "recorded" || submitted.semantic.status !== "candidates")
+      throw new Error("Expected pending candidates");
+    const expected = structuredClone(submitted.semantic);
+    Reflect.set(at(submitted.semantic.candidates, 0).proposal, "definition", "mutated submit body");
+    const first = at(processor.recordedResults(), 0);
+    expect(first.semantic).toEqual(expected);
+    Reflect.set(at(first.semantic.candidates, 0).proposal, "definition", "mutated preview body");
+    expect(at(processor.recordedResults(), 0).semantic).toEqual(expected);
+    sim.authorize(false);
+    expect(() => processor.recordedResults()).toThrow("not authorized");
+    sim.authorize(true);
+    expect(at(sim.open().recordedResults(), 0).semantic).toEqual(expected);
+    expect(sim.entered()).toBe(1);
+  });
+});
+
+function original(key: CaptureSourceKey, text: string, role: CapturePin["role"]): CaptureOriginal {
+  const bytes = Buffer.from(text);
+  return {
+    key,
+    role,
+    revision: "synthetic-revision",
+    digest: sha256(text),
+    byteLength: bytes.length,
+    bytes,
+  };
+}
+
+function captured(
+  kind: CaptureManifest["kind"],
+  ...originals: CaptureOriginal[]
+): CapturedProcessorInput {
+  const {
+    runId,
+    selection,
+    policy,
+    namespace,
+    vocabulary,
+    work: {
+      pins: { baseline, config },
+    },
+  } = input();
+  return {
+    runId,
+    selection,
+    policy,
+    namespace,
+    vocabulary,
+    manifest: {
+      kind,
+      members: originals.map(({ key, role, revision, digest, byteLength }) => ({
+        key,
+        role,
+        revision,
+        digest,
+        byteLength,
+      })),
+    },
+    originals,
+    pins: { baseline, config },
+    sectionIds: "all-source",
+  };
+}
+
+const frozenGuide = { namespace: "fixture", path: "frozen/guide.md" } satisfies CaptureSourceKey;
+const frozenVocabulary = {
+  namespace: "fixture",
+  path: "frozen/terms.md",
+} satisfies CaptureSourceKey;
+const sdk = {
+  namespace: "package",
+  path: "README.md",
+  packageName: "@earendil-works/synthetic-sdk",
+  packageVersion: "1.2.3-rc.1",
+} satisfies CaptureSourceKey;
+const releaseVocabulary = {
+  namespace: "penny",
+  path: "docs/agents/glossary.md",
+} satisfies CaptureSourceKey;
+
+const captureCases = [
+  ["fixture", frozenGuide, frozenVocabulary, "frozen/guide.md"],
+  ["release", sdk, releaseVocabulary, "package:@earendil-works/synthetic-sdk@1.2.3-rc.1/README.md"],
+] satisfies [CaptureManifest["kind"], CaptureSourceKey, CaptureSourceKey, string][];
+
+describe("candidate composition from closed capture", () => {
+  const preamble = "\uFEFFIntro 🕯️\r\n";
+  const terms = "# Vocabulary\r\nCanonical terms only.\r\n";
+  it.each(captureCases)(
+    "sends and replays only the selected exact %s capture section",
+    async (kind, key, termsKey, path) => {
+      const guide = original(key, preamble + lamp + bench, "source");
+      const dictionary = original(termsKey, terms, "vocabulary");
+      const values = captured(kind, guide, dictionary);
+      const admitted = captureInventory(values.manifest, values.originals);
+      const vocabulary = at(
+        admitted.sections.filter(({ locator }) => locator.digest === dictionary.digest),
+        0
+      );
+      const heading = admitted.sections.find(({ heading }) => heading === "Lamp");
+      if (!heading) throw new Error("Missing captured heading");
+      const allowed = describeCapturedCandidateRun(values);
+      expect(allowed.sectionIds).toHaveLength(3);
+      expect(allowed.sectionIds).not.toContain(vocabulary.id);
+      expect(() =>
+        describeCapturedCandidateRun({ ...values, sectionIds: [vocabulary.id] })
+      ).toThrow("non-factual");
+      const selected = { ...values, sectionIds: [heading.id] };
+      expect(describeCapturedCandidateRun(selected).sectionIds).toEqual([heading.id]);
+      expect(describeCandidateRun(selected).runPin).not.toBe(allowed.scope.runPin);
+      const sim = harness(selected, async (submission) => {
+        const template = proposal(submission);
+        const oldEvidence = at(template.evidence, 0);
+        const { start, end } = oldEvidence.section;
+        const byteStart = Buffer.byteLength(preamble);
+        const supported = {
+          ...template,
+          evidence: [
+            {
+              ...oldEvidence,
+              path,
+              digest: guide.digest,
+              absolute: { start: byteStart + start, end: byteStart + end },
+            },
+          ],
+        };
+        return complete(submission, [
+          supported,
+          {
+            ...template,
+            id: "vocabulary-only",
+            evidence: [{ ...oldEvidence, path: termsKey.path, digest: dictionary.digest }],
+          },
+        ]);
+      });
+      const processor = sim.open();
+      expect(await processor.submit({ sectionId: vocabulary.id })).toEqual({ status: "denied" });
+      const result = await processor.submit({ sectionId: heading.id });
+      if (
+        result.status !== "recorded" ||
+        result.semantic.status !== "partial" ||
+        result.semantic.reason !== "rejected-proposals"
+      )
+        throw new Error("Expected bound partial result");
+      expect(payload(at(sim.sends, 0)).value).toEqual({
+        version: 1,
+        namespace: values.namespace,
+        inputPin: result.semantic.binding.inputPin,
+        text: lamp,
+        section: {
+          sectionId: heading.id,
+          path,
+          digest: guide.digest,
+          byteStart: Buffer.byteLength(preamble),
+          byteEnd: Buffer.byteLength(preamble + lamp),
+        },
+      });
+      expect(result.semantic).toMatchObject({
+        candidates: [{ proposal: { evidence: [{ quote: "Écho is a lamp.", path }] }, issues: [] }],
+        rejected: [{ index: 1, reason: "invalid-evidence" }],
+      });
+      const reopened = sim.open({
+        ...selected,
+        originals: [dictionary, guide],
+        manifest: { ...selected.manifest, members: [...selected.manifest.members].reverse() },
+      });
+      expect(reopened.coverage().documents.map((document) => document.path)).toEqual([path]);
+      expect(reopened.recordedResults()).toEqual([
+        { attempt: result.attempt, semantic: result.semantic },
+      ]);
+      expect(await reopened.submit({ sectionId: heading.id })).toMatchObject({
+        status: "existing",
+      });
+      expect(sim.entered()).toBe(1);
+    }
+  );
+
+  it.each(captureCases)(
+    "binds %s to every capture original and vocabulary revision",
+    async (...[kind, key, termsKey]) => {
+      const guide = original(key, lamp, "source");
+      const dictionary = original(termsKey, terms, "vocabulary");
+      const values = captured(kind, guide, dictionary);
+      const { scope, sectionIds } = describeCapturedCandidateRun(values);
+      const sim = harness(values);
+      expect(await sim.open().submit({ sectionId: at(sectionIds, 0) })).toMatchObject({
+        status: "recorded",
+      });
+      for (const changed of [
+        captured(kind, guide, original(termsKey, terms.replace("only", "else"), "vocabulary")),
+        captured(kind, guide, { ...dictionary, revision: "new-revision" }),
+        {
+          ...values,
+          vocabulary: { ...values.vocabulary, entityTypes: new Set(["different-type"]) },
+        },
+      ]) {
+        expect(describeCandidateRun(changed).runPin).not.toBe(scope.runPin);
+        expect(() => sim.open(changed)).toThrow("checkpoint binding changed");
+      }
+      expect(() => sim.open({ ...values, originals: [guide] })).toThrow("inventory size");
+      expect(() =>
+        sim.open({
+          ...values,
+          originals: [guide, { ...dictionary, bytes: Buffer.from(terms.replace("only", "else")) }],
+        })
+      ).toThrow("digest mismatch");
+      expect(() =>
+        sim.open({ ...values, originals: [guide, { ...dictionary, role: "source" }] })
+      ).toThrow("manifest pin");
+      expect(sim.entered()).toBe(1);
+    }
+  );
+
+  it("does not admit protocol paths or route legacy inputs around capture role and section checks", () => {
+    const protocol = original(
+      { namespace: "fixture", path: "docs/penny/protocol.md" },
+      "# Synthetic\n",
+      "source"
+    );
+    expect(() => describeCandidateRun(captured("fixture", protocol))).toThrow(
+      "Invalid capture manifest member"
+    );
+    const packageProtocol = original(
+      { ...sdk, path: "docs/penny/protocol.md" },
+      "# Synthetic\n",
+      "source"
+    );
+    expect(() => describeCandidateRun(captured("release", packageProtocol))).toThrow(
+      "Invalid capture manifest member"
+    );
+    const glossary = original(releaseVocabulary, terms, "source");
+    expect(() => describeCandidateRun(captured("release", glossary))).toThrow("vocabulary pin");
+    const old = input();
+    for (const path of [
+      protocol.key.path,
+      frozenGuide.path,
+      "docs/agents/glossary.md",
+      "docs/agents/vocabulary/synthetic.md",
+    ]) {
+      expect(() =>
+        describeCandidateRun({
+          ...old,
+          originals: [{ path, digest: glossary.digest, text: terms }],
+        })
+      ).toThrow("requires factual Penny provenance");
+    }
+    const [section, ...others] = old.work.sections;
+    if (!section) throw new Error("Expected legacy test section");
+    expect(() =>
+      describeCandidateRun({
+        ...old,
+        work: {
+          ...old.work,
+          sections: [
+            { ...section, locator: { ...section.locator, endLine: section.locator.endLine + 1 } },
+            ...others,
+          ],
+        },
+      })
+    ).toThrow("does not match canonical provenance");
   });
 });

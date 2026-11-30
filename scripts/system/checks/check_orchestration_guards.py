@@ -16,6 +16,8 @@ SKILL = ROOT / ".pi" / "extensions" / "skill"
 OBSERVABILITY_APP = ROOT / "apps" / "observability"
 OBSERVABILITY_EXTENSION = ROOT / ".pi" / "extensions" / "observability"
 RETIREMENT_COMMIT = "d6c1ae96191e81aeaae7ff6e275b88e465483eaf"
+# Match the retired directory component, not distinct names or properties.
+LEGACY_PROJECT_STATE_DIRECTORY = re.compile(r"(?<![\w.-])\.penny(?![\w.-])")
 
 FORBIDDEN = {
     "legacy state replay": r"_force_state",
@@ -66,7 +68,7 @@ def source_violations() -> list[str]:  # noqa: C901 - one deterministic source a
                 f"{path.relative_to(ROOT)}: retired state selector remains outside config refusal"
             )
         for line_number, line in enumerate(text.splitlines(), 1):
-            if ".penny" in line:
+            if LEGACY_PROJECT_STATE_DIRECTORY.search(line):
                 violations.append(
                     f"{path.relative_to(ROOT)}:{line_number}: project-local .penny runtime path remains"
                 )

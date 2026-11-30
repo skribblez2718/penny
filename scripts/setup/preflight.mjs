@@ -88,6 +88,13 @@ export function runPreflight({ projectRoot, profile }) {
     }
 
     if (profile === "core" || profile === "javascript") {
+      if (process.platform !== "linux") {
+        throw new Error("Orchestration builds require Linux with util-linux flock");
+      }
+      const flockText = commandVersion("/usr/bin/flock", ["--version"], "util-linux flock");
+      if (!/\butil-linux\b/u.test(flockText))
+        throw new Error("/usr/bin/flock must be from util-linux");
+      checks.push({ component: "flock", status: "ready" });
       const piText = commandVersion("pi", ["--version"], "Pi");
       const piVersion = parseVersion(piText, "Pi").join(".");
       if (piVersion !== metadata.piVersion) {

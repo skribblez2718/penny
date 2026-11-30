@@ -17,7 +17,7 @@ Installing dependencies, validating the binding, and running a working Penny ses
 
 Run from the checkout root (`$PROJECT_ROOT`), as the account that will run Pi.
 
-- Use a native Linux host for the full setup, with Git, Bash, Make, Node from [`.nvmrc`](.nvmrc), Bun at the pin in the [TypeScript CI workflow](.github/workflows/typescript-ci.yml), and uv. Check Node and its bundled SQLite in the **launch shell** with `node scripts/setup/preflight.mjs node`. If Bun is checkout-local, keep its bin directory on `PATH` in that shell for install, build, and launch. Python 3.12 must be available to uv; `uv python find 3.12` checks discovery. If missing, ask before using `uv python install 3.12` or the host's package manager.
+- Use a native Linux host for the full setup, with Git, Bash, Make, util-linux `flock` at `/usr/bin/flock`, Node from [`.nvmrc`](.nvmrc), Bun at the pin in the [TypeScript CI workflow](.github/workflows/typescript-ci.yml), and uv. Check Node and its bundled SQLite in the **launch shell** with `node scripts/setup/preflight.mjs node`. If Bun is checkout-local, keep its bin directory on `PATH` in that shell for install, build, and launch. Python 3.12 must be available to uv; `uv python find 3.12` checks discovery. If missing, ask before using `uv python install 3.12` or the host's package manager.
 - Run `make setup-install` (locked package downloads are allowed at this step). Bun installs `node_modules` from `bun.lock`; uv creates or syncs `.venv` using `uv.lock`, without downloading an interpreter. This does not start services, initialize Penny state, or change global Pi. `make install-js` and `make install-py` are the separate entrypoints. `make setup-dev` installs the additional Python development/check/operations extras instead; a later runtime-only sync may remove those extras.
 - Put Penny's `node_modules/.bin` first on `PATH` so subprocesses find the same `pi`. In the launch shell, record the versions and check the JavaScript prerequisites:
 
@@ -33,6 +33,18 @@ Run from the checkout root (`$PROJECT_ROOT`), as the account that will run Pi.
 - Use the ignored root **`.env`**, not a file named `env`. For a fresh binding only, create it with `(umask 077; set -C; cat .env.example > .env)`. Verify it is ignored, operator-owned, a regular single-link file, and mode `0600`. For an existing binding, use [`.env.example`](.env.example) to reconcile **names**, not to replace the file. Preserve destination credentials, state and palace identities, and approved policy. Leave commented settings absent unless needed. Nonempty process overrides can take precedence; check for stale overrides without displaying their values. Restart Pi after configuration changes rather than relying on `/reload`.
 - Confirm the resolved `PENNY_STATE_ROOT` before setup, including process overrides. If unset, the default is `penny` under Pi's effective agent directory. `PI_CODING_AGENT_DIR` is a launch-shell setting; it also changes where Pi finds settings and credentials. For an isolated test, choose a separate private state root and Pi agent directory or `HOME`. Do not treat an empty-looking directory as safe to replace.
 - If observability is enabled, configure its loopback `PI_OBSERVABILITY_REST_URL` and a destination-local `PI_OBSERVABILITY_API_KEY` matching the server. An empty key disables the server's authentication check. If starting the server manually, align its bind host, port, and state root with the client binding. Do not copy credentials from another installation.
+
+## Update the Node runtime pin
+
+From a clean checkout on Linux with Bun and nvm already installed, select an exact newer Node release:
+
+```bash
+bun run node:update --target 24.22.3
+```
+
+The command uses your existing nvm installation to install the target alongside the old runtime if needed. It runs the Node and bundled SQLite preflight, a frozen Bun install, and the TypeScript and Pi compatibility checks in a temporary checkout with no live `.env` or Pi settings. It updates `.nvmrc` only after all checks pass. The minimum supported versions and dependency lockfile are unchanged; SQLite comes with Node and is not installed separately. A failed validation leaves the pin unchanged and can leave the candidate installed under nvm.
+
+The command does not switch the calling shell, replace an existing nvm default alias, restart services, or migrate retained state. To use the approved pin locally, stop processes using the build outputs, run `nvm use`, make sure the checkout-local Pi is first on `PATH`, and run `make verify-runtime STATE_MODE=existing` before restarting. If a service is supervised separately, verify that it launches the intended Node binary. Keep the previous Node version installed for rollback.
 
 ## Prepare and verify MemPalace
 
@@ -78,6 +90,14 @@ make setup STATE_MODE=existing MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
 ```
 
 Setup builds orchestration and observability, then checks canonical state, checkpoints, artifacts, receipt authority, authenticated memory status and provider-free extension loading. It installs no packages and does not change account-home permissions. If Node fails preflight, correct Node/SQLite in the launch shell before installing. An older Bun can pass the minimum check and install the lockfile yet fail to emit `artifact-worker.meta.json` during the orchestration build. Use the CI-tested Bun and rerun the build. Do not hand-create generated files or install unrelated packages to fix extension imports from `dist`.
+
+For `ORCHESTRATION_BUILD_STALE` or a previously interrupted orchestration build, stop Pi and
+workers and run `bun run build:orchestration` from the checkout root. The builder handles a
+recorded interrupted publication before rebuilding. If a live builder holds the lease, wait
+for it to exit; do not remove the lease file. If the builder refuses ambiguous recovery,
+preserve the named files and follow the [build recovery guide](apps/orchestration/README.md#failure-safe-builds).
+Start a fresh Pi process after a successful rebuild. This recovery does not initialize or
+migrate state.
 
 After setup succeeds, verify in existing mode:
 

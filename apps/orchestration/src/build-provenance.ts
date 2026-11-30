@@ -31,9 +31,11 @@ export interface ShippingBuildIdentity {
   readonly provenance: ShippingBuildProvenance;
 }
 
-function refuse(): never {
-  throw new Error(
-    "ORCHESTRATION_BUILD_STALE: missing, changed or mixed shipping generation; " +
+class ShippingBuildStaleError extends Error {}
+
+function refuse(reason = "build input, output or provenance is missing or invalid"): never {
+  throw new ShippingBuildStaleError(
+    `ORCHESTRATION_BUILD_STALE: ${reason}; ` +
       "run bun run build:orchestration, then start a fresh Pi/service process"
   );
 }
@@ -68,15 +70,17 @@ export function assertCurrentShippingBuild(): ShippingBuildIdentity | undefined 
   try {
     const bytes = regularBytes(path.join(outputRoot, "build-provenance.json"));
     const generation = digest(bytes);
-    if (loadedGeneration !== undefined && generation !== loadedGeneration) refuse();
+    if (loadedGeneration !== undefined && generation !== loadedGeneration)
+      refuse("this process already loaded another build generation");
     const candidate: unknown = JSON.parse(bytes.toString("utf8"));
     if (!Value.Check(ShippingBuildProvenanceSchema, candidate)) refuse();
     const provenance = candidate;
     const sourceFiles = filesUnder(path.join(workspace, "apps/orchestration/src"));
-    if (JSON.stringify(sourceFiles) !== JSON.stringify(provenance.source_files)) refuse();
+    if (JSON.stringify(sourceFiles) !== JSON.stringify(provenance.source_files))
+      refuse("source inventory changed");
     const outputFiles = filesUnder(outputRoot).filter((file) => file !== "build-provenance.json");
     if (JSON.stringify(outputFiles) !== JSON.stringify(Object.keys(provenance.outputs).sort()))
-      refuse();
+      refuse("compiled output inventory changed");
     if (
       provenance.inputs["apps/orchestration/src/build-provenance.ts"] === undefined ||
       provenance.outputs["artifact-worker.js"] === undefined ||
@@ -86,14 +90,17 @@ export function assertCurrentShippingBuild(): ShippingBuildIdentity | undefined 
     )
       refuse();
     for (const [file, expected] of Object.entries(provenance.inputs)) {
-      if (digest(regularBytes(path.join(workspace, file))) !== expected) refuse();
+      if (digest(regularBytes(path.join(workspace, file))) !== expected)
+        refuse(`build input changed (${file.slice(0, 160)})`);
     }
     for (const [file, expected] of Object.entries(provenance.outputs)) {
-      if (digest(regularBytes(path.join(outputRoot, file))) !== expected) refuse();
+      if (digest(regularBytes(path.join(outputRoot, file))) !== expected)
+        refuse(`compiled output changed (${file.slice(0, 160)})`);
     }
     loadedGeneration = generation;
     return { generation, provenance };
-  } catch {
+  } catch (error) {
+    if (error instanceof ShippingBuildStaleError) throw error;
     refuse();
   }
 }

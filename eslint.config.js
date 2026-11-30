@@ -1,7 +1,10 @@
 import eslint from "@eslint/js";
 import prettier from "eslint-config-prettier";
 import tseslint from "typescript-eslint";
-import { TYPE_AWARE_LINT_TARGETS } from "./scripts/system/checks/typescript-lint.mjs";
+import {
+  ORCHESTRATION_BUILD_STAGE_GLOB,
+  TYPE_AWARE_LINT_TARGETS,
+} from "./scripts/system/checks/typescript-lint.mjs";
 
 const TYPE_SCRIPT_EXTENSIONS = ["ts", "tsx", "mts", "cts"];
 const TYPE_AWARE_FILES = [
@@ -55,6 +58,7 @@ const projectMappings = TYPE_AWARE_LINT_TARGETS.map((target) => ({
 }));
 
 export default tseslint.config(
+  { ignores: [ORCHESTRATION_BUILD_STAGE_GLOB] },
   {
     ignores: [
       "**/node_modules/**",

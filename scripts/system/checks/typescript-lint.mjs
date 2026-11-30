@@ -148,9 +148,19 @@ const GENERATED_DIRECTORY_NAMES = new Set([
 const IGNORED_STAGING_ROOTS = new Set(["audits", "backups", "ideas", "plans", "research"]);
 const TYPESCRIPT_PATTERN = /(?:\.d)?\.tsx?$/u;
 const JAVASCRIPT_PATTERN = /\.(?:c|m)?js$/u;
+const ORCHESTRATION_STAGE_PARENT = "apps/orchestration";
+const ORCHESTRATION_STAGE_PREFIX = ".build-stage-";
+export const ORCHESTRATION_BUILD_STAGE_GLOB = `${ORCHESTRATION_STAGE_PARENT}/${ORCHESTRATION_STAGE_PREFIX}*/**`;
 
 function toPosix(value) {
   return value.split(path.sep).join("/");
+}
+
+export function isOrchestrationBuildStage(projectRoot, directory) {
+  return (
+    toPosix(path.relative(projectRoot, path.dirname(directory))) === ORCHESTRATION_STAGE_PARENT &&
+    path.basename(directory).startsWith(ORCHESTRATION_STAGE_PREFIX)
+  );
 }
 
 function isWithin(relative, prefix) {
@@ -172,7 +182,11 @@ function discoverFiles(projectRoot, roots, pattern) {
       if (entry.isSymbolicLink()) continue;
       const absolute = path.join(directory, entry.name);
       if (entry.isDirectory()) {
-        if (GENERATED_DIRECTORY_NAMES.has(entry.name)) continue;
+        if (
+          GENERATED_DIRECTORY_NAMES.has(entry.name) ||
+          isOrchestrationBuildStage(projectRoot, absolute)
+        )
+          continue;
         if (topLevel && IGNORED_STAGING_ROOTS.has(entry.name)) continue;
         visit(absolute);
       } else if (entry.isFile() && pattern.test(entry.name)) {
@@ -265,6 +279,12 @@ export function runTypeScriptLintFiles(projectRoot, label, relativeFiles, option
   return result;
 }
 
+export function discoverOwnedJavaScript(projectRoot) {
+  return discoverFiles(projectRoot, ["."], JAVASCRIPT_PATTERN).map((absolute) =>
+    toPosix(path.relative(projectRoot, absolute))
+  );
+}
+
 export function runSerialTypeScriptLint(projectRoot = process.cwd(), options = {}) {
   const { files, byTarget } = validateTypeAwareTargets(projectRoot);
   if (options.checkOnly === true) return { typeScriptFiles: files.length, targets: byTarget.size };
@@ -273,9 +293,7 @@ export function runSerialTypeScriptLint(projectRoot = process.cwd(), options = {
     runTypeScriptLintFiles(projectRoot, target.id, byTarget.get(target.id) ?? [], options);
   }
 
-  const javascriptFiles = discoverFiles(projectRoot, ["."], JAVASCRIPT_PATTERN).map((absolute) =>
-    toPosix(path.relative(projectRoot, absolute))
-  );
+  const javascriptFiles = discoverOwnedJavaScript(projectRoot);
   if (javascriptFiles.length > 0) {
     runTypeScriptLintFiles(projectRoot, "javascript", javascriptFiles, options);
   }

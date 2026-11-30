@@ -145,6 +145,7 @@ interface FixtureOptions {
   purpose?: "phase" | "routing_repair";
   config?: "missing" | "malformed";
   bindExtensions?: boolean;
+  toolSurface?: "catalog-maximum";
 }
 async function fixture(options: FixtureOptions = {}) {
   const project = path.join(root, "project");
@@ -166,8 +167,9 @@ async function fixture(options: FixtureOptions = {}) {
   );
   if (entry === undefined) throw new Error("No phase");
   const [stateId, phase] = entry;
+  const phaseTools = options.toolSurface === "catalog-maximum" ? undefined : phase.allowed_tools;
   const tools = [
-    ...(phase.allowed_tools ??
+    ...(phaseTools ??
       parseSsotTools(
         readFileSync(path.join(repository, ".pi/agents", `${agent}.md`), "utf8"),
         agent
@@ -681,9 +683,10 @@ describe("disposable worker normal discovery + real SDK pre-effect gate (offline
     expect(f.faux.state.callCount).toBe(0);
   });
   it.each(["bash", "write", "edit", "read", "memory_search", "web_search", "skill", "subagent"])(
-    "blocks %s before original tool effects, keeps original exposure/methods",
+    "blocks %s before effects in a disposable wider tool surface",
     async (name) => {
-      const f = await fixture();
+      // Exercise the pre-effect guard independently of Produce's tighter shipping subset.
+      const f = await fixture({ toolSurface: "catalog-maximum" });
       const sentinel = path.join(root, "must-not-exist");
       const args =
         name === "bash"

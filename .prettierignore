@@ -3,6 +3,7 @@ node_modules/
 .mempalace/
 **/node_modules/
 **/dist/
+/apps/orchestration/.build-stage-*/
 **/coverage/
 # Local restore archives preserve exact bytes.
 backups/

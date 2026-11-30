@@ -1,7 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { identity } from "../provenance-source.js";
 import {
   requestSchema,
   type ProcessorAttempt,
@@ -10,20 +8,24 @@ import {
   type ProcessorStore,
   type ProcessorSubmission,
   type ProcessorTransport,
+  type RecordedCandidateResult,
 } from "./processor-contract.js";
-import { exchange, zeroUsage, type TerminalResponse } from "./processor-exchange.js";
-import { prepareRun, type ProcessorInput } from "./processor-input.js";
-import { parseSemanticCandidates, type SemanticContext } from "./semantics.js";
+import { exchange, zeroUsage } from "./processor-exchange.js";
+import { prepareRun, type CapturedProcessorInput, type ProcessorInput } from "./processor-input.js";
+import { checkpointHeader, classify, reopenRecordings } from "./processor-replay.js";
 import {
   createWorkLedger,
   reopenWorkLedger,
-  type AttemptOutcome,
   type AttemptUsage,
   type WorkCheckpoint,
 } from "./work.js";
-import { reference } from "./work-checkpoint.js";
 
-export { describeCandidateRun, type ProcessorInput } from "./processor-input.js";
+export {
+  describeCandidateRun,
+  describeCapturedCandidateRun,
+  type CapturedProcessorInput,
+  type ProcessorInput,
+} from "./processor-input.js";
 export type {
   PendingProposal,
   ProcessorAttempt,
@@ -38,55 +40,9 @@ export type {
   ProcessorStore,
   ProcessorSubmission,
   ProcessorTransport,
+  RecordedCandidateBody,
+  RecordedCandidateResult,
 } from "./processor-contract.js";
-
-const checkpointHeader = Type.Object(
-  { runPin: reference, work: Type.Unknown() },
-  { additionalProperties: false }
-);
-
-type Recorded = Extract<ProcessorResult, { status: "recorded" }>["semantic"];
-
-function classify(response: TerminalResponse, context: SemanticContext, attempt: ProcessorAttempt) {
-  if (response.status === "response-limit") {
-    return {
-      semantic: { status: "malformed", reason: "limit" } satisfies Recorded,
-      outcome: { kind: "malformed" } satisfies AttemptOutcome,
-    };
-  }
-  const parsed = parseSemanticCandidates(response, context);
-  let semantic: Recorded;
-  let outcome: AttemptOutcome;
-  if ("candidates" in parsed) {
-    const candidates = parsed.candidates.map((candidate) => ({
-      ...candidate,
-      ref: identity(
-        "pending-candidate-v1",
-        context.inputPin,
-        attempt.number,
-        candidate.proposal.id
-      ),
-    }));
-    semantic = { ...parsed, candidates };
-    outcome = {
-      kind: parsed.status === "candidates" ? "valid" : "partial",
-      resultRefs: candidates.map(({ ref }) => ref),
-    };
-  } else if (parsed.status === "valid-zero") {
-    semantic = parsed;
-    outcome = { kind: "valid", resultRefs: [] };
-  } else if (parsed.status === "partial") {
-    semantic = parsed;
-    outcome = { kind: "partial", resultRefs: [] };
-  } else if (parsed.status === "malformed") {
-    semantic = parsed;
-    outcome = { kind: "malformed" };
-  } else {
-    semantic = { status: "failed" };
-    outcome = { kind: "failed" };
-  }
-  return { semantic, outcome };
-}
 
 export interface ProcessorDependencies {
   readonly authority: ProcessorAuthority;
@@ -100,10 +56,10 @@ export interface ProcessorDependencies {
  * Keep maintenance in the trusted owner, including external evidence checks and retry approval.
  */
 export function createCandidateProcessor(
-  input: ProcessorInput,
+  input: ProcessorInput | CapturedProcessorInput,
   { authority, cancelled, store, transport }: ProcessorDependencies
 ) {
-  const { work, sections, scope } = prepareRun(input);
+  const { work, buildId, sections, scope } = prepareRun(input);
   const { policy, selection, runId, runPin } = scope;
   const revoked = authority.revoked;
   const restored = store.load(runId);
@@ -115,31 +71,46 @@ export function createCandidateProcessor(
   const ledger =
     restored === undefined ? createWorkLedger(work) : reopenWorkLedger(work, restored.work);
   let durableWork = ledger.checkpoint();
+  const recordings = reopenRecordings(
+    restored?.recorded,
+    durableWork,
+    sections,
+    { runPin, buildId },
+    policy
+  );
   let busy = false;
   let storageFailed = false;
-  // A store snapshot from other work cannot expand this run's section selection.
-  if (durableWork.entries.some(({ sectionId }) => !sections.has(sectionId)))
-    throw new Error("Candidate processor checkpoint section changed");
 
-  function save(): void {
+  function save(recording?: (typeof recordings)[number]): void {
     const snapshot = ledger.checkpoint();
+    const recorded = recordings.map(({ body }) => body);
+    if (recording) recorded.push(recording.body);
     try {
-      store.save(runId, { runPin, work: snapshot });
+      store.save(runId, { runPin, work: snapshot, recorded });
       durableWork = snapshot;
+      if (recording) recordings.push(recording);
     } catch {
       storageFailed = true;
       throw new Error("Candidate processor checkpoint unavailable");
     }
   }
 
+  function stopped(signal?: AbortSignal): boolean {
+    return revoked.aborted || cancelled.aborted || signal?.aborted === true;
+  }
+
+  function authorized(signal?: AbortSignal): boolean {
+    try {
+      return !stopped(signal) && authority.isCurrent(scope) === true && !stopped(signal);
+    } catch {
+      return false;
+    }
+  }
+
   function current(signal?: AbortSignal): boolean {
-    const stopped = () => revoked.aborted || cancelled.aborted || signal?.aborted === true;
-    if (stopped()) return false;
     try {
       return (
-        authority.isCurrent(scope) === true &&
-        isDeepStrictEqual(transport.binding(), selection) &&
-        !stopped()
+        authorized(signal) && isDeepStrictEqual(transport.binding(), selection) && !stopped(signal)
       );
     } catch {
       return false;
@@ -247,9 +218,13 @@ export function createCandidateProcessor(
           save();
           return { status: "withheld", attempt, disposition: disposition() };
         }
-        const { semantic, outcome } = classify(received.response, selected.context, attempt);
+        const { semantic, outcome, recording } = classify(
+          received.response,
+          selected.context,
+          attempt
+        );
         ledger.finishAttempt(attempt, outcome, received.usage);
-        save();
+        save(recording && structuredClone(recording));
         if (!current(signal)) return { status: "withheld", attempt, disposition: disposition() };
         return { status: "recorded", attempt, disposition: disposition(), semantic };
       } catch (error) {
@@ -273,6 +248,13 @@ export function createCandidateProcessor(
         ledger.approveRetry(attempt, approvalRef);
       });
       return attempt.number + 1;
+    },
+
+    /** Protected composer only, never a submit/RPC handler. No adapter calls or work admission. */
+    recordedResults(): readonly RecordedCandidateResult[] {
+      if (storageFailed) throw new Error("Candidate processor checkpoint unavailable");
+      if (!authorized()) throw new Error("Candidate processor results not authorized");
+      return structuredClone(recordings.map(({ result }) => result));
     },
 
     coverage() {

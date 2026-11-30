@@ -1,4 +1,4 @@
-"""Check the six-field catalog and its explicit tool ceilings."""
+"""Check catalog runtime fields and explicit tool ceilings."""
 
 from pathlib import Path
 
@@ -19,8 +19,8 @@ def test_live_catalog_uses_only_runtime_fields() -> None:
     catalog = registry.load_registry()
     assert catalog
     for name, fields in catalog.items():
-        assert set(fields) == registry.REQUIRED | registry.OPTIONAL
         assert registry.check_fields(name, fields) == []
+        assert "thinking" not in fields, f"{name}: shipped agents inherit Pi's thinking default"
         assert profiles.check_agent(registry.AGENTS_DIR / f"{name}.md") == []
     assert "browser_evaluate" in catalog["emma"]["tools"].split(", ")
 

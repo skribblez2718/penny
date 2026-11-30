@@ -102,8 +102,17 @@ const {
   mockPersistHandoff: vi.fn<(options: PersistHandoffOptions) => Promise<ArtifactRef>>(),
 }));
 
-vi.mock("node:child_process", () => ({ spawn: mockSpawn }));
-vi.mock("child_process", () => ({ spawn: mockSpawn }));
+vi.mock("node:child_process", async (importOriginal) => {
+  const { spawnSync } = await importOriginal<typeof import("node:child_process")>();
+  return {
+    spawn: mockSpawn,
+    spawnSync: (...args: Parameters<typeof spawnSync>) => {
+      // Temporary project state uses the real advisory lock, not a Python fallback.
+      if (args[0] !== "/usr/bin/flock") throw new Error("Unexpected synchronous subprocess");
+      return spawnSync(...args);
+    },
+  };
+});
 vi.mock("@penny/orchestration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@penny/orchestration")>()),
   OrchestrationService: class {

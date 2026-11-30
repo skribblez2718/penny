@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -13,13 +14,17 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { afterEach, test } from "node:test";
+import { clearTimeout, setTimeout } from "node:timers";
+import { setTimeout as delay } from "node:timers/promises";
 import { URL } from "node:url";
 
 import { buildOrchestration, runBuildStep } from "./build.mjs";
+import { STAGE_PREFIX } from "./build-recovery.mjs";
 import { shippingImportFindings, rewriteOrchestrationImports } from "./shipping-imports.mjs";
 
 const roots = [];
@@ -173,7 +178,7 @@ test("success publishes a complete fresh tree, removes stale files and keeps sou
   const map = JSON.parse(readFileSync(path.join(f.dist, "index.js.map"), "utf8"));
   assert.deepEqual(map.sources, ["../src/index.ts"]);
   assert.deepEqual(
-    readdirSync(f.packageRoot).filter((name) => name.startsWith(".build-")),
+    readdirSync(f.packageRoot).filter((name) => name.startsWith(STAGE_PREFIX)),
     []
   );
 });
@@ -187,13 +192,13 @@ test("a first build succeeds without an existing dist directory", async () => {
   assert.equal(readdirSync(f.packageRoot).includes("build"), false);
 });
 
-test("an existing staging directory is preserved rather than reused or deleted", async () => {
+test("legacy staging is preserved and no longer blocks a new build", async () => {
   const f = fixture();
   const stage = path.join(f.packageRoot, "build");
   mkdirSync(stage);
   writeFileSync(path.join(stage, "retained.txt"), "retained prior work\n");
-  await assert.rejects(buildOrchestration({ packageRoot: f.packageRoot }), /EEXIST/u);
-  assert.deepEqual(snapshot(f.dist), f.before);
+  await buildOrchestration({ packageRoot: f.packageRoot });
+  assert.equal(importFixture(f).status, 0);
   assert.equal(readFileSync(path.join(stage, "retained.txt"), "utf8"), "retained prior work\n");
   assert.equal(readdirSync(f.packageRoot).includes(".build-lock"), false);
 });
@@ -204,7 +209,7 @@ test("publication failure restores the previous directory", async () => {
     buildOrchestration({
       packageRoot: f.packageRoot,
       move: (source, destination) => {
-        if (path.basename(source) === "build" && destination === f.dist) {
+        if (path.basename(source).startsWith(STAGE_PREFIX) && destination === f.dist) {
           throw new Error("synthetic promotion failure");
         }
         renameSync(source, destination);
@@ -225,13 +230,14 @@ test("failed rollback preserves the previous output at the reported recovery pat
         renameSync(source, destination);
       },
     }),
-    /previous output is preserved/u
+    /build recovery refused/u
   );
-  const previousRoot = path.join(f.packageRoot, "out");
-  const retained = readdirSync(previousRoot).filter((name) => name.startsWith("previous-"));
-  assert.equal(retained.length, 1);
-  assert.deepEqual(snapshot(path.join(previousRoot, retained[0], "dist")), f.before);
-  assert.equal(readdirSync(f.packageRoot).includes(".build-lock"), false);
+  const retained = path.join(f.packageRoot, "out/publishing/dist");
+  assert.deepEqual(snapshot(retained), f.before);
+  assert.equal(existsSync(f.dist), false);
+  await buildOrchestration({ packageRoot: f.packageRoot });
+  assert.equal(importFixture(f).status, 0);
+  assert.equal(existsSync(retained), false);
 });
 
 test("an overlapping build refuses without releasing the first build's lock", async () => {
@@ -254,21 +260,73 @@ test("an overlapping build refuses without releasing the first build's lock", as
     await entered.promise;
     await assert.rejects(buildOrchestration({ packageRoot: f.packageRoot }), /build is locked/u);
     assert.deepEqual(snapshot(f.dist), f.before);
-    assert.equal(lstatSync(path.join(f.packageRoot, ".build-lock")).isDirectory(), true);
+    assert.equal(lstatSync(path.join(f.packageRoot, ".build-lease")).isFile(), true);
   } finally {
     release.resolve();
     await first;
   }
 });
 
-test("an interrupted build's lock is not guessed stale or silently removed", async () => {
-  const f = fixture();
+function legacyReceipt(f, pid) {
   const lock = path.join(f.packageRoot, ".build-lock");
-  mkdirSync(lock);
-  writeFileSync(path.join(lock, "owner.json"), '{"pid":1}\n');
-  await assert.rejects(buildOrchestration({ packageRoot: f.packageRoot }), /inspect owner.json/u);
+  mkdirSync(lock, { mode: 0o700 });
+  writeFileSync(
+    path.join(lock, "owner.json"),
+    JSON.stringify({ pid, started_at: new Date().toISOString() }),
+    { mode: 0o600 }
+  );
+  return lock;
+}
+
+test("legacy adoption preserves a dead owner's receipt and refuses a live or unproven owner", async () => {
+  const dead = spawnSync(process.execPath, ["--eval", ""]);
+  assert.equal(dead.status, 0);
+  assert.throws(() => process.kill(dead.pid, 0), { code: "ESRCH" });
+  const f = fixture();
+  const lock = legacyReceipt(f, dead.pid);
+  const original = readFileSync(path.join(lock, "owner.json"), "utf8");
+  mkdirSync(path.join(f.packageRoot, "build"));
+  await buildOrchestration({ packageRoot: f.packageRoot });
+  assert.equal(importFixture(f).status, 0);
+  assert.equal(existsSync(lock), false);
+  const out = path.join(f.packageRoot, "out");
+  const preserved = readdirSync(out).find((name) => name.startsWith("interrupted-"));
+  assert.equal(readFileSync(path.join(out, preserved, ".build-lock/owner.json"), "utf8"), original);
+  assert.equal(existsSync(path.join(f.packageRoot, "build")), true);
+
+  const g = fixture();
+  const guarded = legacyReceipt(g, process.pid);
+  await assert.rejects(buildOrchestration({ packageRoot: g.packageRoot }), /live legacy owner/u);
+  writeFileSync(path.join(guarded, "owner.json"), "{}");
+  await assert.rejects(
+    buildOrchestration({ packageRoot: g.packageRoot }),
+    /inspect \.build-lock\/owner\.json/u
+  );
+  assert.deepEqual(snapshot(g.dist), g.before);
+  assert.equal(readFileSync(path.join(guarded, "owner.json"), "utf8"), "{}");
+});
+
+test("a legacy publication with no installed tree is not guessed or overwritten", async () => {
+  const f = fixture();
+  const old = path.join(f.packageRoot, "out/previous-legacy");
+  mkdirSync(old, { recursive: true });
+  renameSync(f.dist, path.join(old, "dist"));
+  await assert.rejects(
+    buildOrchestration({ packageRoot: f.packageRoot }),
+    /unbound rollback tree/u
+  );
+  assert.equal(existsSync(f.dist), false);
+  assert.deepEqual(snapshot(path.join(old, "dist")), f.before);
+});
+
+test("an unsafe build lease is not followed or replaced", async () => {
+  const f = fixture();
+  const target = path.join(f.root, "keep");
+  writeFileSync(target, "preserve");
+  symlinkSync(target, path.join(f.packageRoot, ".build-lease"));
+  await assert.rejects(buildOrchestration({ packageRoot: f.packageRoot }), { code: "ELOOP" });
+  assert.equal(readFileSync(target, "utf8"), "preserve");
   assert.deepEqual(snapshot(f.dist), f.before);
-  assert.equal(readFileSync(path.join(lock, "owner.json"), "utf8"), '{"pid":1}\n');
 });
 
 test("a symlinked destination is refused without touching its target", async () => {
@@ -490,4 +548,135 @@ test("an already loaded generation refuses a later rebuild instead of loading a 
   );
   assert.ok(before.generation);
   assert.equal(importFixture(f).status, 0);
+});
+
+// The subprocess really dies: its finally blocks cannot simulate successful cleanup.
+async function interruptedBuilder(f, boundary, inspectBoundary = () => {}) {
+  const code = `
+    import { renameSync, writeSync } from 'node:fs';
+    import path from 'node:path';
+    const [entry, packageRoot, boundary] = process.argv.slice(1);
+    const { buildOrchestration, runBuildStep } = await import(entry);
+    const halt = () => {
+      writeSync(1, 'READY\\n');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+    };
+    await buildOrchestration({
+      packageRoot,
+      runCommand:
+        boundary === 'staging' ? () => halt() :
+        boundary === 'writer' ? (_command, _args, options) => runBuildStep(process.execPath, ['--eval', ${JSON.stringify(`
+          const { existsSync, writeSync } = require('node:fs');
+          writeSync(1, 'READY\\n');
+          const poll = setInterval(() => {
+            if (existsSync('release-test-writer')) clearInterval(poll);
+          }, 10);
+          setTimeout(() => clearInterval(poll), 15_000).unref();
+        `)}], options) : runBuildStep,
+      move(source, destination) {
+        if (source === path.join(packageRoot, 'dist') && boundary === 'before-first-rename') halt();
+        renameSync(source, destination);
+        if (source === path.join(packageRoot, 'dist') && boundary === 'after-first-rename') halt();
+        if (destination === path.join(packageRoot, 'dist') && boundary === 'after-second-rename') halt();
+      },
+    });`;
+  const proc = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      code,
+      new URL("./build.mjs", import.meta.url).href,
+      f.packageRoot,
+      boundary,
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] }
+  );
+  const closed = once(proc, "exit");
+  let stdout = "";
+  let stderr = "";
+  proc.stdout.on("data", (bytes) => {
+    stdout += bytes;
+  });
+  proc.stderr.on("data", (bytes) => {
+    stderr += bytes;
+  });
+  const abort = setTimeout(() => proc.kill("SIGKILL"), 30_000);
+  try {
+    while (!stdout.split("\n").includes("READY")) {
+      const result = await Promise.race([once(proc.stdout, "data"), closed]);
+      assert.ok(Buffer.isBuffer(result[0]), `builder never reached ${boundary}: ${stderr}`);
+    }
+    await inspectBoundary();
+  } finally {
+    clearTimeout(abort);
+    proc.kill("SIGKILL");
+    await closed;
+  }
+  assert.deepEqual(await closed, [null, "SIGKILL"]);
+}
+
+for (const boundary of [
+  "staging",
+  "before-first-rename",
+  "after-first-rename",
+  "after-second-rename",
+]) {
+  test(`a normal build recovers after SIGKILL at ${boundary}`, async () => {
+    const f = fixture();
+    await buildOrchestration({ packageRoot: f.packageRoot });
+    const initial = snapshot(f.dist);
+    writeFileSync(path.join(f.root, "package.json"), '{"scripts":{"fixture":"new"}}\n');
+    assert.match(
+      importFixture(f).stderr,
+      /ORCHESTRATION_BUILD_STALE: build input changed \(package.json\)/u
+    );
+    const journal = path.join(f.packageRoot, "out/publishing");
+    await interruptedBuilder(f, boundary, async () => {
+      await assert.rejects(buildOrchestration({ packageRoot: f.packageRoot }), /live holder/u);
+      assert.equal(existsSync(journal), boundary !== "staging");
+      if (boundary === "after-first-rename" || boundary === "after-second-rename") {
+        assert.deepEqual(snapshot(path.join(journal, "dist")), initial);
+      }
+      assert.equal(existsSync(f.dist), boundary !== "after-first-rename");
+    });
+    await buildOrchestration({ packageRoot: f.packageRoot });
+    assert.equal(existsSync(journal), false);
+    const result = importFixture(f);
+    assert.equal(result.status, 0, result.stderr);
+    assert.notDeepEqual(snapshot(f.dist), initial);
+  });
+}
+
+test("an orphan build child holds the lease until it exits", async () => {
+  const f = fixture();
+  await interruptedBuilder(f, "writer");
+  const release = path.join(f.packageRoot, "release-test-writer");
+  const lock = path.join(f.packageRoot, ".build-lease");
+  try {
+    await assert.rejects(buildOrchestration({ packageRoot: f.packageRoot }), /live holder/u);
+    assert.deepEqual(snapshot(f.dist), f.before);
+  } finally {
+    writeFileSync(release, "");
+    for (let attempt = 0; ; attempt++) {
+      const probe = spawnSync("/usr/bin/flock", ["-n", "-E", "75", lock, "/usr/bin/true"]);
+      if (probe.status === 0) break;
+      assert.equal(probe.status, 75);
+      assert.ok(attempt < 100, "orphan build child did not release the lease");
+      await delay(20);
+    }
+  }
+  await buildOrchestration({ packageRoot: f.packageRoot });
+  assert.equal(importFixture(f).status, 0);
+});
+
+test("a recovery receipt cannot authorize a changed rollback tree", async () => {
+  const f = fixture();
+  await interruptedBuilder(f, "after-first-rename");
+  const retained = path.join(f.packageRoot, "out/publishing/dist");
+  writeFileSync(path.join(retained, "index.js"), "// changed while stopped\n");
+  const changed = snapshot(retained);
+  await assert.rejects(buildOrchestration({ packageRoot: f.packageRoot }), /recovery refused/u);
+  assert.equal(existsSync(f.dist), false);
+  assert.deepEqual(snapshot(retained), changed);
 });

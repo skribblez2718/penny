@@ -1,3 +1,4 @@
+import { modelId } from "../roster.mjs";
 import { Buffer } from "node:buffer";
 import { performance } from "node:perf_hooks";
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
@@ -76,7 +77,7 @@ export async function attempt(
   function observeId(id) {
     if (id == null) return;
     const previous = observedModel;
-    if (typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(id)) {
+    if (typeof id === "string" && modelId.test(id)) {
       observedModel = id;
       if (
         (previous === null || previous === id) &&

@@ -254,7 +254,7 @@ describe("universal NONBINDING context (deterministic admission, not semantic-us
       expect(invocation.task).toContain("NONBINDING context slot");
       expect(invocation.task).toContain("Read every contextual artifact in full");
       expect(invocation.task).toContain(canonicalJson(ref));
-      expect(invocation.registration.allowed_tools).toBeUndefined();
+      expect(invocation.registration.allowed_tools).toEqual(["artifact_read"]);
     }
   });
 

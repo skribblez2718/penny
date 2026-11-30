@@ -188,7 +188,7 @@ function assertRealReaderPath(
   for (const invocation of run.client.invocations) {
     expect(invocation.inputArtifacts).toContainEqual(source);
     expect(invocation.task).toContain("NONBINDING context slot");
-    expect(invocation.registration.allowed_tools).toBeUndefined();
+    expect(invocation.registration.allowed_tools).toEqual(["artifact_read"]);
     // The observations come from ArtifactStore.read buffers, not from refs echoed by a stub.
     // This proves full source reads in all five phases and exact product bytes in both reviews.
     expect(run.client.reads.filter((read) => read.state === invocation.stateId)).toEqual(

@@ -383,7 +383,15 @@ export class OrchestrationService implements Disposable {
     onProgress?: OrchestrationProgressSink
   ): Promise<Directive> {
     const parsed = validateContract(OrchestrationRequestSchema, request, "orchestration request");
-    if (parsed.action === "status" || parsed.action === "cancel") return this.handle(parsed);
+    if (parsed.action === "status") return this.handle(parsed);
+    if (parsed.action === "cancel") {
+      const cancellation = this.handle(parsed);
+      // Propagate only an admitted durable cancellation, without entering the dispatch loop.
+      if (cancellation.action === "cancelled") {
+        this.childWorkflows?.cancelParent(cancellation.identity.run_id);
+      }
+      return cancellation;
+    }
     if (
       parsed.action === "start" &&
       parsed.model_profile !== undefined &&

@@ -31,8 +31,10 @@
 node_modules/
 dist/
 build/
-# Orchestration's build/ and out/ are covered above; never track its build lock.
+# Orchestration's legacy build/ and recovery out/ are covered here too.
 /apps/orchestration/.build-lock/
+/apps/orchestration/.build-lease
+/apps/orchestration/.build-stage-*/
 out/
 *.tsbuildinfo
 

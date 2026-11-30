@@ -152,7 +152,8 @@ def service_packet() -> bytes:
 
 
 @pytest.mark.parametrize(
-    "key", ["PENNY_KB_LOCAL_SEARCH", "PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS", "PENNY_KB_TERRA_PUBLIC_DOCS"]
+    "key",
+    ["PENNY_KB_LOCAL_SEARCH", "PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS", "PENNY_KB_TERRA_PUBLIC_DOCS"],
 )
 @pytest.mark.parametrize("value", [None, b"", b"0", b"1"])
 def test_pi_opt_in_is_optional_and_never_reaches_compose(

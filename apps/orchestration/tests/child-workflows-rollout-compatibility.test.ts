@@ -24,16 +24,16 @@ import { initializePennyState } from "../dist/state/setup.js";
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const temporaryRoots: string[] = [];
 
-// Current registrations bind catalog source bytes even for phases with a strict tool subset.
+// Current registrations bind exact catalog source bytes, including the omission of `thinking:`.
 // Updating these pins does not qualify a provider or migrate historical state.
 const CURRENT_BOUND_REGISTRATION_DIGESTS = {
-  assess: "408dac0728f578493829fab529ebe8e9194c3381c20ae2d2051f063d7bc68f86",
-  decide: "521cd76bbe586309fd66ab7406cb7b0890691a1f3c78ea0d29423dd60a426d73",
-  define: "20abb424ccbf9505b4a928b813cee5f236c0fa176cdb3e67323d586535646e2e",
-  diagnose: "64b1fba074ac44164f3bcd89daf691c3381775fff74e2f689de2397d2bb0f099",
-  plan: "4fc0973f37832703795063fe4e5bc4726d1388aafe6374ac2842072f55c36776",
-  produce: "8c966c49f9a17ef060ee92513e26621d24005b6d327ed382c4737d3e0ecc3e83",
-  research: "9711a573e83a5527534c840f00b7f91994d44e40d08139e5f7da87f0fb15fa83",
+  assess: "3dfbbb99c320f43e7539bac1ca0cb356749e40236759f78f6b0dc98ff32100e9",
+  decide: "2813df4f0024b02a3a98ca0555d6a8eec72a47ee4362057dfd21437e7215e20a",
+  define: "65934a6e10b111104a014e2f6ea1c52733e82c8d54d2b25c57d4b2d6161f6af1",
+  diagnose: "d03722155d49ac9258ec1bc11053e7bbc37afe263a73954b61121346c4009097",
+  plan: "8d77c2bc721fcace4f70b310cce3751647ea4f7723a5ec1d4ffa7d861ddf0fa5",
+  produce: "79ad8dac0a71f27940fff10e96e66dd0dd23c98385710f4dca2597204205217c",
+  research: "7dde1eecefe4476f6eca5c9eadf7e8ed7683364e2503a0d87fe02a8520927fdc",
 } as const;
 
 const SOURCE_SUMMARY_PHASES = {

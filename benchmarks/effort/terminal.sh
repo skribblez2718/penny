@@ -3,8 +3,8 @@
 set -euo pipefail
 fail() { printf 'effort-terminal: %s\n' "$*" >&2; exit 2; }
 [[ $# == 2 || $# == 3 ]] || fail 'usage: terminal.sh PROVIDER/MODEL default|low|medium|high|xhigh ["public task"]'
-[[ $1 =~ ^[[:alnum:]][[:alnum:]._-]*/[[:alnum:]][[:alnum:]._:/+-]*$ ]] || fail 'expected provider/model ID'
-args=(--provider "${1%%/*}" --model "${1#*/}")
+[[ $1 =~ ^[[:alnum:]][[:alnum:]._-]*/[[:alnum:]@~][[:alnum:]._:@~/+-]*$ ]] || fail 'expected provider/model ID'
+args=(--provider "${1%%/*}" --model "$1")
 case $2 in
   default) ;; # Observe the normal configured level; do not substitute a benchmark default.
   low|medium|high|xhigh) args+=(--thinking "$2") ;;

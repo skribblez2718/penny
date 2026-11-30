@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { ESLint } from "eslint";
+import { STAGE_PREFIX } from "../../../apps/orchestration/scripts/build-recovery.mjs";
 import { runEslintSuppressionAudit } from "./typescript-eslint-worker.mjs";
 import {
   analyzeTypeScriptGuard,
@@ -24,6 +25,7 @@ import {
 } from "./typescript-guard.mjs";
 import {
   TYPE_AWARE_LINT_TARGETS,
+  discoverOwnedJavaScript,
   runTypeScriptLintFiles,
   validateTypeAwareTargets,
 } from "./typescript-lint.mjs";
@@ -569,11 +571,22 @@ try {
   });
 
   await test("real suppression worker rejects fatal parsing, ignored files and oversized input", () => {
-    const filePath = path.join(baseFixture, ".pi/lib/fresh-untracked.ts");
-    assert.throws(
-      () => runEslintSuppressionAudit(baseFixture, filePath, "export const broken = ;\n"),
-      /ESLint could not parse the file/u
-    );
+    const relative = ".pi/lib/fresh-untracked.ts";
+    const brokenFixture = cloneFixture("suppression-worker-fatal-parse");
+    try {
+      const source = "export const broken = ;\n";
+      // Mirror the guard's on-disk input: single-run typed parsing in CI may use the project AST.
+      write(brokenFixture, relative, source);
+      assert.throws(
+        () => runEslintSuppressionAudit(brokenFixture, path.join(brokenFixture, relative), source),
+        /ESLint could not parse the file/u
+      );
+    } finally {
+      rmSync(brokenFixture, { recursive: true, force: true });
+      assert.equal(existsSync(brokenFixture), false);
+      cleanupChecks += 1;
+    }
+    const filePath = path.join(baseFixture, relative);
     assert.throws(
       () =>
         runEslintSuppressionAudit(
@@ -619,15 +632,55 @@ try {
 
   await test("positive fixture discovers exactly the caller-supplied roots and certifies direct no-baseline compliance", async () => {
     write(baseFixture, "outside-scope/not-owned.ts", "export const outside: any = 1;\n");
+    write(
+      baseFixture,
+      `apps/orchestration/${STAGE_PREFIX}fixture/compiled.d.ts`,
+      "export declare const compiled: any;\n"
+    );
+    write(baseFixture, `apps/orchestration/${STAGE_PREFIX}fixture/tsconfig.json`, "{\n");
     const report = await analyzeTypeScriptGuard(guardOptions(baseFixture));
     assert.deepEqual(report.violations, []);
-    assert.equal(report.summary.files, 11);
-    assert(report.files.some((file) => file.path === "apps/knowledge-base/src/index.ts"));
-    assert(report.files.some((file) => file.path === ".pi/lib/fresh-untracked.ts"));
-    assert(!report.files.some((file) => file.path.includes("outside-scope")));
+    assert.deepEqual(report.files.map(({ path: filePath }) => filePath).sort(), [
+      ".pi/extensions/demo/index.ts",
+      ".pi/extensions/demo/tests/unit/example.test.ts",
+      ".pi/extensions/demo/tests/vitest.config.ts",
+      ".pi/lib/fresh-untracked.ts",
+      ".pi/lib/owned.d.ts",
+      ".pi/lib/pi-tool-registration.ts",
+      "apps/knowledge-base/src/index.ts",
+      "apps/observability/src/index.ts",
+      "apps/orchestration/src/index.ts",
+      "apps/platform-memory/src/index.ts",
+    ]);
     assert.equal(report.evaluation.exitPass, true);
     assert.equal(report.evaluation.fullCompliance, true);
     assert.equal(report.evaluation.status, "FULL_COMPLIANCE");
+  });
+
+  await test("discovery excludes only orchestration's generated stage at its package root", async () => {
+    const fixture = path.join(temporaryParent, "lint-build-stage");
+    const stage = `apps/orchestration/${STAGE_PREFIX}fixture`;
+    const source = `apps/orchestration/src/${STAGE_PREFIX}fixture`;
+    try {
+      buildTypeAwareTargetFixture(fixture);
+      for (const directory of [stage, source]) {
+        write(fixture, `${directory}/compiled.d.ts`, "export interface Test { value: string }\n");
+        write(fixture, `${directory}/compiled.js`, "process.stdout.write('test');\n");
+      }
+      const lint = validateTypeAwareTargets(fixture);
+      assert.deepEqual(
+        lint.byTarget.get("orchestration-source")?.filter((file) => file.endsWith("compiled.d.ts")),
+        [`${source}/compiled.d.ts`]
+      );
+      assert.deepEqual(discoverOwnedJavaScript(fixture), [`${source}/compiled.js`]);
+      const eslint = new ESLint({ cwd: projectRoot });
+      assert.equal(await eslint.isPathIgnored(`${stage}/compiled.js`), true);
+      assert.equal(await eslint.isPathIgnored(`${source}/compiled.js`), false);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+      assert.equal(existsSync(fixture), false);
+      cleanupChecks += 1;
+    }
   });
 
   await test("typescript-lint target discovery rejects a newly uncovered scoped file", () => {
@@ -1411,12 +1464,12 @@ try {
       buildRunnerFixture(fixture);
       updateJson(fixture, "apps/knowledge-base/package.json", (manifest) => {
         manifest.scripts["format:check"] = "echo prettier --check src tests vitest.config.ts";
-        manifest.scripts["test:all"] = "bun run format:check && bun run test";
+        manifest.scripts["test:all"] = "bun run format:check && bun run test:unit";
       });
       const target = collectTypeScriptTestTargets(fixture).find(
         (entry) => entry.package === "apps/knowledge-base"
       );
-      assert.equal(target?.script, "test");
+      assert.equal(target?.script, "test:unit");
       const negative = "apps/knowledge-base/tests/formatter-false-green.test.ts";
       write(
         fixture,
@@ -1439,7 +1492,14 @@ try {
     try {
       buildRunnerFixture(fixture);
       const targets = collectTypeScriptTestTargets(fixture);
-      assert.equal(targets.length, 7);
+      assert.deepEqual(targets.map(({ config }) => config).sort(), [
+        ".pi/extensions/demo/tests/vitest.config.ts",
+        "apps/knowledge-base/vitest.config.ts",
+        "apps/observability/vitest.config.ts",
+        "apps/orchestration/vitest.child-workflow-model-smoke.config.ts",
+        "apps/orchestration/vitest.config.ts",
+        "apps/platform-memory/tests/vitest.config.ts",
+      ]);
       assert.equal(targets.filter((target) => target.gatedLiveModel).length, 1);
 
       updateJson(fixture, ".pi/extensions/demo/package.json", (manifest) => {
@@ -1489,7 +1549,7 @@ try {
         () => runTypeScriptTests(fixture, { captureOutput: true, quiet: true }),
         (error) => {
           assert(error instanceof Error);
-          assert.match(error.message, /7 TypeScript test runner\(s\) failed/u);
+          assert(error.message.startsWith(`${negatives.length} TypeScript test runner(s) failed:`));
           for (const [, sentinel] of negatives)
             assert.match(error.message, new RegExp(sentinel, "u"));
           return true;
@@ -1498,7 +1558,7 @@ try {
 
       for (const [relative] of negatives) rmSync(path.join(fixture, relative), { force: true });
       const targets = runTypeScriptTests(fixture, { captureOutput: true, quiet: true });
-      assert.equal(targets.length, 7);
+      assert.equal(targets.length, negatives.length);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
       assert.equal(existsSync(fixture), false);

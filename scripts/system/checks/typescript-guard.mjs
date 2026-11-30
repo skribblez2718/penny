@@ -9,6 +9,7 @@ import { ESLint } from "eslint";
 import ts from "typescript";
 import { vitestConfigFromScript } from "./typescript-tests.mjs";
 import { runEslintSuppressionAudit } from "./typescript-eslint-worker.mjs";
+import { isOrchestrationBuildStage } from "./typescript-lint.mjs";
 
 export const MANDATORY_ESLINT_RULES = Object.freeze([
   "@typescript-eslint/no-explicit-any",
@@ -188,7 +189,11 @@ function discoverFiles(root, roots) {
       const absolute = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
-        if (!GENERATED_DIRECTORY_NAMES.has(entry.name)) visit(absolute);
+        if (
+          !GENERATED_DIRECTORY_NAMES.has(entry.name) &&
+          !isOrchestrationBuildStage(root, absolute)
+        )
+          visit(absolute);
         continue;
       }
       if (entry.isFile() && TYPESCRIPT_FILE_PATTERN.test(entry.name)) files.push(absolute);
@@ -215,7 +220,11 @@ function discoverNamedFiles(root, roots, predicate) {
       const absolute = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
-        if (!GENERATED_DIRECTORY_NAMES.has(entry.name)) visit(absolute);
+        if (
+          !GENERATED_DIRECTORY_NAMES.has(entry.name) &&
+          !isOrchestrationBuildStage(root, absolute)
+        )
+          visit(absolute);
       } else if (entry.isFile() && predicate(entry.name, absolute)) {
         files.push(absolute);
       }

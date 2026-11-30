@@ -3,10 +3,11 @@
 
 import argparse
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-try:
+if TYPE_CHECKING or __package__:
     from .check_capability_registry import AGENTS_DIR, parse_frontmatter
-except ImportError:  # Direct script execution.
+else:  # Direct script execution.
     from check_capability_registry import AGENTS_DIR, parse_frontmatter
 
 _BROWSER_OBSERVE = [

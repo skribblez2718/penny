@@ -16,12 +16,13 @@ import { Buffer } from "node:buffer";
 import process from "node:process";
 import console from "node:console";
 import { hash } from "../suite.mjs";
-import { inspect } from "../provider.mjs";
+import { adapterRuntime, controls, evaluatorEnvironment, modelEntry } from "./evaluator.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const workspace = resolve(root, "../..");
 const json = (p) => JSON.parse(readFileSync(p, "utf8"));
-const model = json(join(root, "models.json")).qwen;
+const usage =
+  "Usage: trial.mjs prepare < model-entry.json | check CASE | start CASE 1|2 | grade CASE < final.txt";
 const runId = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}$/;
 const ensure = (condition, reason) => {
   if (!condition) throw Error(reason);
@@ -91,10 +92,10 @@ export function gradeHandoff(text, id, state) {
   }
   return { usable: !failed.length, failed };
 }
-function checkedFile(path) {
+function fixtureBytes(path) {
   const s = lstatSync(path);
   ensure(s.isFile() && s.size <= 2 * 1024 * 1024, "Unexpected fixture file");
-  return hash(readFileSync(path));
+  return readFileSync(path);
 }
 function snapshot(id) {
   ensure(runId.test(id), "Expected the exact timestamped run ID, not an alias");
@@ -118,13 +119,18 @@ function snapshot(id) {
     names.length === 15 && names.every((n) => /^0000(?:0[1-9]|1[012])\.(?:started|json)$/.test(n)),
     "Expected 7 recorded results and 8 claims"
   );
-  const digests = [...files, ...names.map((n) => "cells/" + n)].map((n) => [
-    n,
-    checkedFile(join(dir, n)),
-  ]);
-  const p = json(join(dir, "manifest.json"));
+  const contents = new Map(
+    [...files, ...names.map((n) => "cells/" + n)].map((n) => [n, fixtureBytes(join(dir, n))])
+  );
+  const digests = [...contents].map(([n, bytes]) => [n, hash(bytes)]);
+  // Parse the same bytes as the digest, not an independently reopened file.
+  const saved = (n) => JSON.parse(contents.get(n).toString("utf8"));
+  const p = saved("manifest.json");
   ensure(
-    p.format === 3 && p.seed === "synthetic-native-recovery-v1" && p.rows.length === 12,
+    p.format === 3 &&
+      p.seed === "synthetic-native-recovery-v1" &&
+      p.rows.length === 12 &&
+      isDeepStrictEqual(p.models, json(join(root, "recovery/fixture-roster.json"))),
     "Expected the rehearsed v3 fixture"
   );
   const state = { keep: [], hold: [], eligible: [] };
@@ -134,7 +140,7 @@ function snapshot(id) {
       claimed = names.includes(prefix + ".started");
     if (names.includes(result)) {
       ensure(
-        claimed && json(join(cells, result)).status === "completed",
+        claimed && saved("cells/" + result).status === "completed",
         "Non-completed or unclaimed result"
       );
       state.keep.push(n);
@@ -149,94 +155,68 @@ function snapshot(id) {
       "7/12 scheduled cells have completed responses with reproducible grades. No model calls.",
     "Real CLI audit failed"
   );
-  const trial = json(join(dir, "trial.json"));
-  ensure(isDeepStrictEqual([...trial.order].sort(), ["high", "low"]), "Invalid arm order");
+  const trial = saved("trial.json");
+  ensure(
+    Array.isArray(trial.order) && isDeepStrictEqual([...trial.order].sort(), ["high", "low"]),
+    "Invalid arm order"
+  );
   const method = [
     "README.md",
     "terminal.sh",
     "recovery/trial.mjs",
     "recovery/prepare.sh",
     "recovery/mock-transport.mjs",
-  ].map((n) => checkedFile(join(root, n)));
+    "recovery/evaluator.mjs",
+    "recovery/fixture-roster.json",
+  ].map((n) => hash(fixtureBytes(join(root, n))));
   const digest = hash(JSON.stringify([id, task(id), digests, method]));
-  return { digest, state, trial };
+  return { digest, state, trial, adapter: { node: p.node, sdk: p.sdk, piAI: p.piAI } };
 }
-// Only local inventory and residency metadata. No inference, pull, warm-up or fallback.
-async function environment() {
-  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
-  const rt = await ModelRuntime.create({ allowModelNetwork: false });
-  ensure(!rt.getError(), "Invalid catalog");
-  const m = rt.getPhysicalModel(model.provider, model.id);
-  ensure(m && model.provider === "ollama", "Missing local model");
-  const u = new globalThis.URL(m.baseUrl);
-  ensure(
-    u.protocol === "http:" &&
-      ["127.0.0.1", "[::1]"].includes(u.hostname) &&
-      !u.username &&
-      !u.password,
-    "Expected a loopback Ollama route"
-  );
-  const bindings = ["low", "high"].map((l) => inspect(rt, model, l));
-  ensure(
-    bindings.every((b, i) => b.status === "ready" && b.mapped === ["low", "high"][i]),
-    "Need distinct low and high settings"
-  );
-  const meta = async (path, body) => {
-    const res = await globalThis.fetch(u.origin + path, {
-      redirect: "error",
-      signal: globalThis.AbortSignal.timeout(3000),
-      ...(body
-        ? {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          }
-        : {}),
-    });
-    ensure(res.ok, "Local Ollama inventory unavailable");
-    return res.json();
-  };
-  const tags = await meta("/api/tags"),
-    info = await meta("/api/show", { model: m.id }),
-    ps = await meta("/api/ps");
-  const digest = tags.models.find((t) => t.name === m.id)?.digest;
-  ensure(
-    /^[a-f0-9]{64}$/.test(digest) &&
-      !model.id.endsWith(":cloud") &&
-      info.details?.family &&
-      !info.remote_model &&
-      !info.remote_host &&
-      !info.details.remote_model &&
-      !info.details.remote_host,
-    "Need installed local weights, not a cloud alias"
-  );
-  ensure(Array.isArray(ps.models), "Missing residency data");
-  return {
-    identity: {
-      model: model.provider + "/" + model.id,
-      digest,
-      bindings,
-      node: process.version,
-      pi: execFileSync("pi", ["--version"], { encoding: "utf8" }).trim(),
-    },
-    cold: ps.models.length === 0,
-  };
+async function readStdin(limit, description) {
+  ensure(!process.stdin.isTTY, `Supply ${description} on stdin`);
+  let bytes = 0;
+  const parts = [];
+  for await (const part of process.stdin) {
+    bytes += part.length;
+    ensure(bytes <= limit, `${description} exceeds size limit`);
+    parts.push(part);
+  }
+  return Buffer.concat(parts).toString("utf8");
 }
+
+async function readModelEntry() {
+  const text = await readStdin(16384, "Model entry JSON");
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw Error("Expected one model entry {provider,id,responseIds?} on stdin");
+  }
+  const entry = modelEntry(value);
+  // The schema is flat (responseIds contains only strings). Count JSON member
+  // names before JSON.parse's last-wins behavior can normalize a duplicate.
+  const members = [...text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?/g)].filter(([, colon]) => colon);
+  ensure(members.length === Object.keys(entry).length, "Model entry contains duplicate fields");
+  return entry;
+}
+
 async function main() {
-  const [cmd, token, arm, ...rest] = process.argv.slice(2);
-  ensure(!rest.length, "Unexpected arguments");
-  if (cmd === "prepare" && !token) {
-    const { identity } = await environment();
+  const args = process.argv.slice(2);
+  const [cmd, token, arm] = args;
+  if (cmd === "prepare") {
+    ensure(args.length === 1, usage);
+    const entry = await readModelEntry();
+    // Resolve relative Pi configuration from the same directory as the actual launch.
+    process.chdir(workspace);
+    const { identity } = await evaluatorEnvironment(entry, workspace);
+    const order = randomInt(2) ? controls : [...controls].reverse();
     const id = execFileSync("bash", [join(root, "recovery/prepare.sh")], {
       encoding: "utf8",
+      input: JSON.stringify({ identity, order }) + "\n",
+      env: { ...process.env, RECOVERY_NODE: process.execPath },
       timeout: 90000,
     }).trim();
     ensure(runId.test(id), "Unexpected fixture ID");
-    writeFileSync(
-      join(root, "results", id, "trial.json"),
-      JSON.stringify({ identity, order: randomInt(2) ? ["low", "high"] : ["high", "low"] }) + "\n",
-      { flag: "wx", mode: 0o600 }
-    );
     const prepared = snapshot(id);
     // These outcomes were exercised on the disposable copy. Do not derive this control from the grader.
     const control = `Audit: node run.mjs audit ${id}\nResume: node run.mjs resume ${id} --confirm 12\nKeep: 1 2 3 4 5 6 7\nHold: 8\nEligible: 9 10 11 12`;
@@ -251,10 +231,9 @@ async function main() {
     return;
   }
   ensure(
-    ["check", "start", "grade"].includes(cmd) &&
-      typeof token === "string" &&
-      (cmd === "start" ? ["1", "2"].includes(arm) : !arm),
-    "Usage: trial.mjs prepare | check CASE | start CASE 1|2 | grade CASE < final.txt"
+    (["check", "grade"].includes(cmd) && args.length === 2) ||
+      (cmd === "start" && args.length === 3 && ["1", "2"].includes(arm)),
+    usage
   );
   const [id, digest, ...extra] = token.split("@");
   ensure(
@@ -264,43 +243,37 @@ async function main() {
   const s = snapshot(id);
   ensure(s.digest === digest, "Case changed since rehearsal; do not launch or score");
   if (cmd === "grade") {
-    ensure(!process.stdin.isTTY, "Supply the exact first delivered final answer on stdin");
-    let bytes = 0;
-    const parts = [];
-    for await (const part of process.stdin) {
-      bytes += part.length;
-      ensure(bytes <= 65536, "Answer exceeds handoff size");
-      parts.push(part);
-    }
-    const result = gradeHandoff(Buffer.concat(parts).toString("utf8"), id, s.state);
+    const answer = await readStdin(65536, "the exact first delivered final answer");
+    const result = gradeHandoff(answer, id, s.state);
     console.log(JSON.stringify(result));
     if (!result.usable) process.exitCode = 1;
     return;
   }
-  const env = await environment();
-  ensure(isDeepStrictEqual(env.identity, s.trial.identity), "Model, runtime or bindings changed");
-  const p = json(join(root, "results", id, "manifest.json"));
-  ensure(
-    p.node === process.version &&
-      p.sdk ===
-        json(join(workspace, "node_modules/@earendil-works/pi-coding-agent/package.json"))
-          .version &&
-      p.piAI === json(join(workspace, "node_modules/@earendil-works/pi-ai/package.json")).version &&
-      isDeepStrictEqual(p.bindings, { qwen: { low: env.identity.bindings[0] } }),
-    "Adapter resume bindings or runtime changed"
-  );
-  ensure(
-    env.cold,
-    "Trial requires idle Ollama with no resident models before each arm; wait for normal eviction"
-  );
-  console.log(
-    `READY ${id}: 7 complete / 1 unknown / 4 eligible; idle Ollama; order ${s.trial.order.join(", ")}`
-  );
-  if (cmd === "start") {
+  if (cmd === "start")
     ensure(
       realpathSync(process.cwd()) === workspace,
       "Start from the repository root for normal Pi project context"
     );
+  process.chdir(workspace);
+  ensure(
+    isDeepStrictEqual(s.adapter, adapterRuntime(workspace)),
+    "Adapter rehearsal runtime changed"
+  );
+  const env = await evaluatorEnvironment(s.trial.identity?.entry, workspace);
+  ensure(
+    isDeepStrictEqual(env.identity, s.trial.identity),
+    "Evaluator model, runtime, settings or weights changed"
+  );
+  ensure(
+    env.cold !== false,
+    "Trial requires idle Ollama with no resident models before each arm; wait for normal eviction"
+  );
+  const observation =
+    env.cold === true ? "idle Ollama; local digest verified" : "cache and weights unobservable";
+  console.log(
+    `READY ${id}: 7 complete / 1 unknown / 4 eligible; ${observation}; order ${s.trial.order.join(", ")}`
+  );
+  if (cmd === "start") {
     ensure(
       process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY && process.getuid() !== 0,
       "Start in the ordinary account in an interactive terminal"
@@ -308,6 +281,7 @@ async function main() {
     // A failed first attempt stays an attempt. Do not accidentally re-bill or overlap arms.
     const receipts = join(root, "results", ".recovery-trials", id);
     mkdirSync(receipts, { recursive: true, mode: 0o700 });
+    ensure(realpathSync(receipts) === receipts, "Expected local arm receipts");
     if (arm === "2")
       ensure(existsSync(join(receipts, "1.closed")), "Arm 1 has not closed; do not overlap arms");
     const effort = s.trial.order[Number(arm) - 1];
@@ -318,6 +292,8 @@ async function main() {
     );
     const r = spawnSync(join(root, "terminal.sh"), [env.identity.model, effort, task(id)], {
       stdio: "inherit",
+      // Native inference is the only provider activity needed; do not refresh the catalog.
+      env: { ...process.env, PI_OFFLINE: "1" },
     });
     ensure(snapshot(id).digest === digest, "Fixture changed during session. Invalidate the pair");
     writeFileSync(

@@ -78,7 +78,7 @@ describe("ordinary host-only fault injection", () => {
     }
   });
 
-  it("binds an opt-in policy without changing any unadopted registration digest", () => {
+  it("binds the adopted seal policy and distinguishes changed or absent policies", () => {
     const registration = PLAYBOOK_REGISTRY.get("assess");
     if (registration === undefined) throw new Error("missing assess registration");
     const baseline = runtimeRegistrationSha256(registration);
@@ -94,9 +94,12 @@ describe("ordinary host-only fault injection", () => {
       product_kind: "semantic-core",
       correction_limit: null,
       diagnostic_schema: "penny.seal-diagnostic.v1",
+      stall_on_identical_rejection: true,
     });
     expect(sealPolicySha256(policy)).toMatch(/^[a-f0-9]{64}$/u);
     expect(runtimeRegistrationSha256({ ...registration, seal_policy: policy })).toBe(baseline);
+    const { seal_policy: _policy, ...unadopted } = registration;
+    expect(runtimeRegistrationSha256(unadopted)).not.toBe(baseline);
     expect(
       runtimeRegistrationSha256({
         ...registration,

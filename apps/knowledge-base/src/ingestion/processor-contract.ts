@@ -98,13 +98,24 @@ export interface ProcessorTransport {
   submit(request: ProcessorSubmission, controls: ProcessorControls): Promise<unknown>;
 }
 
+export const recordedCandidateSchema = Type.Object(
+  { sectionId: reference, number: positive, responseBase64: Type.String({ minLength: 4 }) },
+  closed
+);
+export type RecordedCandidateBody = Readonly<Static<typeof recordedCandidateSchema>>;
+
 export interface ProcessorCheckpoint {
   readonly runPin: string;
   readonly work: WorkCheckpoint;
+  /** Exact complete responses with surviving candidates. Store atomically with their outcomes.
+   * Protected data: even rejected rows may be present in the encoded responses. Do not log/export.
+   */
+  readonly recorded: readonly RecordedCandidateBody[];
 }
 
-/** Trusted run-exclusive store. Load the latest integrity-protected snapshot; save must commit
- * atomically and durably before returning. Implementations must fence inactive/stale writers.
+/** Trusted run-exclusive store. Load the latest integrity-protected decoded snapshot; bound
+ * serialized reads. Save the whole checkpoint atomically and durably before returning.
+ * Implementations must fence inactive/stale writers.
  */
 export interface ProcessorStore {
   load(runId: string): unknown;
@@ -118,6 +129,16 @@ export interface PendingProposal extends SemanticCandidate {
 type SemanticSummary<T> = T extends { readonly candidates: readonly SemanticCandidate[] }
   ? Omit<T, "candidates"> & { readonly candidates: readonly PendingProposal[] }
   : T;
+
+type RecordedSemantic =
+  | SemanticSummary<Exclude<SemanticCandidateResult, { status: "absent" | "failed" | "withheld" }>>
+  | { readonly status: "failed" };
+
+/** Revalidated pending results, not reviewed facts. Only for the protected composer. */
+export interface RecordedCandidateResult {
+  readonly attempt: ProcessorAttempt;
+  readonly semantic: Extract<RecordedSemantic, { readonly candidates: readonly PendingProposal[] }>;
+}
 
 export type ProcessorResult =
   | { readonly status: "invalid-request" | "busy" | "denied" | "storage-error" }
@@ -134,9 +155,5 @@ export type ProcessorResult =
       readonly status: "recorded";
       readonly attempt: ProcessorAttempt;
       readonly disposition: WorkDisposition;
-      readonly semantic:
-        | SemanticSummary<
-            Exclude<SemanticCandidateResult, { status: "absent" | "failed" | "withheld" }>
-          >
-        | { readonly status: "failed" };
+      readonly semantic: RecordedSemantic;
     };

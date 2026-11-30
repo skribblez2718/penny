@@ -61,23 +61,31 @@ Internal implementation modules still import their sibling source modules normal
 
 ### Failure-safe builds
 
-`build` compiles into the fresh ignored `build/` sibling directory, bundles the artifact
-worker, copies the voice peer, checks declared entry points and imports the compiled
-package before replacing `dist`. Compiler, bundler, asset, validation or cancellation
-failures before publication leave the existing package untouched. A build lock rejects
-overlapping builds; it does not serialize source edits or commands that bypass this builder.
-Use `typecheck` when validation must not publish runtime files. A successful build replaces the installed files; it does not replace already-loaded modules.
-Use an isolated checkout when live sessions must not observe filesystem changes.
+From the checkout root, `bun run build:orchestration` is both the normal build and the
+supported recovery command after an interrupted build. It requires Linux, working util-linux
+`/usr/bin/flock`, and a checkout on a filesystem that supports advisory locks, directory sync,
+and same-filesystem renames. The builder holds the lease on `.build-lease` across its writing
+children and publication. An active holder must exit before you retry. The file itself is
+not evidence of an active build: **never remove or replace the lease file** to clear a busy
+result. This serializes this builder, not source edits or commands that bypass it.
 
-Publication retains the real-directory `dist` layout and uses two synchronous renames
-with rollback, not an atomic directory exchange or a zero-downtime deployment. If
-publication and rollback both fail, the error names the retained previous output.
-An uncatchable termination or host failure can leave `.build-lock`, `build/` staging or
-`out/previous-*/dist` rollback output. A pre-existing `build/` is refused, never reused or
-deleted. Before clearing an interrupted lock or staging directory, inspect `owner.json`,
-confirm that the build is no longer running, and preserve/restore any retained previous
-output if `dist` is absent. No stale lock or backup is automatically discarded.
-Use `bun run --cwd apps/orchestration test:build` for the isolated real-tool regressions.
+Each build uses a fresh `.build-stage-*` sibling directory, checks declared entry points,
+bundles the artifact worker, and imports the compiled package before replacing `dist`.
+Failures before publication leave `dist` untouched. Publication uses two renames, with a
+synced receipt in `out/publishing` identifying both trees. After interruption, the next build
+verifies the receipt and on-disk trees, then restores the previous tree or settles the already
+completed rename before building again. If they don't match, the build stops and preserves the
+trees for inspection. This is not an atomic exchange or a zero-downtime deploy. Stop callers
+before rebuilding and launch fresh Pi/service processes after success. Use an isolated checkout
+when live sessions must not observe filesystem changes. Use `typecheck` to check sources without
+publishing runtime files.
+
+When upgrading from the old builder, stop any old builders and do not run the old and new
+protocols concurrently. The new builder preserves a well-formed, dead-PID `.build-lock` receipt
+under `out/interrupted-*` and does not reuse the old `build/`. It refuses live or uncertain legacy
+owners and does not guess which `out/previous-*/dist` to restore if `dist` is missing. Unreferenced
+staging and recovery leftovers are not reused; inspect and remove them separately when no builder
+is running. Use `bun run --cwd apps/orchestration test:build` for the isolated build regressions.
 
 The skill extension constructs `OrchestrationService` in-process. Single, parallel,
 chain, and chain-resume modes all execute TypeScript playbooks. Chain handoff verifies and

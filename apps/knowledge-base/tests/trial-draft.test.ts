@@ -246,10 +246,16 @@ describe("public challenger draft", () => {
           .sort()
       );
     }
-    expect(draft.referenceReview.inactiveLinks).toEqual([]);
+    expect(draft.referenceReview.inactiveLinks).toMatchObject([
+      {
+        path: "docs/agents/vocabulary/runtime-and-guidance.md",
+        target: "docs/agents/capabilities/AGENTS.md",
+        graphRecognized: true,
+      },
+    ]);
   });
 
-  it("still reports a wrapped retired link if one is reintroduced", () => {
+  it("reports a wrapped retired link in addition to the baseline's known inactive links", () => {
     const path = "docs/agents/coding/lit/lit.md";
     const changed = new Map(source).set(
       path,
@@ -258,6 +264,7 @@ describe("public challenger draft", () => {
     const review = makeDraft(changed, proposed).referenceReview;
     expect(review.semanticEquivalenceEstablished).toBe(false);
     expect(review.inactiveLinks).toMatchObject([
+      ...draft.referenceReview.inactiveLinks,
       {
         path,
         target: "docs/agents/coding/tailwind/AGENTS.md",

@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 interface SessionCapture {
   readonly requested: readonly string[];
   readonly active: readonly string[];
+  readonly hasThinkingOverride: boolean;
   readonly thinkingLevel: unknown;
   readonly systemPrompt: string;
   registeredBrowserAllowlist?: readonly string[];
@@ -54,6 +55,7 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
         kbExtensionTools: created.extensionsResult.extensions
           .filter((extension) => extension.resolvedPath.includes("/knowledge-base/"))
           .flatMap((extension) => [...extension.tools.keys()]),
+        hasThinkingOverride: Object.hasOwn(args[0] ?? {}, "thinkingLevel"),
         thinkingLevel: args[0]?.thinkingLevel,
       };
       const carrierModule = await import("../dist/browser-policy-carrier.js");
@@ -431,11 +433,7 @@ describe("TypeScript skill worker exact tool surfaces", () => {
       }
       expect(capture.requested).toEqual(declared);
       expect([...capture.active].sort()).toEqual([...declared].sort());
-      const thinking = readFileSync(path.join(AGENTS_DIR, "piper.md"), "utf8").match(
-        /^thinking:\s*(\S+)\s*$/mu
-      )?.[1];
-      expect(thinking).toBeDefined();
-      expect(capture.thinkingLevel).toBe(thinking);
+      expect(capture.hasThinkingOverride).toBe(false);
       expect(capture.prompt).toContain("'piper' role for a registered workflow");
       expect(capture.prompt).not.toContain("# Generic Fixture Planning");
       expect(capture.systemPrompt).toContain("# Generic Fixture Planning");

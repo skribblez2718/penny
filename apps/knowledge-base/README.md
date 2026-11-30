@@ -2,7 +2,7 @@
 
 The graph indexes admitted working-copy Markdown. Markdown remains authoritative; refreshing the graph does not edit source, grant access, or activate a protocol. For installed tools and `/kb-enrich`, follow the [Pi runbook](../../.pi/extensions/knowledge-base/README.md).
 
-For the difference between exact graph lookup, dense retrieval, Qwen reranking and Terra enrichment, see [Retrieval design and evidence](RETRIEVAL-DESIGN.md).
+For the difference between exact graph lookup, dense retrieval, Qwen reranking and Terra enrichment, see [Retrieval design and evidence](RETRIEVAL-DESIGN.md). For the nonpublishing GraphRAG preview and live-use prerequisites, see [GraphRAG ingestion](INGESTION.md).
 
 ## Operator CLI
 

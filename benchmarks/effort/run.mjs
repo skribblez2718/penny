@@ -17,6 +17,8 @@ import process from "node:process";
 import { catalog, levels, ordered, materialize, grade, hash, system } from "./suite.mjs";
 import { attempt, inspect } from "./provider.mjs";
 import { report } from "./report.mjs";
+import { roster, selectBenchmarkModels } from "../roster.mjs";
+export { roster };
 const root = dirname(fileURLToPath(import.meta.url)),
   results = join(root, "results");
 const json = (p) => JSON.parse(readFileSync(p, "utf8"));
@@ -39,32 +41,9 @@ function int(v, lo, hi, name) {
   if (!Number.isSafeInteger(n) || n < lo || n > hi) throw Error(`Invalid ${name} (${lo}–${hi})`);
   return n;
 }
-const ident = (s) => typeof s === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/.test(s);
-export function roster(raw) {
-  if (
-    !raw ||
-    typeof raw !== "object" ||
-    Array.isArray(raw) ||
-    !Object.keys(raw).length ||
-    Object.keys(raw).length > 32
-  )
-    throw Error("Invalid roster");
-  for (const [name, m] of Object.entries(raw)) {
-    if (
-      !/^[a-z][a-z0-9-]{0,40}$/.test(name) ||
-      !m ||
-      !ident(m.provider) ||
-      !ident(m.id) ||
-      Object.keys(m).some((k) => !["id", "provider", "responseIds"].includes(k)) ||
-      (m.responseIds !== undefined &&
-        (!Array.isArray(m.responseIds) || !m.responseIds.every(ident)))
-    )
-      throw Error("Invalid roster entry");
-  }
-  return raw;
-}
 function fingerprint() {
   const files = [
+    "../roster.mjs",
     "suite.mjs",
     "controls.mjs",
     "contracts.mjs",
@@ -370,7 +349,9 @@ async function main() {
   const {
     positionals: [cmd = "plan", name, ...rest],
     values: o,
+    tokens,
   } = parseArgs({
+    tokens: true,
     allowPositionals: true,
     options: Object.fromEntries(
       [
@@ -389,6 +370,8 @@ async function main() {
       ].map((n) => [n, { type: "string" }])
     ),
   });
+  const flags = tokens.filter((t) => t.kind === "option").map((t) => t.name);
+  if (flags.length !== new Set(flags).size) throw Error("Options may only be specified once");
   if (cmd === "help") {
     console.log(help);
     return;
@@ -450,11 +433,17 @@ async function main() {
       }
       return;
     }
-    p = plan(roster(json(o.roster ?? join(root, "models.json"))), o);
+    p = plan(selectBenchmarkModels(o), o);
     console.log(
       `${p.rows.length} scheduled calls (${p.rows.length / (Object.keys(p.models).length * p.levels.length * p.repeats)} cases × ${Object.keys(p.models).length} models × ${p.levels.length} levels × ${p.repeats} repeats)`
     );
-    if (cmd === "plan") return;
+    if (p.protocol === "role")
+      console.log("Route-specific diagnostic: Ollama instruction roles only.");
+    if (cmd === "plan") {
+      for (const [alias, entry] of Object.entries(p.models))
+        console.log(`${alias}: ${entry.provider}/${entry.id}`);
+      return;
+    }
   }
   if (cmd !== "check" && o.confirm !== String(p.rows.length))
     throw Error(`Explicit --confirm ${p.rows.length} required. No requests made.`);

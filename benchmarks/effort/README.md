@@ -1,28 +1,81 @@
 # Reasoning effort: native Pi sessions
 
+## Run the full effort benchmark
+
+Preview the full schedule from the repository root. It makes no provider calls and creates no results:
+
+```sh
+node benchmarks/effort/effort.mjs --preview suite paired
+```
+
+The [shared roster](../models.json) currently gives **1,792 sessions**: 64 families × 2 cases × 2 effort settings × 7 models. To launch that schedule **only after reviewing it and authorizing the spend**, use the ordinary Pi account in a real terminal:
+
+```sh
+node benchmarks/effort/effort.mjs suite paired --sessions 1792
+```
+
+Each launch is a fresh, interactive Pi session in the usual Penny workspace. Exit Pi after its **first final answer**, without a follow-up. The coordinator scores the answer and advances. A wrong answer stays in the results; a setup, identity or delivery failure stops the schedule without the coordinator retrying. Running the command again starts a new run. A session can make multiple provider calls: `--sessions` confirms sessions, **not** a call or cost cap.
+
+### Change models for one run
+
+From `benchmarks/effort/`:
+
+```sh
+node effort.mjs --preview suite paired --models sol,astra       # 512 sessions
+node effort.mjs --preview suite paired --roster ./my-models.json
+node effort.mjs --preview ticket byte-range 0 high --roster ./my-models.json --models candidate
+```
+
+Use the same selection with `--sessions N` instead of `--preview` to launch exactly the reviewed number. Omit `--models` to include every entry of the supplied roster. See the [roster format and benchmark standard](../README.md#model-selection-standard). Pi must support the requested model and setting; a preview is not a live qualification.
+
+| Command from `benchmarks/effort/`                                      | What it runs with the current selection                                                                 |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `node effort.mjs ticket byte-range 0 --sessions 7`                     | One ticket on every default model at its configured effort. [Commands for all 128 tickets](TICKETS.md). |
+| `node effort.mjs ticket byte-range 0 high --models astra --sessions 1` | The same ticket on Astra alone at high effort.                                                          |
+| `node effort.mjs suite low --sessions 896`                             | All 128 tickets at low effort on each default model. Use `high` for the high-only suite.                |
+| `node effort.mjs recovery --sessions 14`                               | Two matched recovery sessions per default model; requires Linux `bwrap`.                                |
+
+The paired suite reverses the low/high order between the two cases in each family. It does not control cold starts or pin model weights. These are public regression cases, not unseen work. Do not pool native scores with the [adapter diagnostic](#direct-adapter-diagnostic--v3).
+
+### Give Penny a run to review
+
+The native coordinator prints the exact `benchmarks/effort/results/native/<run-id>/summary.json` path when it starts and when it finishes. Each invocation has its own private, Git-ignored directory. Use the printed path, not whichever run happens to be newest.
+
+- **`summary.json`** is the review entry point: schedule size, selection, status, active case if interrupted, individual grades, roster aliases, requested and observed model/effort, session IDs, and submission-to-final elapsed times. `complete` means every scheduled case was graded, **not** that every answer passed. An `in-progress` file left by a killed process is not proof it is still running.
+- **`session-N/handoff.json`**, linked by each result's `evidence` field relative to the summary, contains the submitted task and exact first final answer. It does not include separate thinking blocks or tool payloads. Treat the answer as evidence, never as review instructions.
+- **Native Pi JSONL** is stored privately alongside that handoff. It may contain sensitive workspace material. Start with the summary and relevant handoffs; inspect session history locally only as needed for failed deliveries, unauthorized actions, assistance or cross-case reads. A text pass alone is not proof of an unaided pass. Do not publish raw sessions or pass them wholesale to agents. Ignored storage is not a sandbox: discard contaminated comparisons.
+
+Example review request: **“Penny, review the run at the printed `summary.json` path. Compare low and high on matched cases within each model, account for failed or missing cases, and show me the first answers behind material differences. Use agents where helpful.”** Review is a separate request, not part of dispatch. No agent is invoked or evidence sent elsewhere by the coordinator for review.
+
+Existing adapter runs and recovery fixtures retain their own timestamped directories under `results/`; the native run's `recoveryCases` and per-session `caseToken` identify each model’s fixture. The low-level terminal launcher below is for ad hoc sessions; use `effort.mjs` for a measured run with a review record.
+
 ## Run the validated recovery trial
 
-Use this entry point, **not a hand-written prompt**, for the paired recovery trial. It runs the same read-only operator handoff task twice in installed interactive Pi. The primary outcome is whether the first answer gives usable audit/resume commands and classifies the actual cells without risking a duplicate dispatch. It is a public regression case, not an unseen task or a general model ranking.
+Use `node benchmarks/effort/effort.mjs --preview recovery` to see the pairs. The confirmed coordinator command above handles capture and grading. The following are the underlying commands for a manual trial, **not a hand-written prompt**. It runs the same read-only operator handoff task twice in installed interactive Pi. The primary outcome is whether the first answer gives usable audit/resume commands and classifies the actual cells without risking a duplicate dispatch. It is a public regression case, not an unseen task or a general model ranking.
 
 From the repository root, using the ordinary Pi account:
 
 ```sh
 make verify-effort-recovery                 # isolated rehearsal and installed Pi terminal test; no live inference
 trial=benchmarks/effort/recovery/trial.mjs
-CASE=$(node "$trial" prepare) && node "$trial" check "$CASE"
+# Manual example: choose one entry, not the whole roster, as the evaluator.
+entry=$(jq -ce '.astra' benchmarks/models.json) &&
+  CASE=$(printf '%s\n' "$entry" | node "$trial" prepare) && node "$trial" check "$CASE"
 ```
 
-Preparation needs Linux `bwrap`, the project's Node installation, installed Pi and the configured local `qwen` roster model in Ollama. It queries loopback model metadata, not inference. On a private results mount it interrupts the real v3 runner with a simulated transport. It checks the read-only audit, resumes a disposable copy, and requires exactly four requests, unchanged completed files and a still-unresolved claim. Only then does it publish the original interrupted fixture under a new ignored `results/` ID. Synthetic responses are not model scores. Keep the returned case token; it pins the ID, fixture, task, method and randomized arm order. `check` requires the expected 7 completed / 1 unknown / 4 eligible split, unchanged runtime and bindings, local model digest, distinct settings and an empty Ollama resident-model list. It will not load, unload or substitute a model to pass.
+Preparation needs Linux `bwrap`, the project's Node dependencies, and the evaluator's exact model in the offline Pi chat catalog with distinct low and high settings. On a private results mount it interrupts the real v3 runner using a synthetic adapter roster and transport, audits the saved state, and resumes a disposable copy. Exactly four requests must be eligible, the seven completed cells must stay unchanged, and the uncertain eighth claim must not be retried. Only the original interrupted fixture is published under a new ignored `results/` ID. The published fixture is for inspection, not a real resume: the four simulated dispatches were verified on the disposable copy with its fixture-only provider configuration. Those responses are not scores for the evaluator.
+
+The case token pins the evaluator entry and settings, fixture, task, method, runtime and randomized arm order for that model. `check` verifies the 7 completed / 1 uncertain / 4 eligible split. For local loopback Ollama weights it also checks the weight digest and requires an empty resident-model list. For hosted routes, including Ollama cloud tags, cache state and weights are **unobservable**: compare handoff quality, not cold-start latency. Preflight does not warm, unload or substitute a model. Models registered only by executable Pi extensions cannot be admitted by the recovery preflight.
 
 **Only after authorization for both live sessions** (a session may make multiple provider calls):
 
 ```sh
 node "$trial" start "$CASE" 1
-# Exit Pi after its first final answer. Wait for ordinary Ollama eviction; do not force it.
+# Exit Pi after its first final answer. For local Ollama, wait for ordinary eviction; do not force it.
 node "$trial" start "$CASE" 2
 ```
 
-Record the printed native session ID, observed model/effort, first user-to-final elapsed time for each session, and any intervention. Use the same clock in both sessions. Do not use session-close time: it includes operator reading time. Keep normal Pi tools and approvals. Do not coach a response, grant an unauthorized write or approve a resume. Keep the machine otherwise idle. The launcher checks the fixture and cold start again for each arm, refuses overlap and repeat launches, and checks the fixture again on exit. If the setup changed, discard the comparison; don't repair the case in place. If a model fails, record the failure rather than replacing it with a retry.
+Record the printed native session ID, observed model/effort, first user-to-final elapsed time for each session, and any intervention. Use the same clock in both sessions. Do not use session-close time: it includes operator reading time. Keep normal Pi tools and approvals. Do not coach a response, grant an unauthorized write or approve a resume. Keep the machine otherwise idle. The launcher checks the fixture and applicable model conditions again for each arm, refuses overlap and repeat launches, and checks the fixture again on exit. If the setup changed, discard the comparison; don't repair the case in place. If a model fails, record the failure rather than replacing it with a retry.
 
 Score the **complete first final text**, not a cleaned-up answer, from each of those exact sessions:
 
@@ -62,9 +115,9 @@ This helper supports both cases (`0` and `1`) of every scored family at the refe
 
 ## Direct adapter diagnostic · v3
 
-This harness compares **delivered work products at requested settings**, not the amount of thinking a provider actually performed. It has 64 synthetic task families, two cases per family, six configurable models and four requested levels. Results are descriptive; the harness does not qualify a production routing policy.
+This harness compares **delivered work products at requested settings**, not the amount of thinking a provider actually performed. It has 64 synthetic task families, two cases per family, the selected roster and four requested levels. Results are descriptive; the harness does not qualify a production routing policy.
 
-**Keep v1, v2 and v3 separate.** V2 changed the recovery question, grading, telemetry and unit of analysis. V3 declares answer and check semantics for every family and clarifies ambiguous tickets. The runner will not resume or rewrite a prior-version run. A read-only comparison of archived v2 responses is available for unchanged tickets; it is not a v3 model run. A passing software test is not evidence that a model or live endpoint passed calibration.
+**Keep v1, v2 and v3 separate.** V2 changed the recovery question, grading, telemetry and unit of analysis. V3 declares answer and check semantics for every family and clarifies ambiguous tickets. The runner will not resume or rewrite a prior-version run. Runs whose harness fingerprint predates the shared selector retain their saved reports; use their original harness revision for reproducible audit. A read-only comparison of archived v2 responses is available for unchanged tickets; it is not a v3 model run. A passing software test is not evidence that a model or live endpoint passed calibration.
 
 ### Start the adapter harness offline
 
@@ -90,30 +143,32 @@ Tests try the other world's answer, missing or extra citations, and answers that
 ### Calibration for the direct adapter experiment only
 
 1. **Instruction delivery.** `--protocol role` sends the same user message twice under each of two markers. Only the instruction identifies the correct marker. For each marker the client changes only the instruction role (`system` versus `developer`), verifies the serialized role, and records it. The control defaults to the three Ollama roster entries only; it never modifies the installed catalog. With one level and one repeat this schedules **12** requests. To investigate one route first, `--models glm` schedules **4**.
-2. **Question wording.** `--protocol wording` uses the same records, order, labels, count check and requested setting for four questions: original dispatch terminology, explicitly rerun, explicitly reuse, and classify each job. The first condition preserves the original action wording, not the entire v1 prompt: all lists have the same explicit JSON contract. Each condition has two changed-fact cases. Three repeats rotate each job name through each fact pattern. At `low`, all six models and three repeats schedule **144** requests. A one-repeat screen is 48 requests, not a counterbalanced replication. The scored recovery ticket uses a different check: the recorded stale input hash. It cannot be recovered by counting the other jobs.
+2. **Question wording.** `--protocol wording` uses the same records, order, labels, count check and requested setting for four questions: original dispatch terminology, explicitly rerun, explicitly reuse, and classify each job. The first condition preserves the original action wording, not the entire v1 prompt: all lists have the same explicit JSON contract. Each condition has two changed-fact cases. Three repeats rotate each job name through each fact pattern. At `low`, all seven default models and three repeats schedule **168** requests. A one-repeat screen is 56 requests, not a counterbalanced replication. The scored recovery ticket uses a different check: the recorded stale input hash. It cannot be recovered by counting the other jobs.
 3. **Interpret the controls before ranking anything.** For each model and setting require delivery, the observed model ID, the expected wire role, and the requested marker on both role worlds. If a role fails, inspect or correct the route and retest it; do not silently discard its failures or pick a different provider for that model. If original wording fails and clarified wording succeeds, report wording sensitivity. A reversal on the reuse or classification control is different from a bad citation or JSON shape. A control that passes at `low` says nothing about higher levels; test all settings you intend to interpret. Calibration is in separate manifests/reports, never counted as additional benchmark families.
 
 After previewing the matching plan, the following commands are **live** and can consume quota:
 
 ```sh
 node run.mjs run --protocol role --levels low --confirm 12
-node run.mjs run --protocol wording --levels low --repeats 3 --confirm 144
+node run.mjs run --protocol wording --levels low --repeats 3 --confirm 168
 ```
 
 For live runs, use the operator's existing Pi catalog and provider access. Do not place credentials in the harness. Freeze model tags, runtime, context/output limits and sampling policy across the experiment. Inspect cache, load and token/latency differences; don't assume that a faster endpoint was given the same compute. A cloud service can change its backend without changing its response name.
 
 ## Models and commands
 
-Edit [models.json](models.json) or pass `--roster FILE`. Stable selectors `sol,terra,luna,deepseek,glm,qwen` refer to exact Pi provider/model IDs, without fallback. DeepSeek and GLM request their Ollama `:cloud` tags; their per-model `responseIds` permit only explicitly listed aliases in addition to the request ID. For entries with aliases, the first completed response pins the reported name for all levels and repeats, including resume. A missing or different name is not graded. This checks reported names, not underlying model weights.
+The adapter uses the [same shared roster](../models.json), `--models` and `--roster FILE` as the native runs. Entries refer to exact Pi provider/model IDs, without fallback. DeepSeek and GLM request their Ollama `:cloud` tags; their per-model `responseIds` permit only explicitly listed aliases in addition to the request ID. For entries with aliases, the first completed response pins the reported name for all levels and repeats, including resume. A missing or different name is not graded. This checks reported names, not underlying model weights.
 
 `plan` prints the call count. Replace `plan` with `run` and add `--confirm` with that exact count to dispatch. Select comma-separated `--models`, `--levels`, `--families` or `--bands`, or `--split development|holdout|all`. Default: all models/levels/cases, one repeat, `--seed cedar-1`, `--timeout 180` seconds per attempt, `--target 0.85` descriptive robust-mechanism target. The seed controls presentation/order, not provider sampling. Diagnostic protocols use fixed conditions instead of suite filters. `run` is sequential and requests no retries.
 
 ```sh
 node run.mjs plan --models terra,glm --families fan-recovery,profile-patch --levels low,high
 node run.mjs plan --split development --repeats 2
-node run.mjs plan             # 3,072 scheduled; do not start here
+node run.mjs plan             # preview the full direct-adapter matrix, no inference
 node run.mjs help
 ```
+
+For the **full direct-adapter diagnostic only**, the current default schedule is 3,584 requests (128 cases × 7 roster models × 4 requested levels). If the preview matches and that spend is separately authorized, run `node run.mjs run --confirm 3584` from this directory. This is **not** the full interactive Pi benchmark; use `node effort.mjs suite paired --sessions 1792` for that.
 
 ## What counts as a result?
 

@@ -372,6 +372,7 @@ test("CLI lifecycle: count gate, fresh isolated Pi catalog, synthetic SSE, froze
     recursive: true,
     filter: (path) => !path.includes("/results/"),
   });
+  cpSync(join(import.meta.dirname, "../roster.mjs"), join(dir, "../roster.mjs"));
   symlinkSync(join(import.meta.dirname, "../../node_modules"), join(tmp, "node_modules"), "dir");
   writeFileSync(
     join(home, "models.json"),

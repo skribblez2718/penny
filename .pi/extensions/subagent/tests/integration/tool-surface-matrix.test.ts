@@ -376,6 +376,12 @@ describe("direct Echo cold documentation reader", () => {
         });
       }
       symlinkSync(path.join(PROJECT_ROOT, "node_modules"), path.join(root, "node_modules"), "dir");
+      // Preserve Bun's isolated workspace dependency resolution without copying build output.
+      symlinkSync(
+        path.join(PROJECT_ROOT, "apps/knowledge-base/node_modules"),
+        path.join(root, "apps/knowledge-base/node_modules"),
+        "dir"
+      );
       const tools = parseSsotTools(
         readFileSync(path.join(root, ".pi/agents/echo.md"), "utf8"),
         "echo"
