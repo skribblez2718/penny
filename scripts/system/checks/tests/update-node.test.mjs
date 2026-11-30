@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -20,13 +21,25 @@ const CURRENT = "24.20.0";
 const TARGET = process.versions.node;
 const SHELL_QUOTE = (value) => `'${value.replaceAll("'", "'\\''")}'`;
 
-function fixture(t, { failure = "", installed = false, editPinDuringValidation = false } = {}) {
+function fixture(
+  t,
+  { failure = "", installed = false, editPinDuringValidation = false, leaveReadOnly = false } = {}
+) {
   const root = mkdtempSync(path.join(tmpdir(), "penny-node-test-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
   const repo = path.join(root, "repo");
   const nvm = path.join(root, "nvm with spaces");
   const bin = path.join(root, "bin");
   const scratch = path.join(root, "scratch");
+  const leftoverPaths = () => readdirSync(scratch).map((name) => path.join(scratch, name));
+  t.after(() => {
+    if (leaveReadOnly && existsSync(scratch)) {
+      for (const workspace of leftoverPaths()) {
+        const directory = path.join(workspace, "read-only-fixture");
+        if (existsSync(directory)) chmodSync(directory, 0o700);
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
   const installedBin = path.join(nvm, "versions", `v${TARGET}`, "bin");
   for (const directory of ["scripts/setup", "scripts/system"]) {
     mkdirSync(path.join(repo, directory), { recursive: true });
@@ -74,6 +87,15 @@ shift
 [[ ! -e .env && -z "\${PENNY_SYNTHETIC_SECRET:-}" ]]
 printf '%s\\n' "$*" >> ${SHELL_QUOTE(events)}
 ${editPinDuringValidation ? `if [[ "$*" = 'run test:pi-compat' ]]; then printf '25.0.0\\n' > ${SHELL_QUOTE(path.join(repo, ".nvmrc"))}; fi` : ""}
+${
+  leaveReadOnly
+    ? `if [[ "$*" = 'run test:pi-compat' ]]; then
+  mkdir "$TMPDIR/read-only-fixture"
+  touch "$TMPDIR/read-only-fixture/sentinel"
+  chmod 500 "$TMPDIR/read-only-fixture"
+fi`
+    : ""
+}
 [[ "$*" != ${SHELL_QUOTE(failure)} ]]
 `,
     { mode: 0o755 }
@@ -138,8 +160,12 @@ ${editPinDuringValidation ? `if [[ "$*" = 'run test:pi-compat' ]]; then printf '
     git,
     run,
     events: () => (existsSync(events) ? readFileSync(events, "utf8").trim().split("\n") : []),
+    leftoverPaths,
+    verifyLockReleased: () => {
+      assert.equal(existsSync(path.join(repo, ".git/penny-node-update.lock")), false);
+    },
     verifyCleanup: () => {
-      assert.deepEqual(readdirSync(scratch), []);
+      assert.deepEqual(leftoverPaths(), []);
       assert.equal(existsSync(path.join(repo, ".git/penny-node-update.lock")), false);
       assert.equal(readFileSync(defaultAlias, "utf8"), `v${CURRENT}\n`);
     },
@@ -187,6 +213,36 @@ test("a failed compatibility gate leaves the pin untouched; reuses an already in
   assert.equal(f.git("status", "--porcelain"), "");
   f.verifyCleanup();
 });
+
+for (const failure of ["", "run test:pi-compat"]) {
+  test(
+    failure
+      ? "a cleanup failure does not mask a failed compatibility check"
+      : "a cleanup failure prevents publication even after both checks pass",
+    { skip: process.getuid?.() === 0 ? "requires an unprivileged user" : false },
+    (t) => {
+      const f = fixture(t, { installed: true, failure, leaveReadOnly: true });
+      const result = f.run("--target", TARGET);
+      assert.equal(result.status, 1, `${result.stdout}\n${result.stderr}`);
+      assert.equal(readFileSync(f.pin, "utf8"), `${CURRENT}\n`);
+      assert.doesNotMatch(result.stdout, /Updated \.nvmrc/u);
+      assert.deepEqual(f.events(), [
+        "install --frozen-lockfile",
+        "run test:typescript",
+        "run test:pi-compat",
+      ]);
+      assert.match(result.stderr, /Could not remove the Node validation workspace \(EACCES\)/u);
+      if (failure)
+        assert.match(result.stderr, /Node update failed: bun run test:pi-compat failed/u);
+      assert.match(result.stderr, /The updater did not change \.nvmrc/u);
+      const [workspace] = f.leftoverPaths();
+      assert(workspace);
+      assert(result.stderr.includes(workspace));
+      assert(existsSync(path.join(workspace, "read-only-fixture", "sentinel")));
+      f.verifyLockReleased();
+    }
+  );
+}
 
 test("a failed nvm install does not proceed to validation or update the pin", (t) => {
   const f = fixture(t, { failure: "install" });

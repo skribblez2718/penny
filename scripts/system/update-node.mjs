@@ -174,6 +174,19 @@ function validateCandidate({ cwd, env, node, target }) {
 function updateNode(target) {
   const projectRoot = realpathSync(PROJECT_ROOT);
   const scratch = mkdtempSync(path.join(tmpdir(), "penny-node-update-"));
+  let cleanupPending = true;
+  const removeValidationWorkspace = () => {
+    if (!cleanupPending) return;
+    cleanupPending = false;
+    try {
+      rmSync(scratch, { recursive: true, force: true });
+    } catch (error) {
+      throw new Error(
+        `Could not remove the Node validation workspace (${error?.code ?? "unknown error"}): ${scratch}. The updater did not change .nvmrc.`,
+        { cause: error }
+      );
+    }
+  };
   try {
     const home = path.join(scratch, "home");
     mkdirSync(home, { mode: 0o700 });
@@ -224,6 +237,7 @@ function updateNode(target) {
       const pin = readPin(projectRoot);
       const current = requireVersion(pin.text.trim(), ".nvmrc");
       if (target === current) {
+        removeValidationWorkspace();
         console.log(`.nvmrc already pins Node ${target}; nothing to update.`);
         return;
       }
@@ -243,6 +257,8 @@ function updateNode(target) {
       writeFileSync(snapshotPin.file, `${target}\n`);
       const node = selectNode(target, { cwd: checkout, env, projectRoot });
       validateCandidate({ cwd: checkout, env, node, target });
+      // Finish scratch cleanup before the final check and atomic pin update.
+      removeValidationWorkspace();
       if (cleanHead() !== start)
         throw new Error("HEAD changed during Node validation; retry in a clean checkout.");
       replacePin(projectRoot, pin, target);
@@ -253,8 +269,13 @@ function updateNode(target) {
     } finally {
       rmSync(lock, { force: true });
     }
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
+  } catch (error) {
+    try {
+      removeValidationWorkspace();
+    } catch (cleanupError) {
+      console.warn(cleanupError.message);
+    }
+    throw error;
   }
 }
 

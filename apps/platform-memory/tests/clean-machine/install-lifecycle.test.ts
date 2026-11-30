@@ -2,10 +2,12 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -72,13 +74,24 @@ function copyRelease(destination: string, version: string): void {
 }
 
 describe("clean-machine code/data separation", () => {
-  it("install, update, import, and remove preserve external data roots byte-for-byte", () => {
+  it("install, update, import, and remove preserve external data roots byte-for-byte", ({
+    onTestFinished,
+  }) => {
     const scratch = mkdtempSync(join(tmpdir(), "platform-memory-clean-"));
     const consumer = join(scratch, "consumer");
     const releaseOne = join(scratch, "release-one");
     const releaseTwo = join(scratch, "release-two");
     const dataRootAlpha = join(scratch, "data-alpha");
     const dataRootBeta = join(scratch, "data-beta");
+    onTestFinished(() => {
+      // The fixture owns these directories and deliberately removed their write bits.
+      for (const directory of [dataRootAlpha, dataRootBeta]) {
+        if (lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
+          chmodSync(directory, 0o700);
+        }
+      }
+      rmSync(scratch, { recursive: true, force: true });
+    });
     mkdirSync(consumer);
     mkdirSync(dataRootAlpha);
     mkdirSync(dataRootBeta);
