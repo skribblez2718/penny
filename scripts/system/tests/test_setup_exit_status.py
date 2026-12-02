@@ -355,27 +355,43 @@ def test_preflight_rejects_pi_sdk_version_skew(tmp_path: Path) -> None:
 
 def test_browser_setup_uses_only_repository_local_playwright(tmp_path: Path) -> None:
     script = _copy_setup_script(tmp_path, BROWSER_SETUP)
-    playwright = tmp_path / "node_modules" / ".bin" / "playwright"
-    playwright.parent.mkdir(parents=True)
-    marker = tmp_path / "playwright-args.txt"
-    _write_executable(
-        playwright,
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + shlex.quote(str(marker)) + "\n",
+    shutil.copy2(BROWSER_SETUP.with_name("browser-setup.mjs"), script.parent / "browser-setup.mjs")
+    package = tmp_path / ".pi" / "extensions" / "browser" / "node_modules" / "playwright"
+    package.mkdir(parents=True)
+    (package / "package.json").write_text(
+        json.dumps({"name": "playwright", "version": "1.60.0", "bin": {"playwright": "cli.js"}}),
+        encoding="utf-8",
+    )
+    marker = tmp_path / "playwright-args.json"
+    (package / "cli.js").write_text(
+        "require('fs').writeFileSync("
+        + json.dumps(str(marker))
+        + ", JSON.stringify(process.argv.slice(2)));\n",
+        encoding="utf-8",
+    )
+    completed = subprocess.run(
+        ["bash", str(script)], text=True, capture_output=True, check=False, timeout=30
     )
 
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(marker.read_text(encoding="utf-8")) == ["install", "chromium"]
+    assert "runtime verification has NOT RUN" in completed.stdout
+    source = BROWSER_SETUP.read_text(encoding="utf-8")
+    assert "bunx playwright" not in source
+    assert "install-deps" in source
+
+
+def test_browser_setup_node_regressions() -> None:
+    if NODE is None:
+        raise AssertionError("Node is required by Penny setup tests")
     completed = subprocess.run(
-        ["bash", str(script)],
+        [NODE, "--test", str(BROWSER_SETUP.with_name("browser-setup.test.mjs"))],
         text=True,
         capture_output=True,
         check=False,
+        timeout=30,
     )
-
-    assert completed.returncode == 0
-    assert marker.read_text(encoding="utf-8").splitlines() == ["install", "chromium"]
-    source = BROWSER_SETUP.read_text(encoding="utf-8")
-    assert "bunx playwright" not in source
-    assert '"$BROWSER_PROVISIONING_CLI" install chromium' in source
-    assert "install-deps" in source
+    assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
 def _dry_make(*targets: str) -> str:

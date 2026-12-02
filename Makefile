@@ -1,4 +1,4 @@
-.PHONY: setup setup-install setup-dev setup-browser doctor state-status memory-status verify-runtime preflight-js config-check install-py install-js build-orchestration build-observability clean test test-integration check-public check-agents-links check-doc-links check-tool-profiles check-tool-descriptions check-skill-structure check-capability-registry check-agent-roster lint typecheck verify-publication format
+.PHONY: setup setup-install setup-dev setup-browser check-browser doctor state-status memory-status verify-runtime preflight-js config-check install-py install-js build-orchestration build-observability clean test test-integration check-public check-agents-links check-doc-links check-tool-profiles check-tool-descriptions check-skill-structure check-capability-registry check-agent-roster lint typecheck verify-publication format
 
 # ── Setup ───────────────────────────────────────────────────────────────────
 
@@ -61,6 +61,10 @@ memory-status:
 # Browser binaries and development/check dependencies are explicit opt-ins.
 setup-browser:
 	bash scripts/setup/init-external-tools.sh
+
+# Explicit disposable/headless engine check; no retained profiles or remote pages.
+check-browser:
+	bash scripts/setup/init-external-tools.sh --check
 
 setup-dev: install-js
 	UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --no-python-downloads --python 3.12 --all-extras

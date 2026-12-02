@@ -14,7 +14,15 @@ import type { SubagentDetails } from "../../agent-runner.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../../../..");
 
-const { mockSpawn } = vi.hoisted(() => ({ mockSpawn: vi.fn() }));
+const { mockSpawn, childLog } = vi.hoisted(() => ({ mockSpawn: vi.fn(), childLog: vi.fn() }));
+
+vi.mock("../../../../lib/logger/logger.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../lib/logger/logger.js")>();
+  return {
+    ...actual,
+    createLogger: () => ({ debug: childLog, info: childLog, warn: childLog, error: childLog }),
+  };
+});
 
 vi.mock("node:child_process", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:child_process")>()),
@@ -41,6 +49,14 @@ type UpdateCallback = (partial: {
 
 interface RegisteredSubagentTool {
   readonly name: "subagent";
+  renderResult(
+    result: {
+      readonly content: Array<{ type: string; text: string }>;
+      readonly details: SubagentDetails;
+    },
+    options: { expanded: boolean; isPartial: boolean },
+    theme: unknown
+  ): { render(width: number): string[] };
   execute(
     toolCallId: string,
     params: Record<string, unknown>,
@@ -108,6 +124,15 @@ function fakeJsonProcess(task: string, messageEvents?: readonly Record<string, u
       );
     }
     if (task.includes("WAIT_CANCEL")) return;
+    if (task.includes("STDERR")) {
+      const text = task.includes("OVERSIZED")
+        ? "x".repeat(100_000)
+        : "No API key found for openai\nBearer synthetic-bearer\n" +
+          "https://synthetic-user:synthetic-password@example.invalid/?opaque=synthetic-query\n" +
+          "synthetic-configured-value\n" +
+          "OPENAI_API_KEY=synthetic-key\n\u001b]52;c;synthetic-clipboard\u0007";
+      for (const byte of Buffer.from(text)) stderr.emit("data", Buffer.from([byte]));
+    }
     const exitCode = task.includes("PROCESS_ERROR") || task.includes("FALSE_POSITIVE") ? 7 : 0;
     finish(exitCode, null);
     if (task.includes("QUEUE_RACE")) {
@@ -154,6 +179,7 @@ describe("subagent JSON-mode worker outcome matrix", () => {
     const state = initializePennyState(PROJECT_ROOT, { env: process.env });
     orchestrationDatabase = state.paths.orchestration.database;
     mockSpawn.mockReset();
+    childLog.mockClear();
     shutdownHandler = undefined;
     spawnedProcess = undefined;
     mockSpawn.mockImplementation((_command: string, args: string[]) => {
@@ -185,6 +211,7 @@ describe("subagent JSON-mode worker outcome matrix", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
     mockSpawn.mockReset();
     if (previousStateRoot === undefined) delete process.env.PENNY_STATE_ROOT;
     else process.env.PENNY_STATE_ROOT = previousStateRoot;
@@ -214,6 +241,91 @@ describe("subagent JSON-mode worker outcome matrix", () => {
       })
     );
   }
+
+  it.each(["single", "parallel", "chain"] as const)(
+    "exposes safe child stderr through real %s results and collapsed/expanded rendering",
+    async (mode) => {
+      vi.stubEnv("PENNY_TEST_API_KEY", "synthetic-configured-value");
+      const task = "NO_MESSAGE STDERR PROCESS_ERROR";
+      const updates: SubagentDetails[] = [];
+      const request =
+        mode === "single"
+          ? { agent: "echo", task }
+          : mode === "parallel"
+            ? { tasks: [{ agent: "echo", task }] }
+            : { chain: [{ agent: "echo", task }] };
+      const result = await tool.execute(
+        "stderr-diagnostic",
+        request,
+        undefined,
+        (update) => updates.push(structuredClone(update.details)),
+        context()
+      );
+      expect(result.isError).toBe(true);
+      const worker = result.details.results[0];
+      if (worker === undefined) throw new Error("missing worker result");
+      expect(worker.terminalOutcome).toEqual({
+        schema_version: 1,
+        status: "failed",
+        reason: "process_exit",
+      });
+      expect(worker.errorMessage).toContain("without an assistant message_end");
+      expect(worker.errorMessage).toContain("Child stderr: No API key found for openai");
+      expect(worker.stderr).toContain("No API key found for openai");
+      expect(JSON.stringify(result)).not.toContain("synthetic-");
+      expect(JSON.stringify(updates)).not.toContain("synthetic-");
+      expect(JSON.stringify(childLog.mock.calls)).not.toContain("synthetic-");
+      expect(JSON.stringify(childLog.mock.calls)).not.toContain("No API key found for openai");
+      expect(result.content.map((item) => item.text).join("\n")).toContain(
+        "No API key found for openai"
+      );
+      const theme = {
+        fg: (_color: unknown, text: string) => text,
+        bg: (_color: unknown, text: string) => text,
+        bold: (text: string) => text,
+        italic: (text: string) => text,
+        underline: (text: string) => text,
+        strikethrough: (text: string) => text,
+        inverse: (text: string) => text,
+      };
+      for (const expanded of [false, true]) {
+        const rendered = tool
+          .renderResult(result, { expanded, isPartial: false }, theme)
+          .render(160)
+          .join("\n");
+        expect(rendered).toContain("No API key found for openai");
+        expect(rendered).toContain("failed");
+        expect(rendered).not.toContain("synthetic-");
+      }
+    }
+  );
+
+  it.each([
+    ["NO_MESSAGE STDERR", "missing_terminal"],
+    ["NO_MESSAGE", "missing_terminal"],
+    ["NO_MESSAGE STDERR OVERSIZED", "missing_terminal"],
+  ])("retains missing-terminal semantics and bounds stderr for %s", async (task, reason) => {
+    vi.stubEnv("PENNY_TEST_API_KEY", "synthetic-configured-value");
+    const result = await tool.execute(
+      "missing-terminal-stderr",
+      { agent: "echo", task },
+      undefined,
+      undefined,
+      context()
+    );
+    const worker = result.details.results[0];
+    if (worker === undefined) throw new Error("missing worker result");
+    expect(result.isError).toBe(true);
+    expect(worker.terminalOutcome).toEqual({ schema_version: 1, status: "failed", reason });
+    expect(worker.stderr.length).toBeLessThanOrEqual(2048);
+    if (task.includes("OVERSIZED")) {
+      expect(worker.errorMessage).toContain("[child stderr omitted: capture limit exceeded]");
+    } else if (task.includes("STDERR")) {
+      expect(worker.errorMessage).toContain("No API key found for openai");
+    } else {
+      expect(worker.errorMessage).not.toContain("Child stderr:");
+    }
+  });
 
   it("reports stale state before spawn without masking it as artifact delivery failure", async () => {
     const sqlite = process.getBuiltinModule("node:sqlite");

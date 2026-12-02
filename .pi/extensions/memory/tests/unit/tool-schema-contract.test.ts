@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { createUnavailableMemoryTools } from "../../tools.js";
 
 const extensionRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const fixturePath = join(
@@ -19,6 +20,29 @@ function moduleSpecifier(path: string): string {
 }
 
 describe("schema-correlated memory tool contracts", () => {
+  it("keeps all model-visible string bounds within Bedrock's schema limit", () => {
+    function checkBounds(value: unknown): void {
+      if (value === null || typeof value !== "object") return;
+      for (const [key, child] of Object.entries(value)) {
+        if (key === "maxLength") {
+          expect(typeof child).toBe("number");
+          expect(child).toBeLessThanOrEqual(1_000_000);
+        } else {
+          checkBounds(child);
+        }
+      }
+    }
+    const tools = createUnavailableMemoryTools({ writeEnabled: true });
+    expect(tools.map((tool) => tool.name)).toContain("memory_add_drawer");
+    for (const tool of tools) checkBounds(tool.parameters);
+    for (const name of ["memory_add_drawer", "memory_check_duplicate"]) {
+      const tool = tools.find((candidate) => candidate.name === name);
+      expect(tool?.parameters).toMatchObject({
+        properties: { content: { minLength: 1, maxLength: 1_000_000 } },
+      });
+    }
+  });
+
   it("rejects exact operation/schema and callback/parameter mismatches", () => {
     const directory = mkdtempSync(join(tmpdir(), "penny-memory-tool-contract-"));
     const sourcePath = join(directory, "tool-schema-correlation.negative.ts");

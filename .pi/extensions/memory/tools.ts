@@ -18,6 +18,10 @@ import {
   type MemoryTelemetry,
 } from "./types.js";
 
+// Bedrock rejects tool schemas advertising maxLength greater than 1,000,000.
+// This bounds model-supplied content, not retained palace data or backend reads.
+const MODEL_CONTENT_MAX_CHARACTERS = 1_000_000;
+
 const CursorSchema = Type.Optional(
   Type.String({ minLength: 1, maxLength: 4096, description: "Opaque continuation cursor" })
 );
@@ -126,7 +130,7 @@ const MEMORY_PARAMETER_SCHEMAS = {
   get_taxonomy: Type.Object({ cursor: CursorSchema }, { additionalProperties: false }),
   check_duplicate: Type.Object(
     {
-      content: Type.String({ minLength: 1, maxLength: 4_194_304 }),
+      content: Type.String({ minLength: 1, maxLength: MODEL_CONTENT_MAX_CHARACTERS }),
       threshold: Type.Optional(Type.Number({ minimum: 0, maximum: 1, default: 0.9 })),
       cursor: CursorSchema,
     },
@@ -136,7 +140,7 @@ const MEMORY_PARAMETER_SCHEMAS = {
     {
       wing: Type.String({ minLength: 1, maxLength: 256 }),
       room: Type.String({ minLength: 1, maxLength: 256 }),
-      content: Type.String({ minLength: 1, maxLength: 4_194_304 }),
+      content: Type.String({ minLength: 1, maxLength: MODEL_CONTENT_MAX_CHARACTERS }),
       source_file: Type.Optional(Type.String({ maxLength: 4096 })),
       added_by: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
       cursor: CursorSchema,

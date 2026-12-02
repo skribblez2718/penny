@@ -48,6 +48,7 @@ import {
   type ChildLifecycleTerminalState,
 } from "./child-lifecycle.js";
 import { captureToolResultForExecutionOwner } from "./execution-owner-capture.js";
+import { ChildStderrCapture } from "./child-stderr.js";
 import {
   sealWorkerTerminalOutcome,
   type WorkerOutcomeSummary,
@@ -1507,8 +1508,9 @@ export async function runSingleAgent(
       buffer = lines.pop() || "";
       for (const line of lines) processLine(line);
     };
+    const childStderr = new ChildStderrCapture();
     const onStderrData = (data: Buffer): void => {
-      if (!outputQueueClosed) currentResult.stderr += data.toString();
+      if (!outputQueueClosed) childStderr.append(data);
     };
     const onOutputQueueClose = (): void => {
       if (outputQueueClosed) return;
@@ -1577,6 +1579,14 @@ export async function runSingleAgent(
       flushOutputQueue();
     }
 
+    const stderrExcerpt = childStderr.finish({
+      ...process.env,
+      ...ownerEnvironment,
+      ...workerEnvironment,
+    });
+    if (stderrExcerpt) {
+      currentResult.stderr = [currentResult.stderr, stderrExcerpt].filter(Boolean).join("\n");
+    }
     browserChannel?.destroy();
     await browserHandshake;
     currentResult.processState = lifecycle.state;
@@ -1640,7 +1650,8 @@ export async function runSingleAgent(
         currentResult.errorMessage ||
         `Agent '${agentName}' completed without an assistant message_end. ` +
           `Events received: ${eventCount}, last event: ${lastEventType}, ` +
-          `process exit code: ${currentResult.exitCode}. Check Pi logs for provider or process errors.`;
+          `process exit code: ${currentResult.exitCode}.`;
+      if (stderrExcerpt) currentResult.errorMessage += `\nChild stderr: ${stderrExcerpt}`;
       currentResult.stopReason = currentResult.stopReason || "incomplete";
     }
 

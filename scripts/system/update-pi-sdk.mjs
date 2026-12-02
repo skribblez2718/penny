@@ -34,8 +34,15 @@ const CODING_AGENT_PACKAGE = "@earendil-works/pi-coding-agent";
 const TYPEBOX_PACKAGE = "typebox";
 const ROOT_MANIFEST = "package.json";
 const ORCHESTRATION_MANIFEST = "apps/orchestration/package.json";
+const KNOWLEDGE_BASE_MANIFEST = "apps/knowledge-base/package.json";
+const KNOWLEDGE_BASE_PI_PACKAGES = Object.freeze(["@earendil-works/pi-ai", CODING_AGENT_PACKAGE]);
 const LOCKFILE = "bun.lock";
-const SNAPSHOT_FILES = Object.freeze([ROOT_MANIFEST, ORCHESTRATION_MANIFEST, LOCKFILE]);
+const SNAPSHOT_FILES = Object.freeze([
+  ROOT_MANIFEST,
+  ORCHESTRATION_MANIFEST,
+  KNOWLEDGE_BASE_MANIFEST,
+  LOCKFILE,
+]);
 const VERSION_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
 const PI_LATEST_RELEASE_URL = "https://pi.dev/api/latest-version";
@@ -222,13 +229,30 @@ export function readPinnedVersions(projectRoot) {
     ),
     `${ORCHESTRATION_MANIFEST} ${CODING_AGENT_PACKAGE}`
   );
-  return { root, orchestration };
+  const knowledgeBaseManifest = parseJsonFile(path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST));
+  const knowledgeBaseDependencies = knowledgeBaseManifest.devDependencies;
+  if (!isRecord(knowledgeBaseDependencies)) {
+    throw new PiUpdateError(`${KNOWLEDGE_BASE_MANIFEST}.devDependencies must be an object`);
+  }
+  const knowledgeBase = {};
+  for (const packageName of KNOWLEDGE_BASE_PI_PACKAGES) {
+    knowledgeBase[packageName] = parseExactVersion(
+      stringField(
+        knowledgeBaseDependencies,
+        packageName,
+        `${KNOWLEDGE_BASE_MANIFEST}.devDependencies`
+      ),
+      `${KNOWLEDGE_BASE_MANIFEST} ${packageName}`
+    );
+  }
+  return { root, orchestration, knowledgeBase };
 }
 
 export function pinsMatchVersion(pins, version) {
   return (
     PI_PACKAGES.every((packageName) => pins.root[packageName] === version) &&
-    pins.orchestration === version
+    pins.orchestration === version &&
+    KNOWLEDGE_BASE_PI_PACKAGES.every((packageName) => pins.knowledgeBase[packageName] === version)
   );
 }
 
@@ -259,9 +283,16 @@ export function updatePinnedFiles(projectRoot, candidateVersion, candidateTypebo
   const orchestrationPath = path.join(projectRoot, ORCHESTRATION_MANIFEST);
   const rootManifest = parseJsonFile(rootPath);
   const orchestrationManifest = parseJsonFile(orchestrationPath);
+  const knowledgeBasePath = path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST);
+  const knowledgeBaseManifest = parseJsonFile(knowledgeBasePath);
   const developmentDependencies = rootManifest.devDependencies;
   const orchestrationDependencies = orchestrationManifest.dependencies;
-  if (!isRecord(developmentDependencies) || !isRecord(orchestrationDependencies)) {
+  const knowledgeBaseDependencies = knowledgeBaseManifest.devDependencies;
+  if (
+    !isRecord(developmentDependencies) ||
+    !isRecord(orchestrationDependencies) ||
+    !isRecord(knowledgeBaseDependencies)
+  ) {
     throw new PiUpdateError(
       "Pi or TypeBox dependency objects disappeared while preparing the update"
     );
@@ -275,12 +306,24 @@ export function updatePinnedFiles(projectRoot, candidateVersion, candidateTypebo
       `${manifestPath} ${TYPEBOX_PACKAGE}`
     );
   }
+  for (const packageName of KNOWLEDGE_BASE_PI_PACKAGES) {
+    parseExactVersion(
+      stringField(
+        knowledgeBaseDependencies,
+        packageName,
+        `${KNOWLEDGE_BASE_MANIFEST}.devDependencies`
+      ),
+      `${KNOWLEDGE_BASE_MANIFEST} ${packageName}`
+    );
+    knowledgeBaseDependencies[packageName] = candidate;
+  }
   for (const packageName of PI_PACKAGES) developmentDependencies[packageName] = candidate;
   orchestrationDependencies[CODING_AGENT_PACKAGE] = candidate;
   developmentDependencies[TYPEBOX_PACKAGE] = candidateTypebox;
   orchestrationDependencies[TYPEBOX_PACKAGE] = candidateTypebox;
   writeJsonFile(rootPath, rootManifest);
   writeJsonFile(orchestrationPath, orchestrationManifest);
+  writeJsonFile(knowledgeBasePath, knowledgeBaseManifest);
 }
 
 function captureSnapshots(projectRoot) {

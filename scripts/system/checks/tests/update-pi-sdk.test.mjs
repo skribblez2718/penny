@@ -13,6 +13,7 @@ import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
+import { fileURLToPath } from "node:url";
 
 import {
   PI_PACKAGES,
@@ -35,6 +36,12 @@ const NEW_VERSION = "0.85.0";
 const OLD_TYPEBOX_VERSION = "1.2.0";
 const NEW_TYPEBOX_VERSION = "1.3.0";
 const temporaryDirectories = [];
+const SNAPSHOT_FILES = [
+  "package.json",
+  "apps/orchestration/package.json",
+  "apps/knowledge-base/package.json",
+  "bun.lock",
+];
 
 function writeJson(filePath, value) {
   mkdirSync(path.dirname(filePath), { recursive: true });
@@ -73,6 +80,17 @@ function createFixture(version = OLD_VERSION, typeboxVersion = OLD_TYPEBOX_VERSI
     dependencies: {
       "@earendil-works/pi-coding-agent": version,
       typebox: typeboxVersion,
+    },
+  });
+  writeJson(path.join(projectRoot, "apps", "knowledge-base", "package.json"), {
+    dependencies: {
+      "markdown-it": "14.1.0",
+      typebox: typeboxVersion,
+    },
+    devDependencies: {
+      "@earendil-works/pi-ai": version,
+      "@earendil-works/pi-coding-agent": version,
+      unrelated: "2.0.0",
     },
   });
   writeFileSync(path.join(projectRoot, "bun.lock"), `lock:${version}:${typeboxVersion}\n`, "utf8");
@@ -475,6 +493,17 @@ test("clean-consumer preflight catches an undeclared runtime dependency", () => 
   assert.equal(existsSync(consumerRoot), false, "clean-consumer scratch state must be removed");
 });
 
+test("pin reader accepts the actual checkout manifest layout", () => {
+  const projectRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+  const manifest = JSON.parse(
+    readFileSync(path.join(projectRoot, "apps/knowledge-base/package.json"), "utf8")
+  );
+  assert.deepEqual(readPinnedVersions(projectRoot).knowledgeBase, {
+    "@earendil-works/pi-ai": manifest.devDependencies["@earendil-works/pi-ai"],
+    "@earendil-works/pi-coding-agent": manifest.devDependencies["@earendil-works/pi-coding-agent"],
+  });
+});
+
 test("pin updates coordinate Pi and TypeBox declarations without requiring a README", () => {
   const projectRoot = createFixture();
 
@@ -482,8 +511,41 @@ test("pin updates coordinate Pi and TypeBox declarations without requiring a REA
 
   const pins = readPinnedVersions(projectRoot);
   assert.equal(pinsMatchVersion(pins, NEW_VERSION), true);
+  assert.deepEqual(pins.knowledgeBase, {
+    "@earendil-works/pi-ai": NEW_VERSION,
+    "@earendil-works/pi-coding-agent": NEW_VERSION,
+  });
+  const knowledgeBase = JSON.parse(
+    readFileSync(path.join(projectRoot, "apps/knowledge-base/package.json"), "utf8")
+  );
+  assert.equal(knowledgeBase.devDependencies.unrelated, "2.0.0");
+  assert.deepEqual(knowledgeBase.dependencies, {
+    "markdown-it": "14.1.0",
+    typebox: OLD_TYPEBOX_VERSION,
+  });
   assert.deepEqual(pinnedTypeboxVersions(projectRoot), [NEW_TYPEBOX_VERSION, NEW_TYPEBOX_VERSION]);
 });
+
+for (const packageName of ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent"]) {
+  test(`a mixed knowledge-base ${packageName} pin prevents the already-aligned shortcut`, () => {
+    const projectRoot = createFixture(NEW_VERSION, NEW_TYPEBOX_VERSION);
+    const manifestPath = path.join(projectRoot, "apps/knowledge-base/package.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest.devDependencies[packageName] = OLD_VERSION;
+    writeJson(manifestPath, manifest);
+    assert.equal(pinsMatchVersion(readPinnedVersions(projectRoot), NEW_VERSION), false);
+    const { runner, state } = createFakeRunner(projectRoot, { globalVersion: NEW_VERSION });
+    runPiUpdate({
+      projectRoot,
+      globalPiExecutable: "pi",
+      runCommand: runner,
+      log: () => {},
+      acquireLock: false,
+    });
+    assert.equal(pinsMatchVersion(readPinnedVersions(projectRoot), NEW_VERSION), true);
+    assert.ok(state.calls.some((call) => call.args.join(" ") === "run typecheck:all"));
+  });
+}
 
 test("a non-latest explicit target fails before compatibility or mutation", () => {
   const projectRoot = createFixture();
@@ -568,10 +630,7 @@ test("a Pi package-name migration fails before compatibility or mutation", () =>
 test("a broken clean-consumer package fails before Penny project mutation", () => {
   const projectRoot = createFixture();
   const snapshot = new Map(
-    ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
-      file,
-      readFileSync(path.join(projectRoot, file)),
-    ])
+    SNAPSHOT_FILES.map((file) => [file, readFileSync(path.join(projectRoot, file))])
   );
   const { runner, state } = createFakeRunner(projectRoot, {
     failCandidatePackageImport: true,
@@ -722,10 +781,7 @@ for (const failedCommand of ["typescript:architecture", "typecheck:all", "test:p
   test(`baseline ${failedCommand} failure stops before candidate staging or global update`, () => {
     const projectRoot = createFixture();
     const snapshot = new Map(
-      ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
-        file,
-        readFileSync(path.join(projectRoot, file)),
-      ])
+      SNAPSHOT_FILES.map((file) => [file, readFileSync(path.join(projectRoot, file))])
     );
     const { runner, state } = createFakeRunner(projectRoot, {
       failBaselineCommand: failedCommand,
@@ -914,10 +970,7 @@ test("candidate failure restores exact project files and does not update global 
   const environmentBefore = { ...process.env };
   const projectRoot = createFixture();
   const snapshot = new Map(
-    ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
-      file,
-      readFileSync(path.join(projectRoot, file)),
-    ])
+    SNAPSHOT_FILES.map((file) => [file, readFileSync(path.join(projectRoot, file))])
   );
   const { runner, state } = createFakeRunner(projectRoot, {
     failCandidateCommand: "typecheck:all",
@@ -997,10 +1050,7 @@ for (const scenario of [
   test(`${scenario.name} restores exact project files and skips global update`, () => {
     const projectRoot = createFixture();
     const snapshot = new Map(
-      ["package.json", "apps/orchestration/package.json", "bun.lock"].map((file) => [
-        file,
-        readFileSync(path.join(projectRoot, file)),
-      ])
+      SNAPSHOT_FILES.map((file) => [file, readFileSync(path.join(projectRoot, file))])
     );
     const { runner, state } = createFakeRunner(projectRoot, scenario.options);
 
