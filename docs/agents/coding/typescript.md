@@ -41,10 +41,11 @@ coverage. Missing, malformed, fatal, timed-out, or signaled worker results fail 
 has a two-minute timeout, a 16 MiB source envelope, and a 1 MiB diagnostic envelope; exceeding an
 envelope fails explicitly rather than truncating or skipping the check.
 
-`bun run pi:update` runs architecture once per baseline/candidate graph, followed by the
-compiler-only `typecheck:all`, runtime compatibility tests, and extension loading. Architecture
-includes the inventory findings, so this sequence preserves coverage without repeating the full
-guard through root `typecheck`. Normal root commands retain their documented interfaces.
+`bun run pi:update` builds orchestration declarations for each baseline and candidate graph before
+running architecture, the compiler-only `typecheck:all`, runtime compatibility tests, and extension
+loading. Architecture includes the inventory findings, so this sequence preserves coverage without
+repeating the full guard through root `typecheck`. Normal root commands retain their documented
+interfaces.
 
 Normal root commands pass no migration baseline. Do not create, check in, or rely on a TypeScript debt
 baseline: any current finding fails the applicable command, and a baseline-aware migration pass is not

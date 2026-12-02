@@ -60,6 +60,7 @@ export const PI_UPDATE_ERROR_CODES = Object.freeze({
   CANDIDATE_INSTALL_FAILED: "CANDIDATE_INSTALL_FAILED",
   CANDIDATE_PACKAGE_INVALID: "CANDIDATE_PACKAGE_INVALID",
   CANDIDATE_STAGE_FAILED: "CANDIDATE_STAGE_FAILED",
+  PENNY_BUILD_FAILED: "PENNY_BUILD_FAILED",
   PENNY_ARCHITECTURE_FAILED: "PENNY_ARCHITECTURE_FAILED",
   PENNY_TYPE_COMPATIBILITY_FAILED: "PENNY_TYPE_COMPATIBILITY_FAILED",
   PENNY_RUNTIME_COMPATIBILITY_FAILED: "PENNY_RUNTIME_COMPATIBILITY_FAILED",
@@ -70,8 +71,14 @@ export const PI_UPDATE_ERROR_CODES = Object.freeze({
   PI_UPDATE_FAILED: "PI_UPDATE_FAILED",
 });
 
-// Architecture includes inventory findings; follow it with the compiler-only script.
+// Build the current graph's declarations before either type-aware gate.
 const COMPATIBILITY_COMMANDS = Object.freeze([
+  Object.freeze({
+    command: "bun",
+    args: ["run", "build:orchestration"],
+    phase: "build:orchestration",
+    candidateErrorCode: PI_UPDATE_ERROR_CODES.PENNY_BUILD_FAILED,
+  }),
   Object.freeze({
     command: "bun",
     args: ["run", "typescript:architecture"],
@@ -203,7 +210,21 @@ function stringField(record, field, label) {
   return value;
 }
 
+function readKnowledgeBasePins(dependencies) {
+  const label = `${KNOWLEDGE_BASE_MANIFEST}.devDependencies`;
+  if (!isRecord(dependencies)) throw new PiUpdateError(`${label} must be an object`);
+  return Object.fromEntries(
+    KNOWLEDGE_BASE_PI_PACKAGES.map((name) => [
+      name,
+      parseExactVersion(stringField(dependencies, name, label), `${label}.${name}`),
+    ])
+  );
+}
+
 export function readPinnedVersions(projectRoot) {
+  const knowledgeBase = readKnowledgeBasePins(
+    parseJsonFile(path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST)).devDependencies
+  );
   const rootManifest = parseJsonFile(path.join(projectRoot, ROOT_MANIFEST));
   const orchestrationManifest = parseJsonFile(path.join(projectRoot, ORCHESTRATION_MANIFEST));
   const developmentDependencies = rootManifest.devDependencies;
@@ -229,22 +250,6 @@ export function readPinnedVersions(projectRoot) {
     ),
     `${ORCHESTRATION_MANIFEST} ${CODING_AGENT_PACKAGE}`
   );
-  const knowledgeBaseManifest = parseJsonFile(path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST));
-  const knowledgeBaseDependencies = knowledgeBaseManifest.devDependencies;
-  if (!isRecord(knowledgeBaseDependencies)) {
-    throw new PiUpdateError(`${KNOWLEDGE_BASE_MANIFEST}.devDependencies must be an object`);
-  }
-  const knowledgeBase = {};
-  for (const packageName of KNOWLEDGE_BASE_PI_PACKAGES) {
-    knowledgeBase[packageName] = parseExactVersion(
-      stringField(
-        knowledgeBaseDependencies,
-        packageName,
-        `${KNOWLEDGE_BASE_MANIFEST}.devDependencies`
-      ),
-      `${KNOWLEDGE_BASE_MANIFEST} ${packageName}`
-    );
-  }
   return { root, orchestration, knowledgeBase };
 }
 
@@ -281,18 +286,15 @@ export function updatePinnedFiles(projectRoot, candidateVersion, candidateTypebo
   const candidateTypebox = parseExactVersion(candidateTypeboxVersion, "candidate TypeBox version");
   const rootPath = path.join(projectRoot, ROOT_MANIFEST);
   const orchestrationPath = path.join(projectRoot, ORCHESTRATION_MANIFEST);
+  const knowledgeBasePath = path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST);
   const rootManifest = parseJsonFile(rootPath);
   const orchestrationManifest = parseJsonFile(orchestrationPath);
-  const knowledgeBasePath = path.join(projectRoot, KNOWLEDGE_BASE_MANIFEST);
   const knowledgeBaseManifest = parseJsonFile(knowledgeBasePath);
+  const knowledgeBaseDependencies = knowledgeBaseManifest.devDependencies;
+  readKnowledgeBasePins(knowledgeBaseDependencies);
   const developmentDependencies = rootManifest.devDependencies;
   const orchestrationDependencies = orchestrationManifest.dependencies;
-  const knowledgeBaseDependencies = knowledgeBaseManifest.devDependencies;
-  if (
-    !isRecord(developmentDependencies) ||
-    !isRecord(orchestrationDependencies) ||
-    !isRecord(knowledgeBaseDependencies)
-  ) {
+  if (!isRecord(developmentDependencies) || !isRecord(orchestrationDependencies)) {
     throw new PiUpdateError(
       "Pi or TypeBox dependency objects disappeared while preparing the update"
     );
@@ -306,19 +308,10 @@ export function updatePinnedFiles(projectRoot, candidateVersion, candidateTypebo
       `${manifestPath} ${TYPEBOX_PACKAGE}`
     );
   }
-  for (const packageName of KNOWLEDGE_BASE_PI_PACKAGES) {
-    parseExactVersion(
-      stringField(
-        knowledgeBaseDependencies,
-        packageName,
-        `${KNOWLEDGE_BASE_MANIFEST}.devDependencies`
-      ),
-      `${KNOWLEDGE_BASE_MANIFEST} ${packageName}`
-    );
-    knowledgeBaseDependencies[packageName] = candidate;
-  }
   for (const packageName of PI_PACKAGES) developmentDependencies[packageName] = candidate;
   orchestrationDependencies[CODING_AGENT_PACKAGE] = candidate;
+  for (const packageName of KNOWLEDGE_BASE_PI_PACKAGES)
+    knowledgeBaseDependencies[packageName] = candidate;
   developmentDependencies[TYPEBOX_PACKAGE] = candidateTypebox;
   orchestrationDependencies[TYPEBOX_PACKAGE] = candidateTypebox;
   writeJsonFile(rootPath, rootManifest);

@@ -26,13 +26,6 @@ vi.mock("node:child_process", async (importOriginal) => ({
   spawn: mockSpawn,
 }));
 
-vi.mock("@earendil-works/pi-ai", () => ({
-  StringEnum: (values: readonly string[], options?: Record<string, unknown>) => ({
-    anyOf: values.map((value) => ({ type: "string", const: value })),
-    ...options,
-  }),
-}));
-
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()),
   getMarkdownTheme: () => ({}),

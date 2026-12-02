@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTestExtensionApi, createTestToolInfos } from "../../../../lib/tests/pi-test-host.js";
 import { isRecord } from "../../../../lib/tests/test-narrowers.js";
 
-// Mock external dependencies so index.ts can load in the test environment
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()),
   getMarkdownTheme: () => ({}),
@@ -159,14 +158,13 @@ describe("subagent tool registration", () => {
       "input_artifacts"
     );
 
-    // Keep a provider-compatible string enum without relying on Pi's helper typing.
     const scope = object(properties["agentScope"]);
     expect(scope).toMatchObject({
       type: "string",
       enum: ["user", "project", "both"],
       default: "project",
     });
-    expect(scope["anyOf"]).toBeUndefined();
+    expect(scope).not.toHaveProperty("anyOf");
 
     const confirmation = object(properties["confirmProjectAgents"]);
     expect(confirmation["default"]).toBe(true);
