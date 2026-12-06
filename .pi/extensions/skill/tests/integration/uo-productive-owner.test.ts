@@ -37,6 +37,9 @@ vi.mock("@penny/orchestration", async (importOriginal) => {
       constructor(options: ConstructorParameters<typeof actual.OrchestrationService>[0]) {
         super({
           ...options,
+          modelProfiles: new actual.SkillModelProfiles(options.projectRoot, async () => [
+            { provider: "faux", id: "continuation", name: "continuation" },
+          ]),
           modelClient: requireDefined(injection.client, "offline client absent")(options),
         });
       }

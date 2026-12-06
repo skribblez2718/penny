@@ -34,8 +34,8 @@ dev = [
 ]
 
 # Use 'uv' for all Python dependency management:
-#   make install-py — locked core MemPalace runtime in .venv
-#   make setup-dev  — locked runtime, operations, checks, and development extras
+#   make setup     — complete locked dependencies, Chromium, builds, and readiness
+#   make install-py — internal complete Python sync (always all extras)
 #   uv add <pkg>    — add a dependency and deliberately refresh uv.lock
 
 [tool.black]

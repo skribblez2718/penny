@@ -19,7 +19,7 @@ Bun; do not implement skill workflows in Python.
 The configured commands are:
 
 ```bash
-make setup-dev              # frozen Bun and uv development dependencies
+make setup                  # complete locked dependencies, builds, and binding checks
 bun run py:format:check     # Black, configured by pyproject.toml
 bun run py:lint             # Flake8, configured by .flake8
 bun run py:typecheck        # mypy, configured by pyproject.toml
@@ -247,8 +247,9 @@ if minimum < 1024:
 
 ### pytest Best Practices
 
-Install the locked development environment with `make setup-dev` (or
-`make install-py` for runtime-only dependencies).
+Install the complete locked environment with `make setup`; follow the
+[binding prerequisites](../../../SETUP.md) before running it. Python extras are
+organizational groups, not installation profiles; every project sync selects all extras.
 Never use bare `pip` or install project dependencies globally.
 
 ```python
@@ -296,8 +297,7 @@ configured Python toolchain.
 **Always use `uv`** for Python dependency and environment management:
 
 ```bash
-make install-py            # sync runtime dependencies from uv.lock
-make setup-dev             # install locked Bun dependencies and all Python extras
+make setup                # complete locked dependencies, builds, and binding checks
 uv add <package>           # deliberately update pyproject.toml and uv.lock
 ```
 

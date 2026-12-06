@@ -1,23 +1,33 @@
-# Third-Party / Library Documentation — Look It Up Live
+# Third-Party / Library Documentation — Check Applicable Evidence
 
 ## Principle
 
-For **external** library and framework documentation (Lit, Tailwind, FastAPI,
-and any third-party dependency), **look the docs up at runtime from the
-canonical source** rather than trusting a static list of links. Docs change and
-versions upgrade; a cached link dump drifts from the current, correct patterns.
+For material uncertainty about an external API, framework, platform, setup, or tool,
+check current, version-applicable official documentation, reference implementations,
+or working examples appropriate to the question before designing around a remembered pattern. This
+applies to nontrivial architecture and integration choices, not only freshness-sensitive
+claims. Sufficient version-applicable authoritative local documentation, source, or supplied
+specifications can answer the question without a ceremonial web lookup.
 
-The local reference is a **lookup entry point, never a data source**: freshness-sensitive claims must be checked against the current canonical source. A [context pointer](../vocabulary/model-and-context.md#context-pointer) gets you to the [primary source](../vocabulary/model-and-context.md#primary-source) for the API contract, not past the need to read it. Neither a summary nor the model's [parametric knowledge](../vocabulary/model-and-context.md#parametric-knowledge) establishes the installed signature.
+A cached concept-to-URL table is a lookup entry point, not proof of the API contract.
+Read the primary material and check its version and context. Model recall helps formulate
+questions, not verify signatures. Prefer relevant verified source evidence to conflicting
+recall; investigate conflicting docs and observations rather than blindly trusting the
+newest tool result. [Project Standards](../architecture/project-standards.md#evidence-before-design-commitment)
+owns the broader evidence-first design rule.
 
 ## How to look up library docs (cached entry points + live verification)
 
 Each library's local index (`docs/agents/coding/<lib>/<lib>.md`) carries a
 **concept → URL table** — a warm cache of known-good documentation URLs. Use it
-as a fast index. Lookup is read-only unless the task authorizes documentation
-maintenance; discovering drift does not authorize an edit.
+as a fast index. Use the fetching procedure below only when material current upstream
+evidence is needed and sufficient authoritative version-applicable local or supplied
+evidence does not answer the question. Lookup is read-only unless the task authorizes
+documentation maintenance; discovering drift does not authorize an edit.
 
 1. **Confirm the version** the target project uses (`package.json` / lockfile /
-   `pyproject.toml`) and look up docs for _that_ major version. Major versions
+   `pyproject.toml`) and use docs for that version and relevant environment; major-version
+   matching alone may be insufficient. Major versions
    can differ substantially (Tailwind v3 vs v4, Lit v2 vs v3, Pydantic v1 vs v2).
 2. **Resolve the concept in the table and fetch that URL.**
    - Fetch succeeds + content matches the concept and target version → use it.
@@ -43,7 +53,12 @@ maintenance; discovering drift does not authorize an edit.
 - **Verify before persisting a URL.** A repaired/added table entry must be
   confirmed live (HTTP 200 + concept- and version-matching content) before an
   authorized maintenance edit.
-- **Graceful degradation:** if the canonical source is unreachable, report the
+- **Tool failure is not source failure:** a failed fetch does not establish that the
+  canonical source is unreachable. Try another already-active, authorized retrieval tool
+  for the same canonical source when it can resolve the material question (for example,
+  an available browser after fetch fails). Do not install tools, acquire credentials,
+  disclose private inputs, or expand permissions to retrieve it.
+- **Graceful degradation:** if permitted routes cannot retrieve critical source material, report the
   lookup failure, version assumption, and freshness limit. Continue only portions
   supported by available evidence without relying on consequential unknown APIs.
   If unavailable API details could materially change correctness, security, or
@@ -54,7 +69,8 @@ maintenance; discovering drift does not authorize an edit.
 
 ## Local vs upstream
 
-The live-lookup rule applies to the **upstream API surface**. Project-specific
+The evidence-checking rule applies to the **upstream API surface**; live retrieval is
+conditional on the need for current upstream evidence as described above. Project-specific
 integration patterns and decisions (e.g. our Lit + Tailwind shadow-DOM mixin,
 our secure-coding cross-references) are **ours** — they stay documented locally
 and are maintained by us, not fetched.

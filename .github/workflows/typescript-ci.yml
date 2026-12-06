@@ -99,6 +99,9 @@ jobs:
           ruby -e 'require "yaml"; Dir[".github/workflows/*.{yml,yaml}"].sort.each { |path| YAML.parse_file(path); puts "Parsed #{path}" }'
           node .github/workflows/validate-workflows.mjs
 
+      - name: Provider-free setup command regressions
+        run: bun run test:setup
+
       - name: Root code and JSON format check
         run: bun run format:check
 

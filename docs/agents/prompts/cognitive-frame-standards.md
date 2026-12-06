@@ -211,26 +211,22 @@ Cognitive Frame changes affect every interaction. Follow this protocol:
 
 Every audited change also runs task-relevant deterministic checks and regression evidence; no universal paired-evaluator command is required.
 
-### Enforcement: Carren Critique + Vera Verification
+### Review proportional to the changed contract
 
-Editorial compliance is assessed by review, not suffix counts or a style linter. For prompt
-changes at any authored layer:
+Review prompt changes against applicable requirements and task-relevant regression evidence.
+Use separate critique or verification when required by an owning contract or justified by the
+change's stakes or uncertainty. Resolve findings through evidence and the smallest correction;
+optional preferences do not become acceptance requirements. Recheck corrected and affected
+contracts rather than restarting a full review without cause. Editorial watch patterns alone
+do not establish a violation. Model diversity is supplementary scrutiny, not a universal
+prerequisite or independent proof.
 
-1. **Carren critiques** the changed prompt against applicable checklist items. The review
-   model MUST differ from the authoring model. Findings locate the passage, explain its
-   reader/task impact, and recommend the smallest correction; watch patterns alone do not
-   establish a violation.
-2. **Apply corrections** supported by that evidence.
-3. **Vera verifies** each correction as PASS or FAIL against the cited requirement and
-   checks for introduced violations. Required fields or non-empty evidence text prove only
-   structure, not truth; inspect the evidence behind the claim.
+Provider/model/thinking defaults belong to catalog frontmatter and supported invocation
+configuration, not this review contract. Resolve actual models before a dispatch that requires
+diversity; default names do not prove availability or diversity.
 
-Mutable provider/model/thinking defaults belong to `.pi/agents/carren.md` and
-`.pi/agents/vera.md` frontmatter and supported invocation configuration, not this review
-contract. Resolve actual models before dispatch; a default name does not prove availability
-or satisfy the author/reviewer diversity requirement.
-
-Model-diverse review is supplementary, not independent evidence by itself. Run applicable
-token-budget, parser, link, and task-relevant regression checks and state unrun checks.
+Run applicable token-budget, parser, link, and task-relevant regression checks and state unrun
+checks. Required fields and non-empty evidence text establish structure, not truth; inspect
+the support behind claims.
 [Prompt architecture compliance](architecture.md#compliance) is the assembly checklist,
 not a separate full review-pipeline specification.

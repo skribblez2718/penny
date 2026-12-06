@@ -1,6 +1,6 @@
 /** Real public tool + service/engine/store paths; cognition only is scripted.
  * This suite establishes composition/custody, not substantive model context use. */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +18,7 @@ import { createTestExtensionApi } from "../../../../lib/tests/pi-test-host.js";
 import { isRecord, requireDefined } from "../../../../lib/tests/test-narrowers.js";
 import { ordinaryContextFixture } from "../../../../../apps/orchestration/tests/helpers/ordinary-context-fixtures.js";
 import { bindProduceReviewFixture } from "../../../../../apps/orchestration/tests/helpers/produce-review-fixture.js";
+import { writeModelSelectionFixture } from "../../../../../apps/orchestration/tests/helpers/model-selection-fixture.js";
 import skillExtension from "../../index.js";
 import { readChainCheckpoint } from "../../chain-checkpoint.js";
 
@@ -73,7 +74,13 @@ function isSkillTool(value: unknown): value is PublicTool {
   return isRecord(value) && value.name === "skill" && typeof value.execute === "function";
 }
 const sourceRoot = path.resolve(import.meta.dirname, "../../../../..");
-const keys = ["PROJECT_ROOT", "PENNY_STATE_ROOT", "PENNY_SKILLS_DIR", "PI_OBSERVABILITY_ENABLED"];
+const keys = [
+  "PROJECT_ROOT",
+  "PENNY_STATE_ROOT",
+  "PENNY_SKILLS_DIR",
+  "PI_OBSERVABILITY_ENABLED",
+  "PI_CODING_AGENT_DIR",
+];
 const original = new Map(keys.map((key) => [key, process.env[key]]));
 const owners: OrchestrationService[] = [];
 const roots: string[] = [];
@@ -94,6 +101,12 @@ function harness() {
   roots.push(root);
   const projectRoot = path.join(root, "project");
   mkdirSync(projectRoot, { mode: 0o700 });
+  cpSync(path.join(sourceRoot, ".pi/agents"), path.join(projectRoot, ".pi/agents"), {
+    recursive: true,
+  });
+  const agentDir = path.join(root, "pi-agent");
+  writeModelSelectionFixture(agentDir);
+  process.env.PI_CODING_AGENT_DIR = agentDir;
   process.env.PROJECT_ROOT = projectRoot;
   process.env.PENNY_STATE_ROOT = path.join(root, "state");
   process.env.PENNY_SKILLS_DIR = path.join(sourceRoot, ".pi/skills");

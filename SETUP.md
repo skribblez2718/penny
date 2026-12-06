@@ -1,6 +1,6 @@
 # Set up Penny with a Pi agent
 
-Give your Pi agent this file and the path to your Penny clone. Start it with an already working model, outside the clone if the Penny extensions are not ready. If you have no Pi yet, install the host tools and run `make install-js` yourself; the lockfile installs the exact Pi CLI. Launch `$PROJECT_ROOT/node_modules/.bin/pi` from a neutral directory to authenticate and start the setup conversation before trusting the Penny checkout.
+Give your Pi agent this file and the path to your Penny clone. Start it with an already working model, outside the clone if the Penny extensions are not ready. If you have no Pi yet, install the host tools and run the internal bootstrap phase `make setup-dependencies` yourself; it installs the complete locked package set and Chromium, including the exact Pi CLI, without requiring a binding. Launch `$PROJECT_ROOT/node_modules/.bin/pi` from a neutral directory to authenticate and start the setup conversation before trusting the Penny checkout.
 
 > Set up this checkout for the account that will run Penny. Include the supervised MemPalace hub. Use the checks below to verify each component. Stop at failures or approval boundaries and give me the decision; don't silently substitute a reduced profile or change retained data.
 
@@ -18,7 +18,8 @@ Installing dependencies, validating the binding, and running a working Penny ses
 Run from the checkout root (`$PROJECT_ROOT`), as the account that will run Pi.
 
 - Use a native Linux host for the full setup, with Git, Bash, Make, util-linux `flock` at `/usr/bin/flock`, Node from [`.nvmrc`](.nvmrc), Bun at the pin in the [TypeScript CI workflow](.github/workflows/typescript-ci.yml), and uv. Check Node and its bundled SQLite in the **launch shell** with `node scripts/setup/preflight.mjs node`. If Bun is checkout-local, keep its bin directory on `PATH` in that shell for install, build, and launch. Python 3.12 must be available to uv; `uv python find 3.12` checks discovery. If missing, ask before using `uv python install 3.12` or the host's package manager.
-- Run `make setup-install` (locked package downloads are allowed at this step). Bun installs `node_modules` from `bun.lock`; uv creates or syncs `.venv` using `uv.lock`, without downloading an interpreter. This does not start services, initialize Penny state, or change global Pi. `make install-js` and `make install-py` are the separate entrypoints. `make setup-dev` installs the additional Python development/check/operations extras instead; a later runtime-only sync may remove those extras.
+- `make setup` is the canonical install/build/verify command, after the binding steps below. It installs every Bun workspace from `bun.lock`, syncs `.venv` from `uv.lock` with **all Python extras**, and provisions lockfile-matched Chromium. There is no reduced runtime/development dependency profile; disabling memory or another capability does not omit its packages. `setup-install` and `setup-dev` are compatibility aliases for this same full command, including readiness checks.
+- Only when dependencies are needed **before** binding (for example to authenticate the local Pi or prepare a fresh memory hub), use the internal phase `make setup-dependencies`, then finish with `make setup` below. It installs the identical complete dependency set and Chromium but does not build, validate a binding, initialize Penny state, or start services. Component helpers `install-js`, `install-py` and `setup-browser` exist for maintenance, not alternate installation profiles; every Python sync selects all extras. Re-running setup consumes the same locks, without refreshing them or downloading Python.
 - Put Penny's `node_modules/.bin` first on `PATH` so subprocesses find the same `pi`. In the launch shell, record the versions and check the JavaScript prerequisites:
 
   ```bash
@@ -73,9 +74,9 @@ make memory-status MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
 
 Require the `memory` component to report `ready` and a zero exit. This checks supervised, authenticated status, not a primary-client read. An open port alone does not establish either. An operator-approved no-memory installation requires both `PENNY_MEMORY_MODE=disabled` in the runtime binding and `MEMORY_MODE=disabled` on the Make commands (omit `MEMORY_HUB_CONFIG`); report it as degraded, never automatic fallback.
 
-## Build and verify core Penny
+## Install, build and verify Penny
 
-With the confirmed memory profile and the verified toolchain on `PATH`, run:
+With the confirmed memory binding and the verified toolchain on `PATH`, run:
 
 ```bash
 make config-check MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
@@ -90,7 +91,7 @@ make setup STATE_MODE=fresh MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
 make setup STATE_MODE=existing MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
 ```
 
-Setup builds orchestration and observability, then checks canonical state, checkpoints, artifacts, receipt authority, authenticated memory status and provider-free extension loading. It installs no packages and does not change account-home permissions. If Node fails preflight, correct Node/SQLite in the launch shell before installing. An older Bun can pass the minimum check and install the lockfile yet fail to emit `artifact-worker.meta.json` during the orchestration build. Use the CI-tested Bun and rerun the build. Do not hand-create generated files or install unrelated packages to fix extension imports from `dist`.
+Setup first installs the complete locked JavaScript/Python dependencies and Chromium, then runs the disposable headless browser check and validates configuration. It builds orchestration and observability in order, then checks canonical state, checkpoints, artifacts, receipt authority, authenticated memory status and provider-free extension loading. A failed phase stops dependent phases, including under `make -j`; already installed packages or browser cache files may remain. It does not change account-home permissions, install OS libraries, create credentials, enable services, or repair/migrate retained state. A missing browser host library blocks setup: report the diagnostic and ask for an approved host-package action; do not bypass the check. The state and memory controls select safe binding behavior, not dependency sets. If Node fails preflight, correct Node/SQLite in the launch shell before installing. An older Bun can pass the minimum check and install the lockfile yet fail to emit `artifact-worker.meta.json` during the orchestration build. Use the CI-tested Bun and rerun the build. Do not hand-create generated files or install unrelated packages to fix extension imports from `dist`.
 
 For `ORCHESTRATION_BUILD_STALE` or a previously interrupted orchestration build, stop Pi and
 workers and run `bun run build:orchestration` from the checkout root. The builder handles a
@@ -109,7 +110,7 @@ make doctor STATE_MODE=existing MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"
 
 Require zero exits and `ready` for canonical state, checkpoints, artifacts and receipt authority. `make doctor` exercises a disposable observability database and does not leave the configured server running. Its extension check uses a temporary Pi agent directory and explicitly loads the project entrypoints; it does not see account extension conflicts. `make verify-runtime` is a post-update build and readiness check, not initialization or repair; stop callers using `dist` before running it. For incompatible or damaged state, follow the [schema and recovery runbook](docs/humans/state-management/state-management.md#readiness-and-schema-upgrade-runbook). Never switch to `fresh` to fix retained state.
 
-## Launch Pi and check requested extras
+## Activate services and verify live capabilities
 
 ### Verify extensions in the operator's Pi scope
 
@@ -131,9 +132,19 @@ If registrations conflict, stop. Show the registration and both owners, identify
 
 - **Catalog routing:** Use Pi's supported sign-in or credential mechanism. Merge the [catalog model aliases](docs/humans/agents/model-aliases.md) into `models.json` in the effective Pi agent directory without replacing unrelated entries. Check the required provider and exact IDs or display names against the active catalog, including `sol` and `terra` for the default agent roster. `pi --list-models` can help locate candidates; a substring match, listing, or populated credential does not prove routing or provider access. For an approved live check, run a needed catalog agent with a synthetic prompt and confirm the intended provider/model was used.
 
-### Verify requested extras
+### Capability dependency coverage and activation boundaries
 
-- **Browser:** `make setup-browser` downloads lockfile-matched Chromium using Playwright resolved from the Browser workspace; it does not depend on a root-level CLI shim. Supported AMD64/ARM64 hosts use native upstream selection. Playwright 1.60.0 on Ubuntu 26.04 AMD64/ARM64 uses a warned, installer-only Ubuntu 24.04 fallback matching the native architecture; other SDK/platform combinations receive no automatic override. It deliberately does not install OS libraries. Run `make check-browser` separately for a disposable headless check of synthetic page content and the actual browser version; a download alone is not runtime verification. See the [Browser guide](.pi/extensions/browser/README.md#amd64-and-arm64-provisioning) for dry-run, fallback limits, and persistent-profile restrictions. Stop if host packages or a different trust/proxy configuration need approval. For ordinary extension use without a graphical session, set `BROWSER_HEADLESS=true` before starting Pi. In the intended Pi scope, launch Chromium, navigate to a local synthetic test page permitted by the Browser policy, verify the expected text with `browser_snapshot`, then close the test page or browser.
+The canonical setup installs all project-owned packages, not every external service or authorization:
+
+- **Documents:** Word and PowerPoint generation dependencies (including `docx`, `pptxgenjs`, `sharp` and `fontkit`) belong to the locked Bun workspaces. No Python document stack or LibreOffice is required for generation. Viewer rendering and proprietary font availability are separate checks.
+- **Memory:** MemPalace, ChromaDB and operations/check/development dependencies are in the complete locked Python sync. Preparing a fresh collection, credentials, service supervision and write qualification remain explicit operations above.
+- **Search and YouTube:** client code and caption dependencies are installed with the workspaces. Cloud search requires the operator's Ollama API key; caption availability and network access require separate live verification. Setup makes no paid/provider calls.
+- **Graph retrieval:** the project packages are installed. The experimental [Neo4j deployment](apps/knowledge-base/OPERATIONS.md) still requires an approved Docker host, exact pinned image, dedicated volume and private binding. Canonical setup does not pull images, create resources, change privileges or start the service. The [retrieval models](apps/knowledge-base/MODEL.md) and reviewed dense pack require separate approval/provisioning; setup never downloads weights, embeds a corpus, publishes an index or enables semantic processing. Report these as blocked/unverified until qualified, not installed-and-running capabilities.
+- **Host and security tooling:** host runtimes, browser OS libraries and optional LibreOffice need operator-approved host installation when absent. The [pinned Gitleaks provisioner](scripts/security/provision-gitleaks.sh) remains an explicit security gate; it installs an account-wide executable, not a project package, and is not run by setup.
+
+### Verify live capabilities
+
+- **Browser:** `make setup` downloads lockfile-matched Chromium using Playwright resolved from the Browser workspace; it does not depend on a root-level CLI shim. Supported AMD64/ARM64 hosts use native upstream selection. Playwright 1.60.0 on Ubuntu 26.04 AMD64/ARM64 uses a warned, installer-only Ubuntu 24.04 fallback matching the native architecture; other SDK/platform combinations receive no automatic override. It deliberately does not install OS libraries. Setup runs a disposable headless check of synthetic page content and the actual browser version after provisioning; `make check-browser` repeats that engine-only check without downloading. Neither establishes extension or retained-profile qualification. See the [Browser guide](.pi/extensions/browser/README.md#amd64-and-arm64-provisioning) for dry-run, fallback limits, and persistent-profile restrictions. Stop if host packages or a different trust/proxy configuration need approval. For ordinary extension use without a graphical session, set `BROWSER_HEADLESS=true` before starting Pi. In the intended Pi scope, launch Chromium, navigate to a local synthetic test page permitted by the Browser policy, verify the expected text with `browser_snapshot`, then close the test page or browser.
 - **Web search/fetch and YouTube:** Consult the [search](.pi/extensions/search/README.md) and [YouTube](.pi/extensions/youtube/README.md) requirements. An extension import is provider-free. For an approved live call use only public or synthetic input; report cloud search/fetch and caption retrieval separately.
 - **Document exports:** Use [Word](.pi/extensions/word/README.md) and [PowerPoint](.pi/extensions/powerpoint/README.md) to generate a small synthetic `.docx` and `.pptx` for the requested formats. Check the generated files, not just extension imports. LibreOffice rendering checks are separate from generation.
 

@@ -1254,8 +1254,8 @@ describe("PiAgentClient created-session lifecycle", () => {
     } satisfies Awaited<ReturnType<NonNullable<PiAgentClientOptions["resolveModel"]>>>;
     const client = new PiAgentClient({
       resolveModel: (requested, provider) => {
-        if (requested === "sol" && provider === "openai") {
-          return { ...fixtureModel, id: FIXTURE_HEAVY_MODEL_ID, name: "sol", provider };
+        if (requested === "sol" && provider === undefined) {
+          return { ...fixtureModel, id: FIXTURE_HEAVY_MODEL_ID, name: "sol", provider: "openai" };
         }
         return fixtureModel;
       },

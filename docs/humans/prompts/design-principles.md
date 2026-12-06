@@ -29,7 +29,7 @@ This principle was first codified in the Cognitive Frame standards on April 14, 
 
 ### From Always-On Protocol to On-Demand Protocol
 
-The six-step RESTATE / IDENTIFY / LIST / LIST / SURFACE / FLAG sequence was originally an always-on "Before Responding Protocol" — mandatory cognitive steps before every response. It no longer lives in the frame. Prescriptive step scaffolds are exactly the prompt content that goes neutral-to-negative on reasoning-native models (the [DEBUNKED-ADJACENT] tag above), and always-on procedure is the class of scaffolding that ages worst as models improve (Principle 11). The sequence survives as the **on-demand clarification protocol** (`docs/penny/clarification-protocol.md`): the frame states only the _activation trigger_ (blocking ambiguity: a missing fact that could materially change the result, a materially consequential action, or missing authorization), and the full protocol loads only when that trigger fires. The frame keeps single executable directives ("surface constraints and success criteria before work"); the multi-step script became a tool reached for on demand.
+The six-step RESTATE / IDENTIFY / LIST / LIST / SURFACE / FLAG sequence was originally an always-on "Before Responding Protocol" — mandatory cognitive steps before every response. It no longer lives in the frame. Prescriptive step scaffolds are exactly the prompt content that goes neutral-to-negative on reasoning-native models (the [DEBUNKED-ADJACENT] tag above), and always-on procedure is the class of scaffolding that ages worst as models improve (Principle 11). The sequence survives as the **on-demand clarification protocol** (`docs/penny/clarification-protocol.md`): the frame states only the _activation trigger_ (blocking ambiguity about a material fact or unresolved authorization, not consequence alone when exact approval already exists), and the full protocol loads only when that trigger fires. The frame keeps single executable directives ("surface constraints and success criteria before work"); the multi-step script became a tool reached for on demand.
 
 ### Scope: Which Layers This Principle Applies To
 
@@ -236,7 +236,7 @@ This principle was stress-tested during the April 17, 2026 remediation session. 
 One term per concept, across every layer — enforced through two different mechanisms:
 
 - **Wire formats** (machine-parsed): CERTAIN / PROBABLE / POSSIBLE / UNCERTAIN, `needs_clarification`, `clarifying_questions`, the SUMMARY structure. These are contracts the orchestration engine parses; they live in the agents' Working Discipline sections and are treated as an API — never renamed in a prompt edit.
-- **Editorial vocabulary** (review-enforced): constraints = hard limits, assumptions = believed-true-unverified, tradeoffs = tensions, verification = proof of success. Authors keep these consistent; the Carren+Vera review pipeline flags drift.
+- **Editorial vocabulary** (review-enforced): constraints = hard limits, assumptions = believed-true-unverified, tradeoffs = tensions, verification = proof of success. Authors keep these consistent; proportionate editorial review flags consequential drift.
 
 ### Why the frame no longer carries the table
 
@@ -277,7 +277,7 @@ An earlier frame mandated "reach for skills and agents first," self-handling onl
 
 ## 9. Self-Verification Is Unconditional
 
-**Status: [EVIDENCE] for the framing.** Intrinsic self-correction is debunked — asking a model to review its own answer _reduces_ accuracy (GPT-4 lost 4 points on GSM8K after self-review; Huang et al., ICLR 2024), and no published work demonstrates successful intrinsic self-correction (Kamoi et al., TACL 2024). That is exactly why the frame relies on external anchors (evidence-backed completion, honest exhaustion, the one-line Deliver check) rather than self-critique, and why correctness review routes to a _different model_ (Carren critique, Vera verification).
+**Status: [EVIDENCE] for the framing.** Intrinsic self-correction is debunked — asking a model to review its own answer _reduces_ accuracy (GPT-4 lost 4 points on GSM8K after self-review; Huang et al., ICLR 2024), and no published work demonstrates successful intrinsic self-correction (Kamoi et al., TACL 2024). That is exactly why the frame relies on external anchors (evidence-backed completion, honest exhaustion, the one-line Deliver check) rather than self-critique, and why separate critique or verification is used when the owning contract, stakes, or uncertainty require it. Model diversity is supplementary scrutiny, not a universal prerequisite.
 
 ### The Concept
 
@@ -285,7 +285,7 @@ Evidence-gated completion cannot be skipped by any instruction. The frame's **Co
 
 ### Why
 
-This is the safety net, and it is deliberately **not** self-critique. Intrinsic self-correction is debunked (the citations above), so the frame does not ask the model to re-grade its own reasoning. Instead it demands _external anchors_: captured evidence for completion claims (test output, tool output, a citation), honest `met=false` reporting on budget exhaustion, and a lightweight presence check at delivery. Correctness review routes to a _different model_ (Carren critique, Vera verification — vera's evidence-tier hierarchy: execute > apply-the-rule > judge). That cross-model review is **model-diverse review** — valuable supplementary scrutiny, not independent evidence by itself; the independent anchors remain tests, tools, and sources. Verification quality, not model quality, is the ceiling of the system — which is why the investment goes into evidence contracts rather than into asking the model to try harder.
+This is the safety net, and it is deliberately **not** self-critique. Intrinsic self-correction is debunked (the citations above), so the frame does not ask the model to re-grade its own reasoning. Instead it demands _external anchors_: captured evidence for completion claims (test output, tool output, a citation), honest `met=false` reporting on budget exhaustion, and a lightweight presence check at delivery. Review is proportionate to the changed contract, stakes, and uncertainty. Vera selects evidence that directly tests the named criterion: an executed command proves only what it checks, and authoritative sources or rule checks may be more relevant. Cross-model review can add **model-diverse scrutiny**, not independent evidence by itself; the independent anchors remain tests, tools, and sources. Verification quality, not model quality, is the ceiling of the system — which is why the investment goes into evidence contracts rather than into asking the model to try harder.
 
 ## 10. Concrete Verbs, Not Abstract Nominalizations
 

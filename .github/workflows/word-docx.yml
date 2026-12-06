@@ -73,7 +73,7 @@ jobs:
         run: python -m pip install uv==0.8.22
 
       - name: Sync locked Python environment
-        run: uv sync --extra dev --frozen
+        run: UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --no-python-downloads --python 3.12 --all-extras
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -99,7 +99,7 @@ jobs:
 
       - name: Setup failure-status regression tests
         run: >-
-          uv run --frozen python -m pytest
+          .venv/bin/python -m pytest
           scripts/system/tests/test_setup_exit_status.py
           scripts/system/tests/test_prepare_fresh_memory.py
           -p no:cacheprovider --tb=short -q
@@ -107,7 +107,7 @@ jobs:
       - name: Shell syntax and public-repository boundary
         run: |
           for script in scripts/setup/*.sh; do bash -n "$script"; done
-          uv run --frozen python scripts/system/checks/check_public_boundary.py
+          .venv/bin/python scripts/system/checks/check_public_boundary.py
 
   libreoffice-render:
     name: Word / LibreOffice compatibility smoke

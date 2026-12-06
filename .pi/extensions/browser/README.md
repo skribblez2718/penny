@@ -6,7 +6,7 @@ typebox schemas.
 
 ## Configuration
 
-For a new checkout, install dependencies first, then run `make setup-browser` to install the lockfile-matched Chromium. Setup resolves Playwright from this workspace, not a globally installed CLI or a root-level binary shim. It does not install host libraries. See [Penny setup](../../../SETUP.md#launch-pi-and-check-requested-extras).
+For a new checkout, follow `make setup` to install the complete locked dependencies and lockfile-matched Chromium, then check the disposable headless engine before builds and binding readiness. Setup resolves Playwright from this workspace, not a globally installed CLI or a root-level binary shim. It does not install host libraries. See [Penny setup](../../../SETUP.md#activate-services-and-verify-live-capabilities).
 
 ### AMD64 and ARM64 provisioning
 
@@ -19,12 +19,12 @@ From the project root:
 ```bash
 # Inspect provisioning without downloading or launching anything:
 bash scripts/setup/init-external-tools.sh --dry-run
-make setup-browser
-# Explicit launch of a disposable headless browser with synthetic in-memory HTML:
+make setup # includes provisioning and the disposable engine check
+# Repeat the explicit launch of a disposable headless browser with synthetic in-memory HTML:
 make check-browser
 ```
 
-Installation and verification are separate. `check-browser` reports the actual launched version, verifies title/text, and closes the browser; it does not select a retained profile or navigate to remote pages. Page requests are blocked, but this is not an OS-level guarantee against Chromium background traffic. Missing libraries or launch errors fail the check; no OS packages are installed automatically. The check does not qualify the Penny tool adapter, headed mode, or persistent browsing. Test the actual extension separately using a local synthetic page, `browser_snapshot`, and cleanup.
+Installation and verification are separate phases of canonical setup; the check can also run independently. `check-browser` reports the actual launched version, verifies title/text, and closes the browser; it does not select a retained profile or navigate to remote pages. Page requests are blocked, but this is not an OS-level guarantee against Chromium background traffic. Missing libraries or launch errors fail the check; no OS packages are installed automatically. The check does not qualify the Penny tool adapter, headed mode, or persistent browsing. Test the actual extension separately using a local synthetic page, `browser_snapshot`, and cleanup.
 
 On a host without a graphical session, set `BROWSER_HEADLESS=true` for normal extension use before starting Pi; the extension's default remains headed. The ARM64 fallback has passed a headless engine and basic extension smoke check on Ubuntu 26.04; AMD64 runtime verification remains separate. Persistent ARM64 profiles remain unqualified: the observed ARM64 runtime version differs from the launcher's pinned qualified version. Do not loosen that guard or open retained profiles to test this fallback.
 

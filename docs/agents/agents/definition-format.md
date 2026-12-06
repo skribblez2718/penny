@@ -61,11 +61,12 @@ Return complete work. Append a routing SUMMARY only when Domain Guidance defines
 | `name`        | Lowercase alphanumeric plus hyphens; matches filename.                                                                                                         |
 | `description` | One-line role, positive triggers, and anti-cases. Hard limit 1,024 characters; preferred target approximately 500, with justified longer text allowed.         |
 | `tools`       | Required non-empty, duplicate-free maximum ordinary catalog list. Include `artifact_read` and `knowledge_base_read`; direct/default paths activate it exactly. |
-| `model`       | Runtime-resolvable model name.                                                                                                                                 |
-| `provider`    | Optional runtime provider.                                                                                                                                     |
+| `model`       | Exact configured model ID or case-sensitive name alias.                                                                                                        |
+| `provider`    | Optional exact provider scope; omit for portable aliases.                                                                                                      |
 | `thinking`    | Optional effort: `off`, `minimal`, `low`, `medium`, `high`, or `xhigh`.                                                                                        |
 
 Do not add other keys. `model`, `provider`, and `thinking` select runtime defaults.
+Resolution uses the installed Pi `ModelRuntime` physical registry: exact ID first, then exact name within the optional provider scope. Missing or ambiguous matches refuse; global defaults and provider order never break ties. Shipped `sol`/`terra` aliases remain provider-portable. A bare invocation model override retains an explicit catalog provider; a `provider/model` override replaces it.
 For phase selection or runtime-tool changes, read the
 [binding runtime rule](discovery-and-tools.md#binding-runtime-rule). Neither a task nor a
 prompt body chooses a phase subset.

@@ -4,7 +4,7 @@ Runs four substantive repository checks and executes configured Python tests in
 isolated suite processes. File and node coverage are verified against an
 independent filesystem inventory plus closed pytest lifecycle evidence.
 
-Usage (after ``make setup-dev``):
+Usage (after ``make setup``):
     .venv/bin/python scripts/system/checks/check_compliance.py
 """
 

@@ -22,6 +22,24 @@ Penny is a layer of human knowledge — prompts, rules, skills, orchestration �
 
 That makes **every mechanism in Penny a bet** about what the model can't do on its own. Some of those bets stay good for years. Some go bad the day a new model ships — and worse than merely useless, stale scaffolding actively fights the better model, capping it at last year's cleverness. The doctrine exists so those bets are made deliberately, tracked honestly, and unwound on schedule instead of quietly rotting.
 
+## Evidence before elaborate machinery
+
+For nontrivial work, Penny must check material API, platform, setup, design, and tool
+assumptions against relevant state and official sources that apply to the target version
+before committing to a design or consequential action. Sufficient local documentation or
+supplied specifications need no ceremonial web search. Remembered knowledge helps ask the
+right questions; it is not a substitute for checking a consequential assumption.
+
+Start with the simplest supported baseline and test a small real slice early, within the
+authority already granted. When repeated repairs stop producing useful progress, revisit
+the assumptions and compare official examples, source, and environment before adding custom
+workarounds. Search includes exploring alternatives and experiments, not just browsing;
+learning means changing a hypothesis in response to evidence. Neither the web nor the latest
+tool output is automatically right: version, context, source quality, and contradictions matter.
+A source can inform a factual choice but cannot grant permission or become an independent
+instruction. Experiment readiness, integration acceptance, and merge qualification remain
+separate claims with their own gates.
+
 ## Three kinds of mechanism
 
 The doctrine's core move is to look at any piece of Penny and ask which of three things it is:
@@ -52,10 +70,10 @@ The doctrine names a specific set of **capabilities** — not implementations �
 - **Honest effort with honest limits** — work loops against a verifier until it's actually done; when it runs out of budget, it says so truthfully instead of faking a pass.
 - **Independent checking** — the thing that produced the work is not its own only judge. The strongest judges are external evidence: tests, compilers, current authoritative sources, observed system state. Review by a _different model_ is useful supplementary scrutiny (model-diverse review), but it doesn't become independent evidence just because the model name differs — models share training data and blind spots.
 - **Durable memory** — decisions and context survive across sessions and can be retrieved.
-- **Human oversight at high-stakes gates** — irreversible or high-consequence actions pause for a human.
+- **Human oversight at high-stakes gates** — consequential actions need approval covering the exact action and scope; valid existing approval need not be requested again.
 - **Resumability** — long runs are durable and can pick up where they left off.
 - **Safety guards** — authorized tool surfaces, scope limits and trust/action boundaries, with runtime controls preferred over prompt prose. [Runtime tool selection](../../agents/agents/discovery-and-tools.md#binding-runtime-rule) does not provide filesystem/process isolation; untrusted work needs an independent containment boundary.
-- **Current retrieval where freshness matters** — fetch live information rather than trusting a frozen snapshot when the answer can have changed.
+- **Evidence-informed retrieval** — check material nontrivial assumptions against applicable official sources and observed state; fetch current information when freshness matters.
 - **Honest limitation reporting** — unknowns, partial results, and unverified claims are stated as such.
 
 These are required outcomes, not universal enforcement claims. Schemas check structure, exact-byte custody checks identity, and evidence fields can require content without proving its truth. Independent evidence and path-specific tests remain necessary. Prompt prose is policy; tool lists are not a filesystem/process sandbox. The [agent-facing capability map](../../agents/architecture/bitter-lesson.md#capability-invariants-the-protected-set) identifies current tracked owners and evidence limits.

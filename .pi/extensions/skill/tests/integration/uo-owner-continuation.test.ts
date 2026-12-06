@@ -37,7 +37,13 @@ vi.mock("@penny/orchestration", async (importOriginal) => {
       constructor(options: ConstructorParameters<typeof actual.OrchestrationService>[0]) {
         const create = injection.client;
         if (create === undefined) throw new Error("Missing offline SDK wiring");
-        super({ ...options, modelClient: create(options) });
+        super({
+          ...options,
+          modelClient: create(options),
+          modelProfiles: new actual.SkillModelProfiles(options.projectRoot, async () => [
+            { provider: "faux", id: "continuation", name: "continuation" },
+          ]),
+        });
       }
     },
   };

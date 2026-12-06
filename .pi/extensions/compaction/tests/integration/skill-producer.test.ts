@@ -1,5 +1,5 @@
 /** Real public skill waits survive the compaction hook without result adapters. */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestExtensionApi } from "../../../../lib/tests/pi-test-host.js";
 import { isRecord, requireDefined } from "../../../../lib/tests/test-narrowers.js";
 import { parseCurrentSkillResult, type SkillResult } from "@penny/orchestration";
+import { writeModelSelectionFixture } from "../../../../../apps/orchestration/tests/helpers/model-selection-fixture.js";
 import skillExtension from "../../../skill/index.js";
 import compactionExtension from "../../index.js";
 import { createMockCompactionPi } from "../fixtures/compaction-pi.js";
@@ -56,6 +57,7 @@ const envKeys = [
   "PENNY_STATE_ROOT",
   "PENNY_SKILLS_DIR",
   "PI_OBSERVABILITY_ENABLED",
+  "PI_CODING_AGENT_DIR",
 ];
 const original = new Map(envKeys.map((key) => [key, process.env[key]]));
 const roots: string[] = [];
@@ -76,6 +78,14 @@ describe("skill producer / compaction current boundary", () => {
       roots.push(root);
       const projectRoot = path.join(root, "project");
       mkdirSync(projectRoot, { mode: 0o700 });
+      cpSync(
+        path.resolve(import.meta.dirname, "../../../../agents"),
+        path.join(projectRoot, ".pi/agents"),
+        { recursive: true }
+      );
+      const agentDir = path.join(root, "pi-agent");
+      writeModelSelectionFixture(agentDir);
+      process.env.PI_CODING_AGENT_DIR = agentDir;
       process.env.PROJECT_ROOT = projectRoot;
       process.env.PENNY_STATE_ROOT = path.join(root, "state");
       process.env.PENNY_SKILLS_DIR = path.resolve(import.meta.dirname, "../../../../skills");

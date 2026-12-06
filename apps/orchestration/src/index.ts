@@ -32,6 +32,7 @@ export * from "./liveness-profiles.js";
 export * from "./model-client.js";
 export * from "./model-profile-selector.js";
 export * from "./model-profiles.js";
+export * from "./model-resolution.js";
 export * from "./model-profile-preview.js";
 export * from "./model-vision.js";
 export * from "./observability.js";

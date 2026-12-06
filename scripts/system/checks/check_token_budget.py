@@ -29,7 +29,7 @@ def count_tokens(text: str) -> int:
     except ImportError:
         print(
             "FAIL: tiktoken is not installed — it is the ONLY sanctioned way to count "
-            "tokens. Install the locked project dependencies with: uv sync --extra dev "
+            "tokens. Run the canonical complete setup: make setup "
             "(tiktoken is declared in pyproject.toml)."
         )
         sys.exit(2)

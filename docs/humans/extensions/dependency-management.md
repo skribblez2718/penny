@@ -75,10 +75,12 @@ migration baseline. Use `make verify-publication` for the aggregate local public
 Use `uv` and the repository lock/configuration for Python dependency management:
 
 ```bash
-uv venv .venv
-uv sync --extra dev
+make setup
 source .venv/bin/activate
 ```
+
+Follow [Penny setup](../../../SETUP.md) for host and binding prerequisites. Setup
+always syncs every Python extra from `uv.lock`; there is no runtime-only selection.
 
 Add or remove Python packages through `pyproject.toml`, then refresh `uv.lock` with `uv`. Do not install
 project packages globally or maintain parallel `requirements.txt` state unless a separately supported

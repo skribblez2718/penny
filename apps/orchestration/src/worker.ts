@@ -1,3 +1,4 @@
+import type { ModelSelector } from "./model-resolution.js";
 import { catalogModel } from "./model-profile-preview.js";
 import {
   ModelProfileError,
@@ -292,7 +293,7 @@ export function assertWorkerExecutableDirective(
 
 interface WorkerModelSelection {
   readonly interval: ModelSelectionInterval;
-  readonly catalog: ReadonlyMap<string, ResolvedModelIdentityV1>;
+  readonly bind: (agent: string, override?: string) => ResolvedModelIdentityV1;
   readonly record: (kind: "assignment" | "observation", payload: Record<string, JsonValue>) => void;
 }
 
@@ -505,8 +506,8 @@ export class WorkerExecutor {
           ? interval.override
           : (this.options.modelOverride ?? assignment.modelOverride)
         : `${lineupModel.provider}/${lineupModel.model}`;
-    const configuredCatalogModel =
-      modelOverride === undefined ? selection?.catalog.get(assignment.agent) : undefined;
+    const boundModel = lineupModel ?? selection?.bind(assignment.agent, modelOverride);
+    const configuredCatalogModel = modelOverride === undefined ? boundModel : undefined;
     if (
       requiredModel !== undefined &&
       (assignment.modelOverride !== requiredModel.override ||
@@ -563,7 +564,7 @@ export class WorkerExecutor {
     };
     const observeSession = (observed: ResolvedModelIdentityV1): void => {
       observedSession = observed;
-      const expected = requiredModel ?? lineupModel;
+      const expected = requiredModel ?? boundModel;
       if (
         expected !== undefined &&
         (observed.provider !== expected.provider || observed.model !== expected.model)
@@ -792,11 +793,13 @@ export class WorkerExecutor {
             ...livenessInvocation,
             ...(modelOverride === undefined ? {} : { modelOverride }),
             ...(configuredCatalogModel === undefined ? {} : { configuredCatalogModel }),
-            ...(lineupModel === undefined || interval?.source !== "profile"
+            ...(boundModel === undefined
               ? {}
               : {
-                  exactProfileModel: lineupModel,
-                  profileContext: { skill: activeRegistration.name, name: interval.name },
+                  exactProfileModel: boundModel,
+                  ...(interval?.source === "profile"
+                    ? { profileContext: { skill: activeRegistration.name, name: interval.name } }
+                    : {}),
                 }),
             ...(selection === undefined ? {} : { observeSessionModel: observeSession }),
             ...(requiredModel === undefined
@@ -1418,13 +1421,36 @@ export class OrchestrationRunner {
           signal
         );
         signal?.throwIfAborted();
-        const catalog = new Map<string, ResolvedModelIdentityV1>();
-        if (interval.source === "ordinary") {
-          for (const agent of profileRoster(this.engine.registration)) {
-            const pair = catalogModel(profileRuntime.catalogRoot, agent);
-            if (pair !== undefined) catalog.set(agent, pair);
-          }
-        }
+        // Capture selector metadata and one inventory for the entire dispatched interval.
+        // An unused catalog default must not veto a valid phase/mandatory override.
+        const selectors = new Map(
+          profileRoster(this.engine.registration).map((agent) => [
+            agent,
+            catalogModel(profileRuntime.catalogRoot, agent),
+          ])
+        );
+        const resolve =
+          interval.source === "profile"
+            ? undefined
+            : await profileRuntime.profiles.intervalResolver(signal);
+        const bind = (agent: string, override?: string): ResolvedModelIdentityV1 => {
+          const pair = selectors.get(agent);
+          const separator = override?.indexOf("/") ?? -1;
+          const provider = separator > 0 ? override?.slice(0, separator) : pair?.provider;
+          const model =
+            override === undefined
+              ? pair?.model
+              : separator > 0
+                ? override.slice(separator + 1)
+                : override;
+          if (model === undefined || resolve === undefined)
+            throw new Error(`No interval model selector for '${agent}'`);
+          const selector: ModelSelector = {
+            model,
+            ...(provider === undefined ? {} : { provider }),
+          };
+          return resolve(selector);
+        };
         this.engine.recordModelSelection(identity, "interval", {
           interval_id: interval.id,
           selector: interval.selector,
@@ -1437,13 +1463,15 @@ export class OrchestrationRunner {
               }
             : interval.source === "ordinary"
               ? {
-                  catalog: [...catalog].map(([agent, pair]) => ({ agent, ...pair })),
+                  catalog: [...selectors].flatMap(([agent, pair]) =>
+                    pair === undefined ? [] : [{ agent, ...pair }]
+                  ),
                 }
               : {}),
         });
         selection = {
           interval,
-          catalog,
+          bind,
           record: (kind, payload) => this.engine.recordModelSelection(identity, kind, payload),
         };
         current = this.engine.authorizeDispatch(current);

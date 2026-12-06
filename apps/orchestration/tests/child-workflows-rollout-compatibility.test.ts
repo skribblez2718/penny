@@ -27,13 +27,13 @@ const temporaryRoots: string[] = [];
 // Current registrations bind exact catalog source bytes, including the omission of `thinking:`.
 // Updating these pins does not qualify a provider or migrate historical state.
 const CURRENT_BOUND_REGISTRATION_DIGESTS = {
-  assess: "3dfbbb99c320f43e7539bac1ca0cb356749e40236759f78f6b0dc98ff32100e9",
-  decide: "2813df4f0024b02a3a98ca0555d6a8eec72a47ee4362057dfd21437e7215e20a",
-  define: "65934a6e10b111104a014e2f6ea1c52733e82c8d54d2b25c57d4b2d6161f6af1",
-  diagnose: "d03722155d49ac9258ec1bc11053e7bbc37afe263a73954b61121346c4009097",
-  plan: "8d77c2bc721fcace4f70b310cce3751647ea4f7723a5ec1d4ffa7d861ddf0fa5",
-  produce: "79ad8dac0a71f27940fff10e96e66dd0dd23c98385710f4dca2597204205217c",
-  research: "7dde1eecefe4476f6eca5c9eadf7e8ed7683364e2503a0d87fe02a8520927fdc",
+  assess: "2b1ea918168ca2113fc3a92b0b0bdeed5741901936b5ed17a1e9462ed6cf4f42",
+  decide: "720f9f0bf1bca35854225705401e164149d5f8f1b3dd8891ecfd99d08f5419e2",
+  define: "e483a9b081c2f5c6d3310dc894450708178818c754e49e9f32c75be4bcf99a94",
+  diagnose: "6d1846d31c31b7602154c032b1bfd08594fb9fddcf45052b96f22235aca5acb0",
+  plan: "0446745b93bd77ac40f81e8db8017a067caeb0691aa60a186ccc36fcc734a70f",
+  produce: "30ba9f079c6eaafefa66c26fb8d3df3d1eb4a5844abda59e4459756ed6bba979",
+  research: "b761d87d25d6c0bc51d36d4bd4a78a3da2a0b6033b0ffadec193191abd5972ed",
 } as const;
 
 const SOURCE_SUMMARY_PHASES = {

@@ -60,6 +60,12 @@ path is absent, report `missing_input:`. Do not search memory, `/tmp`, the repos
 old sessions for a name such as “the Annie review.” Memory is durable curated recall, not
 work-product transport.
 
+This restriction protects required existing work products; it does not prohibit creating a
+new product requested by the caller. When the necessary API facts and constraints are
+available, construct a requested new command or product as new work and state what has not
+been executed. Do not call it a recovered predecessor or substitute it for an exact-reproduction
+requirement. A missing material API fact still blocks the affected choice.
+
 ## Errors
 
 | Code                              | Meaning                                                   |

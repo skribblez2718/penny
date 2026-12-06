@@ -12,6 +12,14 @@ import { readArtifactById } from "../../../artifacts/owner-client.js";
 import { discoverAgents } from "../../agents.js";
 import type { SubagentDetails } from "../../agent-runner.js";
 
+vi.mock("@penny/orchestration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@penny/orchestration")>()),
+  localModelInventory: async () => [
+    { provider: "faux", id: "direct-continuation", name: "sol" },
+    { provider: "faux", id: "terra-model", name: "terra" },
+  ],
+}));
+
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../../../..");
 
 const { mockSpawn, childLog } = vi.hoisted(() => ({ mockSpawn: vi.fn(), childLog: vi.fn() }));
