@@ -1,9 +1,10 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { writeModelSelectionFixture } from "./helpers/model-selection-fixture.js";
 import { currentArtifactRef } from "../dist/artifact-store.js";
 import { canonicalJson } from "../dist/checkpointer.js";
 import type { ArtifactRef } from "../dist/contracts.js";
@@ -153,6 +154,7 @@ class ExactByteResearchClient implements ModelClient {
 const roots: string[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -170,6 +172,14 @@ describe("production skill artifact communication matrix", () => {
     const projectRoot = path.join(sandbox, "project");
     const stateRoot = path.join(sandbox, "state");
     mkdirSync(projectRoot, { mode: 0o700 });
+    cpSync(
+      path.resolve(import.meta.dirname, "../../../.pi/agents"),
+      path.join(projectRoot, ".pi/agents"),
+      { recursive: true }
+    );
+    const agentDir = path.join(sandbox, "pi-agent");
+    writeModelSelectionFixture(agentDir);
+    vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
     const env = { PENNY_STATE_ROOT: stateRoot, PI_OBSERVABILITY_ENABLED: "false" };
     initializePennyState(projectRoot, { env });
 

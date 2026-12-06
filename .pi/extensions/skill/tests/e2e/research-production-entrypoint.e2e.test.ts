@@ -91,6 +91,24 @@ const fixtureWorkerModel: Awaited<ReturnType<NonNullable<PiAgentClientOptions["r
 // Only the explicitly scoped parent factory call bypasses the worker cognition fixture.
 // Parent AgentSession.prompt, native expansion, tool dispatch and continuation stay real.
 const parentCreation = new AsyncLocalStorage<boolean>();
+// Admit the same offline physical identity supplied at the worker cognition boundary.
+vi.mock("@penny/orchestration", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@penny/orchestration")>();
+  return {
+    ...actual,
+    OrchestrationService: class extends actual.OrchestrationService {
+      constructor(options: ConstructorParameters<typeof actual.OrchestrationService>[0]) {
+        super({
+          ...options,
+          modelProfiles: new actual.SkillModelProfiles(options.projectRoot, async () => [
+            fixtureWorkerModel,
+          ]),
+        });
+      }
+    },
+  };
+});
+
 vi.mock("../../../../../apps/orchestration/dist/model-client.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../../../apps/orchestration/dist/model-client.js")>();
@@ -125,8 +143,8 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
           role: "assistant",
           content: text.length === 0 ? [] : [{ type: "text", text }],
           api: "anthropic-messages",
-          provider: "p4-deterministic-provider-stub",
-          model: "p4-deterministic-model-stub",
+          provider: fixtureWorkerModel.provider,
+          model: fixtureWorkerModel.id,
           usage: {
             input: 1,
             output: text.length === 0 ? 0 : 1,

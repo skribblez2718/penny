@@ -6,7 +6,7 @@ import {
   requireString,
   requireValue,
 } from "./helpers/narrowing.js";
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -35,6 +35,7 @@ import type { AgentCompletion, AgentInvocation, ModelClient } from "../dist/mode
 import { researchSummarySchema } from "../dist/playbooks/research.js";
 import { resolvePlaybook } from "../dist/playbooks/registry.js";
 import { OrchestrationRunner, WorkerExecutor } from "../dist/worker.js";
+import { SkillModelProfiles, profileRoster, type ModelInventory } from "../dist/index.js";
 import { researchSemanticDraftFixture } from "./helpers/research-semantic-draft.js";
 
 interface ResearchContractFixture {
@@ -742,6 +743,82 @@ describe("research behavioral parity", () => {
     ).toThrow(ReceiptConflictError);
     checkpointer.close();
   });
+
+  it.each(["ordinary", "profile", "legacy", "phase"] as const)(
+    "keeps %s aliases bound across the real runner interval",
+    async (source) => {
+      const root = tempRoot("penny-bound-model-");
+      const registration = resolvePlaybook("research");
+      if (registration === undefined) throw new Error("Missing research fixture");
+      const roster = profileRoster(registration);
+      mkdirSync(path.join(root, ".pi", "agents"), { recursive: true });
+      mkdirSync(path.join(root, ".pi", "skills", "research", "resources", "profiles"), {
+        recursive: true,
+      });
+      for (const agent of roster)
+        writeFileSync(
+          path.join(root, ".pi", "agents", `${agent}.md`),
+          readFileSync(new URL(`../../../.pi/agents/${agent}.md`, import.meta.url), "utf8").replace(
+            /^model:.*$/mu,
+            source === "phase" ? "model: unavailable-unused-default" : "model: sol"
+          )
+        );
+      const { artifacts, checkpointer, engine } = runtime(root);
+      let inventory: ModelInventory = [{ provider: "configured", id: "first", name: "sol" }];
+      const profiles = new SkillModelProfiles(root, async () => inventory);
+      if (source === "profile")
+        await profiles.publish(
+          registration,
+          "default",
+          roster.map((agent) => `${agent} configured sol`).join("\n")
+        );
+      const scenario = new ScenarioClient({ artifacts });
+      const observed: AgentInvocation[] = [];
+      const client: ModelClient = {
+        async runAgent(invocation) {
+          observed.push(invocation);
+          expect(invocation.exactProfileModel).toMatchObject({
+            provider: "configured",
+            model: "first",
+          });
+          invocation.observeSessionModel?.({ provider: "configured", model: "first" });
+          // A registry edit after first dispatch must not affect later phases or fan-out.
+          inventory = [{ provider: "configured", id: "second", name: "sol" }];
+          return scenario.runAgent(invocation);
+        },
+      };
+      const runner = new OrchestrationRunner(
+        engine,
+        new WorkerExecutor(client, artifacts, {
+          projectRoot: root,
+          parallelConcurrency: 2,
+        }),
+        undefined,
+        undefined,
+        {
+          profiles,
+          catalogRoot: root,
+          ...(source === "legacy" ? { legacyModel: "configured/sol" } : {}),
+        }
+      );
+      const previousPhaseModel = process.env.PENNY_RESEARCH_DEFAULT_MODEL;
+      if (source === "phase") process.env.PENNY_RESEARCH_DEFAULT_MODEL = "configured/sol";
+      try {
+        const terminal = await runner.runUntilBoundary(
+          engine.handle(start(root, identity(`bound-${source}`), { mode: "quick" }))
+        );
+        expect(terminal.action, JSON.stringify(terminal)).toBe("complete");
+        expect(observed.length).toBeGreaterThan(2);
+        expect(
+          (await profiles.bindCatalog(new Map([["echo", { model: "sol" }]]))).get("echo")
+        ).toEqual({ provider: "configured", model: "second" });
+      } finally {
+        if (previousPhaseModel === undefined) delete process.env.PENNY_RESEARCH_DEFAULT_MODEL;
+        else process.env.PENNY_RESEARCH_DEFAULT_MODEL = previousPhaseModel;
+        checkpointer.close();
+      }
+    }
+  );
 
   it("exhausts bounded critique and validation loops honestly", async () => {
     const root = tempRoot();

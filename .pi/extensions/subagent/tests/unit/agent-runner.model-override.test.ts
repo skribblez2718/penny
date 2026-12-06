@@ -37,6 +37,15 @@ vi.mock("node:fs", async () => {
   };
 });
 
+vi.mock("@penny/orchestration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@penny/orchestration")>()),
+  localModelInventory: async () => [
+    { provider: "litellm", id: "default-model", name: "sol" },
+    { provider: "litellm", id: "override-model", name: "terra" },
+    { provider: "other", id: "other-model", name: "terra" },
+  ],
+}));
+
 vi.mock("@earendil-works/pi-coding-agent", () => ({
   withFileMutationQueue: vi.fn(<T>(_path: string, fn: () => T): T => fn()),
 }));
@@ -103,6 +112,54 @@ describe("runSingleAgent modelOverride", () => {
     if (previousStateRoot === undefined) delete process.env.PENNY_STATE_ROOT;
     else process.env.PENNY_STATE_ROOT = previousStateRoot;
     rmSync(sandbox, { recursive: true, force: true });
+  });
+
+  it("preserves UTF-8 output when child chunks split a multibyte character", async () => {
+    const stdout = new EventEmitter();
+    const stderr = new EventEmitter();
+    const proc = Object.assign(new EventEmitter(), { stdout, stderr, kill: vi.fn(() => true) });
+    mockSpawn.mockImplementation(() => {
+      setTimeout(() => {
+        const bytes = Buffer.from(
+          JSON.stringify({
+            type: "message_end",
+            message: {
+              role: "assistant",
+              content: [{ type: "text", text: "model🙂" }],
+              stopReason: "stop",
+            },
+          }) + "\n"
+        );
+        const split = bytes.indexOf(Buffer.from("🙂")) + 1;
+        stdout.emit("data", bytes.subarray(0, split));
+        stdout.emit("data", bytes.subarray(split));
+        proc.emit("exit", 0, null);
+        proc.emit("close", 0, null);
+      }, 0);
+      return proc;
+    });
+    const result = await runSingleAgent(
+      testProjectRoot,
+      [
+        {
+          name: "test-agent",
+          source: "project",
+          description: "desc",
+          filePath: "/agents/test.md",
+          systemPrompt: "prompt",
+          tools: ["read"],
+          model: "default-model",
+        },
+      ],
+      "test-agent",
+      "task",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      makeDetails
+    );
+    expect(result.messages.at(-1)?.content).toEqual([{ type: "text", text: "model🙂" }]);
   });
 
   it("prefers modelOverride over agent.model in args", async () => {
@@ -181,6 +238,94 @@ describe("runSingleAgent modelOverride", () => {
     const args = spawnedArgs();
     expect(args).toContain("--provider");
     expect(args[args.indexOf("--provider") + 1]).toBe("litellm");
+  });
+
+  it("resolves aliases to concrete CLI pairs and scopes bare overrides to the catalog provider", async () => {
+    const agent = {
+      name: "test-agent",
+      source: "project" as const,
+      description: "desc",
+      filePath: "/agents/test.md",
+      systemPrompt: "prompt",
+      tools: ["read"],
+      model: "sol",
+      provider: "litellm",
+    };
+    await runSingleAgent(
+      testProjectRoot,
+      [agent],
+      agent.name,
+      "task",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      makeDetails,
+      undefined,
+      undefined,
+      "terra"
+    );
+    const args = spawnedArgs();
+    expect(args[args.indexOf("--model") + 1]).toBe("override-model");
+    expect(args[args.indexOf("--provider") + 1]).toBe("litellm");
+  });
+
+  it("lets a composite override replace the catalog provider", async () => {
+    const agent = {
+      name: "test-agent",
+      source: "project" as const,
+      description: "desc",
+      filePath: "/agents/test.md",
+      systemPrompt: "prompt",
+      tools: ["read"],
+      model: "sol",
+      provider: "litellm",
+    };
+    await runSingleAgent(
+      testProjectRoot,
+      [agent],
+      agent.name,
+      "task",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      makeDetails,
+      undefined,
+      undefined,
+      "other/terra"
+    );
+    const args = spawnedArgs();
+    expect(args[args.indexOf("--model") + 1]).toBe("other-model");
+    expect(args[args.indexOf("--provider") + 1]).toBe("other");
+  });
+
+  it("refuses ambiguous or missing aliases before spawn", async () => {
+    const agent = {
+      name: "test-agent",
+      source: "project" as const,
+      description: "desc",
+      filePath: "/agents/test.md",
+      systemPrompt: "prompt",
+      tools: ["read"],
+      model: "terra",
+    };
+    for (const model of ["terra", "missing"]) {
+      await expect(
+        runSingleAgent(
+          testProjectRoot,
+          [{ ...agent, model }],
+          agent.name,
+          "task",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          makeDetails
+        )
+      ).rejects.toThrow(/MODEL_RESOLUTION_REFUSED/u);
+    }
+    expect(mockSpawn).not.toHaveBeenCalled();
   });
 
   it("falls back to agent.model when modelOverride is absent", async () => {

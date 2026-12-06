@@ -407,19 +407,19 @@ def _dry_make(*targets: str) -> str:
     return completed.stdout
 
 
-def test_fresh_setup_splits_downloads_from_readiness() -> None:
-    install = _dry_make("setup-install")
-    assert "preflight.mjs install-js" in install
-    assert "bun install --frozen-lockfile" in install
-    assert "uv sync --locked --no-python-downloads --python 3.12" in install
-    assert "doctor.mjs" not in install
-
+def test_fresh_setup_installs_complete_dependencies_before_readiness() -> None:
     setup = _dry_make("setup", "STATE_MODE=fresh")
-    assert "bun install" not in setup and "uv sync" not in setup
-    for plan in (install, setup):
+    for target in ("setup", "setup-install", "setup-dev"):
+        plan = _dry_make(target, "STATE_MODE=fresh")
+        assert "bun install --frozen-lockfile" in plan
+        assert "uv sync --locked --no-python-downloads --python 3.12 --all-extras" in plan
+        assert plan.count("run build:orchestration") == 1
         assert not any(name in plan for name in ("penny-home.mjs", "neo4j-local.py", "docker"))
     template = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
     assert not any(line.startswith("PENNY_KB_") for line in template.splitlines())
+    assert setup.index("bun install") < setup.index("preflight.mjs javascript")
+    assert setup.index("uv sync") < setup.index("init-external-tools.sh")
+    assert setup.index("init-external-tools.sh --check") < setup.index("check-config.mjs")
     assert setup.index("run build:orchestration") < setup.index("init-observability.sh")
     assert setup.index("init-observability.sh") < setup.index("scripts/setup/doctor.mjs")
     assert "PENNY_SETUP_DOCTOR_COMPONENT=all PENNY_SETUP_ALLOW_FRESH_INIT=1" in setup

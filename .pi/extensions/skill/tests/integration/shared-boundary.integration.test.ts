@@ -1,6 +1,6 @@
 /** Public producer -> shared parser -> compaction, with real durable orchestration.
  * Only cognition is replaced. All stores are isolated temporary fixtures. */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -30,6 +30,7 @@ import { researchSemanticDraftFixture } from "../../../../../apps/orchestration/
 import { validateGroundedSynthesis } from "../../../../../apps/orchestration/dist/skill-contracts/research.js";
 import { persistEvidenceContext } from "../../../../../apps/orchestration/tests/helpers/evidence-context.js";
 import { readChainCheckpoint, saveChainCheckpoint } from "../../chain-checkpoint.js";
+import { writeModelSelectionFixture } from "../../../../../apps/orchestration/tests/helpers/model-selection-fixture.js";
 import skillExtension from "../../index.js";
 import { PlaybookUiOwner } from "../../playbook-ui.js";
 import {
@@ -46,6 +47,7 @@ const envKeys = [
   "PENNY_STATE_ROOT",
   "PENNY_SKILLS_DIR",
   "PI_OBSERVABILITY_ENABLED",
+  "PI_CODING_AGENT_DIR",
 ];
 const originalEnv = new Map(envKeys.map((key) => [key, process.env[key]]));
 const roots: string[] = [];
@@ -193,6 +195,12 @@ function harness() {
   roots.push(root);
   const projectRoot = path.join(root, "project");
   mkdirSync(projectRoot, { mode: 0o700 });
+  cpSync(path.join(sourceRoot, ".pi/agents"), path.join(projectRoot, ".pi/agents"), {
+    recursive: true,
+  });
+  const agentDir = path.join(root, "pi-agent");
+  writeModelSelectionFixture(agentDir);
+  process.env.PI_CODING_AGENT_DIR = agentDir;
   process.env.PROJECT_ROOT = projectRoot;
   process.env.PENNY_STATE_ROOT = path.join(root, "state");
   process.env.PENNY_SKILLS_DIR = path.join(sourceRoot, ".pi/skills");

@@ -8,6 +8,7 @@
  * - PI_DIRECTORY ignored when it doesn't point to a valid directory
  */
 
+import { tmpdir } from "node:os";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Mock the pi-coding-agent parseFrontmatter to return valid agent data
@@ -105,7 +106,7 @@ describe("discoverAgents", () => {
   });
 
   it("fails discovery on missing, empty, or duplicate tools instead of ambient fallback", () => {
-    const projectRoot = fs.mkdtempSync(path.join("/tmp", "penny-agent-discovery-"));
+    const projectRoot = fs.mkdtempSync(path.join(tmpdir(), "penny-agent-discovery-"));
     const agentsDir = path.join(projectRoot, ".pi", "agents");
     fs.mkdirSync(agentsDir, { recursive: true });
     try {

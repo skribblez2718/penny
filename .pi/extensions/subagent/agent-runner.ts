@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { isCompactionProgress } from "../../lib/compaction-policy.mjs";
 import { spawn } from "node:child_process";
 import { Duplex } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 import type {
   BrowserDispatcher,
   BrowserDispatchLease,
@@ -26,6 +27,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import {
+  localModelInventory,
+  resolveModelIdentity,
   buildCatalogPrompt,
   canonicalJson,
   finalizeSystemBoundary,
@@ -291,99 +294,6 @@ export function pruneDurableSubagentSessions(
 // ============================================================
 // Provider resolution
 // ============================================================
-
-// Pi's `--model <id>` flag, without `--provider`, performs cross-provider id
-// resolution and may select a provider that has no API key configured (e.g.
-// amazon-bedrock / github-copilot), crashing the spawned agent at startup.
-// Custom providers declared in ~/.pi/agent/models.json (such as a LiteLLM
-// proxy) require the matching `--provider`. We resolve the user's configured
-// default provider once and reuse it for every dispatched agent.
-let _defaultProviderCache: string | null | undefined; // undefined = not yet resolved
-function resolveDefaultProvider(): string | undefined {
-  if (_defaultProviderCache !== undefined) return _defaultProviderCache ?? undefined;
-  // Explicit env override wins.
-  const envProvider = process.env.PI_DEFAULT_PROVIDER || process.env.PI_PROVIDER;
-  if (envProvider) {
-    _defaultProviderCache = envProvider;
-    return envProvider;
-  }
-  // Fall back to Pi's settings.json `defaultProvider`. Note: PI_DIRECTORY points
-  // at the PROJECT .pi resources dir, whose settings.json typically has no
-  // provider config — the authoritative defaultProvider lives in the global
-  // agent config (~/.pi/agent/settings.json). Check candidates in order and use
-  // the first one that actually declares a defaultProvider.
-  const candidates = [
-    process.env.PI_DIRECTORY ? path.join(process.env.PI_DIRECTORY, "settings.json") : null,
-    path.join(os.homedir(), ".pi", "agent", "settings.json"),
-  ].filter((p): p is string => Boolean(p));
-  for (const settingsPath of candidates) {
-    try {
-      const raw = fs.readFileSync(settingsPath, "utf-8");
-      const settings: unknown = JSON.parse(raw);
-      if (
-        isRecord(settings) &&
-        typeof settings.defaultProvider === "string" &&
-        settings.defaultProvider
-      ) {
-        _defaultProviderCache = settings.defaultProvider;
-        return settings.defaultProvider;
-      }
-    } catch {
-      // try next candidate
-    }
-  }
-  _defaultProviderCache = null;
-  return undefined;
-}
-
-// Map a model id to the provider that DECLARES it, by reading the model catalog
-// (models.json). This is what makes a MIXED Claude+Ollama fleet work: an agent
-// pinned to an Ollama-provider model (e.g. `glm-5.2:cloud`) must be dispatched
-// with `--provider ollama`, NOT the global `defaultProvider` (which is
-// `anthropic` for Penny herself). Without this, `pi --model glm-5.2:cloud`
-// resolves against the default provider (anthropic) and 404s
-// (`not_found_error`), taking down every agent-backed skill.
-//
-// Candidates mirror resolveDefaultProvider's search order (project .pi first,
-// then the global agent config). The first declaration of an id wins.
-let _modelProviderMapCache: Map<string, string> | undefined;
-function loadModelProviderMap(): Map<string, string> {
-  if (_modelProviderMapCache) return _modelProviderMapCache;
-  const map = new Map<string, string>();
-  const candidates = [
-    process.env.PI_DIRECTORY ? path.join(process.env.PI_DIRECTORY, "models.json") : null,
-    path.join(os.homedir(), ".pi", "agent", "models.json"),
-  ].filter((p): p is string => Boolean(p));
-  for (const modelsPath of candidates) {
-    try {
-      const raw = fs.readFileSync(modelsPath, "utf-8");
-      const parsed: unknown = JSON.parse(raw);
-      if (!isRecord(parsed) || !isRecord(parsed.providers)) continue;
-      for (const [providerName, providerCfg] of Object.entries(parsed.providers)) {
-        if (!isRecord(providerCfg) || !Array.isArray(providerCfg.models)) continue;
-        for (const model of providerCfg.models) {
-          if (isRecord(model) && typeof model.id === "string" && model.id && !map.has(model.id)) {
-            map.set(model.id, providerName);
-          }
-        }
-      }
-    } catch {
-      // missing/malformed catalog at this candidate — skip it
-    }
-  }
-  _modelProviderMapCache = map;
-  return map;
-}
-
-/**
- * Resolve the provider that serves `modelId`, or undefined when the model is not
- * declared in any catalog (in which case the caller falls back to the global
- * default provider). Exported for unit testing.
- */
-export function resolveProviderForModel(modelId: string | undefined): string | undefined {
-  if (!modelId) return undefined;
-  return loadModelProviderMap().get(modelId);
-}
 
 // ============================================================
 // Constants
@@ -1155,28 +1065,28 @@ export async function runSingleAgent(
     // so memory/observability/tool-providing extensions are always available.
     ...resolveAgentExtensionArgs(defaultCwd),
   ];
-  // A model override may be a `provider/model` composite (e.g. `ollama/glm`) so
-  // a skill can route an agent to a DIFFERENT provider than its frontmatter
-  // pins. The explicit provider from the composite then WINS over
-  // `agent.provider`; a bare override (no "/") keeps the legacy model-only
-  // meaning.
+  // A bare override retains the catalog provider; a composite overrides it.
+  // Bind before spawning and enforce that physical identity inside the child as well.
   const { model: overrideModel, provider: overrideProvider } = parseModelOverride(modelOverride);
-  const model = overrideModel || agent.model;
-  if (model) args.push("--model", model);
-  // Pass --provider so custom-provider models (e.g. Ollama :cloud models or a
-  // LiteLLM proxy defined in ~/.pi/agent/models.json) resolve correctly. Without
-  // it, `pi --model <id>` does cross-provider id resolution and can pick a
-  // provider that does not serve the model (crash / 404 not_found at startup).
-  // Precedence: explicit `provider/model` override → agent frontmatter
-  // `provider:` → the provider that DECLARES this model in models.json (so an
-  // Ollama-model agent gets --provider ollama even when the global
-  // defaultProvider is anthropic) → Pi's configured default.
-  const provider =
-    overrideProvider ||
-    agent.provider ||
-    resolveProviderForModel(model) ||
-    resolveDefaultProvider();
-  if (provider) args.push("--provider", provider);
+  const requestedModel = overrideModel || agent.model;
+  const identity =
+    requestedModel === undefined
+      ? undefined
+      : resolveModelIdentity(
+          {
+            model: requestedModel,
+            ...((overrideProvider || agent.provider) === undefined
+              ? {}
+              : { provider: overrideProvider || agent.provider }),
+          },
+          await localModelInventory(signal)
+        );
+  const model = identity?.model;
+  const provider = identity?.provider;
+  if (model !== undefined) args.push("--model", model);
+  if (provider !== undefined) args.push("--provider", provider);
+  if (identity !== undefined)
+    args.push("-e", fileURLToPath(new URL("./exact-model-guard.ts", import.meta.url)));
   // Per-agent thinking/effort level (frontmatter `thinking:`), e.g. xhigh. The
   // spawned pi subprocess accepts `--thinking <off|minimal|low|medium|high|xhigh>`.
   if (agent.thinking) args.push("--thinking", agent.thinking);
@@ -1189,6 +1099,12 @@ export async function runSingleAgent(
   // must never make a declared tool disappear.
   const memoryReadAccess = agent.tools.some((tool) => tool.startsWith("memory_"));
   const workerEnvironment = ownerSuppliedAgentEnvironment(ownerEnvironment, { memoryReadAccess });
+  delete workerEnvironment.PENNY_SUBAGENT_EXACT_PROVIDER;
+  delete workerEnvironment.PENNY_SUBAGENT_EXACT_MODEL;
+  if (identity !== undefined) {
+    workerEnvironment.PENNY_SUBAGENT_EXACT_PROVIDER = identity.provider;
+    workerEnvironment.PENNY_SUBAGENT_EXACT_MODEL = identity.model;
+  }
   const parentSessionId = ownerEnvironment?.PENNY_SUBAGENT_PARENT_SESSION_ID ?? getSessionId();
   if (parentSessionId) workerEnvironment.PENNY_SUBAGENT_PARENT_SESSION_ID = parentSessionId;
   workerEnvironment.PENNY_SUBAGENT_PROJECT_ID = sessionState.projectId;
@@ -1491,8 +1407,10 @@ export async function runSingleAgent(
       }
     };
 
+    const stdoutDecoder = new StringDecoder("utf8");
     let outputQueueClosed = false;
     const flushOutputQueue = (): void => {
+      buffer += stdoutDecoder.end();
       if (!buffer.trim()) {
         buffer = "";
         return;
@@ -1503,7 +1421,7 @@ export async function runSingleAgent(
     };
     const onStdoutData = (data: Buffer): void => {
       if (outputQueueClosed) return;
-      buffer += data.toString();
+      buffer += stdoutDecoder.write(data);
       const lines = buffer.split("\n");
       buffer = lines.pop() || "";
       for (const line of lines) processLine(line);

@@ -73,7 +73,15 @@ vi.mock("@penny/orchestration", async (importOriginal) => {
     ...actual,
     OrchestrationService: class extends actual.OrchestrationService {
       constructor(options: ConstructorParameters<typeof actual.OrchestrationService>[0]) {
-        super({ ...options, modelClient: scripted });
+        super({
+          ...options,
+          modelClient: scripted,
+          modelProfiles: new actual.SkillModelProfiles(options.projectRoot, async () => [
+            { provider: "faux", id: "fixture-model", name: "fixture-model" },
+            { provider: "faux", id: "sol", name: "sol" },
+            { provider: "faux", id: "terra", name: "terra" },
+          ]),
+        });
       }
     },
   };

@@ -1,6 +1,8 @@
-.PHONY: setup setup-install setup-dev setup-browser check-browser doctor state-status memory-status verify-runtime preflight-js config-check install-py install-js build-orchestration build-observability clean test test-integration check-public check-agents-links check-doc-links check-tool-profiles check-tool-descriptions check-skill-structure check-capability-registry check-agent-roster lint typecheck verify-publication format
+.PHONY: setup setup-install setup-dev setup-dependencies setup-browser check-browser doctor state-status memory-status verify-runtime preflight-js config-check install-py install-js build-orchestration build-observability clean test test-integration check-public check-agents-links check-doc-links check-tool-profiles check-tool-descriptions check-skill-structure check-capability-registry check-agent-roster lint typecheck verify-publication format
 
 # ── Setup ───────────────────────────────────────────────────────────────────
+
+.DEFAULT_GOAL := setup
 
 # Setup modes are exported directly to child processes instead of interpolated
 # into shell commands. This keeps caller-owned paths and values out of shell
@@ -12,15 +14,33 @@ export PENNY_SETUP_STATE_MODE := $(STATE_MODE)
 export PENNY_SETUP_MEMORY_MODE := $(MEMORY_MODE)
 export PENNY_SETUP_MEMORY_HUB_CONFIG := $(MEMORY_HUB_CONFIG)
 
-# One writer per build in a make invocation; doctor runs after both builds.
-# Setup never fetches dependencies.
-setup: config-check build-observability
-	@PENNY_SETUP_DOCTOR_COMPONENT=all PENNY_SETUP_ALLOW_FRESH_INIT=$(if $(filter fresh,$(STATE_MODE)),1,0) node scripts/setup/doctor.mjs
-	@echo "Core setup checks passed for MEMORY_MODE=$(MEMORY_MODE). Verify Pi and separately provisioned capabilities using SETUP.md."
+# Always prefer the lockfile-installed Pi, including on a host without global Pi.
+export PATH := $(CURDIR)/node_modules/.bin:$(PATH)
 
-# Explicit package downloads only, with the committed lockfiles. A global Pi is
-# not needed to install the repository-local one.
-setup-install: install-js install-py
+# One canonical install/build/readiness path. The conditional edges also apply
+# to the default goal and compatibility aliases. Shared build targets keep one
+# writer even with `make -j setup verify-runtime`; standalone readiness/build
+# commands never acquire dependency downloads or fresh-state authority.
+ifeq ($(strip $(MAKECMDGOALS)),)
+SETUP_REQUESTED := 1
+else ifneq ($(filter setup setup-install setup-dev,$(MAKECMDGOALS)),)
+SETUP_REQUESTED := 1
+endif
+ifeq ($(SETUP_REQUESTED),1)
+preflight-js: check-browser
+build-orchestration: config-check
+endif
+
+setup: build-observability
+	@PENNY_SETUP_DOCTOR_COMPONENT=all PENNY_SETUP_ALLOW_FRESH_INIT=$(if $(filter fresh,$(STATE_MODE)),1,0) node scripts/setup/doctor.mjs
+	@echo "Complete dependencies, Chromium check, builds and binding readiness passed. Verify service activation and live access using SETUP.md."
+
+# Legacy public names are aliases, never reduced dependency selections.
+setup-install setup-dev: setup
+
+# Internal dependency-only phase for bootstrap and state-independent CI gates.
+# It installs the same complete package set and Chromium, but starts no services.
+setup-dependencies: setup-browser
 
 preflight-js:
 	@node scripts/setup/preflight.mjs javascript
@@ -29,8 +49,8 @@ config-check: preflight-js
 	@node scripts/setup/check-config.mjs
 
 # uv creates .venv using an already installed interpreter, not the active venv.
-install-py:
-	UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --no-python-downloads --python 3.12
+install-py: install-js
+	UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --no-python-downloads --python 3.12 --all-extras
 
 install-js:
 	@node scripts/setup/preflight.mjs install-js
@@ -58,16 +78,13 @@ state-status:
 memory-status:
 	@PENNY_SETUP_ALLOW_FRESH_INIT=0 PENNY_SETUP_DOCTOR_COMPONENT=memory node scripts/setup/doctor.mjs
 
-# Browser binaries and development/check dependencies are explicit opt-ins.
-setup-browser:
+# Canonical setup includes Chromium, without OS packages or persistent profiles.
+setup-browser: install-py
 	bash scripts/setup/init-external-tools.sh
 
 # Explicit disposable/headless engine check; no retained profiles or remote pages.
-check-browser:
+check-browser: $(if $(SETUP_REQUESTED),setup-dependencies)
 	bash scripts/setup/init-external-tools.sh --check
-
-setup-dev: install-js
-	UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --no-python-downloads --python 3.12 --all-extras
 
 # ── Development ─────────────────────────────────────────────────────────────
 
@@ -208,7 +225,7 @@ verify-graphrag-release:
 
 # Provider-free publication gate. Dependencies may be downloaded; it never
 # stages, commits, contacts a Git remote, or enables the live-model cohort.
-verify-publication: setup-dev
+verify-publication: setup-dependencies
 	bun --no-env-file run build:observability
 	$(MAKE) verify-graphrag-release
 	bun run format:check

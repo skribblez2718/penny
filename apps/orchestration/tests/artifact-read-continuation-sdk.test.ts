@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PiAgentClient, type AgentInvocation } from "../dist/model-client.js";
-import { assertArtifactReadsComplete } from "../dist/index.js";
+import { assertArtifactReadsComplete, SkillModelProfiles } from "../dist/index.js";
 import { OrchestrationService } from "../dist/service.js";
 import { PLAYBOOK_REGISTRY, type PlaybookRegistration } from "../dist/playbooks/registry.js";
 import type { RunIdentity } from "../dist/contracts.js";
@@ -254,6 +254,9 @@ describe("catalog worker native settlement continuation", () => {
       projectRoot: f.input.projectRoot,
       env: f.input.env,
       playbookRegistration: registration,
+      modelProfiles: new SkillModelProfiles(f.input.projectRoot, async () => [
+        { provider: "faux", id: "read-continuation", name: "read-continuation" },
+      ]),
     };
     const opening = {
       schema_version: 2,

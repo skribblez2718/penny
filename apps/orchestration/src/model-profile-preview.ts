@@ -4,14 +4,17 @@ import { ssotModel, ssotProvider } from "./model-client.js";
 import type { ModelSelectionInterval } from "./model-profiles.js";
 import { researchOptionalModel } from "./playbooks/research.js";
 import type { PlaybookRegistration } from "./playbooks/registry.js";
+import type { ModelSelector } from "./model-resolution.js";
 import type { ResolvedModelIdentityV1 } from "./required-model.js";
 
-export function catalogModel(root: string, agent: string): ResolvedModelIdentityV1 | undefined {
+export function catalogModel(root: string, agent: string): ModelSelector | undefined {
   try {
     const doc = readFileSync(path.join(root, ".pi", "agents", `${agent}.md`), "utf8");
     const model = ssotModel(doc);
     const provider = ssotProvider(doc);
-    return model === undefined || provider === undefined ? undefined : { provider, model };
+    return model === undefined
+      ? undefined
+      : { model, ...(provider === undefined ? {} : { provider }) };
   } catch {
     return undefined;
   }
@@ -58,12 +61,16 @@ export function previewModelSelection(
     const pair =
       required ??
       profile ??
-      (candidate === undefined && optional === undefined ? catalog : undefined);
+      (candidate === undefined && optional === undefined && catalog?.provider !== undefined
+        ? { provider: catalog.provider, model: catalog.model }
+        : undefined);
     const identity =
       required?.override ??
       candidate ??
       optional ??
-      (catalog === undefined ? undefined : `${catalog.provider}/${catalog.model}`);
+      (catalog === undefined
+        ? undefined
+        : `${catalog.provider === undefined ? "" : `${catalog.provider}/`}${catalog.model}`);
     const available =
       pair === undefined
         ? "availability unknown"

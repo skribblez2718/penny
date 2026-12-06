@@ -62,7 +62,7 @@ The provider serves a [model](model-and-context.md#model) for inference, whether
 
 ### Skill model profile
 
-A skill-local roster of provider/model selections by agent for a dispatch interval (`model_profile`). A preview is not an observed model session. A model profile does not alter tool authority; see [model profiles](../orchestration/model-profiles.md) versus [tool profile](#tool-profile).
+A skill-local roster of explicit provider/model selections by agent for a dispatch interval (`model_profile`). Each model selector is an exact ID or case-sensitive registry name alias, resolved to a physical provider/ID pair for that interval; an alias is not itself a physical model identity. A preview is not an observed model session. A model profile does not alter tool authority; see [model profiles](../orchestration/model-profiles.md) versus [tool profile](#tool-profile).
 
 ## Interfaces
 

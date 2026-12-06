@@ -1,5 +1,22 @@
 # @penny/orchestration — TypeScript workflow engine
 
+## Offline alias inventory compatibility
+
+Standalone profile inspection/publication and ordinary interval prebinding inspect Pi's
+configured `models.json` plus offline cached catalogs. They do **not** execute project
+extensions to discover providers. Extension-only catalogs (including extension replacements
+of built-in providers) are not supported by that standalone inventory; declare the model
+in `models.json`, or supply a host-owned inventory composed from an already-loaded resource
+loader via `configuredModelInventory`. Execution still composes its existing loader's
+provider declarations and refuses a missing bound physical identity without substitution.
+Inventory acceptance is not proof of credential readiness or extension-catalog parity.
+Ordinary/legacy intervals capture one inventory and resolve only chosen assignment selectors;
+profiles retain complete-roster validation. A fresh dispatched recovery interval takes a new
+snapshot. Direct child CLI dispatch sets the exact physical model on session startup and
+refuses a later selected-identity mismatch before a provider payload is sent.
+
+## Overview
+
 Penny’s sole orchestration runtime. The package owns playbook dispatch, closed
 request/directive contracts, durable Node SQLite checkpoints, exact owner artifacts,
 signed worker receipts, gates, recovery, and digest-only observability.
@@ -458,3 +475,9 @@ bindings separately from native selected refs. Context cannot become a required 
 source index, revision subject, evidence or action authorization. Native output/review provenance
 is unchanged; designated input custody is independently signed. This capability changes ordinary
 runtime-registration digests and does not authorize retained-state migration.
+
+### Exact model IDs and portable aliases
+
+Catalog `model:` defaults accept exact configured IDs or case-sensitive Pi registry names such as `sol` and `terra`. Omit `provider:` for provider-portable defaults; an explicit provider scopes lookup. The shared `@penny/orchestration` resolver matches exact ID first, then exact name, refusing missing or ambiguous matches without provider-order or fuzzy fallback. Pi owns the configured agent directory, including `PI_CODING_AGENT_DIR`; no hardcoded home config is used.
+
+A bare invocation `model` override retains a catalog provider when present; `provider/model` replaces it (the first slash separates the provider). Skill profile rows use `agent provider model-id-or-alias`, with an explicit provider and whitespace-free selector. Publications retain aliases; executions bind concrete pairs for the interval. Existing profile precedence, mandatory phase model requirements and use-time availability checks still apply. A fresh eligible resume may re-resolve. See the [model profile guide](../../docs/humans/skills/model-profiles.md).

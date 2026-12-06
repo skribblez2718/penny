@@ -1,3 +1,4 @@
+import { registerModelProviders, resolveModelIdentity } from "./model-resolution.js";
 import { ModelProfileError } from "./model-profiles.js";
 import {
   enforceNativeAutoCompaction,
@@ -50,7 +51,6 @@ import {
   getAgentDir,
   parseSessionEntries,
   parseFrontmatter,
-  resolveCliModel,
   type AgentSessionEvent,
   type InlineExtension,
   type ExtensionAPI,
@@ -1681,12 +1681,9 @@ export class PiAgentClient implements ModelClient {
           const configuredProvider = isolated
             ? undefined
             : (invocation.configuredCatalogModel?.provider ?? ssotProvider(agentGuidance));
-          if (
-            invocation.modelOverride === undefined &&
-            (configuredModel === undefined || configuredProvider === undefined)
-          ) {
+          if (invocation.modelOverride === undefined && configuredModel === undefined) {
             throw new Error(
-              `agent '${invocation.agent}' requires both 'model:' and 'provider:' in its SSOT frontmatter; refusing the global session default`
+              `agent '${invocation.agent}' requires 'model:' in its SSOT frontmatter; refusing the global session default`
             );
           }
           const requestedModel = invocation.modelOverride ?? configuredModel;
@@ -1722,28 +1719,26 @@ export class PiAgentClient implements ModelClient {
           } else {
             const runtime = await ModelRuntime.create();
             const extensions = resourceLoader.getExtensions().runtime;
-            for (const entry of extensions.pendingNativeProviderRegistrations) {
-              runtime.registerNativeProvider(entry.provider);
-            }
-            for (const entry of extensions.pendingProviderRegistrations) {
-              runtime.registerProvider(entry.name, entry.config);
-            }
+            registerModelProviders(runtime, extensions);
             await runtime.refresh({ allowNetwork: false });
             const exact = invocation.exactProfileModel;
-            const resolved =
-              exact === undefined
-                ? resolveCliModel({
-                    cliModel: modelId,
-                    ...(provider === undefined ? {} : { cliProvider: provider }),
-                    modelRuntime: runtime,
-                  })
-                : undefined;
-            const selectedModel =
-              exact === undefined
-                ? resolved?.error === undefined && resolved?.warning === undefined
-                  ? resolved?.model
-                  : undefined
-                : runtime.getPhysicalModel(exact.provider, exact.model);
+            if (runtime.getError() !== undefined) throw unavailable();
+            let identity;
+            try {
+              identity =
+                exact ??
+                resolveModelIdentity(
+                  { model: modelId, ...(provider === undefined ? {} : { provider }) },
+                  runtime
+                    .getModels()
+                    .filter(
+                      (model) => runtime.getPhysicalModel(model.provider, model.id) !== undefined
+                    )
+                );
+            } catch {
+              throw unavailable();
+            }
+            const selectedModel = runtime.getPhysicalModel(identity.provider, identity.model);
             if (selectedModel === undefined) throw unavailable();
             resolvedModel = selectedModel;
             const available = await runtime.getAvailable(
@@ -1770,7 +1765,9 @@ export class PiAgentClient implements ModelClient {
           // must instead use an exact configured ID or display-name alias, never a near match.
           if (
             (provider !== undefined && resolvedModel.provider !== provider) ||
-            (resolvedModel.id !== modelId && resolvedModel.name !== modelId)
+            (invocation.exactProfileModel === undefined &&
+              resolvedModel.id !== modelId &&
+              resolvedModel.name !== modelId)
           ) {
             throw new Error(
               `agent '${invocation.agent}' resolved model '${resolvedModel.provider}/${resolvedModel.id}' does not match configured identity '${provider === undefined ? "" : `${provider}/`}${modelId}'`

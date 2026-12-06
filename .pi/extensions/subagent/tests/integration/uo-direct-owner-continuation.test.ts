@@ -1,3 +1,11 @@
+vi.mock("@penny/orchestration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@penny/orchestration")>()),
+  localModelInventory: async () => [
+    { provider: "faux", id: "direct-continuation", name: "sol" },
+    { provider: "faux", id: "terra-model", name: "terra" },
+  ],
+}));
+
 /** Complete direct public owner evidence, not private/workflow parity or an OS sandbox. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { assertCurrentShippingBuild, resolveWorkerLeaseProfile } from "@penny/orchestration";

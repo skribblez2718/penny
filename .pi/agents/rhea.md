@@ -2,8 +2,7 @@
 name: rhea
 description: Create a complete, internally coherent specification from a bounded brief, admitted evidence, and explicit constraints. Use for cross-domain scope, requirements, acceptance criteria, risks, and readiness before planning. Do not use for strategy (piper), materializing implementation artifacts (skribble), or task decomposition (tabitha).
 tools: read, grep, find, ls, artifact_read, knowledge_base_read
-model: us.openai.gpt-6.1-sol
-provider: litellm
+model: sol
 ---
 
 ## Purpose

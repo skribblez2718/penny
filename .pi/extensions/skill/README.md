@@ -303,3 +303,9 @@ remain separate evidence obligations. No live baseline is implied.
 ## Skill model profiles
 
 Use `skill_model_profiles` to list, show, preview, validate, or publish whole-team lineups without dispatching a skill. Use the exact `model_profile` name on `skill`, or omit it for the optional local default. See the [operator guide](../../../docs/humans/skills/model-profiles.md).
+
+### Exact model IDs and portable aliases
+
+Catalog `model:` defaults accept exact configured IDs or case-sensitive Pi registry names such as `sol` and `terra`. Omit `provider:` for provider-portable defaults; an explicit provider scopes lookup. The shared `@penny/orchestration` resolver matches exact ID first, then exact name, refusing missing or ambiguous matches without provider-order or fuzzy fallback. Pi owns the configured agent directory, including `PI_CODING_AGENT_DIR`; no hardcoded home config is used.
+
+A bare invocation `model` override retains a catalog provider when present; `provider/model` replaces it (the first slash separates the provider). Skill profile rows use `agent provider model-id-or-alias`, with an explicit provider and whitespace-free selector. Publications retain aliases; executions bind concrete pairs for the interval. Existing profile precedence, mandatory phase model requirements and use-time availability checks still apply. A fresh eligible resume may re-resolve. See the [model profile guide](../../../docs/humans/skills/model-profiles.md).

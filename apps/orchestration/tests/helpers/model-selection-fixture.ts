@@ -33,7 +33,7 @@ export function writeModelSelectionFixture(agentDir: string): void {
         ]),
         "fixture-other": provider([
           model(FIXTURE_OVERRIDE_MODEL_ID, "approved"),
-          model("zz-collision", "sol"),
+          model("zz-collision", "collision"),
         ]),
       },
     })

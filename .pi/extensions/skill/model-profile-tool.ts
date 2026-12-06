@@ -30,7 +30,7 @@ const Parameters = Type.Object(
       Type.String({
         maxLength: 65536,
         description:
-          "For validate or publish, every registered role on its own line: agent provider exact-model-id. Never include credentials or endpoints.",
+          "For validate or publish, every registered role on its own line: agent provider model-id-or-alias (exact ID first, then exact case-sensitive name within that provider). Never include credentials or endpoints.",
       })
     ),
   },

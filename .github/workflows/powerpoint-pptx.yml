@@ -69,7 +69,7 @@ jobs:
         run: python -m pip install uv==0.8.22
 
       - name: Sync locked Python environment
-        run: uv sync --extra dev --frozen
+        run: UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --no-python-downloads --python 3.12 --all-extras
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -94,4 +94,4 @@ jobs:
           cd .pi/extensions/powerpoint && bunx tsc --noEmit
 
       - name: Public repository boundary
-        run: uv run --frozen python scripts/system/checks/check_public_boundary.py
+        run: .venv/bin/python scripts/system/checks/check_public_boundary.py
