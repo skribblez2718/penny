@@ -5,7 +5,7 @@ import { discoverAgents } from "../../agents.js";
 const projectRoot = path.resolve(import.meta.dirname, "../../../../..");
 
 describe("approved catalog model defaults", () => {
-  it("loads all twelve defaults as explicit LiteLLM provider/model pairs", () => {
+  it("loads all twelve defaults as explicit OpenAI provider/model pairs", () => {
     const agents = discoverAgents(projectRoot, "project").agents;
     const terraAgents = ["ida", "synthia", "tabitha", "vera"];
     expect(agents.map((agent) => agent.name).sort()).toEqual([
@@ -23,9 +23,9 @@ describe("approved catalog model defaults", () => {
       "vera",
     ]);
     for (const agent of agents) {
-      expect(agent.provider, agent.name).toBe("litellm");
+      expect(agent.provider, agent.name).toBe("openai");
       expect(agent.model, agent.name).toBe(
-        terraAgents.includes(agent.name) ? "us.openai.gpt-6.1-terra" : "us.openai.gpt-6.1-sol"
+        terraAgents.includes(agent.name) ? "gpt-6.1-terra" : "gpt-6.1-sol"
       );
     }
   });

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   DIAGNOSE_PLAYBOOK_REGISTRATION,
@@ -28,6 +28,7 @@ import {
   type ModelClient,
   type PlaybookRegistration,
 } from "../dist/index.js";
+import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
@@ -36,6 +37,7 @@ let sequence = 0;
 function environment(): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-diagnose-playbook-"));
   roots.push(root);
+  stubCatalogModelFixture(root, PROJECT_ROOT);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),
@@ -273,6 +275,7 @@ function exactInput(
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 

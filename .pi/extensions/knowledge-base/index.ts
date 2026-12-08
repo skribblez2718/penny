@@ -5,7 +5,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { registerTool, type ProjectToolResult } from "../../lib/pi-tool-registration.js";
+import type { ProjectToolResult } from "../../lib/pi-tool-registration.js";
+import { registerPrimaryTool } from "../../lib/primary-tool-discovery.js";
 import {
   createKnowledgeBaseRoute,
   RouteRequestSchema,
@@ -18,6 +19,12 @@ import { registerKnowledgeBaseMaintenance, type MaintenanceBinding } from "./mai
 import { compactSearchText } from "./search-format.js";
 
 export const KNOWLEDGE_BASE_READ = "knowledge_base_read";
+export {
+  createKnowledgeBaseIngestionExtension,
+  KNOWLEDGE_BASE_INGEST_COMMAND,
+  type KnowledgeBaseIngestionBinding,
+  type KnowledgeBaseIngestionJob,
+} from "./ingestion.js";
 export {
   createMaintenancePorts,
   KNOWLEDGE_BASE_MAINTAIN,
@@ -100,7 +107,7 @@ const ReadToolParams = Type.Object(
 function registerRead(pi: ExtensionAPI, binding: () => KnowledgeBaseReadBinding | undefined) {
   let engine: ReturnType<typeof createKnowledgeBaseRoute> | undefined;
   let host: KnowledgeBaseReadBinding | undefined;
-  registerTool(pi, {
+  registerPrimaryTool(pi, {
     name: KNOWLEDGE_BASE_READ,
     label: "Read documentation graph",
     description:

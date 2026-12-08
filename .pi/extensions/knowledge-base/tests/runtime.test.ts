@@ -2,7 +2,17 @@ import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { randomUUID } from "node:crypto";
-import { chmod, link, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import os, { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -50,13 +60,31 @@ import { buildProjection } from "../../../../apps/knowledge-base/src/projection.
 import { buildProvenanceGraph } from "../../../../apps/knowledge-base/src/provenance.js";
 import { readProjectionMetadata } from "../../../../apps/knowledge-base/src/projection-metadata.js";
 import { Neo4jError } from "../../../../apps/knowledge-base/src/neo4j.js";
+import {
+  captureInventory,
+  type CaptureOriginal,
+} from "../../../../apps/knowledge-base/src/ingestion/capture.js";
+import {
+  describeExtractionRun,
+  readExtractionReviewQueue,
+  type ExtractionUseDecision,
+} from "../../../../apps/knowledge-base/src/ingestion/extraction-run.js";
+import { COVERAGE_CANDIDATE_PROMPT_V1 } from "../../../../apps/knowledge-base/src/ingestion/openai-candidate-prompt.js";
+import type { ProcessorTransport } from "../../../../apps/knowledge-base/src/ingestion/processor-contract.js";
+import { openProcessorRunStore } from "../../../../apps/knowledge-base/src/ingestion/run-store.js";
+import { sha256 } from "../../../../apps/knowledge-base/src/provenance-source.js";
+import * as ingestionHttp from "../openai-pilot-http.js";
 import type { RouteReader, RouteSemanticHost } from "../../../../apps/knowledge-base/src/route.js";
 import type { KnowledgeBaseMaintenancePorts } from "../../../../apps/knowledge-base/src/refresh.js";
 import { generation } from "../../../../apps/knowledge-base/src/neo4j-model.js";
 import * as cypher from "../../../../apps/knowledge-base/src/neo4j-cypher.js";
 import knowledgeBase, {
   createKnowledgeBaseExtension,
+  createKnowledgeBaseIngestionExtension,
+  type KnowledgeBaseIngestionBinding,
+  type KnowledgeBaseIngestionJob,
   type MaintenanceBinding,
+  KNOWLEDGE_BASE_INGEST_COMMAND,
   KNOWLEDGE_BASE_MAINTAIN,
   KNOWLEDGE_BASE_READ,
 } from "../index.js";
@@ -210,6 +238,7 @@ interface RuntimeOptions {
   ui?: Pick<ExtensionUIContext, "select" | "notify"> & Partial<Pick<ExtensionUIContext, "confirm">>;
   mode?: "tui" | "rpc" | "print";
   projectTrusted?: boolean;
+  credentials?: InMemoryCredentialStore;
   configureModel?(modelRuntime: ModelRuntime): void;
   observeProvider?(context: TranscriptContext, toolCallId: string): void;
 }
@@ -231,13 +260,14 @@ async function runtime(
     models: [{ id: "fixture", contextWindow: 16000, maxTokens: 1000 }],
   });
   const modelRuntime = await ModelRuntime.create({
-    credentials: new InMemoryCredentialStore(),
+    credentials: options.credentials ?? new InMemoryCredentialStore(),
     modelsStore: new InMemoryModelsStore(),
     modelsPath: null,
     refreshOnCreate: false,
     allowModelNetwork: false,
   });
   modelRuntime.registerNativeProvider(faux.provider);
+  if (options.credentials) await modelRuntime.refresh({ allowNetwork: false });
   options.configureModel?.(modelRuntime);
   const settingsManager = SettingsManager.inMemory(
     {
@@ -313,6 +343,490 @@ async function runtime(
     },
   };
 }
+
+async function ingestionFixture() {
+  const projectRoot = await sandbox();
+  const stateRoot = await sandbox();
+  const text = "# One\nLantern A lights B.\n# Two\nNo more claims.\n";
+  const makeOriginal = (
+    path: string,
+    role: CaptureOriginal["role"],
+    text: string
+  ): CaptureOriginal => ({
+    key: { namespace: "penny", path },
+    role,
+    revision: "synthetic-r1",
+    bytes: Buffer.from(text),
+    byteLength: Buffer.byteLength(text),
+    digest: sha256(text),
+  });
+  const originals = [
+    makeOriginal("docs/agents/fixture.md", "source", text),
+    makeOriginal("docs/agents/glossary.md", "vocabulary", "Vocabulary-only control."),
+  ];
+  const manifest = {
+    kind: "release" as const,
+    members: originals.map(({ bytes: _bytes, ...pin }) => pin),
+  };
+  const sectionIds = captureInventory(manifest, originals)
+    .sections.filter(({ heading }) => heading === "One" || heading === "Two")
+    .map(({ id }) => id);
+  expect(sectionIds).toHaveLength(2);
+  const input: KnowledgeBaseIngestionJob["input"] = {
+    runId: "command-fixture",
+    namespace: "synthetic-fixture",
+    sectionIds,
+    manifest,
+    originals,
+    pins: { baseline: "synthetic-base", config: "fixture-config" },
+    vocabulary: { entityTypes: new Set(), relationships: new Map(), reviewedSenses: new Map() },
+    policy: {
+      maxSubmissions: 2,
+      maxInputBytes: 16384,
+      maxInputBytesPerSubmission: 8192,
+      maxResponseBytes: 8192,
+      maxProposals: 3,
+      usageUnit: "test-units",
+      maxUsage: 2,
+      maxUsagePerSubmission: 1,
+      spendUnit: "test-spend",
+      maxSpend: 0,
+      maxSpendPerSubmission: 0,
+    },
+    binding: {
+      recipient: {
+        provider: "synthetic",
+        api: "synthetic-candidate",
+        endpoint: "https://fixture.invalid/extract",
+        modelId: "fixture-model",
+        projectRef: "synthetic-project",
+      },
+      selection: {
+        adapter: "synthetic-adapter",
+        version: "v1",
+        config: "synthetic-config",
+        recipient: "synthetic:fixture-model",
+      },
+      usage: { unit: "test-units", max: 1 },
+      spend: { unit: "test-spend", max: 0 },
+      expiresAt: Date.now() + 60_000,
+    },
+  };
+  const proposal = describeExtractionRun(input);
+  const approval: ExtractionUseDecision = {
+    action: "transfer",
+    runPin: proposal.scope.runPin,
+    recipient: proposal.recipient,
+    notBefore: Date.now(),
+    expiresAt: input.binding.expiresAt,
+  };
+  const submit = vi.fn<ProcessorTransport["submit"]>(async (request, controls) => {
+    const data = requireRecord(parseJson(request.body));
+    const namespace = requireString(data.namespace);
+    const inputPin = requireString(data.inputPin);
+    const text = requireString(data.text);
+    expect(text).not.toContain("Vocabulary-only control.");
+    const pin = requireRecord(data.section);
+    const byteStart = pin.byteStart;
+    if (typeof byteStart !== "number" || !controls.start()) throw new Error("Dispatch denied");
+    const quote = "Lantern A lights B.";
+    const start = text.indexOf(quote);
+    const end = start + quote.length;
+    const evidence = [
+      {
+        sectionId: request.attempt.sectionId,
+        path: pin.path,
+        digest: pin.digest,
+        quote,
+        role: "support",
+        section: { start, end },
+        absolute: { start: byteStart + start, end: byteStart + end },
+      },
+    ];
+    const proposals =
+      start < 0
+        ? []
+        : [
+            {
+              kind: "sense",
+              id: "a",
+              entityType: "lantern",
+              label: "Lantern A",
+              scope: "room",
+              definition: quote,
+              evidence,
+            },
+            {
+              kind: "sense",
+              id: "b",
+              entityType: "object",
+              label: "B",
+              scope: "room",
+              definition: quote,
+              evidence,
+            },
+            {
+              kind: "claim",
+              id: "lights",
+              actor: { kind: "sense", id: "a" },
+              subject: { kind: "sense", id: "a" },
+              predicate: "lights",
+              object: { kind: "sense", id: "b" },
+              scope: "room",
+              force: "asserted",
+              mode: "event",
+              polarity: "positive",
+              conditions: [],
+              exceptions: [],
+              evidence,
+            },
+          ];
+    return {
+      status: "complete",
+      bytes: Buffer.from(JSON.stringify({ version: 1, namespace, inputPin, proposals })),
+      usage: { knownUnits: 1, knownSpend: 0, uncertain: false },
+    };
+  });
+  const revocation = new AbortController();
+  const readDecision = vi.fn<() => unknown>(() => approval);
+  const openTransport = vi.fn<KnowledgeBaseIngestionJob["openTransport"]>(() => ({
+    status: "ready",
+    recipient: input.binding.recipient,
+    transport: { binding: () => input.binding.selection, submit },
+  }));
+  const job: KnowledgeBaseIngestionJob = {
+    input,
+    authority: { revoked: revocation.signal, readDecision },
+    openTransport,
+    maxNewSections: 1,
+  };
+  const selectJob = vi.fn<KnowledgeBaseIngestionBinding["selectJob"]>(() => job);
+  const factory = createKnowledgeBaseIngestionExtension({
+    projectRoot,
+    stateRoot,
+    allow: () => true,
+    selectJob,
+  });
+  const review = () => {
+    const store = openProcessorRunStore(stateRoot, input.runId);
+    try {
+      return readExtractionReviewQueue(input, {
+        store,
+        authority: {
+          revoked: new AbortController().signal,
+          readDecision: () => ({ ...approval, action: "review" }),
+        },
+      });
+    } finally {
+      store.close();
+    }
+  };
+  return {
+    projectRoot,
+    stateRoot,
+    factory,
+    job,
+    sectionIds,
+    selectJob,
+    openTransport,
+    readDecision,
+    submit,
+    review,
+  };
+}
+
+it("starts and resumes one approved pinned ingestion from the real Pi command path", async () => {
+  vi.stubEnv("PENNY_RUNTIME_ROLE", "primary");
+  const f = await ingestionFixture();
+  const notify = vi.fn<ExtensionUIContext["notify"]>();
+  const launch = () =>
+    runtime([], [f.factory], [], {
+      cwd: f.projectRoot,
+      mode: "tui",
+      projectTrusted: true,
+      ui: { select: async () => undefined, notify },
+    });
+  const command = `/${KNOWLEDGE_BASE_INGEST_COMMAND}`;
+  const first = await launch();
+  try {
+    expect(first.session.extensionRunner.getCommand(KNOWLEDGE_BASE_INGEST_COMMAND)).toBeDefined();
+    expect(first.session.getAllTools().map(({ name }) => name)).not.toContain(
+      KNOWLEDGE_BASE_INGEST_COMMAND
+    );
+    await first.session.prompt(`${command} docs/agents/not-the-approved-job.md`);
+    expect(f.selectJob).not.toHaveBeenCalled();
+    await first.session.prompt(command);
+    expect(f.submit.mock.calls.map(([request]) => request.attempt.sectionId)).toEqual(
+      f.sectionIds.slice(0, 1)
+    );
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("Paused at the session limit"),
+      "info"
+    );
+  } finally {
+    await first.session.dispose();
+  }
+
+  const next = await launch();
+  try {
+    await next.session.prompt(command);
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("nothing was published"),
+      "info"
+    );
+    await next.session.prompt(command);
+    expect(f.submit.mock.calls.map(([request]) => request.attempt.sectionId)).toEqual(f.sectionIds);
+    expect(f.review()).toMatchObject({
+      status: "available",
+      queue: [
+        {
+          semantic: {
+            candidates: [
+              { proposal: { kind: "sense", id: "a" } },
+              { proposal: { kind: "sense", id: "b" } },
+              {
+                proposal: {
+                  kind: "claim",
+                  subject: { id: "a" },
+                  predicate: "lights",
+                  object: { id: "b" },
+                },
+              },
+            ],
+          },
+        },
+      ],
+      progress: { usage: { knownUnits: 2n, uncertainAttempts: 0 } },
+    });
+    expect(JSON.stringify(notify.mock.calls)).not.toContain("Lantern A");
+    expect(queryWire).not.toHaveBeenCalled();
+  } finally {
+    await next.session.dispose();
+  }
+});
+
+it.each([
+  { mode: "rpc", projectTrusted: true, role: "primary" },
+  { mode: "print", projectTrusted: true, role: "primary" },
+  { mode: "tui", projectTrusted: false, role: "primary" },
+  { mode: "tui", projectTrusted: true, role: "worker" },
+] as const)(
+  "does not expose the ingestion command in $mode (trust=$projectTrusted, role=$role)",
+  async (options) => {
+    vi.stubEnv("PENNY_RUNTIME_ROLE", options.role);
+    const f = await ingestionFixture();
+    const handle = await runtime([], [f.factory], [], {
+      cwd: f.projectRoot,
+      ...options,
+      ui: { select: async () => undefined, notify: vi.fn() },
+    });
+    try {
+      expect(
+        handle.session.extensionRunner.getCommand(KNOWLEDGE_BASE_INGEST_COMMAND)
+      ).toBeUndefined();
+      expect(f.selectJob).not.toHaveBeenCalled();
+    } finally {
+      await handle.session.dispose();
+    }
+  }
+);
+
+it("runs the installed ontology command offline and refuses arguments and withdrawn trust", async () => {
+  const root = await sandbox();
+  const owner = await sandbox();
+  const piRoot = join(await sandbox(), "@earendil-works", "pi-coding-agent");
+  const job = join(owner, "ontology.json");
+  execFileSync("git", ["init", "--quiet", root]);
+  for (const [file, text] of [
+    [join(root, "docs/agents/glossary.md"), "# Test glossary\n"],
+    [join(root, "docs/agents/workflows.md"), "# Candidate source not shown in terminal\n"],
+    [join(piRoot, "README.md"), "# Pi fixture\n"],
+    [
+      join(piRoot, "package.json"),
+      JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "1.7.0" }),
+    ],
+  ] as const) {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, text);
+  }
+  await writeFile(
+    job,
+    JSON.stringify({
+      ontology: {
+        version: 1,
+        id: "test",
+        purpose: "Find workflow prerequisites.",
+        sources: [{ scope: "penny", path: "docs/agents/workflows.md" }],
+        entities: [{ id: "workflow", definition: "A workflow." }],
+        relations: [
+          {
+            id: "requires",
+            from: "workflow",
+            to: "workflow",
+            definition: "A dependency.",
+            positive: "An independent dependency.",
+            negative: "Mere mention.",
+          },
+        ],
+      },
+      batches: [],
+    }),
+    { mode: 0o600 }
+  );
+  vi.stubEnv("PROJECT_ROOT", root);
+  vi.stubEnv("PI_PACKAGE_DIR", piRoot);
+  vi.stubEnv("PENNY_RUNTIME_ROLE", "primary");
+  vi.stubEnv("PENNY_KB_PRIMARY", "1");
+  vi.stubEnv("PENNY_KB_ONTOLOGY_JOB", job);
+  vi.stubEnv("PENNY_KB_NEO4J_PASSWORD", undefined);
+  const notify = vi.fn<ExtensionUIContext["notify"]>();
+  const launch = (projectTrusted: boolean) =>
+    runtime([], [knowledgeBase], [], {
+      cwd: root,
+      mode: "tui",
+      projectTrusted,
+      ui: { select: async () => undefined, notify },
+    });
+  const untrusted = await launch(false);
+  try {
+    expect(untrusted.session.extensionRunner.getCommand("kb-ontology")).toBeUndefined();
+  } finally {
+    await untrusted.session.dispose();
+  }
+  const handle = await launch(true);
+  try {
+    await handle.session.prompt("/kb-ontology");
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("1 new, 0 changed, 0 reused"),
+      "info"
+    );
+    expect(JSON.stringify(notify.mock.calls)).not.toContain("Candidate source not shown");
+    await handle.session.prompt("/kb-ontology other-input.json");
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("without arguments"),
+      "warning"
+    );
+    handle.setProjectTrusted(false);
+    await handle.session.prompt("/kb-ontology");
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("authorized idle primary"),
+      "warning"
+    );
+    expect(queryWire).not.toHaveBeenCalled();
+  } finally {
+    await handle.session.dispose();
+  }
+});
+
+it("refuses stale trust and a missing transfer decision without opening the adapter or provisioning SQLite", async () => {
+  vi.stubEnv("PENNY_RUNTIME_ROLE", "primary");
+  const f = await ingestionFixture();
+  const notify = vi.fn<ExtensionUIContext["notify"]>();
+  const handle = await runtime([], [f.factory], [], {
+    cwd: f.projectRoot,
+    mode: "tui",
+    projectTrusted: true,
+    ui: { select: async () => undefined, notify },
+  });
+  try {
+    const command = `/${KNOWLEDGE_BASE_INGEST_COMMAND}`;
+    handle.setProjectTrusted(false);
+    await handle.session.prompt(command);
+    expect(f.selectJob).not.toHaveBeenCalled();
+    handle.setProjectTrusted(true);
+    f.readDecision.mockReturnValue(undefined);
+    await handle.session.prompt(command);
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("exact transfer approval is unavailable"),
+      "warning"
+    );
+    expect(f.openTransport).not.toHaveBeenCalled();
+    expect(f.submit).not.toHaveBeenCalled();
+    await expect(readdir(f.stateRoot)).resolves.toEqual([]);
+  } finally {
+    await handle.session.dispose();
+  }
+});
+
+it("rechecks terminal authority after asynchronous ingestion capture, before opening a store or adapter", async () => {
+  vi.stubEnv("PENNY_RUNTIME_ROLE", "primary");
+  const f = await ingestionFixture();
+  const notify = vi.fn<ExtensionUIContext["notify"]>();
+  const handle = await runtime([], [f.factory], [], {
+    cwd: f.projectRoot,
+    mode: "tui",
+    projectTrusted: true,
+    ui: { select: async () => undefined, notify },
+  });
+  const entered = Promise.withResolvers<AbortSignal>();
+  const captured = Promise.withResolvers<KnowledgeBaseIngestionJob>();
+  f.selectJob.mockImplementationOnce((_, signal) => {
+    entered.resolve(signal);
+    return captured.promise;
+  });
+  try {
+    const running = handle.session.prompt(`/${KNOWLEDGE_BASE_INGEST_COMMAND}`);
+    expect((await entered.promise).aborted).toBe(false);
+    handle.setProjectTrusted(false);
+    captured.resolve(f.job);
+    await running;
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("Nothing was submitted"),
+      "warning"
+    );
+    expect(f.readDecision).not.toHaveBeenCalled();
+    expect(f.openTransport).not.toHaveBeenCalled();
+    await expect(readdir(f.stateRoot)).resolves.toEqual([]);
+  } finally {
+    captured.resolve(f.job);
+    await handle.session.dispose();
+  }
+});
+
+it("cancels an in-flight command on session shutdown and refuses to resubmit an uncertain attempt", async () => {
+  vi.stubEnv("PENNY_RUNTIME_ROLE", "primary");
+  const f = await ingestionFixture();
+  const notify = vi.fn<ExtensionUIContext["notify"]>();
+  const handle = await runtime([], [f.factory], [], {
+    cwd: f.projectRoot,
+    mode: "tui",
+    projectTrusted: true,
+    ui: { select: async () => undefined, notify },
+  });
+  const entered = Promise.withResolvers<AbortSignal>();
+  const reply = Promise.withResolvers<undefined>();
+  f.submit.mockImplementationOnce((_, controls) => {
+    if (!controls.start()) throw new Error("Synthetic transport denied");
+    entered.resolve(controls.signal);
+    return reply.promise;
+  });
+  try {
+    const command = `/${KNOWLEDGE_BASE_INGEST_COMMAND}`;
+    const running = handle.session.prompt(command);
+    const dispatchSignal = await entered.promise;
+    await handle.session.prompt(command);
+    expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("already running"), "warning");
+    await handle.session.extensionRunner.emit({ type: "session_shutdown", reason: "reload" });
+    await running;
+    expect(dispatchSignal.aborted).toBe(true);
+    expect(notify).toHaveBeenCalledTimes(1);
+    await handle.session.extensionRunner.emit({ type: "session_start", reason: "reload" });
+    await handle.session.prompt(command);
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("The checkpoint is preserved and the request was not retried"),
+      "warning"
+    );
+    expect(f.submit).toHaveBeenCalledTimes(1);
+    expect(f.review()).toMatchObject({
+      status: "available",
+      queue: [],
+      progress: { usage: { uncertainAttempts: 1 } },
+    });
+  } finally {
+    reply.resolve(undefined);
+    await handle.session.dispose();
+  }
+});
 
 it("direct catalog SDK session receives complete original bytes from the host root, never worker cwd", async () => {
   const f = await fixture();
@@ -712,6 +1226,325 @@ it.each(["missing", "declines", "aborted", "approves"] as const)(
       expect(outcome.texts.join()).not.toContain("Complete source");
       expect(f.publisher).toHaveBeenCalledTimes(decision === "approves" ? 1 : 0);
     } finally {
+      handle.session.dispose();
+    }
+  }
+);
+
+it.each([
+  "api-key",
+  "subscription",
+  "mismatched-response",
+  "wrong-pin",
+  "mixed-rows",
+  "slow-progress",
+  "stalled",
+  "overall-deadline",
+] as const)(
+  "keeps the installed two-source pilot within its subscription and stream bounds (%s)",
+  async (auth) => {
+    const root = await sandbox();
+    const stateRoot = await sandbox();
+    const piRoot = join(await sandbox(), "@earendil-works", "pi-coding-agent");
+    execFileSync("git", ["init", "--quiet", root]);
+    const definitions = ["Archive", "Baseline", "Corpus", "Digest", "Evidence", "Fixture"].map(
+      (label, index) => ({ label, sentence: `${label} means check ${index + 1}.` })
+    );
+    const details = definitions.map(({ sentence }) => sentence).join("\n");
+    const guide = `## Following reading rules\nA reads B.\n${details}\n`;
+    const piGuide = `## Long-lived resources and shutdown\nShutdown closes workers.\n${details}\n`;
+    const selected = new Map([
+      ["docs/agents/knowledge-base/documentation-graph.md", guide],
+      ["package:@earendil-works/pi-coding-agent@1.7.0/docs/extensions.md", piGuide],
+    ]);
+    for (const [file, text] of [
+      [join(root, "docs/agents/knowledge-base/documentation-graph.md"), guide],
+      [join(root, "docs/agents/glossary.md"), "Excluded glossary marker."],
+      [join(piRoot, "README.md"), "Excluded package README marker."],
+      [join(piRoot, "docs/extensions.md"), piGuide],
+      [
+        join(piRoot, "package.json"),
+        JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "1.7.0" }),
+      ],
+    ] as const) {
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, text);
+    }
+    const credentials = new InMemoryCredentialStore();
+    const fixtureToken = "fixture-pi-oauth-token";
+    await credentials.modify("openai", async () =>
+      auth !== "api-key"
+        ? {
+            type: "oauth",
+            access: fixtureToken,
+            refresh: "fixture-unused-refresh",
+            expires: Date.now() + 3_600_000,
+          }
+        : { type: "api_key", key: "sk-fixture-api-key" }
+    );
+    vi.stubEnv("PROJECT_ROOT", root);
+    vi.stubEnv("PI_PACKAGE_DIR", piRoot);
+    vi.stubEnv("PENNY_RUNTIME_ROLE", "primary");
+    vi.stubEnv("PENNY_KB_PRIMARY", "1");
+    vi.stubEnv("PENNY_KB_INGEST_STATE_ROOT", stateRoot);
+    vi.stubEnv("PENNY_KB_NEO4J_PASSWORD", undefined);
+    const modelId = "gpt-6.1-sol";
+    const sends: string[] = [];
+    const timed = auth === "slow-progress" || auth === "stalled" || auth === "overall-deadline";
+    const firstStream = Promise.withResolvers<void>();
+    const dispatch = vi.fn<typeof fetch>(async (url, init) => {
+      expect(url).toBe("https://api.openai.com/v1/responses");
+      expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${fixtureToken}`);
+      const serialized = requireRecord(parseJson(requireString(init?.body)));
+      expect(serialized).toMatchObject({
+        model: modelId,
+        store: false,
+        tool_choice: "none",
+        reasoning: { effort: "high" },
+      });
+      expect(serialized).not.toHaveProperty("max_output_tokens");
+      expect(serialized).not.toHaveProperty("tools");
+      expect(serialized).not.toHaveProperty("service_tier");
+      const messages = requireArray(serialized.input);
+      expect(messages).toHaveLength(2);
+      expect(messages[0]).toEqual({ role: "developer", content: COVERAGE_CANDIDATE_PROMPT_V1 });
+      const user = requireRecord(requireArrayElement(messages, 1));
+      const content = requireRecord(requireArrayElement(requireArray(user.content), 0));
+      const section = requireRecord(parseJson(requireString(content.text)));
+      const pin = requireRecord(section.section);
+      const sentPath = requireString(pin.path);
+      const exactText = requireDefined(selected.get(sentPath));
+      expect(section.text).toBe(exactText);
+      expect(JSON.stringify(section)).not.toContain("Excluded");
+      sends.push(sentPath);
+      const quote = sentPath.startsWith("package:") ? "Shutdown closes workers." : "A reads B.";
+      const base = pin.byteStart;
+      if (typeof base !== "number") throw new Error("Pinned fixture byte start missing");
+      const cite = (sentence: string) => {
+        const start = exactText.indexOf(sentence);
+        if (start < 0) throw new Error("Pinned fixture quote missing");
+        const end = start + sentence.length;
+        return [
+          {
+            sectionId: pin.sectionId,
+            path: sentPath,
+            digest: pin.digest,
+            role: "support",
+            quote: sentence,
+            section: { start, end },
+            absolute: { start: base + start, end: base + end },
+          },
+        ];
+      };
+      const evidence = cite(quote);
+      const sense = (id: string, label: string, definition = quote) => ({
+        kind: "sense",
+        id,
+        label,
+        entityType: "actor",
+        scope: "demo",
+        definition,
+        evidence: cite(definition),
+      });
+      const entity = (id: string) => ({ kind: "sense", id });
+      const answer = JSON.stringify({
+        version: 1,
+        namespace: section.namespace,
+        inputPin: auth === "wrong-pin" ? "foreign-response-pin" : section.inputPin,
+        proposals: [
+          sense("subject", quote.split(" ")[0] ?? "subject"),
+          sense("object", sentPath.startsWith("package:") ? "workers" : "B"),
+          // The installed coverage job must retain more than the old eight-row sampling quota.
+          ...definitions.map(({ label, sentence }) => sense(label, label, sentence)),
+          {
+            kind: "claim",
+            id: "directed",
+            actor: entity("subject"),
+            subject: entity("subject"),
+            object: entity("object"),
+            predicate: sentPath.startsWith("package:") ? "closes" : "reads",
+            scope: "demo",
+            mode: "event",
+            force: "asserted",
+            polarity: "positive",
+            conditions: [],
+            exceptions: [],
+            evidence,
+          },
+          ...(auth === "mixed-rows"
+            ? [{ ...sense("invalid-row", "should-not-echo-response-body"), extraField: true }]
+            : []),
+        ],
+      });
+      const item = {
+        type: "message",
+        id: "synthetic-msg",
+        role: "assistant",
+        status: "completed",
+        content: [{ type: "output_text", text: answer, annotations: [] }],
+      };
+      const response = { id: "synthetic-response", model: modelId };
+      const events = [
+        { type: "response.created", response: { ...response, status: "in_progress" } },
+        {
+          type: "response.output_item.added",
+          output_index: 0,
+          item: { ...item, content: [], status: "in_progress" },
+        },
+        {
+          type: "response.output_text.delta",
+          output_index: 0,
+          content_index: 0,
+          item_id: item.id,
+          delta: answer,
+        },
+        { type: "response.output_item.done", output_index: 0, item },
+        {
+          type: "response.completed",
+          response: {
+            ...response,
+            ...(auth === "mismatched-response" ? { id: "wrong-response-id" } : {}),
+            status: "completed",
+            output: [item],
+            usage: {
+              input_tokens: 32,
+              output_tokens: 8,
+              total_tokens: 40,
+              input_tokens_details: { cached_tokens: 0 },
+              output_tokens_details: { reasoning_tokens: 1 },
+            },
+          },
+        },
+      ];
+      const frame = (event: { type: string }) => `data: ${JSON.stringify(event)}\n\n`;
+      const frames = events.map(frame).join("");
+      if (timed && sends.length === 1) {
+        const signal = requireDefined(init?.signal ?? undefined);
+        const bytes = new TextEncoder();
+        const progress = frame({ ...response, type: "response.in_progress" });
+        const stream = new ReadableStream({
+          start(controller) {
+            const [created, ...rest] = events;
+            controller.enqueue(bytes.encode(frame(requireDefined(created))));
+            const scheduled: ReturnType<typeof setTimeout>[] = [];
+            const send = (time: number, data: string, done = false) => {
+              scheduled.push(
+                setTimeout(() => {
+                  controller.enqueue(bytes.encode(data));
+                  if (done) controller.close();
+                }, time)
+              );
+            };
+            signal.addEventListener(
+              "abort",
+              () => {
+                for (const timer of scheduled) clearTimeout(timer);
+                controller.error(new Error("fixture stream aborted"));
+              },
+              { once: true }
+            );
+            // Framing comments are not progress. A valid provider event is.
+            send(120_000, auth === "stalled" ? ": keepalive\n\n" : progress);
+            if (auth === "slow-progress") send(240_000, rest.map(frame).join(""), true);
+            else if (auth === "overall-deadline") {
+              for (const time of [240_000, 360_000, 470_000]) send(time, progress);
+            }
+            firstStream.resolve();
+          },
+        });
+        return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+      }
+      // Wire overhead can exceed the old 512 KiB ceiling even with a small candidate payload.
+      const overhead = auth === "subscription" ? `: ${"x".repeat(200)}\n\n`.repeat(3100) : "";
+      return new Response(overhead + frames, { headers: { "content-type": "text/event-stream" } });
+    });
+    const createDispatch = vi.spyOn(ingestionHttp, "pilotDispatch").mockReturnValue(dispatch);
+    const notify = vi.fn<ExtensionUIContext["notify"]>();
+    let approve = false;
+    const confirm = vi.fn<ExtensionUIContext["confirm"]>(async () => true);
+    const handle = await runtime([], [knowledgeBase], [], {
+      cwd: root,
+      mode: "tui",
+      projectTrusted: true,
+      ui: {
+        confirm,
+        notify,
+        select: async (_title, choices) => (approve ? choices[1] : choices[0]),
+      },
+      credentials,
+    });
+    try {
+      await handle.session.prompt("/kb-ingest");
+      if (auth === "api-key") {
+        expect(confirm).not.toHaveBeenCalled();
+        expect(createDispatch).not.toHaveBeenCalled();
+        expect(await readdir(stateRoot)).toEqual([]);
+        expect(notify).toHaveBeenCalledWith(expect.stringContaining("subscription"), "warning");
+        return;
+      }
+      expect(confirm.mock.calls.map(([, page]) => page).join("\n")).toContain(
+        "Shutdown closes workers."
+      );
+      expect(createDispatch).not.toHaveBeenCalled();
+      expect(await readdir(stateRoot)).toEqual([]);
+      approve = true;
+      if (timed) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const running = handle.session.prompt("/kb-ingest");
+      if (timed) {
+        await firstStream.promise;
+        await vi.advanceTimersByTimeAsync(
+          auth === "overall-deadline" ? 480_000 : auth === "stalled" ? 180_000 : 240_000
+        );
+      }
+      await running;
+      if (timed) vi.useRealTimers();
+      expect(createDispatch).toHaveBeenCalledTimes(1);
+      expect(await readdir(stateRoot)).toEqual(["ingestion-runs"]);
+      if (auth === "mismatched-response" || auth === "stalled" || auth === "overall-deadline") {
+        expect(sends).toEqual([...selected.keys()].slice(0, 1));
+        const diagnostic = {
+          "mismatched-response": "did not match the requested model or response identity",
+          stalled: "stalled without progress (1 provider events received)",
+          "overall-deadline": "overall deadline after 5 provider events",
+        }[auth];
+        expect(notify).toHaveBeenCalledWith(expect.stringContaining(diagnostic), "warning");
+        expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("uncertain"), "warning");
+        await handle.session.prompt("/kb-ingest");
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        return;
+      }
+      expect(sends).toEqual([...selected.keys()]);
+      expect(notify).toHaveBeenLastCalledWith(
+        expect.stringContaining("nothing was published"),
+        "info"
+      );
+      const disposition =
+        auth === "wrong-pin"
+          ? "failed"
+          : auth === "mixed-rows"
+            ? "partial"
+            : "results-awaiting-review";
+      const totals =
+        auth === "wrong-pin"
+          ? "entities: 0; pending directed claims: 0"
+          : "entities: 16; pending directed claims: 2";
+      expect(notify).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `Following reading rules: ${disposition}; Long-lived resources and shutdown: ${disposition}. Pending ${totals}. 80 metered tokens; uncertain attempts: 0.`
+        ),
+        "info"
+      );
+      if (auth === "wrong-pin") {
+        expect(notify).toHaveBeenCalledWith(expect.stringContaining("pin-mismatch"), "warning");
+        expect(JSON.stringify(notify.mock.calls)).not.toContain("foreign-response-pin");
+      }
+      expect(JSON.stringify(notify.mock.calls)).not.toContain("should-not-echo-response-body");
+      await handle.session.prompt("/kb-ingest");
+      expect(dispatch).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(notify.mock.calls)).not.toContain(fixtureToken);
+      expect(queryWire).not.toHaveBeenCalled();
+    } finally {
+      if (timed) vi.useRealTimers();
       handle.session.dispose();
     }
   }

@@ -1,4 +1,4 @@
-import { registerTool } from "../../lib/pi-tool-registration.js";
+import { registerPrimaryTool } from "../../lib/primary-tool-discovery.js";
 import { fileURLToPath } from "node:url";
 
 /** Exact entry-file identity for trusted host source composition, not a tool policy. */
@@ -143,13 +143,13 @@ export function createMemoryExtension(options: MemoryExtensionOptions = {}) {
           writeEnabled: false,
           code: errorCode,
         })) {
-          registerTool(pi, tool);
+          registerPrimaryTool(pi, tool);
         }
         return;
       }
       if (workerConfig.mode === "disabled") {
         for (const tool of createUnavailableMemoryTools({ writeEnabled: false })) {
-          registerTool(pi, tool);
+          registerPrimaryTool(pi, tool);
         }
         return;
       }
@@ -161,7 +161,7 @@ export function createMemoryExtension(options: MemoryExtensionOptions = {}) {
         writeEnabled: false,
         telemetry: runtimeTelemetry,
       })) {
-        registerTool(pi, tool);
+        registerPrimaryTool(pi, tool);
       }
       return;
     }
@@ -230,7 +230,7 @@ export function createMemoryExtension(options: MemoryExtensionOptions = {}) {
       writeEnabled: config.writeEnabled,
       telemetry: runtimeTelemetry,
     })) {
-      registerTool(pi, tool);
+      registerPrimaryTool(pi, tool);
     }
 
     if (config.logstream.mode === "primary-advisory") {
@@ -243,7 +243,7 @@ export function createMemoryExtension(options: MemoryExtensionOptions = {}) {
         writeEnabled: config.writeEnabled,
         telemetry: runtimeTelemetry,
       })) {
-        registerTool(pi, tool);
+        registerPrimaryTool(pi, tool);
       }
     }
 

@@ -57,6 +57,7 @@ import {
   type ProduceRequest,
   type ProducedArtifactDraft,
 } from "../dist/index.js";
+import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
@@ -65,6 +66,7 @@ let sequence = 0;
 function environment(): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-produce-playbook-"));
   roots.push(root);
+  stubCatalogModelFixture(root, PROJECT_ROOT);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),
@@ -501,6 +503,7 @@ function corruptStoredSignature(service: OrchestrationService, result: PhaseResu
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 

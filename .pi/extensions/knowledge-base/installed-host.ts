@@ -22,6 +22,8 @@ import {
 } from "./maintenance.js";
 import { exactLocalQwenInstalled } from "./nomic-http.js";
 import { installedDenseSeeds } from "./installed-dense.js";
+import { installOpenAIPilot } from "./installed-ingestion.js";
+import { installOntologyPreview } from "./ontology-preview.js";
 import type { KnowledgeBaseReadBinding } from "./index.js";
 
 function primary(ctx: ExtensionContext, root: string) {
@@ -61,6 +63,8 @@ function hasQwenCatalogModel(ctx: ExtensionContext): boolean {
 export function installedKnowledgeBase(
   pi: ExtensionAPI
 ): () => KnowledgeBaseReadBinding | undefined {
+  installOpenAIPilot(pi, primary);
+  installOntologyPreview(pi, primary);
   let connection:
     | { binding: KnowledgeBaseReadBinding; config: ReturnType<typeof readMaintenanceConfig> }
     | undefined;

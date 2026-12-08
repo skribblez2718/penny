@@ -1,4 +1,5 @@
 import { explicitSealPolicy } from "./helpers/explicit-cycle-policy.js";
+import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
 import { RunContext } from "../dist/context.js";
 import { parsePersistedRoutingSummary } from "../dist/phase-result-projection.js";
 import { mkdtempSync, rmSync, unlinkSync } from "node:fs";
@@ -9,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ASSESS_EFFECT_PHASES,
@@ -50,6 +51,8 @@ let sequence = 0;
 function environment(projectRoot = PROJECT_ROOT): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-assess-playbook-"));
   roots.push(root);
+  // The dispatch resolver reads Pi's inventory before calling the scripted ModelClient.
+  stubCatalogModelFixture(root, projectRoot);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),
@@ -344,6 +347,7 @@ function exactInput(
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 

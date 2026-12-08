@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ArtifactRefSchema,
@@ -62,6 +62,7 @@ import {
   keyedSpecificationDraft,
   answeredDefinitionClaim,
 } from "./fixtures/define-fixtures.js";
+import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
@@ -70,6 +71,7 @@ let sequence = 0;
 function environment(): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-define-playbook-"));
   roots.push(root);
+  stubCatalogModelFixture(root, PROJECT_ROOT);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),
@@ -81,6 +83,7 @@ function environment(): NodeJS.ProcessEnv {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 

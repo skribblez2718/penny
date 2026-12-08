@@ -29,7 +29,8 @@ function temporaryDirectory(): string {
 
 async function generateDoc(
   markdown: string,
-  options: Record<string, unknown> = {}
+  options: Record<string, unknown> = {},
+  projectRoot = getProjectRoot()
 ): Promise<{
   output: string;
   result: WordGenerationResult;
@@ -47,7 +48,7 @@ async function generateDoc(
       output_path: output,
       ...options,
     },
-    getProjectRoot()
+    projectRoot
   );
   const outcome = await runGenerator(spec, undefined);
   if (outcome.cancelled) throw new Error("Generation unexpectedly cancelled");
@@ -63,6 +64,7 @@ async function generateDoc(
 }
 
 function writeTinyPng(filePath: string): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, tinyPngBuffer());
 }
 
@@ -320,31 +322,56 @@ describe("in-process Word generation", () => {
   });
 
   it("warns for missing images, keeps block captions, and preserves inline-image placement plus alt text", async () => {
-    const missing = await generateDoc("![missing image](not-present.png)");
+    const directory = temporaryDirectory();
+    const missing = await generateDoc("![missing image](not-present.png)", {}, directory);
     expect(missing.result.warnings).toEqual(["image not found: not-present.png"]);
     expect(missing.documentXml).toContain("[image unavailable: missing image]");
 
-    const directory = temporaryDirectory();
-    const figure = path.join(directory, "figure.png");
-    writeTinyPng(figure);
+    const figure = "images/figure.png";
+    writeTinyPng(path.join(directory, figure));
 
-    const block = await generateDoc(`![Figure caption](${figure})`);
+    const block = await generateDoc(`![Figure caption](${figure})`, {}, directory);
     expect(block.documentXml).toContain('descr="Figure caption"');
     expect(block.documentXml).toMatch(/<w:pPr>[\s\S]*<w:keepNext\/>/);
     expect(block.documentXml).toContain("Figure caption");
 
-    const inline = await generateDoc(`Before ![status dot](${figure}) after.`);
+    const inline = await generateDoc(`Before ![status dot](${figure}) after.`, {}, directory);
     expect(countMatches(inline.documentXml, /<w:drawing>/g)).toBe(1);
     expect(inline.documentXml).toContain('descr="status dot"');
     expect(inline.documentXml).toMatch(/Before[\s\S]*<w:drawing>[\s\S]*after\./);
   });
 
-  it("rejects DOCX packages whose internal image relationship target is missing", async () => {
+  it("embeds images whose Markdown destinations contain URL-encoded local filename characters", async () => {
     const directory = temporaryDirectory();
-    const figure = path.join(directory, "tampered-image.png");
+    writeTinyPng(path.join(directory, "images", "status café.png"));
+
+    const generated = await generateDoc("![Encoded path](<images/status café.png>)", {}, directory);
+    expect(generated.result.warnings).toEqual([]);
+    expect(generated.documentXml).toContain('descr="Encoded path"');
+    expect(documentRelationshipTarget(generated.relationshipsXml, "image")).toMatch(
+      /^word\/media\/.*\.png$/
+    );
+  });
+
+  it.runIf(process.platform === "win32")("embeds an image at a native Windows path", async () => {
+    const directory = temporaryDirectory();
+    const figure = path.join(directory, "images", "native path.png");
     writeTinyPng(figure);
 
-    const generated = await generateDoc(`![Tampered image](${figure})`);
+    const generated = await generateDoc(`![Native path](<${figure}>)`, {}, directory);
+    expect(generated.result.warnings).toEqual([]);
+    expect(generated.documentXml).toContain('descr="Native path"');
+    expect(documentRelationshipTarget(generated.relationshipsXml, "image")).toMatch(
+      /^word\/media\/.*\.png$/
+    );
+  });
+
+  it("rejects DOCX packages whose internal image relationship target is missing", async () => {
+    const directory = temporaryDirectory();
+    const figure = "images/tampered-image.png";
+    writeTinyPng(path.join(directory, figure));
+
+    const generated = await generateDoc(`![Tampered image](${figure})`, {}, directory);
     const mediaTarget = documentRelationshipTarget(generated.relationshipsXml, "image");
     expect(mediaTarget).toMatch(/^word\/media\/.*\.png$/);
 
@@ -367,10 +394,10 @@ describe("in-process Word generation", () => {
 
   it("rejects DOCX packages whose image relationship is altered to an external target", async () => {
     const directory = temporaryDirectory();
-    const figure = path.join(directory, "externalized-image.png");
-    writeTinyPng(figure);
+    const figure = "images/externalized-image.png";
+    writeTinyPng(path.join(directory, figure));
 
-    const generated = await generateDoc(`![Externalized image](${figure})`);
+    const generated = await generateDoc(`![Externalized image](${figure})`, {}, directory);
     const mediaTarget = documentRelationshipTarget(generated.relationshipsXml, "image");
     expect(mediaTarget).toMatch(/^word\/media\/.*\.png$/);
 

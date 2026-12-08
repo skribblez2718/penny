@@ -197,6 +197,11 @@ verify-effort-terminal:
 	node --test benchmarks/roster.test.mjs benchmarks/effort/coordinator.test.mjs
 	bash benchmarks/effort/test-terminal.sh
 
+.PHONY: verify-effort-packet
+verify-effort-packet:
+	node --test benchmarks/effort/packet.test.mjs benchmarks/effort/coordinator.test.mjs
+	bash benchmarks/effort/recovery/test-terminal.sh --packet-only
+
 .PHONY: verify-effort-recovery
 verify-effort-recovery:
 	node --test benchmarks/effort/recovery.test.mjs

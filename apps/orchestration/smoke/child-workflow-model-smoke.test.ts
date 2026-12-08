@@ -250,7 +250,8 @@ afterEach(() => {
   else process.env.PENNY_STATE_ROOT = originalPennyStateRoot;
 });
 
-describe("opt-in Ollama active child-workflow smoke", () => {
+const describeLive = describe.skipIf(process.env.PENNY_CHILD_WORKFLOW_MODEL_SMOKE !== "1");
+describeLive("opt-in Ollama active child-workflow smoke", () => {
   it(
     "runs one native child through dispatch, terminal capture, semantic acceptance, and parent resume",
     async () => {

@@ -128,6 +128,18 @@ Check `pi list` for packages, the account and project extension directories, bot
 
 If registrations conflict, stop. Show the registration and both owners, identify which owner Penny expects, and ask which to keep. Do not remove or disable one silently. Prefer a project-scoped exclusion if the other extension is needed elsewhere (`pi config --local` starts in project scope). After an approved change, restart with the same account and intended launch options and recheck the owner and load diagnostics. If the operator keeps a different owner, report the deviation.
 
+### Enable the compact primary tool loadout
+
+In a trusted checkout running Pi 1.7.0, merge this entry into the local `.pi/settings.json` and start a fresh `pi` session:
+
+```json
+{
+  "defaultTools": ["read", "bash", "edit", "write", "grep", "tool_search"]
+}
+```
+
+Keep the built-in `builtin:tool-search` extension enabled. Penny adds its six direct startup tools (`artifact_read`, `questionnaire`, `web_search`, `web_fetch`, `skill`, and `subagent`); other Penny capabilities load through search or their own loader. Use `defaultTools`, not a plain `--tools` list: the latter filters the registry that `tool_search` can see. Catalog workers keep their own exact tool lists.
+
 ### Verify the live binding
 
 - **Memory:** Verify that the hub is running under the configured supervisor. If boot-time startup was requested, verify that it is enabled. Require `make memory-status MEMORY_HUB_CONFIG="$MEMORY_HUB_CONFIG"` to return `ready` and an authenticated `memory_get_taxonomy` call from the configured **primary** Pi session to succeed. An empty palace can pass without mining files or adding a drawer. Report writes and advisory streaming as disabled when that is the policy.

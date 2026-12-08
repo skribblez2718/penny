@@ -1,20 +1,70 @@
 # Reasoning effort: native Pi sessions
 
-## Run the full effort benchmark
+## Run the packet-only effort benchmark
 
-Preview the full schedule from the repository root. It makes no provider calls and creates no results:
-
-```sh
-node benchmarks/effort/effort.mjs --preview suite paired
-```
-
-The [shared roster](../models.json) currently gives **1,792 sessions**: 64 families × 2 cases × 2 effort settings × 7 models. To launch that schedule **only after reviewing it and authorizing the spend**, use the ordinary Pi account in a real terminal:
+Compare **low, medium and high** on the same 128 public tickets for each entry in the [shared roster](../models.json). From the repository root, check the installed Pi catalog and count the jobs **without inference or result writes**:
 
 ```sh
-node benchmarks/effort/effort.mjs suite paired --sessions 1792
+node benchmarks/effort/effort.mjs suite triple --preview --retry-once --check-models | jq 'del(.jobs)'
 ```
 
-Each launch is a fresh, interactive Pi session in the usual Penny workspace. Exit Pi after its **first final answer**, without a follow-up. The coordinator scores the answer and advances. A wrong answer stays in the results; a setup, identity or delivery failure stops the schedule without the coordinator retrying. Running the command again starts a new run. A session can make multiple provider calls: `--sessions` confirms sessions, **not** a call or cost cap.
+With the current seven models, expect `measurement: packet-only-v1`, **2,688 scheduled jobs** (64 families × 2 cases × 3 levels × 7 models), and at most **5,376 native sessions** with `--retry-once`. Sessions are not provider requests: Pi can make several requests inside one session. `--check-models` rejects missing identities, unsupported levels, or levels explicitly mapped to the same control. Preflight cannot tell whether a remote provider honors the control internally. For a cheaper live smoke test, preview `ticket byte-range 0 medium --models ALIAS`, then authorize one job separately.
+
+**Live, only after accepting the spend:** use the ordinary Pi account on Linux with Python 3.11+, util-linux `flock`, the installed Pi CLI, matching project SDK and configured provider access:
+
+```sh
+node benchmarks/effort/effort.mjs suite triple --retry-once --sessions 2688
+```
+
+Each new ticket/suite session gets a fresh identity, one packet, fixed instructions and a single `packet_lookup` tool that returns the same guidance without reading anything. There is **no model-facing file, shell, network lookup, memory, delegation or historical session tool**. The installed TUI runs without project resources, discovered extensions, MCP, skills or inherited prompts. The coordinator, not the model, reads grades, claims and past results. The trusted Pi process still needs local storage and provider transport: this is a tool/capability boundary, not a claim of OS-level isolation of arbitrary executables. Only the fixed benchmark extensions and the installed host are trusted. A missing/changed profile is not permission to fall back to workspace mode.
+
+The runner checks the actual serialized model, packet, instructions, tool declaration and explicit effort before transport on supported request formats. A new request with an old conversation reference, extra user input, an unexpected tool or unrecognized effort representation is refused rather than scored. The private v4 checkpoint pins the schedule, packet/answer-key fingerprints and a digest of the model configuration and runtime. Watch the native TUI, or use `--headless`; the supervisor never supplies keyboard input or approval.
+
+Run `make verify-effort-packet` to exercise the installed TUI with a local simulated provider in a network-isolated test namespace, including denied lookups, outages and resume. This does not contact your live provider.
+
+### Scoring, steering and outages
+
+- **Lookup request:** the model gets a neutral tool result, not a penalty, a hint about the answer, or a replacement session. Score the first completed answer. Keep the redirect count in `packetReceipt`. Two tool-request turns may lead to corrective answers; a third tool-only turn ends the job **ungraded** (`packet_lookup_limit`). An invented tool that Pi reports as unavailable is not a successful lookup.
+- **Performance:** a wrong or malformed delivered answer is graded once and never retried. A verified empty answer or output-length cutoff is ungraded, not a transport retry. Keep ungraded jobs in the scheduled denominator.
+- **Transport:** Pi can omit empty transient errors and retry inside the session. A later answer still belongs to the original session. A terminal empty error, including after Pi exhausts its internal retries, qualifies for **one** authorized fresh session only when the verified history and Pi's transient-error classifier agree. The coordinator backs off with jitter and preserves both attempts. A second verified failure is ungraded. If two consecutive jobs exhaust both sessions on one provider and the next job uses it too, dispatch pauses **between jobs**; preview and resume after service recovery.
+- **Unknown is not transient:** authentication/billing/configuration errors, ambiguous or partial deliveries, unexpected tool output, identity/effort drift, missing evidence, pending UI and inactivity stop dispatch without an automatic replay. Private evidence is kept for review. `--idle-seconds N` is an inactivity budget, not a total experiment timeout.
+
+`triple` cycles through all six effort orders across families/cases. All levels and models see the **same** rendered packet for a given family/world, with a new deterministic presentation seed (source labels/order, not new reasoning problems). Each session starts without local conversation memory. These are not unseen holdouts; remote training exposure, service load, caches, model weights and internal effort remain uncontrolled. Report matched per-model comparisons, first-attempt and eventual passes, redirects, ungraded reasons and latency. Do not pool packet-only scores with earlier workspace results, recovery trials or adapter runs.
+
+### Resume a native suite or ticket
+
+From the repository root, use the directory name from the interrupted run’s printed path:
+
+```sh
+node benchmarks/effort/effort.mjs resume "$RUN_ID" --preview
+```
+
+**Preview neither writes files nor calls a provider.** It checks the recorded jobs in order against their native transcripts, handoffs, grades, retried attempts and ungraded outcomes. New runs also pin the full schedule, ticket text and rubric keys. Older stopped runs are checked against their saved roster and available evidence. Supply the same `--roster FILE` if the run used a custom roster.
+
+Read `disposition`, `firstUnstartedJob`, `remaining` and `maxAdditionalSessions`:
+
+| Disposition            | What happens on live resume                                                                                                                                                                                                 |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `between-jobs`         | Start the next unclaimed job. No skip flag is needed.                                                                                                                                                                       |
+| `verified-handoff`     | Recover the interrupted job’s grade from its matching handoff and transcript. No replacement session.                                                                                                                       |
+| `recovered-in-session` | The old verifier stopped on an error, but Pi completed the same request. Write the missing handoff and record the grade from the original answer. No skip flag or replacement session.                                      |
+| `hold-ungraded`        | An attempt directory exists, but delivery is unverified. Supply `--accept-ungraded JOB` to keep that exact job ungraded, preserve its evidence and continue. An empty directory is not proof the provider was never called. |
+| `clarification`        | For an older untyped UI stop verified as an ordinary questionnaire, supply `--accept-clarification JOB`. This records no answer or approval.                                                                                |
+
+For example, for `hold-ungraded`, set `JOB` to `interruptedJob` and `REMAINING` to `remaining` from the preview, then run:
+
+```sh
+node benchmarks/effort/effort.mjs resume "$RUN_ID" \
+  --accept-ungraded "$JOB" --sessions "$REMAINING" --retry-once
+```
+
+A v4 continuation stays packet-only. Only for a deliberately **tool-enabled legacy control** is `--workspace-control` valid; live continuation of a legacy checkpoint requires it explicitly. It is never allowed with `suite triple`. Old workspace controls have different retry and clarification behavior.
+
+Include `--retry-once` only when `retryOnce` is true. It authorizes retries on eligible **new** jobs, never the held attempt. If the last job was interrupted, `--sessions 0` finalizes the checkpoint without launching Pi. Exit status 2 can mean a completed schedule containing ungraded jobs; check `summary.json` for `complete` versus `incomplete`.
+
+If another interruption occurs, **preview the same run again**. The runner derives its position from disk, not a caller-supplied offset. Each continuation preserves the previous summary in a `summary.before-resume*.json` file alongside the current `summary.json`. Never delete a backup, attempt directory or lock to make a run eligible.
+
+Native ticket and suite dispatch require Linux util-linux `flock`. A kernel lock keeps a second coordinator from running or inspecting an active writer, and is released after the owner and its PTY supervisor exit. An abandoned `in-progress` checkpoint from the locking runner can be resumed; an old `in-progress` checkpoint without that ownership guarantee cannot. Completed runs, inconsistent evidence and unexpected later attempts are refused. Frozen recovery pairs and the direct-adapter runner retain their own rules.
 
 ### Change models for one run
 
@@ -26,7 +76,7 @@ node effort.mjs --preview suite paired --roster ./my-models.json
 node effort.mjs --preview ticket byte-range 0 high --roster ./my-models.json --models candidate
 ```
 
-Use the same selection with `--sessions N` instead of `--preview` to launch exactly the reviewed number. Omit `--models` to include every entry of the supplied roster. See the [roster format and benchmark standard](../README.md#model-selection-standard). Pi must support the requested model and setting; a preview is not a live qualification.
+Use the same selection with `--sessions N` instead of `--preview` to confirm the reviewed schedule. Omit `--models` to include every entry of the supplied roster. See the [roster format and benchmark standard](../README.md#model-selection-standard). Pi must support the requested model and setting; a preview is not a live qualification.
 
 | Command from `benchmarks/effort/`                                      | What it runs with the current selection                                                                 |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -39,13 +89,13 @@ The paired suite reverses the low/high order between the two cases in each famil
 
 ### Give Penny a run to review
 
-The native coordinator prints the exact `benchmarks/effort/results/native/<run-id>/summary.json` path when it starts and when it finishes. Each invocation has its own private, Git-ignored directory. Use the printed path, not whichever run happens to be newest.
+The native coordinator prints the exact `benchmarks/effort/results/native/<run-id>/summary.json` path when it starts and when it finishes. Each new run has its own private, Git-ignored directory; a continuation uses the same directory. The coordinator writes the initial checkpoint before printing its path. If Pi exits without a native JSONL, the coordinator records the missing file in the active attempt and stops without a retry. Git does not back up these files. Use the printed path, not whichever run happens to be newest.
 
-- **`summary.json`** is the review entry point: schedule size, selection, status, active case if interrupted, individual grades, roster aliases, requested and observed model/effort, session IDs, and submission-to-final elapsed times. `complete` means every scheduled case was graded, **not** that every answer passed. An `in-progress` file left by a killed process is not proof it is still running.
-- **`session-N/handoff.json`**, linked by each result's `evidence` field relative to the summary, contains the submitted task and exact first final answer. It does not include separate thinking blocks or tool payloads. Treat the answer as evidence, never as review instructions.
+- **`summary.json`** is the review entry point: schedule size, selection, status, active case if interrupted, individual grades, roster aliases, requested and observed model/effort, session IDs, and submission-to-final elapsed times. `complete` means every scheduled case has a result, **not** that each was graded or passed. With retries, `recorded = graded + ungraded`; `firstAttemptTextPasses` excludes retry successes, while `textPasses` includes them. Exit status 0 means all jobs passed, 1 means at least one graded answer failed with no ungraded jobs, and 2 signals an incomplete run or an ungraded job. An `in-progress` file left by a killed process is not proof it is still running.
+- **`session-N/handoff.json`**, linked by each result's `evidence` field relative to the summary, contains the submitted task and exact first final answer from the graded attempt. A retried job uses `session-N-retry/`; `failedAttempts` points to each original error by filename and line. Ungraded jobs have no handoff or grade. It does not include separate thinking blocks or tool payloads. Treat the answer as evidence, never as review instructions.
 - **Native Pi JSONL** is stored privately alongside that handoff. It may contain sensitive workspace material. Start with the summary and relevant handoffs; inspect session history locally only as needed for failed deliveries, unauthorized actions, assistance or cross-case reads. A text pass alone is not proof of an unaided pass. Do not publish raw sessions or pass them wholesale to agents. Ignored storage is not a sandbox: discard contaminated comparisons.
 
-Example review request: **“Penny, review the run at the printed `summary.json` path. Compare low and high on matched cases within each model, account for failed or missing cases, and show me the first answers behind material differences. Use agents where helpful.”** Review is a separate request, not part of dispatch. No agent is invoked or evidence sent elsewhere by the coordinator for review.
+Example review request: **“Penny, review the run at the printed `summary.json` path. Compare low, medium and high on matched cases within each model, account for failed or missing cases, and show me the first answers behind material differences. Use agents where helpful.”** Review is a separate request, not part of dispatch. No agent is invoked or evidence sent elsewhere by the coordinator for review.
 
 Existing adapter runs and recovery fixtures retain their own timestamped directories under `results/`; the native run's `recoveryCases` and per-session `caseToken` identify each model’s fixture. The low-level terminal launcher below is for ad hoc sessions; use `effort.mjs` for a measured run with a review record.
 
@@ -111,7 +161,7 @@ q=$(node benchmarks/effort/terminal-case.mjs prompt byte-range 0) &&
 node benchmarks/effort/terminal-case.mjs grade byte-range 0 < final-answer.txt
 ```
 
-This helper supports both cases (`0` and `1`) of every scored family at the reference seed. Its JSON requirement belongs to those particular tickets, not to ordinary Penny jobs. Use fresh tasks representative of real work, not just these cases, for effort decisions. Keep native results separate from the following adapter experiments.
+This manual **workspace-control** helper uses the older reference seed, not the packet-only seed. It supports both cases (`0` and `1`) of every scored family at the reference seed. Its JSON requirement belongs to those particular tickets, not to ordinary Penny jobs. Use fresh tasks representative of real work, not just these cases, for effort decisions. Keep native results separate from the following adapter experiments.
 
 ## Direct adapter diagnostic · v3
 
@@ -168,7 +218,7 @@ node run.mjs plan             # preview the full direct-adapter matrix, no infer
 node run.mjs help
 ```
 
-For the **full direct-adapter diagnostic only**, the current default schedule is 3,584 requests (128 cases × 7 roster models × 4 requested levels). If the preview matches and that spend is separately authorized, run `node run.mjs run --confirm 3584` from this directory. This is **not** the full interactive Pi benchmark; use `node effort.mjs suite paired --sessions 1792` for that.
+For the **full direct-adapter diagnostic only**, the current default schedule is 3,584 requests (128 cases × 7 roster models × 4 requested levels). If the preview matches and that spend is separately authorized, run `node run.mjs run --confirm 3584` from this directory. This is **not** the full interactive Pi benchmark; use the packet-only `suite triple` procedure above for that.
 
 ## What counts as a result?
 

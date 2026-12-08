@@ -8,7 +8,7 @@ import {
   previewModelSelection,
   profileRoster,
 } from "@penny/orchestration";
-import { registerTool } from "../../lib/pi-tool-registration.js";
+import { registerPrimaryTool } from "../../lib/primary-tool-discovery.js";
 
 const Parameters = Type.Object(
   {
@@ -38,7 +38,7 @@ const Parameters = Type.Object(
 );
 
 export function registerModelProfileTool(pi: ExtensionAPI, pennyRoot: string): void {
-  registerTool(pi, {
+  registerPrimaryTool(pi, {
     name: "skill_model_profiles",
     label: "Skill Model Profiles",
     description:

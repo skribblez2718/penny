@@ -1,4 +1,4 @@
-import { registerTool } from "../../lib/pi-tool-registration.js";
+import { registerPrimaryTool } from "../../lib/primary-tool-discovery.js";
 /**
  * Word Extension
  *
@@ -331,7 +331,7 @@ export default function wordExtension(pi: ExtensionAPI): void {
     setSessionId(ctx.sessionManager.getSessionId());
   });
 
-  registerTool(pi, {
+  registerPrimaryTool(pi, {
     name: "word_generate",
     label: "Generate Word Document",
     description:

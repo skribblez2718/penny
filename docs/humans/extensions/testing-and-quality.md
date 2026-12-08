@@ -127,7 +127,9 @@ existing tests. Plain narrowing helpers remain separate in `.pi/lib/tests/test-n
 subprocess fixtures can use them without loading Vitest.
 
 Run `bun run test:pi-harness` for focused fixture and registration checks. `test:pi-compat` includes
-this command, so `pi:update` exercises it on both dependency graphs before changing global Pi.
+this command. `pi:update` exercises it once per distinct dependency graph before changing global Pi.
+When the checkout already pins the target, it tests that frozen graph without staging it again.
+A failure here leaves global Pi alone. See [Update Pi](../../../SETUP.md#update-pi) for startup and recovery.
 
 ## No migration baseline
 

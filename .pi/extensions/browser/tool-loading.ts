@@ -1,4 +1,4 @@
-import { registerTool } from "../../lib/pi-tool-registration.js";
+import { registerPrimaryTool, usesPrimaryToolSearch } from "../../lib/primary-tool-discovery.js";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 
@@ -147,19 +147,27 @@ export function isUnmarkedPrimaryRuntime(
 export function registerBrowserToolLoader(
   pi: ExtensionAPI,
   changed?: () => Promise<void>,
-  assertAvailable?: () => void
+  assertAvailable?: () => void,
+  configuredGroups: () => readonly BrowserToolGroup[] = () => []
 ): void {
-  registerTool(pi, {
+  registerPrimaryTool(pi, {
     name: BROWSER_LOADER_TOOL,
     label: "Load Browser Tools",
     description:
-      "Enable additional Browser tool definitions by capability group while keeping core navigation, tabs, snapshots, screenshots, and waits active. Use when the core browser tools cannot perform the task. Load the narrowest relevant group; do not load all or the unsafe group by default. Groups: interact (page actions/forms), diagnose (evaluation, console, request inspection, assertions), storage, network (routes/proxy), files (PDF/upload/drop), vision (coordinate actions), devtools (highlights/tracing), unsafe (full Node.js execution).",
+      "Enable browser navigation, tabs, snapshots, screenshots, and waits along with selected browser tool groups in the primary session. Use when core browser tools cannot perform the task. Load the narrowest relevant group; do not load all or the unsafe group by default. Groups: interact (page actions/forms), diagnose (evaluation, console, request inspection, assertions), storage, network (routes/proxy), files (PDF/upload/drop), vision (coordinate actions), devtools (highlights/tracing), unsafe (full Node.js execution).",
     promptSnippet: "Load additional Browser capability groups only when needed",
     parameters: LoadToolsParamsSchema,
-    async execute(_toolCallId, params) {
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       assertAvailable?.();
       const active = pi.getActiveTools();
-      const requested = toolsForGroups(params.groups);
+      const requested = usesPrimaryToolSearch(pi, ctx)
+        ? [
+            ...new Set([
+              ...BROWSER_CORE_TOOLS,
+              ...toolsForGroups([...configuredGroups(), ...params.groups]),
+            ]),
+          ]
+        : toolsForGroups(params.groups);
       const added = requested.filter((name) => !active.includes(name));
       pi.setActiveTools([...new Set([...active, ...added])]);
       await changed?.();

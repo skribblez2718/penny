@@ -115,8 +115,8 @@ describe("current catalog without reload blocking", () => {
     );
     if (emma === undefined) throw new Error("Actual Emma catalog entry is missing");
     expect(emma).toMatchObject({
-      model: "us.openai.gpt-6.1-sol",
-      provider: "litellm",
+      model: "gpt-6.1-sol",
+      provider: "openai",
       source: "project",
     });
     expect(emma.thinking).toBeUndefined();

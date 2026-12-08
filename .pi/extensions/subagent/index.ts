@@ -16,6 +16,7 @@ import { registerTool, type ProjectToolResult } from "../../lib/pi-tool-registra
 import { randomUUID } from "node:crypto";
 import {
   acquireProjectStateAccess,
+  ArtifactStore,
   Checkpointer,
   PennyStateResolutionError,
   ProjectStateBusyError,
@@ -634,6 +635,52 @@ export default function (pi: ExtensionAPI) {
           : "single";
 
       let artifactRunId: string | undefined;
+      let artifactBinding: ReturnType<typeof resolvePennyRuntimeState> | undefined;
+      const settle = (
+        result: ProjectToolResult<SubagentDetails>
+      ): ProjectToolResult<SubagentDetails> => {
+        const status = result.details?.outcome?.status;
+        if (
+          artifactRunId === undefined ||
+          artifactBinding === undefined ||
+          status === undefined ||
+          status === "empty" ||
+          status === "running"
+        )
+          return result;
+        try {
+          using store = ArtifactStore.openExisting(artifactBinding.paths.artifacts.root, {
+            projectId: artifactBinding.projectId,
+          });
+          using control = Checkpointer.openExisting(
+            artifactBinding.paths.orchestration.database,
+            undefined,
+            { projectId: artifactBinding.projectId }
+          );
+          // Hold every surfaced exact ref (including failed partial output and prior chain steps)
+          // before releasing invocation-wide custody. The enclosing shared lease fences both writes.
+          store.retainForPiRecovery(
+            (result.details?.outputArtifactRefs ?? []).map((ref) => ({
+              artifact_id: ref.artifact_id,
+              digest: ref.content_digest,
+            }))
+          );
+          control.finishDirectArtifactHandoff(
+            artifactRunId,
+            status === "succeeded"
+              ? "complete"
+              : status === "partial_failure"
+                ? "incomplete"
+                : status === "cancelled"
+                  ? "cancelled"
+                  : "error"
+          );
+        } catch {
+          // The active root still covers all outputs/inputs if either durable write fails.
+          logger.warn("subagent_artifact_settlement_deferred", { mode: requestedMode });
+        }
+        return result;
+      };
       const makeDetails =
         (mode: "single" | "parallel" | "chain") =>
         (results: SingleResult[]): SubagentDetails => {
@@ -805,8 +852,7 @@ export default function (pi: ExtensionAPI) {
         };
       }
 
-      // The owner holds all outputs of this invocation, even if it crashes after persisting an
-      // output but before putting it into a tool result. Returning the result does not release it.
+      // Hold the entire invocation until settlement. A crash before settlement keeps custody.
       try {
         const binding = resolvePennyRuntimeState(ctx.cwd, { env: ownerEnvironment });
         projectAccess.use(acquireProjectStateAccess(binding));
@@ -828,6 +874,7 @@ export default function (pi: ExtensionAPI) {
             (handoff) => handoff?.input.artifacts.map(({ ref }) => ref.artifact_id) ?? []
           )
         );
+        artifactBinding = binding;
         artifactRunId = runId;
       } catch (error) {
         return statePreflightFailure(error);
@@ -934,7 +981,7 @@ export default function (pi: ExtensionAPI) {
             const refBlock = result.outputArtifactRef
               ? exactOutputBlock(result.outputArtifactRef)
               : "";
-            return {
+            return settle({
               content: [
                 {
                   type: "text",
@@ -952,7 +999,7 @@ export default function (pi: ExtensionAPI) {
               ],
               details,
               isError: true,
-            };
+            });
           }
           previousRef = result.outputArtifactRef;
         }
@@ -977,7 +1024,7 @@ export default function (pi: ExtensionAPI) {
           .join("\n");
         const outcomeSummary = summarizeWorkerResults(results);
         const details = makeDetails("chain")(results);
-        return {
+        return settle({
           content: [
             {
               type: "text",
@@ -989,7 +1036,7 @@ export default function (pi: ExtensionAPI) {
           ],
           details,
           ...(workerOutcomeSummaryHasError(outcomeSummary) ? { isError: true } : {}),
-        };
+        });
       }
 
       if (params.tasks && params.tasks.length > 0) {
@@ -1110,7 +1157,7 @@ export default function (pi: ExtensionAPI) {
           `${outcomeSummary.streamingDeliveryFailed} optional streaming update failed\n\n${summaries.join("\n\n")}`;
         const anyParallelRef = results.some((result) => result.outputArtifactRef);
         const details = makeDetails("parallel")(results);
-        return {
+        return settle({
           content: [
             {
               type: "text",
@@ -1124,7 +1171,7 @@ export default function (pi: ExtensionAPI) {
           ],
           details,
           ...(workerOutcomeSummaryHasError(outcomeSummary) ? { isError: true } : {}),
-        };
+        });
       }
 
       if (params.agent && params.task) {
@@ -1167,7 +1214,7 @@ export default function (pi: ExtensionAPI) {
           ...(diagnostic ? [`Diagnostic: ${diagnostic}`] : []),
           `Worker output:\n${exactOutput}`,
         ].join("\n");
-        return {
+        return settle({
           content: [
             {
               type: "text",
@@ -1178,7 +1225,7 @@ export default function (pi: ExtensionAPI) {
           ],
           details,
           ...(workerOutcomeSummaryHasError(outcomeSummary) ? { isError: true } : {}),
-        };
+        });
       }
 
       const available = agents.map((a) => `${a.name} (${a.source})`).join(", ") || "none";

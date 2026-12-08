@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { initializePennyState, resolveWorkerLeaseProfile } from "@penny/orchestration";
+import {
+  executeStateCommand,
+  initializePennyState,
+  resolveWorkerLeaseProfile,
+} from "@penny/orchestration";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTestExtensionApi, createTestToolInfos } from "../../../../lib/tests/pi-test-host.js";
@@ -413,6 +417,15 @@ describe("subagent JSON-mode worker outcome matrix", () => {
       "cancelled",
     ]);
     expect(result.details.outputArtifactRefs).toHaveLength(3);
+    // Check custody before reading any output so this exercises tool-return publication.
+    const inventory = await executeStateCommand(
+      ["artifact-cleanup", `--project-root=${PROJECT_ROOT}`],
+      process.env
+    );
+    expect(inventory).toMatchObject({
+      known_protection: { direct_invocations: 0, protected_refs: 6, unresolved_refs: 0 },
+      terminal_writes: { within_window_refs: 3, without_checkpoint_refs_with_valid_write: 3 },
+    });
     await expect(exactOutputs(result.details)).resolves.toEqual([
       "output:SUCCESS",
       "output:ERROR",

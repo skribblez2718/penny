@@ -22,6 +22,7 @@ import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 export const PI_PACKAGES = Object.freeze([
   "@earendil-works/pi-agent-core",
@@ -250,7 +251,13 @@ export function readPinnedVersions(projectRoot) {
     ),
     `${ORCHESTRATION_MANIFEST} ${CODING_AGENT_PACKAGE}`
   );
-  return { root, orchestration, knowledgeBase };
+  const typebox = [
+    [developmentDependencies, `${ROOT_MANIFEST}.devDependencies`],
+    [orchestrationDependencies, `${ORCHESTRATION_MANIFEST}.dependencies`],
+  ].map(([deps, label]) =>
+    parseExactVersion(stringField(deps, TYPEBOX_PACKAGE, label), `${label}.typebox`)
+  );
+  return { root, orchestration, knowledgeBase, typebox };
 }
 
 export function pinsMatchVersion(pins, version) {
@@ -418,13 +425,18 @@ export function resolveGlobalPiExecutable(projectRoot, environment = process.env
   );
 }
 
-function capturedVersion(runCommand, command, args, cwd, label) {
+// Pi reads VERSION and its self-update target from PI_PACKAGE_DIR if set. A Bun
+// script can inherit the other installation's directory from the checkout .env.
+const GLOBAL_PI_ENVIRONMENT = Object.freeze({ PI_PACKAGE_DIR: "" });
+
+function globalPiVersion(runCommand, command, cwd, label) {
   const result = runCommand({
     command,
-    args,
+    args: ["--version"],
     cwd,
     capture: true,
     timeoutMs: VERSION_TIMEOUT_MS,
+    extraEnvironment: GLOBAL_PI_ENVIRONMENT,
   });
   return parseExactVersion(result.stdout.trim(), label);
 }
@@ -571,8 +583,12 @@ function verifyInstalledVersions(projectRoot, candidateVersion, candidateTypebox
   }
 }
 
+function localPiPackage(projectRoot) {
+  return path.join(projectRoot, "node_modules", CODING_AGENT_PACKAGE);
+}
+
 function localPiCli(projectRoot) {
-  const packageRoot = path.join(projectRoot, "node_modules", "@earendil-works", "pi-coding-agent");
+  const packageRoot = localPiPackage(projectRoot);
   const manifestPath = path.join(packageRoot, "package.json");
   const manifest = parseJsonFile(manifestPath);
   const bin = manifest.bin;
@@ -641,7 +657,7 @@ export function runCandidateConsumerPreflight(runCommand, candidateVersion, log 
         cwd: consumerRoot,
         capture: true,
         timeoutMs: CHECK_TIMEOUT_MS,
-        extraEnvironment: { PI_OFFLINE: "1" },
+        extraEnvironment: { PI_OFFLINE: "1", PI_PACKAGE_DIR: localPiPackage(consumerRoot) },
       });
     } catch (error) {
       throw new PiUpdateError(
@@ -662,7 +678,7 @@ export function runCandidateConsumerPreflight(runCommand, candidateVersion, log 
         cwd: consumerRoot,
         capture: true,
         timeoutMs: CHECK_TIMEOUT_MS,
-        extraEnvironment: { PI_OFFLINE: "1" },
+        extraEnvironment: { PI_OFFLINE: "1", PI_PACKAGE_DIR: localPiPackage(consumerRoot) },
       });
     } catch (error) {
       throw new PiUpdateError(
@@ -682,19 +698,27 @@ export function runCandidateConsumerPreflight(runCommand, candidateVersion, log 
 function checkoutValidationEnvironment(projectRoot) {
   return {
     PI_OFFLINE: "1",
+    PI_PACKAGE_DIR: localPiPackage(projectRoot),
     PROJECT_ROOT: projectRoot,
     PENNY_SKILLS_DIR: path.join(projectRoot, ".pi", "skills"),
   };
 }
 
-function runLocalPiSmoke(runCommand, projectRoot) {
-  runCommand({
-    command: process.execPath,
-    args: [localPiCli(projectRoot), "--approve", "--no-session", "--list-models"],
+function runCheckoutSmoke(runCommand, projectRoot, command, prefix, extraEnvironment, log) {
+  const { stderr } = runCommand({
+    command,
+    args: [...prefix, "--approve", "--no-session", "--list-models"],
     cwd: projectRoot,
+    capture: true,
     timeoutMs: CHECK_TIMEOUT_MS,
-    extraEnvironment: checkoutValidationEnvironment(projectRoot),
+    extraEnvironment,
   });
+  // Pi's listing mode prints startup errors to stderr but can still exit zero.
+  const diagnostic = stripVTControlCharacters(stderr)
+    .split(/\r?\n/u)
+    .find((line) => line.startsWith("Error: "));
+  if (diagnostic) throw new PiUpdateError(diagnostic);
+  if (stderr.trim()) log(stderr.trim());
 }
 
 function runCompatibilityGate(runCommand, projectRoot, label, log, classifyCandidate = false) {
@@ -724,7 +748,14 @@ function runCompatibilityGate(runCommand, projectRoot, label, log, classifyCandi
   }
   log("--> local Pi extension-load smoke");
   try {
-    runLocalPiSmoke(runCommand, projectRoot);
+    runCheckoutSmoke(
+      runCommand,
+      projectRoot,
+      process.execPath,
+      [localPiCli(projectRoot)],
+      validationEnvironment,
+      log
+    );
   } catch (error) {
     if (!classifyCandidate) throw error;
     throw new PiUpdateError("candidate Pi could not load Penny's extensions", {
@@ -814,6 +845,102 @@ function rollbackLocalState(runCommand, projectRoot, snapshots, log) {
   });
 }
 
+function stageAndValidateCandidate(
+  runCommand,
+  projectRoot,
+  candidateVersion,
+  candidateTypeboxVersion,
+  log
+) {
+  let snapshots;
+  try {
+    snapshots = captureSnapshots(projectRoot);
+  } catch (error) {
+    throw new PiUpdateError("could not snapshot Penny before candidate staging", {
+      code: PI_UPDATE_ERROR_CODES.CANDIDATE_STAGE_FAILED,
+      phase: "candidate_snapshot",
+      cause: error,
+    });
+  }
+  try {
+    log(`\n==> Staging Penny SDK ${candidateVersion} with TypeBox ${candidateTypeboxVersion}`);
+    try {
+      updatePinnedFiles(projectRoot, candidateVersion, candidateTypeboxVersion);
+    } catch (error) {
+      throw new PiUpdateError("could not stage Penny's candidate Pi declarations", {
+        code: PI_UPDATE_ERROR_CODES.CANDIDATE_STAGE_FAILED,
+        phase: "candidate_manifest_staging",
+        cause: error,
+      });
+    }
+    try {
+      installProject(runCommand, projectRoot, false);
+      verifyInstalledVersions(projectRoot, candidateVersion, candidateTypeboxVersion);
+    } catch (error) {
+      throw new PiUpdateError("Penny's candidate Pi dependency graph did not install correctly", {
+        code: PI_UPDATE_ERROR_CODES.CANDIDATE_INSTALL_FAILED,
+        phase: "candidate_project_install",
+        cause: error,
+      });
+    }
+    runCompatibilityGate(
+      runCommand,
+      projectRoot,
+      `Candidate compatibility (${candidateVersion})`,
+      log,
+      true
+    );
+  } catch (error) {
+    const classifiedError =
+      error instanceof PiUpdateError
+        ? error
+        : new PiUpdateError("candidate validation failed", {
+            code: PI_UPDATE_ERROR_CODES.PI_UPDATE_FAILED,
+            phase: "candidate_validation",
+            cause: error,
+          });
+    try {
+      rollbackLocalState(runCommand, projectRoot, snapshots, log);
+    } catch (rollbackError) {
+      throw new PiUpdateError("candidate validation failed and local rollback also failed", {
+        code: PI_UPDATE_ERROR_CODES.LOCAL_ROLLBACK_FAILED,
+        phase: "candidate_rollback",
+        cause: new AggregateError([classifiedError, rollbackError]),
+      });
+    }
+    throw new PiUpdateError(
+      `${classifiedError.message}; restored the previous local state; global Pi was not updated`,
+      {
+        code: classifiedError.code,
+        phase: classifiedError.phase,
+        cause: classifiedError,
+      }
+    );
+  }
+
+  return snapshots;
+}
+
+function verifyGlobalSmoke(runCommand, globalPiExecutable, projectRoot, log) {
+  log("\n==> Verifying global Pi can load Penny");
+  try {
+    runCheckoutSmoke(
+      runCommand,
+      projectRoot,
+      globalPiExecutable,
+      [],
+      { ...checkoutValidationEnvironment(projectRoot), ...GLOBAL_PI_ENVIRONMENT },
+      log
+    );
+  } catch (error) {
+    throw new PiUpdateError("global Pi could not load Penny", {
+      code: PI_UPDATE_ERROR_CODES.GLOBAL_SMOKE_FAILED,
+      phase: "global_extension_load_smoke",
+      cause: error,
+    });
+  }
+}
+
 export function runPiUpdate(options = {}) {
   const projectRoot = path.resolve(
     options.projectRoot ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../..")
@@ -826,10 +953,9 @@ export function runPiUpdate(options = {}) {
     options.acquireLock === false ? () => {} : acquireUpdateLocks(projectRoot, globalPiExecutable);
   try {
     const pins = readPinnedVersions(projectRoot);
-    const originalGlobalVersion = capturedVersion(
+    const originalGlobalVersion = globalPiVersion(
       runCommand,
       globalPiExecutable,
-      ["--version"],
       projectRoot,
       "installed global Pi version"
     );
@@ -843,14 +969,6 @@ export function runPiUpdate(options = {}) {
         `refusing to downgrade global Pi from ${originalGlobalVersion} to ${candidateVersion}`
       );
     }
-    if (
-      candidateVersion === originalGlobalVersion &&
-      pinsMatchVersion(pins, originalGlobalVersion)
-    ) {
-      log(`Pi and Penny SDK pins are already aligned at ${originalGlobalVersion}.`);
-      return { status: "already_aligned", version: originalGlobalVersion };
-    }
-
     let candidateTypeboxVersion;
     try {
       ({ typeboxVersion: candidateTypeboxVersion } = verifyCandidatePackageFamily(
@@ -869,100 +987,73 @@ export function runPiUpdate(options = {}) {
       );
     }
 
+    const localPinsCurrent =
+      pinsMatchVersion(pins, candidateVersion) &&
+      pins.typebox.every((v) => v === candidateTypeboxVersion);
+    const globalCurrent = candidateVersion === originalGlobalVersion;
+    log(
+      `Global Pi: ${originalGlobalVersion}; checkout SDK: ${pins.root[CODING_AGENT_PACKAGE]}; published target: ${candidateVersion}.`
+    );
+    if (globalCurrent && localPinsCurrent) {
+      let installCurrent = true;
+      try {
+        verifyInstalledVersions(projectRoot, candidateVersion, candidateTypeboxVersion);
+      } catch (error) {
+        if (!(error instanceof PiUpdateError)) throw error;
+        installCurrent = false;
+        log(
+          "Checkout pins are current but installed packages are missing or stale; restoring the frozen graph."
+        );
+      }
+      if (installCurrent) {
+        verifyGlobalSmoke(runCommand, globalPiExecutable, projectRoot, log);
+        log(`Pi and Penny SDK pins are already aligned at ${candidateVersion}.`);
+        return { status: "already_aligned", version: candidateVersion };
+      }
+    }
+
     log(`\n==> Clean-consumer candidate package preflight (${candidateVersion})`);
     runCandidateConsumerPreflight(runCommand, candidateVersion, log);
 
     log("\n==> Restoring the frozen baseline dependency graph");
     try {
       installProject(runCommand, projectRoot, true);
+      if (localPinsCurrent)
+        verifyInstalledVersions(projectRoot, candidateVersion, candidateTypeboxVersion);
       runCompatibilityGate(
         runCommand,
         projectRoot,
-        `Baseline compatibility (${pins.root[CODING_AGENT_PACKAGE]})`,
+        localPinsCurrent
+          ? `Checkout already pins the target; validating one frozen graph (${candidateVersion})`
+          : `Baseline compatibility (${pins.root[CODING_AGENT_PACKAGE]})`,
         log
       );
     } catch (error) {
-      throw new PiUpdateError("the frozen Penny baseline failed before candidate staging", {
-        code: PI_UPDATE_ERROR_CODES.BASELINE_FAILED,
-        phase: "baseline_compatibility",
-        cause: error,
-      });
-    }
-
-    let snapshots;
-    try {
-      snapshots = captureSnapshots(projectRoot);
-    } catch (error) {
-      throw new PiUpdateError("could not snapshot Penny before candidate staging", {
-        code: PI_UPDATE_ERROR_CODES.CANDIDATE_STAGE_FAILED,
-        phase: "candidate_snapshot",
-        cause: error,
-      });
-    }
-    let candidateInstalled = false;
-    try {
-      log(`\n==> Staging Penny SDK ${candidateVersion} with TypeBox ${candidateTypeboxVersion}`);
-      try {
-        updatePinnedFiles(projectRoot, candidateVersion, candidateTypeboxVersion);
-      } catch (error) {
-        throw new PiUpdateError("could not stage Penny's candidate Pi declarations", {
-          code: PI_UPDATE_ERROR_CODES.CANDIDATE_STAGE_FAILED,
-          phase: "candidate_manifest_staging",
-          cause: error,
-        });
-      }
-      try {
-        installProject(runCommand, projectRoot, false);
-        verifyInstalledVersions(projectRoot, candidateVersion, candidateTypeboxVersion);
-        candidateInstalled = true;
-      } catch (error) {
-        throw new PiUpdateError("Penny's candidate Pi dependency graph did not install correctly", {
-          code: PI_UPDATE_ERROR_CODES.CANDIDATE_INSTALL_FAILED,
-          phase: "candidate_project_install",
-          cause: error,
-        });
-      }
-      runCompatibilityGate(
-        runCommand,
-        projectRoot,
-        `Candidate compatibility (${candidateVersion})`,
-        log,
-        true
-      );
-    } catch (error) {
-      const classifiedError =
-        error instanceof PiUpdateError
-          ? error
-          : new PiUpdateError("candidate validation failed", {
-              code: PI_UPDATE_ERROR_CODES.PI_UPDATE_FAILED,
-              phase: "candidate_validation",
-              cause: error,
-            });
-      try {
-        rollbackLocalState(runCommand, projectRoot, snapshots, log);
-      } catch (rollbackError) {
-        throw new PiUpdateError("candidate validation failed and local rollback also failed", {
-          code: PI_UPDATE_ERROR_CODES.LOCAL_ROLLBACK_FAILED,
-          phase: "candidate_rollback",
-          cause: new AggregateError([classifiedError, rollbackError]),
-        });
-      }
       throw new PiUpdateError(
-        `${classifiedError.message}; restored the previous local state; global Pi was not updated`,
+        `the current checkout failed against its frozen dependencies (SDK ${pins.root[CODING_AGENT_PACKAGE]}); no candidate pins were written and global Pi was not changed. Fix the checkout error above before rerunning bun run pi:update`,
         {
-          code: classifiedError.code,
-          phase: classifiedError.phase,
-          cause: classifiedError,
+          code: PI_UPDATE_ERROR_CODES.BASELINE_FAILED,
+          phase: "baseline_compatibility",
+          cause: error,
         }
       );
     }
 
-    if (!candidateInstalled) throw new PiUpdateError("candidate installation did not complete");
+    const snapshots = localPinsCurrent
+      ? undefined
+      : stageAndValidateCandidate(
+          runCommand,
+          projectRoot,
+          candidateVersion,
+          candidateTypeboxVersion,
+          log
+        );
+
     try {
       discoverCandidateVersion(runCommand, projectRoot, candidateVersion);
     } catch (error) {
       try {
-        rollbackLocalState(runCommand, projectRoot, snapshots, log);
+        if (snapshots) rollbackLocalState(runCommand, projectRoot, snapshots, log);
       } catch (rollbackError) {
         throw new PiUpdateError("latest-version recheck failed and local rollback also failed", {
           code: PI_UPDATE_ERROR_CODES.LOCAL_ROLLBACK_FAILED,
@@ -971,7 +1062,7 @@ export function runPiUpdate(options = {}) {
         });
       }
       throw new PiUpdateError(
-        "validated candidate is no longer the latest release; global Pi was not updated",
+        "could not confirm the validated candidate is still the latest release; global Pi was not updated",
         {
           code: PI_UPDATE_ERROR_CODES.CANDIDATE_RELEASE_UNAVAILABLE,
           phase: "latest_version_recheck",
@@ -979,25 +1070,27 @@ export function runPiUpdate(options = {}) {
         }
       );
     }
-    log(`\n==> Updating global Pi ${originalGlobalVersion} -> ${candidateVersion}`);
     let globalUpdateError;
-    try {
-      runCommand({
-        command: globalPiExecutable,
-        args: ["update", "--self"],
-        cwd: projectRoot,
-        timeoutMs: GLOBAL_UPDATE_TIMEOUT_MS,
-      });
-    } catch (error) {
-      globalUpdateError = error;
+    if (!globalCurrent) {
+      log(`\n==> Updating global Pi ${originalGlobalVersion} -> ${candidateVersion}`);
+      try {
+        runCommand({
+          command: globalPiExecutable,
+          args: ["update", "--self"],
+          cwd: projectRoot,
+          timeoutMs: GLOBAL_UPDATE_TIMEOUT_MS,
+          extraEnvironment: GLOBAL_PI_ENVIRONMENT,
+        });
+      } catch (error) {
+        globalUpdateError = error;
+      }
     }
 
     let installedGlobalVersion;
     try {
-      installedGlobalVersion = capturedVersion(
+      installedGlobalVersion = globalPiVersion(
         runCommand,
         globalPiExecutable,
-        ["--version"],
         projectRoot,
         "updated global Pi version"
       );
@@ -1017,7 +1110,7 @@ export function runPiUpdate(options = {}) {
       installedGlobalVersion !== candidateVersion
     ) {
       try {
-        rollbackLocalState(runCommand, projectRoot, snapshots, log);
+        if (snapshots) rollbackLocalState(runCommand, projectRoot, snapshots, log);
       } catch (rollbackError) {
         throw new PiUpdateError("global Pi did not update and local rollback failed", {
           code: PI_UPDATE_ERROR_CODES.LOCAL_ROLLBACK_FAILED,
@@ -1026,7 +1119,7 @@ export function runPiUpdate(options = {}) {
         });
       }
       throw new PiUpdateError(
-        `global Pi remained at ${installedGlobalVersion}; restored the matching project-local SDK`,
+        `global Pi remained at ${installedGlobalVersion}; ${snapshots ? "restored the previous project-local SDK" : "checkout pins were already at the target and were not changed"}`,
         {
           code: PI_UPDATE_ERROR_CODES.GLOBAL_UPDATE_FAILED,
           phase: "global_update",
@@ -1055,23 +1148,10 @@ export function runPiUpdate(options = {}) {
       );
     }
 
-    log("\n==> Verifying the updated global Pi can load Penny");
-    try {
-      runCommand({
-        command: globalPiExecutable,
-        args: ["--approve", "--no-session", "--list-models"],
-        cwd: projectRoot,
-        timeoutMs: CHECK_TIMEOUT_MS,
-        extraEnvironment: checkoutValidationEnvironment(projectRoot),
-      });
-    } catch (error) {
-      throw new PiUpdateError("updated global Pi could not load Penny", {
-        code: PI_UPDATE_ERROR_CODES.GLOBAL_SMOKE_FAILED,
-        phase: "global_extension_load_smoke",
-        cause: error,
-      });
-    }
-    log(`\nPi and Penny SDK pins are aligned and validated at ${candidateVersion}.`);
+    verifyGlobalSmoke(runCommand, globalPiExecutable, projectRoot, log);
+    log(
+      `\nPi and Penny SDK pins are aligned and validated at ${candidateVersion}. Start a fresh Pi process; an existing session keeps its loaded version.`
+    );
     return { status: "updated", version: candidateVersion };
   } finally {
     releaseLock();
@@ -1099,7 +1179,7 @@ export function parseArguments(argv) {
 
 function printHelp() {
   console.log(
-    `Usage: bun run pi:update [--target VERSION]\n\nValidates the latest published coding-agent in a clean consumer, then stages its coordinated Pi packages and exact declared TypeBox version before testing Penny and updating global Pi.\nThe updater classifies release/package failures separately from Penny compatibility failures and never adds missing dependencies automatically.\n--target asserts the expected latest exact version; non-latest targets are rejected.`
+    `Usage: bun run pi:update [--target VERSION]\n\nReconciles the checkout and global Pi with the latest published release. For an update, checks a clean consumer and validates each distinct local SDK graph once. Only stages new pins or updates global Pi when that installation needs it.\nThe updater classifies release/package failures separately from Penny compatibility failures and never adds missing dependencies automatically.\n--target asserts the expected latest exact version; non-latest targets are rejected.`
   );
 }
 

@@ -123,7 +123,14 @@ function cancelBody(response: Response): void {
   void response.body?.cancel().catch(() => undefined);
 }
 
-function boundedEventStream(response: Response, maxBytes: number, signal: AbortSignal) {
+export type OpenAIStreamFault = "wire-limit" | "invalid-utf8" | "incomplete-framing";
+
+export function boundedOpenAIEventStream(
+  response: Response,
+  maxBytes: number,
+  signal: AbortSignal,
+  onFault?: (fault: OpenAIStreamFault) => void
+) {
   const contentType = response.headers.get("content-type");
   const encoding = response.headers.get("content-encoding");
   const length = response.headers.get("content-length");
@@ -147,16 +154,35 @@ function boundedEventStream(response: Response, maxBytes: number, signal: AbortS
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, sink) {
         bytes += chunk.byteLength;
-        if (bytes > maxBytes) throw new Error("OpenAI extraction stream limit exceeded");
-        const decoded = decoder.decode(chunk, { stream: true });
+        if (bytes > maxBytes) {
+          onFault?.("wire-limit");
+          throw new Error("OpenAI extraction stream limit exceeded");
+        }
+        let decoded: string;
+        try {
+          decoded = decoder.decode(chunk, { stream: true });
+        } catch (error) {
+          onFault?.("invalid-utf8");
+          throw error;
+        }
         tail = (tail + decoded.slice(-4)).slice(-4);
         sink.enqueue(chunk);
       },
       flush() {
-        decoder.decode();
+        try {
+          decoder.decode();
+        } catch (error) {
+          onFault?.("invalid-utf8");
+          throw error;
+        }
         // Unlike the SDK's permissive EOF flush, do not accept an unterminated SSE frame.
-        if (!/(?:\r\n\r\n|\n\n|\r\r)$/u.test(tail) || (length !== null && Number(length) !== bytes))
+        if (
+          !/(?:\r\n\r\n|\n\n|\r\r)$/u.test(tail) ||
+          (length !== null && Number(length) !== bytes)
+        ) {
+          onFault?.("incomplete-framing");
           throw new Error("Incomplete OpenAI extraction stream");
+        }
       },
     }),
     { signal }
@@ -309,7 +335,7 @@ export function createOpenAIExtractionTransport(
           if (!active() || Date.now() >= qualification.expiresAt || !controls.start() || !active())
             throw blocked();
           try {
-            return boundedEventStream(
+            return boundedOpenAIEventStream(
               await dispatch(responsesUrl, outgoing),
               qualification.maxStreamBytes,
               dispatchSignal

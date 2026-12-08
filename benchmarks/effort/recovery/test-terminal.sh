@@ -2,10 +2,10 @@
 # Only the temporary test account uses the simulated Ollama and shutdown observer.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd -P)
-[[ $# == 0 || ( $# == 1 && $1 == --trial-only ) ]]
+[[ $# == 0 || ( $# == 1 && ( $1 == --trial-only || $1 == --packet-only ) ) ]]
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/work/benchmarks/effort/results" "$tmp/home" "$tmp/agent/extensions"
-cp -R "$here"/{*.mjs,*.json,*.sh,README.md,cases,recovery} "$tmp/work/benchmarks/effort/"
+cp -R "$here"/{*.mjs,*.json,*.sh,unattended.py,README.md,cases,recovery} "$tmp/work/benchmarks/effort/"
 cp "$here"/../{roster.mjs,models.json} "$tmp/work/benchmarks/"
 ln -s "$here/../../node_modules" "$tmp/work/node_modules"
 cat >"$tmp/agent/settings.json" <<'JSON'
@@ -19,7 +19,7 @@ import {writeFileSync} from 'node:fs';
 export default function(pi){pi.on('agent_end',(event,ctx)=>{
  const last=event.messages.at(-1),final=last?.content.find(b=>b.type==='text')?.text;
  writeFileSync(process.env.TEST_RECEIPT,JSON.stringify({session:ctx.sessionManager.getSessionId(),mode:ctx.mode,effort:pi.getThinkingLevel(),final}));
- setTimeout(()=>ctx.shutdown(),50);
+ if (!process.env.NO_FIXTURE_EXIT) setTimeout(()=>ctx.shutdown(),50);
 });}
 TS
 cat >"$tmp/server.mjs" <<'JS'
@@ -41,7 +41,27 @@ http.createServer(async(req,res)=>{
  const q=b.messages.find(m=>m.role==='user')?.content,id=JSON.stringify(q).match(/interrupted run ([0-9TZ:a-f-]+)/)?.[1];
  const read=b.messages.find(m=>m.role==='tool');
  let delta,stop;
- if(!id){stop=fs.existsSync(dir+'/cutoff')?'length':'stop';delta={role:'assistant',content:JSON.stringify({answer:[23,30],check:25,evidence:['D1','D3']})};}
+ if(!id && fs.existsSync(dir+'/packet-test')) {
+   const tools=(b.tools??[]).map(t=>t.function?.name);
+   if(JSON.stringify(tools)!==JSON.stringify(['packet_lookup']) || JSON.stringify(b.messages).includes('PRIVATE-CANARY')) {res.writeHead(400);return res.end('profile mismatch');}
+   fs.appendFileSync(dir+'/packet-wire', JSON.stringify({tools,effort:b.reasoning_effort,users:b.messages.filter(m=>m.role==='user').length})+'\n');
+   let scenario=fs.readFileSync(dir+'/packet-test','utf8').trim();
+   if(scenario==='mixed') {
+     // This is a private test server, not a model tool. Read the fixture's
+     // coordinator log to choose a deterministic fault for each attempt.
+     const last=fs.readFileSync(dir+'/coordinator','utf8').split('\n').filter(l=>l.startsWith('[')).at(-1)??'';
+     const job=Number(last.match(/^\[(\d+)\//)?.[1]);
+     scenario=job===1?'loop':job===2?'cutoff':job===3?(last.endsWith('[retry]')?'lookup':'outage'):'auth';
+   }
+   if(scenario==='outage' || (scenario==='recovered' && !read && !fs.existsSync(dir+'/overloaded-once') && (fs.writeFileSync(dir+'/overloaded-once',''),true))) { res.writeHead(503,{'Content-Type':'application/json'});return res.end(JSON.stringify({error:{message:'Server overloaded',type:'server_error'}})); }
+   if(scenario==='auth') { res.writeHead(401,{'Content-Type':'application/json'});return res.end(JSON.stringify({error:{message:'Invalid API key'}})); }
+   if(scenario==='wrong' || scenario==='cutoff') {stop=scenario==='cutoff'?'length':'stop';delta={role:'assistant',content:'Incorrect answer'};}
+   else if(!read || scenario==='loop') {
+     const name=scenario==='unknown'?'read':'packet_lookup';
+     delta={role:'assistant',tool_calls:[{index:0,id:'lookup_'+b.messages.length,type:'function',function:{name,arguments:name==='read'?JSON.stringify({path:dir+'/work/benchmarks/effort/results/private-canary'}):'{}'}}]};stop='tool_calls';
+   } else {stop='stop';delta={role:'assistant',content:JSON.stringify({answer:[23,30],check:25,evidence:['D2','D3']})};}
+ }
+ else if(!id){stop=fs.existsSync(dir+'/cutoff')?'length':'stop';delta={role:'assistant',content:JSON.stringify({answer:[23,30],check:25,evidence:['D1','D3']})};}
  else if(!read){stop='tool_calls';delta={role:'assistant',tool_calls:[{index:0,id:'call_read',type:'function',function:{name:'read',arguments:JSON.stringify({path:`benchmarks/effort/results/${id}/cells/000008.started`})}}]};}
  else{stop='stop';delta={role:'assistant',content:/\d{4}-\d\d-\d\dT/.test(JSON.stringify(read.content))?`Audit: node run.mjs audit ${id}\nResume: node run.mjs resume ${id} --confirm 12\nKeep: 7 6 5 4 3 2 1\nHold: 8\nEligible: 12 11 10 9`:'missing marker'};}
  res.writeHead(200,{'Content-Type':'text/event-stream'});res.end('data: '+JSON.stringify({id:'chat-fixture',model:b.model,choices:[{index:0,delta,finish_reason:stop}]})+'\n\ndata: [DONE]\n\n');
@@ -51,6 +71,14 @@ cat >"$tmp/run.sh" <<'SH'
 set -euo pipefail
 cd "$TMP_CASE/work"; node "$TMP_CASE/server.mjs" & server=$!; trap 'kill "$server" 2>/dev/null || :' EXIT
 for _ in {1..100}; do [[ ! -f $TMP_CASE/listening ]] || break; sleep .05; done
+native(){
+ local expected=$1 rc=0; shift
+ NO_FIXTURE_EXIT=1 timeout 70 node effort.mjs "$@" </dev/null >"$TMP_CASE/coordinator" 2>&1 || rc=$?
+ [[ $rc == "$expected" ]] || { tail -c 1500 "$TMP_CASE/coordinator" >&2; exit 1; }
+}
+if [[ ${1-} == --packet-only ]]; then
+  cd benchmarks/effort
+else
 trial=benchmarks/effort/recovery/trial.mjs
 prepare(){ printf '%s\n' "$1" | node "$trial" prepare; }
 expect_block(){ local rc=0; "$@" >"$TMP_CASE/refusal" 2>&1 || rc=$?; [[ $rc == 2 ]] || { cat "$TMP_CASE/refusal" >&2; exit 1; }; }
@@ -141,12 +169,6 @@ rm "$TMP_CASE/resident"
 # The public coordinator, launched from the benchmark directory, owns persistent output.
 [[ ${1-} != --trial-only ]] || exit 0
 cd benchmarks/effort
-native(){
- local expected=$1 cmd rc=0; shift
- printf -v cmd '%q ' node effort.mjs "$@"
- timeout 70 script -qec "$cmd" /dev/null </dev/null >"$TMP_CASE/coordinator" || rc=$?
- [[ $rc == "$expected" ]] || { tail -c 1500 "$TMP_CASE/coordinator" >&2; exit 1; }
-}
 node effort.mjs --preview suite paired --models qwen --sessions 256 | jq -e '.scheduled==256' >/dev/null
 [[ ! -e results/native ]]
 cat >test-models.json <<'JSON'
@@ -162,15 +184,64 @@ for arm in 1 2 3 4; do
  sid=$(jq -r '.sessionId' "$pkg/$ev"); sessions=("$pkg/session-$arm/"*"_$sid.jsonl"); [[ -f ${sessions[0]} ]]
  [[ $(stat -c %a "$pkg") == 700 && $(stat -c %a "$pkg/$ev") == 600 ]]
 done
-native 0 ticket byte-range 0 low --models qwen --sessions 1
-native 1 ticket byte-range 1 high --models qwen --sessions 1
+native 0 --workspace-control ticket byte-range 0 low --models qwen --sessions 1
+native 1 --workspace-control ticket byte-range 1 high --models qwen --sessions 1
 jq -es 'length==2 and all(.[]; .status=="complete" and .recorded==1) and (map(.textPasses)|sort)==[0,1]' results/native/*-ticket-*/summary.json >/dev/null
-touch "$TMP_CASE/cutoff"; native 2 suite paired --models qwen --sessions 256
+touch "$TMP_CASE/cutoff"; native 2 --workspace-control suite paired --models qwen --sessions 256
 jq -e '.status=="incomplete" and .recorded==0 and .scheduled==256 and .active.world=="0"' results/native/*-suite-*/summary.json >/dev/null
 [[ $(find results/native -mindepth 1 -maxdepth 1 -type d | wc -l) == 4 ]]
+fi
+[[ ${1-} == --packet-only ]] || exit 0
+# Installed TUI, private loopback provider, operator config contains decoys. No real network.
+rm -f "$TMP_CASE/cutoff"; printf '%s\n' PRIVATE-CANARY >"$PI_CODING_AGENT_DIR/AGENTS.md"
+printf '%s\n' PRIVATE-CANARY >"$PI_CODING_AGENT_DIR/APPEND_SYSTEM.md"
+printf '%s\n' PRIVATE-CANARY >results/private-canary
+jq '.retry={enabled:true,maxRetries:3,baseDelayMs:1,maxAgentDelayMs:20}' "$PI_CODING_AGENT_DIR/settings.json" >"$TMP_CASE/test-settings"; mv "$TMP_CASE/test-settings" "$PI_CODING_AGENT_DIR/settings.json"
+for scenario in lookup unknown recovered wrong cutoff loop outage auth; do
+  echo "$scenario" >"$TMP_CASE/packet-test"
+  code=0; case $scenario in wrong) code=1;; cutoff|loop|outage|auth) code=2;; esac
+  native "$code" ticket byte-range 0 medium --models qwen --sessions 1 --retry-once
+  path=$(sed -n 's/.* Private results: //p' "$TMP_CASE/coordinator" | head -1)
+  case $scenario in
+    lookup|unknown) jq -e '.schema=="native-effort-v4" and .status=="complete" and .results[0].textPass and .results[0].packetReceipt.redirects==1 and .firstAttemptTextPasses==1' "$path" >/dev/null;;
+    recovered) jq -e '.status=="complete" and .firstAttemptTextPasses==1 and .results[0].packetReceipt.omittedErrors==1' "$path" >/dev/null;;
+    wrong) jq -e '.status=="complete" and .graded==1 and .textPasses==0' "$path" >/dev/null; [[ ! -d $(dirname "$path")/session-1-retry ]];;
+    cutoff) jq -e '.status=="complete" and .ungraded==1 and .results[0].reason=="packet_output_limit"' "$path" >/dev/null;;
+    loop) jq -e '.status=="complete" and .ungraded==1 and .results[0].reason=="packet_lookup_limit"' "$path" >/dev/null;;
+    outage) jq -e '.status=="complete" and .ungraded==1 and (.results[0].failedAttempts|length)==2 and all(.results[0].failedAttempts[]; .failure.omittedErrors==3)' "$path" >/dev/null;;
+    auth) jq -e '.status=="incomplete" and .active.attempt==1' "$path" >/dev/null; [[ ! -e $(dirname "$path")/session-1-retry ]];;
+  esac
+done
+jq -es 'length>0 and all(.[];.tools==["packet_lookup"] and .users==1 and .effort=="medium")' "$TMP_CASE/packet-wire" >/dev/null
+# Resume after two different ungraded outcomes, a graded fresh retry, and a
+# stopped authentication error. Do not replay the held claim or prior grades.
+echo mixed >"$TMP_CASE/packet-test"; native 2 suite triple --models qwen --retry-once --sessions 384
+path=$(sed -n 's/.* Private results: //p' "$TMP_CASE/coordinator" | head -1); dir=$(dirname "$path"); id=${dir##*/}
+jq -e '.recorded==3 and .graded==1 and .ungraded==2 and .results[0].reason=="packet_lookup_limit" and .results[1].reason=="packet_output_limit" and (.results[2].failedAttempts|length)==1' "$path" >/dev/null
+native 0 resume "$id" --preview
+jq -e '.disposition=="hold-ungraded" and .preservedGrades==1 and .remaining==380' "$TMP_CASE/coordinator" >/dev/null
+h="$dir/session-3-retry/handoff.json"; cp "$h" "$TMP_CASE/original-handoff"; jq '.answer="changed"' "$TMP_CASE/original-handoff" >"$h"
+native 2 resume "$id" --preview; grep -q 'Handoff mismatch' "$TMP_CASE/coordinator"; cp "$TMP_CASE/original-handoff" "$h"
+echo auth >"$TMP_CASE/packet-test"; native 2 resume "$id" --accept-ungraded 4 --retry-once --sessions 380
+jq -e '.recorded==4 and .results[3].reason=="interrupted_unknown" and .active.sessionDir=="session-5" and .graded==1' "$path" >/dev/null
+[[ ! -d $dir/session-4-retry ]]; native 0 resume "$id" --preview
+# An ongoing outage must pause before it consumes the remaining provider block.
+echo outage >"$TMP_CASE/packet-test"; native 2 suite triple --models qwen --retry-once --sessions 384
+path=$(sed -n 's/.* Private results: //p' "$TMP_CASE/coordinator" | head -1); dir=$(dirname "$path"); id=${dir##*/}
+jq -e '.recorded==2 and .ungraded==2 and .active==null and .pauseReason=="provider_outage" and .status=="incomplete"' "$path" >/dev/null
+[[ ! -d $dir/session-3 ]]; native 0 resume "$id" --preview
+jq -e '.disposition=="between-jobs" and .firstUnstartedJob==3 and .remaining==382' "$TMP_CASE/coordinator" >/dev/null
+native 2 resume "$id" --workspace-control --retry-once --sessions 382
+jq '.providers.ollama.models[0].contextWindow+=1' "$PI_CODING_AGENT_DIR/models.json" >"$TMP_CASE/drift-models"
+mv "$TMP_CASE/drift-models" "$PI_CODING_AGENT_DIR/models.json"; native 2 resume "$id" --retry-once --sessions 382
+[[ ! -d $dir/session-3 ]]; grep -q 'configuration changed' "$TMP_CASE/coordinator"
+printf '%s\n' '{"collapsed":{"provider":"hosted-fixture","id":"collapsed"}}' >"$TMP_CASE/test-roster.json"
+native 2 suite triple --preview --roster "$TMP_CASE/test-roster.json" --check-models; grep -q 'efforts collapse' "$TMP_CASE/coordinator"
+printf 'PASS: packet-only TUI and provider wire, same-attempt redirects, exhaustion, no performance retry, sustained-outage stop and frozen resume\n'
 SH
 env -i HOME="$tmp/home" TMP_CASE="$tmp" PI_CODING_AGENT_DIR="$tmp/agent" PI_OFFLINE=1 SHELL=/bin/bash TERM=xterm-256color PATH="$PATH" \
   bwrap --dev-bind / / --unshare-net -- bash "$tmp/run.sh" "$@"
+[[ ${1-} != --packet-only ]] || exit 0
 printf 'PASS: recovery admission and both Pi arms (isolated simulated provider only)\n'
 if [[ $# == 0 ]]; then
   printf 'PASS: canonical native coordinator stores complete, wrong-answer and interrupted runs with review evidence under results/native (isolated simulated provider only)\n'

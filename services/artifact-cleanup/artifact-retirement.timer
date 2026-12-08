@@ -1,8 +1,8 @@
 [Unit]
-Description=Retire explicitly released Penny artifacts daily
+Description=Expire settled Penny runs and their unneeded artifacts nightly
 
 [Timer]
-OnCalendar=daily
+OnCalendar=*-*-* 23:45:00
 Persistent=true
 Unit=artifact-retirement.service
 

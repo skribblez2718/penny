@@ -227,8 +227,21 @@ function doc(agent = "echo"): string {
 function replaceIdentity(model: string | undefined, provider: string | undefined): void {
   const text = doc()
     .replace(/^model:.*$/mu, model === undefined ? "" : `model: ${model}`)
-    .replace(/^provider:.*$/mu, provider === undefined ? "" : `provider: ${provider}`);
+    .replace(/^provider:.*\r?\n/mu, "")
+    .replace(/^(name:.*)$/mu, (line) =>
+      provider === undefined ? line : `${line}\nprovider: ${provider}`
+    );
   writeFileSync(path.join(project, ".pi", "agents", "echo.md"), text);
+}
+function expectedCatalogIdentity(agent: string): { provider: string; id: string } {
+  const source = doc(agent);
+  const model = ssotModel(source);
+  const provider = ssotProvider(source);
+  if (model === undefined || provider === undefined)
+    throw new Error(`fixture has no declared model identity for '${agent}'`);
+  const id =
+    model === "sol" ? FIXTURE_HEAVY_MODEL_ID : model === "terra" ? FIXTURE_MID_MODEL_ID : model;
+  return { provider, id };
 }
 function captured(index = boundary.options.length - 1): SessionOptions {
   const options = boundary.options[index];
@@ -262,7 +275,7 @@ beforeEach(() => {
   });
   cpSync(path.join(PROJECT_ROOT, ".pi", "SYSTEM.md"), path.join(project, ".pi", "SYSTEM.md"));
   writeFileSync(path.join(project, "AGENTS.md"), "Provider-free project fixture.");
-  writeModelSelectionFixture(agentDir);
+  writeModelSelectionFixture(agentDir, path.join(project, ".pi", "agents"));
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
   vi.stubEnv("PROJECT_ROOT", project);
   vi.stubEnv("PENNY_STATE_ROOT", path.join(root, "state"));
@@ -427,17 +440,9 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
     expect(roles.size).toBeGreaterThan(1);
     for (const [agent, invocation] of roles) {
       await expect(client().runAgent(invocation)).rejects.toBe(boundary.error);
-      const source = doc(agent);
-      const alias = ssotModel(source);
-      expect(ssotProvider(source)).toBe("openai");
-      if (alias !== "sol" && alias !== "terra")
-        throw new Error(`fixture has no declared alias '${alias}'`);
-      assertIdentity(
-        captured(),
-        "openai",
-        alias === "sol" ? FIXTURE_HEAVY_MODEL_ID : FIXTURE_MID_MODEL_ID
-      );
-      expect(captured().tools).toEqual(parseSsotTools(source, agent));
+      const { provider, id } = expectedCatalogIdentity(agent);
+      assertIdentity(captured(), provider, id);
+      expect(captured().tools).toEqual(parseSsotTools(doc(agent), agent));
     }
     expect(boundary.options).toHaveLength(roles.size);
   });
@@ -476,6 +481,7 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
   });
 
   it("honors bare aliases on the catalog provider and composite overrides on another provider without changing host thinking/tools", async () => {
+    replaceIdentity("sol", "openai");
     await expect(
       client().runAgent({ ...catalogInvocation(), modelOverride: "terra", thinkingLevel: "medium" })
     ).rejects.toBe(boundary.error);
@@ -548,8 +554,12 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
     async (name) => {
       await invoke(step(name));
       const defaults = captured();
-      expect(defaults.model?.provider).toBe("openai");
-      expect([FIXTURE_HEAVY_MODEL_ID, FIXTURE_MID_MODEL_ID]).toContain(defaults.model?.id);
+      const registration = PLAYBOOK_REGISTRY.get(name);
+      if (registration === undefined) throw new Error(`fixture skill '${name}' is not registered`);
+      expect(profileRoster(registration).map(expectedCatalogIdentity)).toContainEqual({
+        provider: defaults.model?.provider,
+        id: defaults.model?.id,
+      });
       for (const params of [
         step(name, "fixture-other/approved"),
         {
@@ -595,7 +605,7 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
       model: "fixture-other/approved",
       chain: [step("assess", "terra")],
     });
-    assertIdentity(captured(), "openai", FIXTURE_MID_MODEL_ID);
+    assertIdentity(captured(), expectedCatalogIdentity("annie").provider, FIXTURE_MID_MODEL_ID);
   });
 
   it("takes the invocation override ahead of a Research directive default without mutating environment", async () => {

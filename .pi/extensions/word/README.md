@@ -58,6 +58,11 @@ word_generate({
 - Cover/body section isolation and body page-number restart
 - TOC fields marked for update on open
 
+Use project-relative Markdown image destinations with forward slashes, such as
+`![Chart](images/chart.png)`, for documents that run on multiple platforms. On Windows,
+local drive paths also work; wrap destinations containing spaces in angle brackets.
+The renderer does not fetch remote images.
+
 The result includes validation evidence, normalization choices, the resolved palette, content statistics, and warnings.
 
 ## Reliability guarantees

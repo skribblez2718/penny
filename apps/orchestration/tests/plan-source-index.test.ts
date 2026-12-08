@@ -18,12 +18,14 @@ import {
   type StrategyCore,
 } from "../dist/index.js";
 import { densePlanSpecificationFixture } from "./fixtures/plan-source-index-fixtures.js";
+import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
 function environment(): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-plan-source-index-"));
   roots.push(root);
+  stubCatalogModelFixture(root, PROJECT_ROOT);
   const env = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),
@@ -101,6 +103,7 @@ function indexRef(refs: readonly ArtifactRef[]) {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });

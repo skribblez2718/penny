@@ -190,9 +190,9 @@ node "$STATE_CLI" artifact-cleanup --project-root="$PROJECT_ROOT"
 
 This command only reports. It uses the named project's existing stores and does not read artifact bodies, expire references, delete objects, or enable a timer. Its byte totals describe manifest content, not disk usage or available space.
 
-`lifecycle` compares the last checkpoint save with the 24-hour cutoff. `terminal_writes` separately counts manifest references by the terminal-write time their run owner recorded in orchestration schema v14. That record can survive eviction of a run's checkpoint. The upgrade does not reconstruct times for older terminals, and standalone subagent outputs are not covered by these records. A verified schema-v13 store can still be inventoried without migrating it; `terminal_writes` and `known_protection` are `null` on that schema.
+`lifecycle` compares the last checkpoint save with the 24-hour cutoff. `terminal_writes` separately counts manifest references by the terminal-write time their run owner recorded in orchestration schema v14. That record survives checkpoint eviction. For an older run with a verified terminal checkpoint, eviction preserves the checkpoint time as a conservative bound. Direct subagent invocations record their own settlement without a workflow checkpoint. The upgrade does not invent settlement times for historical artifacts that lack evidence. A verified schema-v13 store can still be inventoried without migrating it; `terminal_writes` and `known_protection` are `null` on that schema.
 
-Report schema v5 extends `known_protection` to include retained run artifacts, exact references in orchestration recovery and replay records, and saved skill-chain inputs and outputs. It also includes operator pins, admitted direct subagent handoffs, and their dependencies in the manifest. It counts shared bytes once and reports unresolved references or an incomplete scan. A direct handoff remains held after the tool returns, including across restart; there is no automatic release yet.
+Report schema v5 extends `known_protection` to include retained run artifacts, exact references in orchestration recovery and replay records, and saved skill-chain inputs and outputs. It also includes operator pins, admitted direct subagent handoffs, and their dependencies in the manifest. It counts shared bytes once and reports unresolved references or an incomplete scan. An unsettled direct handoff remains held across restart. When one settles, exact outputs named in the result retain their own recovery holds, including partial output from failed or cancelled work. Unpublished, unprotected outputs are eligible for expiry after 24 hours.
 
 To keep an exact artifact reference, pin it by ID. To remove just that operator pin, unpin the same ID:
 
@@ -211,11 +211,11 @@ node "$STATE_CLI" artifact-cleanup-check-lock --project-root="$PROJECT_ROOT"
 
 `busy` means an operation already holds the project's lock. Automation can skip the project and try later without interrupting that operation. `available` describes only the instant the probe ran; it is not permission to delete anything. The probe does not change artifact data, and the timer still only reports.
 
-A separate staged command can clean up temporary files from interrupted writes in a disposable partition. It cannot delete published blobs or expire artifact IDs. See the [timer guide](../../../services/artifact-cleanup/README.md) for Linux requirements and what still blocks published-artifact cleanup.
+A separate staged command can clean up temporary files from interrupted writes. It does not delete published blobs or expire artifact IDs.
 
-### Schedule retirement of released artifacts
+### Expire settled runs and their artifacts
 
-The read-only inventory timer never deletes artifacts. A separate [retirement timer](../../../services/artifact-cleanup/README.md#first-published-artifact-rollout-separate-opt-in-timer) is available after a cold cutover and verified backup. It only considers post-cutover IDs explicitly released by their owners, and skips any release that has since acquired a recovery hold or other live dependency. A retired ID returns `ARTIFACT_EXPIRED`; a shared object stays available to its remaining live references.
+The inventory timer never deletes artifacts. After a verified backup and cold cutover, preview the separate 24-hour policy with `penny-state artifact-expire-runs --project-root=PATH`. Add `--apply` to retire the eligible checkpoints and reclaim their unneeded artifacts. The policy keeps active and paused work, pins, and retained recovery dependencies. It does not infer completion from a missing checkpoint. Retired IDs return `ARTIFACT_EXPIRED`; a shared object stays available to its remaining live references. See the [retirement timer guide](../../../services/artifact-cleanup/README.md#expire-settled-runs-nightly) for setup and verification.
 
 ### Upgrade a recognized retained schema
 

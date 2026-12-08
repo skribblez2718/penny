@@ -53,20 +53,40 @@ For newly returned compaction and `artifact_read` results, the staged build comm
 
 The first published-artifact rollout is limited to exact IDs explicitly released by their owners. Age alone, missing checkpoints, and missing hold records do not authorize retirement. The scheduler must revalidate releases and every applicable protection under its own exclusive lock. Before activation, also enforce a cutover that drains already-open handles and prevents older clients from reopening the active partition. A successful lock probe does not establish that cutoff. Keep the timer report-only until this cutover and published-artifact retirement, retry, and restore are qualified.
 
-## First published-artifact rollout (separate opt-in timer)
+## Cut over published artifact retirement
 
-Do not change the inventory unit. The new `artifact-retirement.service` and `.timer` are separate, use an owner-only `artifact-retirement.env` with the same four settings, and run only the lock-aware compiled CLI. Do not install or enable them until the following production checks pass:
+The inventory unit stays report-only. The separate retirement service requires the fenced state versions and a verified whole-partition backup:
 
 1. Stop Pi clients, workers, and launchers that use this partition. Prevent restarts for the maintenance window. With all connections closed, take a mode-preserving backup of the whole project partition (manifest, object tree, orchestration and recovery records together). Verify a restore separately and preserve the per-project lock inode outside the partition. Run `artifact-retirement-cutover --project-root=PATH --confirm=PROJECT_ID:COLD-BACKUP-VERIFIED` only after that verification. The database gates refuse active lock-unaware readers/writers. Both stores must reach the fenced versions (control 15, manifest 2). The old manifest table is no longer reachable under its legacy name. This is a compatibility fence, not isolation from arbitrary programs with the state owner's raw filesystem permissions.
 2. Restart only the matching build; verify readiness, exact retained reads, and that a legacy client refuses both stores. If the cutover is interrupted, keep clients stopped and repeat the same cutover command. A temporary non-WAL mode or a partial version transition is not eligible for cleanup. To roll back the release, restore the verified cold partition rather than pointing the old binary at the cutover data. Do not mix a restored manifest and current blobs.
-3. For each new exact ID, obtain the producer's and all consumers' release and document it before the local state owner records the attestation. The CLI verifies the ID and SHA-256 against the manifest and refuses pre-cutover artifacts and known live dependencies. The code cannot infer whether someone still needs an ID from the absence of a hold. Do not attest release where historical, external, or other recovery ownership is uncertain.
+### Manually retire an explicitly released ID
 
-   ```bash
-   node "$PENNY_STATE_CLI" artifact-release --project-root="$PENNY_PROJECT_ROOT" \
-     --artifact-id="$ARTIFACT_ID" --sha256="$DIGEST" \
-     --confirm="$ARTIFACT_ID:$DIGEST:ALL-OWNERS-RELEASED"
-   ```
+For a post-cutover ID not covered by a terminal run, the local state owner can record an exact release after all consumers have released it. Do not attest release where historical or external recovery ownership is uncertain.
 
-4. After explicit production activation approval for the intended release cohort, enable the separate retirement timer. Do not chain a lock probe to the service. `artifact-cleanup-apply` obtains the exclusive lease itself and rechecks current holds, checkpoints, selections, and lineage before it retires anything. It processes at most 32 releases and 64 MiB of candidate content per pass. Watch aggregate `retired_refs`, `reclaimed_objects`, and `blocked_releases`; `busy` means no work occurred. If a release becomes blocked and should not be processed, keep the timer stopped rather than removing the hold. Unchanged blocked releases can occupy slots in later passes.
+```bash
+node "$PENNY_STATE_CLI" artifact-release --project-root="$PENNY_PROJECT_ROOT" \
+  --artifact-id="$ARTIFACT_ID" --sha256="$DIGEST" \
+  --confirm="$ARTIFACT_ID:$DIGEST:ALL-OWNERS-RELEASED"
+node "$PENNY_STATE_CLI" artifact-cleanup-apply --project-root="$PENNY_PROJECT_ROOT"
+```
 
-Retirement commits an irreversible `ARTIFACT_EXPIRED` tombstone before unlinking. An interrupted run leaves a pending entry. A retry checks again for any live reference to the digest, syncs the containing directory, and only then marks the pending entry complete. Shared blobs stay in place until their last live reference is retired. Preserve the pre-retirement cold backup if later restoration is required. No backup, restart, cutover, or schedule enablement is implied by running the existing inventory.
+### Expire settled runs nightly
+
+After cutover, preview the 24-hour policy, then add `--apply` to run it. The preview holds the same project lock but commits no application changes. It reports eligible runs and artifacts, the next bounded artifact batch, and unique content bytes that could be reclaimed across all eligible refs, not disk blocks. `busy` means no work occurred.
+
+```bash
+node "$PENNY_STATE_CLI" artifact-expire-runs --project-root="$PENNY_PROJECT_ROOT"
+node "$PENNY_STATE_CLI" artifact-expire-runs --project-root="$PENNY_PROJECT_ROOT" --apply
+```
+
+The policy retires verified terminal checkpoints and their artifacts after 24 hours, including pre-cutover artifacts. For older checkpoints with an exact terminal but no separate completion record, it uses the saved checkpoint time as a conservative bound. Count-based checkpoint eviction preserves that evidence before removing the checkpoint.
+
+Direct subagent invocations have no workflow checkpoint. The parent holds all inputs and outputs until it records a terminal outcome. Before ending that invocation-wide hold, it gives every output named in the tool result a durable Pi recovery hold, including partial output from failed or cancelled work. After 24 hours, unprotected outputs from a settled invocation can expire individually. A crash before settlement leaves the invocation held; historical invocations without a durable owner or outcome are not inferred to have failed.
+
+Active or paused work, unsettled child or host work, saved chains, pins, Pi recovery holds, and their transitive dependencies stay. Artifact age or a missing checkpoint is not proof of settlement. The job does not scan arbitrary Pi session directories; reconcile historical continuation references into durable holds before applying to affected history. The existing inventory remains report-only.
+
+For historical data with no settlement record, the local maintenance owner can use the exact-cohort retirement API after reconciling all owners. Supply exact IDs and digests, not age or a name prefix. This path can cover pre-cutover IDs; it is not part of the timer. It still checks other live consumers, holds not explicitly withdrawn, and shared digests under the same exclusive lease. A retired playbook's checkpoints can be included only by exact run ID and only if the playbook is no longer registered and there is no unsettled child, host, or private-input custody.
+
+Install `artifact-retirement.service` and `artifact-retirement.timer` in the user systemd directory, with owner-only `artifact-retirement.env` containing the same four settings as the inventory. After the first successful apply, use `systemctl --user daemon-reload` and `systemctl --user enable --now artifact-retirement.timer`. It runs at 23:45 local time. Check results with `journalctl --user -u artifact-retirement.service`; disable with `systemctl --user disable --now artifact-retirement.timer`.
+
+A pass commits the control retirement before tombstoning up to 512 artifacts and checking the last live reference to each content digest. A retry completes pending unlinks after rechecking the digest; shared objects stay until their last live reference retires. Retired IDs return `ARTIFACT_EXPIRED`. Restore only the whole verified partition with clients drained and the external project lock inode left in place.

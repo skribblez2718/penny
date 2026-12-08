@@ -101,7 +101,7 @@ const message = Type.Object({
 });
 const reasoning = Type.Object({ type: Type.Literal("reasoning") });
 
-function completedMessage(output: unknown) {
+export function completedMessage(output: unknown) {
   if (!Array.isArray(output)) return;
   // Exactly one final assistant message. Reasoning items are never handed to the coordinator.
   const final: unknown = output.at(-1);
@@ -110,21 +110,42 @@ function completedMessage(output: unknown) {
   return final;
 }
 
-export function completedCandidateBytes(output: string, pin: CandidatePin, maxBytes: number) {
-  if (!output.isWellFormed() || Buffer.byteLength(output) > maxBytes) return;
+type CandidateEnvelope =
+  | { readonly status: "bound"; readonly bytes: Uint8Array; readonly proposals: readonly unknown[] }
+  | {
+      readonly status:
+        | "invalid-text"
+        | "byte-limit"
+        | "invalid-json"
+        | "invalid-envelope"
+        | "pin-mismatch";
+    };
+
+/** Check the entire transport envelope. Its rows still need the coordinator's validation. */
+export function bindCandidateEnvelope(
+  output: string,
+  pin: CandidatePin,
+  maxBytes: number
+): CandidateEnvelope {
+  if (!output.isWellFormed()) return { status: "invalid-text" };
+  if (Buffer.byteLength(output) > maxBytes) return { status: "byte-limit" };
   const bytes = Buffer.from(output);
+  let value: unknown;
   try {
-    const value = decodeSemanticJson(bytes);
-    if (
-      isEnvelope(value) &&
-      value.namespace === pin.namespace &&
-      value.inputPin === pin.inputPin &&
-      value.proposals.every(isProposal)
-    )
-      return bytes;
+    value = decodeSemanticJson(bytes);
   } catch {
-    // Invalid or incomplete candidate JSON is not a recoverable extraction.
+    return { status: "invalid-json" };
   }
+  if (!isEnvelope(value)) return { status: "invalid-envelope" };
+  if (value.namespace !== pin.namespace || value.inputPin !== pin.inputPin)
+    return { status: "pin-mismatch" };
+  return { status: "bound", bytes, proposals: value.proposals };
+}
+
+/** The qualified direct API adapter retains its all-rows wire check. */
+export function completedCandidateBytes(output: string, pin: CandidatePin, maxBytes: number) {
+  const result = bindCandidateEnvelope(output, pin, maxBytes);
+  if (result.status === "bound" && result.proposals.every(isProposal)) return result.bytes;
 }
 
 function meterUsage(usage: Static<typeof providerUsage>, config: OpenAIExtractionQualification) {

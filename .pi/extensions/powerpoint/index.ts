@@ -1,4 +1,4 @@
-import { registerTool } from "../../lib/pi-tool-registration.js";
+import { registerPrimaryTool } from "../../lib/primary-tool-discovery.js";
 /**
  * PowerPoint Extension
  *
@@ -489,7 +489,7 @@ export default function powerpointExtension(pi: ExtensionAPI): void {
     setSessionId(ctx.sessionManager.getSessionId());
   });
 
-  registerTool(pi, {
+  registerPrimaryTool(pi, {
     name: "powerpoint_generate",
     label: "Generate PowerPoint Presentation",
     description:

@@ -129,6 +129,14 @@ export function isCaptureLocator(value: unknown): value is Static<typeof locator
   return dataRecord(value) && Value.Check(locatorSchema, value);
 }
 
+export function isVocabularyPath(path: string): boolean {
+  return path === "docs/agents/glossary.md" || path.startsWith("docs/agents/vocabulary/");
+}
+
+export function isPackageExampleOrCodeDirectory(part: string): boolean {
+  return /^(?:example|examples|code|src)$/iu.test(part);
+}
+
 export function eligibleKey(kind: CaptureManifest["kind"], source: CaptureSourceKey): boolean {
   const { path } = source;
   const parts = path.split("/");
@@ -155,8 +163,6 @@ export function eligibleKey(kind: CaptureManifest["kind"], source: CaptureSource
   if (source.namespace !== "package") return false;
   return (
     path === "README.md" ||
-    (path.startsWith("docs/") &&
-      path.endsWith(".md") &&
-      !parts.slice(1, -1).some((part) => /^(?:example|examples|code|src)$/iu.test(part)))
+    (path.startsWith("docs/") && !parts.slice(1, -1).some(isPackageExampleOrCodeDirectory))
   );
 }

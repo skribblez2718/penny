@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFINE_PLAYBOOK_REGISTRATION,
   DefinePlaybook,
@@ -27,15 +27,18 @@ import {
   genericSpecificationFixture,
   persistedSpecificationDraft,
 } from "./fixtures/define-fixtures.js";
+import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
 
 const projectRoot = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 function environment(): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-define-stage3-"));
   roots.push(root);
+  stubCatalogModelFixture(root, projectRoot);
   const env = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),

@@ -1,10 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { registerTool } from "../../lib/pi-tool-registration.js";
+import { registerPrimaryTool } from "../../lib/primary-tool-discovery.js";
 import type { BrowserCaller } from "../../../apps/orchestration/dist/browser-caller.js";
 import type { BrowserToolSink, BrowserToolDefinition } from "./tools/definition.js";
 import type { TSchema } from "typebox";
 import { BrowserOwnerClientError } from "../../../apps/orchestration/dist/browser-owner-wire.js";
 import { snapshotReport } from "./snapshot-result.js";
+import { BROWSER_CORE_TOOLS } from "./tool-loading.js";
 
 /** Keep every original definition/schema. Route callbacks, never impersonate Page/SDK context.
  * Persistent details are deliberately left undefined: wire data cannot assert the generic
@@ -23,8 +24,9 @@ export function browserCallerToolSink(
     registerBrowserTool<TParams extends TSchema, TDetails = unknown, TState = unknown>(
       tool: BrowserToolDefinition<TParams, TDetails, TState>
     ) {
-      registerTool<TParams, TDetails, TState>(pi, {
+      registerPrimaryTool<TParams, TDetails, TState>(pi, {
         ...tool,
+        ...(!BROWSER_CORE_TOOLS.includes(tool.name) ? { primaryDiscovery: "loader-only" } : {}),
         async execute(id, params, signal, onUpdate) {
           const caller = await resolve();
           if (caller === null)

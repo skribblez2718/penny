@@ -12,6 +12,12 @@ Prefer a **deep module**: a small, meaningful interface hiding substantial imple
 
 Put a decision in the module that understands it. Hide representation, normalization, storage formats, protocol quirks, bookkeeping and optimization details there. A somewhat more complex implementation can be worthwhile if it removes repeated reasoning from every caller. Do not move complexity downward when the lower component lacks the information or authority to decide correctly.
 
+For example, instead of making each caller create a temporary file, serialize a document,
+publish the result, and clean up, let `save_document(destination, document)` own those steps.
+Callers should not need to change when the temporary-file naming scheme changes. They still
+need to know whether the operation replaces an existing document, what success guarantees,
+and what state may be left behind on failure. Hide the procedure, not the contract.
+
 ## Split or combine by knowledge
 
 Split when responsibilities change independently, a boundary hides a volatile decision, or each part becomes independently understandable. Combine when fragments share an invariant and separating them forces callers to coordinate intermediate state or jump through shallow helpers. Keep related state and behavior together unless separation supports a concrete need, such as interchangeable algorithms or a plain boundary-data model.
@@ -39,3 +45,9 @@ Treat recurring friction as evidence, not permission for a rewrite. Improve the 
 Trace a representative change and a normal caller through the proposed boundary. Check whether a volatile decision is localized, invalid intermediate state stays hidden, and callers need fewer facts. Test observable contracts and isolated special cases without forcing tests to depend on hidden representation. Use measurements before trading information hiding for performance; keep necessary optimization details behind the contract.
 
 For public operation semantics, use [Interfaces and Contracts](interfaces.md). Architectural dependency direction and boundary economics belong in [Architecture Boundaries](architecture.md); read them when those decisions are affected.
+
+## Sources
+
+- Marco Tulio Valente, [Modules Should Be Deep](https://softengbook.org/articles/deep-modules) — definitions and examples of deep and shallow modules.
+- John Ousterhout, [A Philosophy of Software Design](https://web.stanford.edu/~ouster/cgi-bin/aposd.php) — module depth, information hiding, and the role of general-purpose interfaces.
+- David Thomas and Andrew Hunt, [The Pragmatic Programmer tips](https://pragprog.com/tips/) — DRY as a single authoritative representation for each piece of knowledge.

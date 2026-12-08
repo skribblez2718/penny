@@ -318,13 +318,15 @@ The configured environment proxy is the default. A runtime override set through
 
 ## Active Tool Loading
 
-The unmarked primary Penny runtime keeps a compact browser core active: navigation, tabs, snapshots, screenshots, resizing, closing, and waits. Use `browser_load_tools` to add the narrowest capability group needed. Additive loading preserves Pi's native deferred-tool path when the provider supports it. Existing `BROWSER_ENABLE_NETWORK`, `BROWSER_ENABLE_STORAGE`, `BROWSER_ENABLE_VISION`, and `BROWSER_ENABLE_DEVTOOLS` settings pre-enable their corresponding groups.
+In a trusted, unmarked terminal session with Pi's `tool_search` active, the browser core and `browser_load_tools` start deferred. Search for a browser capability such as opening a page, or for the loader when you need an add-on group. The loader enables the browser core and the requested groups; add-on tools are not individually searchable. Load the narrowest needed group.
 
-Spawned workers are not subject to the primary reduction. Their explicit `--tools` allowlists remain authoritative and the loader never broadens them.
+`BROWSER_ENABLE_NETWORK`, `BROWSER_ENABLE_STORAGE`, `BROWSER_ENABLE_VISION`, and `BROWSER_ENABLE_DEVTOOLS` add their corresponding groups when the loader runs in a discovery session. Without `tool_search`, the primary keeps the browser core and those configured groups active at startup as before. Existing browser runtime restrictions apply in both modes.
+
+Spawned workers are not subject to the primary reduction. Their explicit tool allowlists remain authoritative and the loader never broadens them.
 
 ## Tool Categories
 
-- **core, initially active** — navigation, tabs, snapshots, screenshots, resize, close, wait
+- **core** — navigation, tabs, snapshots, screenshots, resize, close, wait
 - **interact** — click, hover, drag, text input, form controls, dialogs, batch form fill
 - **diagnose** — page evaluation, console, request observation, assertions
 - **storage** — localStorage, sessionStorage, cookies
