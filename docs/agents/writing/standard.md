@@ -42,6 +42,25 @@ Look for meaningful clusters across content, diction, syntax, structure, formatt
 
 No individual word, punctuation mark, construction, or formatting choice proves authorship or warrants revision by itself. Judge density, repetition, genre fit, available voice evidence, and reader effect. Repair the underlying selection, reasoning, specificity, voice, or structure rather than swapping synonyms, inserting random variation, or optimizing for a detector.
 
+### Contextual examples and repairs
+
+These examples illustrate reader-impact problems, not authorship tells or a checklist. Use them when they help explain a supported finding; do not require a review to cover every row. A pattern warrants revision only when its use creates ambiguity, unsupported effect, needless repetition, or a mismatch with the reader, voice, or genre. Keep it when it serves the work.
+
+| Pattern and example | When it gets in the reader's way | Possible repair |
+| --- | --- | --- |
+| Reflexive contrast: “The branch is for the change, not for a single push.” | Repeated contrasts introduce alternatives the reader had no reason to consider. | State the positive rule. Mention the alternative when it corrects a likely misconception. |
+| Aphoristic closer: “A branch that lives for an afternoon rarely conflicts. One that lives for two weeks usually does.” | A tidy maxim substitutes an unsupported generalization for an actionable rule. | Cut it or state the supported rule, condition, or consequence directly. |
+| Announcing the point: “Two consequences follow.” “The sharpest difference is…” | Signposting repeatedly delays a point that is already easy to follow. | Lead with the point; retain signposts where they orient the reader through a complex argument. |
+| Uniform paragraph shape: every paragraph has a claim, a “because” clause, and a consequence. | The template gives minor and major points equal weight or forces unnecessary explanation. | Let the content set the shape: a sentence, a developed paragraph, a list, or a table. |
+| Explaining every inference: each fact arrives with a justification, consequence, and caveat. | Obvious explanations bury the detail the reader needs. | Explain what this reader might otherwise misunderstand; preserve consequential reasoning and limitations. |
+| Personified abstractions: “A model earns its place.” “Keeping the trees honest.” | Figurative actors obscure who does what or how a mechanism works. | Name the actor and action when precision matters; keep an analogy that genuinely aids understanding. |
+| Repeated pointer boilerplate: every section ends “The exact rules are in the agent guide.” | Repeated directions interrupt reading without adding navigation value. | Link at the point of need; repeat a link when sections must work independently. |
+| Index entries as summaries: “[X] explains A, B, and C. It also covers D.” | Paragraph summaries make a navigation page harder to scan. | Use short link descriptions that say what each page is for, within the applicable routing contract. |
+| Throat-clearing opener: the first sentence restates the heading or describes the page. | The reader waits for the first useful fact. | Start with that fact unless an orientation sentence supplies needed scope or context. |
+| Unsupported balance: “This is useful, and claiming it is complete would be misleading.” | Vague hedging leaves the actual strength and limitation unclear. | State the supported claim and name the specific limit once. |
+| Stock emphasis: “crucial,” “the real difference,” “exactly what matters.” | Emphasis asks the reader to accept significance without evidence. | Give the fact, comparison, or consequence that makes the point matter, or cut the emphasis. |
+| Formatting maximalism: bold lead-ins on every bullet; headings over two-sentence sections. | Visual hierarchy fragments a simple argument or makes everything look equally important. | Keep structure where it supports scanning, lookup, comprehension, or safety; simplify the rest. |
+
 ## Protected material
 
 Apply editorial preferences to human-readable values, not machine keys, enums, IDs, exact quotations or excerpts, commands, code behavior, equations, citations, evidence links, schemas, or required output structure. Do not reorder or rewrite protected material merely for style. In mixed outputs, improve prose without changing the machine contract.

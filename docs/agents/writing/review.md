@@ -22,6 +22,8 @@ Run a genericity test on consequential passages: could the passage appear substa
 
 Run a pattern-cluster test across content, diction, syntax, structure, formatting, and social behavior. Look for convergence among flattened voice, formulaic macrostructure, uniform sentence or paragraph shape, dense abstraction, unsupported significance, vague participial tails, over-signposting, restatement, reflexive hedging, promotional language, repeated rhetorical templates, simple-verb avoidance, formatting maximalism, assistant residue, and generic closure. No single cue is sufficient. Repair the underlying reasoning, selection, specificity, voice, or genre fit rather than replacing isolated words.
 
+Use the Writing Standard's [contextual examples and repairs](standard.md#contextual-examples-and-repairs) when they help locate a reader-impact problem and explain a correction. They are illustrations, not an exhaustive checklist or evidence of authorship. Tie each finding to the actual passage and its effect; do not report a pattern merely because it appears in the examples.
+
 When representative voice samples exist, compare directness, formality, warmth, vocabulary, rhythm, punctuation, technical density, humor when relevant, and expression of uncertainty. Treat the samples as style evidence rather than an author fingerprint. Without adequate samples, assess situational fit but do not invent a personality.
 
 Order findings by reader consequence and use detail in proportion to consequence, uncertainty, and decision cost. Combine shared evidence or effects when that improves readability; do not force every issue into an equally long or repetitive template.
