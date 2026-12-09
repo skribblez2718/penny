@@ -20,6 +20,7 @@ import {
   profileRoster,
   SkillModelProfiles,
   type PlaybookRegistration,
+  type ModelInventory,
 } from "../dist/index.js";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -44,16 +45,36 @@ beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "penny-r3-model-profile-"));
   for (const skill of [research, decide])
     mkdirSync(directory(root, skill.name), { recursive: true });
-  profiles = new SkillModelProfiles(
-    root,
-    async () =>
-      ({ provider, model }) =>
-        provider === "configured" && ["alpha", "beta"].includes(model)
-  );
+  profiles = new SkillModelProfiles(root, async () => [
+    { provider: "configured", id: "alpha", name: "sol" },
+    { provider: "configured", id: "beta", name: "terra" },
+  ]);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("R3 whole-team model profiles", () => {
+  it("uses one copied snapshot for selectors first chosen later, and refreshes only a new interval", async () => {
+    const entries = [{ provider: "configured", id: "first", name: "sol" }];
+    let loads = 0;
+    const local = new SkillModelProfiles(root, async () => {
+      loads++;
+      return entries;
+    });
+    const resolve = await local.intervalResolver();
+    const entry = entries[0];
+    if (entry === undefined) throw new Error("missing fixture entry");
+    entry.id = "second";
+    // First use after the external mutation still belongs to the original snapshot.
+    expect(resolve({ provider: "configured", model: "sol" })).toEqual({
+      provider: "configured",
+      model: "first",
+    });
+    expect(resolve({ model: "sol" })).toEqual({ provider: "configured", model: "first" });
+    expect(loads).toBe(1);
+    const resumed = await local.intervalResolver();
+    expect(resumed({ model: "sol" })).toEqual({ provider: "configured", model: "second" });
+    expect(loads).toBe(2);
+  });
   it("reconciles actual registration, candidate Git files and complete example rosters", async () => {
     const examples = execFileSync(
       "git",
@@ -168,6 +189,55 @@ describe("R3 whole-team model profiles", () => {
     rmSync(folder, { recursive: true });
     symlinkSync(directory(root, decide.name), folder);
     await expect(profiles.resolve(research, {})).rejects.toThrow(/safely read/u);
+  });
+
+  it("preserves published aliases, binds physical pairs, and re-resolves only a fresh interval", async () => {
+    let inventory: ModelInventory = [{ provider: "configured", id: "alpha", name: "sol" }];
+    const local = new SkillModelProfiles(root, async () => inventory);
+    const text = lineup(research, "sol");
+    await local.publish(research, "default", text);
+    expect(readFileSync(path.join(directory(root, research.name), "default.profile"), "utf8")).toBe(
+      text
+    );
+    expect(await local.show(research, "default")).toEqual(
+      parseModelProfile(research, "default", text)
+    );
+    const interval = await local.resolve(research, {});
+    expect(interval).toMatchObject({
+      rows: profileRoster(research).map((agent) => ({
+        agent,
+        provider: "configured",
+        model: "alpha",
+      })),
+    });
+    const selectors = new Map([["echo", { model: "sol" }]]);
+    const catalog = await local.bindCatalog(selectors);
+    inventory = [{ provider: "configured", id: "beta", name: "sol" }];
+    expect(interval).toMatchObject({
+      rows: profileRoster(research).map((agent) => ({
+        agent,
+        provider: "configured",
+        model: "alpha",
+      })),
+    });
+    expect(catalog.get("echo")).toEqual({ provider: "configured", model: "alpha" });
+    expect(await local.resolve(research, {})).toMatchObject({
+      rows: profileRoster(research).map((agent) => ({
+        agent,
+        provider: "configured",
+        model: "beta",
+      })),
+    });
+    expect((await local.bindCatalog(selectors)).get("echo")).toEqual({
+      provider: "configured",
+      model: "beta",
+    });
+    inventory = [...inventory, { provider: "configured", id: "other", name: "sol" }];
+    await expect(local.resolve(research, {})).rejects.toThrow(/unrecognized provider\/model/u);
+    inventory = [{ provider: "elsewhere", id: "beta", name: "sol" }];
+    await expect(local.validateCandidate(research, "default", text)).rejects.toThrow(
+      /unrecognized provider\/model/u
+    );
   });
 
   it("isolates identical named files and composes a step selector as one unit", async () => {

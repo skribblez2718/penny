@@ -204,7 +204,7 @@ describe("subagent production-mode exact tool surfaces", () => {
     process.env.PENNY_STATE_ROOT = path.join(temporaryRoot, "state");
     process.env.PI_DIRECTORY = path.join(PROJECT_ROOT, ".pi");
     process.env.PROJECT_ROOT = PROJECT_ROOT;
-    stubCatalogModelFixture(temporaryRoot, PROJECT_ROOT);
+    stubCatalogModelFixture(temporaryRoot);
     initializePennyState(PROJECT_ROOT, { env: process.env });
 
     spawnCaptures.length = 0;

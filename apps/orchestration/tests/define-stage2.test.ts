@@ -43,7 +43,7 @@ afterEach(() => {
 function env(): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-define-stage2-"));
   roots.push(root);
-  stubCatalogModelFixture(root, projectRoot);
+  stubCatalogModelFixture(root);
   const vars = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),

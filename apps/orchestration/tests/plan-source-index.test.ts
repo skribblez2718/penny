@@ -25,7 +25,7 @@ const roots: string[] = [];
 function environment(): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-plan-source-index-"));
   roots.push(root);
-  stubCatalogModelFixture(root, PROJECT_ROOT);
+  stubCatalogModelFixture(root);
   const env = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),

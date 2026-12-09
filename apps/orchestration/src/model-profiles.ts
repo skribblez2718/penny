@@ -13,7 +13,12 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import {
+  localModelInventory,
+  resolveModelIdentity,
+  type ModelInventoryLoader,
+  type ModelSelector,
+} from "./model-resolution.js";
 import { sha256 } from "./canonical-json.js";
 import {
   validateModelSelector,
@@ -23,7 +28,7 @@ import {
 import type { PlaybookRegistration } from "./playbooks/registry.js";
 import type { ResolvedModelIdentityV1 } from "./required-model.js";
 
-// Bounded data-only format: one role, explicit provider and exact model ID per line.
+// Bounded data-only format: one role, explicit provider and exact model ID or name alias per line.
 const MAX_BYTES = 64 * 1024;
 const rowPattern =
   /^([a-z][a-z0-9_-]{0,63})[ \t]+([A-Za-z0-9][A-Za-z0-9_.-]{0,127})[ \t]+([A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,511})$/u;
@@ -31,9 +36,7 @@ const rowPattern =
 export interface ProfileRow extends ResolvedModelIdentityV1 {
   readonly agent: string;
 }
-export type ProfileInventory = (
-  signal?: AbortSignal
-) => Promise<(pair: ResolvedModelIdentityV1) => boolean>;
+export type ProfileInventory = ModelInventoryLoader;
 
 export type ModelSelectionInterval = Readonly<
   {
@@ -183,14 +186,7 @@ function readProfile(directory: string, name: string): string | undefined {
   }
 }
 
-export const localProfileInventory: ProfileInventory = async (signal) => {
-  const runtime = await ModelRuntime.create({
-    allowModelNetwork: false,
-    refreshOnCreate: false,
-    ...(signal === undefined ? {} : { signal }),
-  });
-  return ({ provider, model }) => runtime.getPhysicalModel(provider, model) !== undefined;
-};
+export const localProfileInventory: ProfileInventory = localModelInventory;
 
 export class SkillModelProfiles {
   constructor(
@@ -260,16 +256,47 @@ export class SkillModelProfiles {
       );
     }
     signal?.throwIfAborted();
-    for (const row of rows) {
-      if (!configured(row))
+    return rows.map((row) => {
+      try {
+        return Object.freeze({ agent: row.agent, ...resolveModelIdentity(row, configured) });
+      } catch {
         throw fail(
           registration,
           name,
           `unrecognized provider/model for ${row.agent}`,
-          "Use an exact configured provider and model ID"
+          "Use a unique exact configured model ID or name within the explicit provider"
         );
-    }
-    return rows;
+      }
+    });
+  }
+
+  /** Snapshot once; resolve only chosen selectors, including later phase overrides, against it. */
+  async intervalResolver(
+    signal?: AbortSignal
+  ): Promise<(selector: ModelSelector) => ResolvedModelIdentityV1> {
+    const inventory = (await this.inventory(signal)).map((entry) => Object.freeze({ ...entry }));
+    signal?.throwIfAborted();
+    const cache = new Map<string, ResolvedModelIdentityV1>();
+    return (selector) => {
+      const key = JSON.stringify([selector.provider, selector.model]);
+      const prior = cache.get(key);
+      if (prior !== undefined) return prior;
+      const identity = resolveModelIdentity(selector, inventory);
+      cache.set(key, identity);
+      return identity;
+    };
+  }
+
+  /** Freeze explicitly supplied catalog selectors using one inventory snapshot. */
+  async bindCatalog(
+    selectors: ReadonlyMap<string, ModelSelector>,
+    signal?: AbortSignal
+  ): Promise<ReadonlyMap<string, ResolvedModelIdentityV1>> {
+    const inventory = await this.inventory(signal);
+    signal?.throwIfAborted();
+    return new Map(
+      [...selectors].map(([agent, selector]) => [agent, resolveModelIdentity(selector, inventory)])
+    );
   }
 
   async resolve(
@@ -300,9 +327,8 @@ export class SkillModelProfiles {
     validateProfileName(name, true);
     const text = this.read(registration, name);
     if (text === undefined) throw fail(registration, name, "publication is missing");
-    return name === "example"
-      ? parseModelProfile(registration, name, text)
-      : this.validateCandidate(registration, name, text);
+    if (name !== "example") await this.validateCandidate(registration, name, text);
+    return parseModelProfile(registration, name, text);
   }
 
   async publish(

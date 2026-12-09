@@ -52,7 +52,7 @@ function environment(projectRoot = PROJECT_ROOT): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-assess-playbook-"));
   roots.push(root);
   // The dispatch resolver reads Pi's inventory before calling the scripted ModelClient.
-  stubCatalogModelFixture(root, projectRoot);
+  stubCatalogModelFixture(root);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),

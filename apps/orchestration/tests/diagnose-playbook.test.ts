@@ -37,7 +37,7 @@ let sequence = 0;
 function environment(): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-diagnose-playbook-"));
   roots.push(root);
-  stubCatalogModelFixture(root, PROJECT_ROOT);
+  stubCatalogModelFixture(root);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),

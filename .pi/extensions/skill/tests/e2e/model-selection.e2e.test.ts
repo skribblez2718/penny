@@ -227,21 +227,10 @@ function doc(agent = "echo"): string {
 function replaceIdentity(model: string | undefined, provider: string | undefined): void {
   const text = doc()
     .replace(/^model:.*$/mu, model === undefined ? "" : `model: ${model}`)
-    .replace(/^provider:.*\r?\n/mu, "")
-    .replace(/^(name:.*)$/mu, (line) =>
+    .replace(/^(model:.*)$/mu, (line) =>
       provider === undefined ? line : `${line}\nprovider: ${provider}`
     );
   writeFileSync(path.join(project, ".pi", "agents", "echo.md"), text);
-}
-function expectedCatalogIdentity(agent: string): { provider: string; id: string } {
-  const source = doc(agent);
-  const model = ssotModel(source);
-  const provider = ssotProvider(source);
-  if (model === undefined || provider === undefined)
-    throw new Error(`fixture has no declared model identity for '${agent}'`);
-  const id =
-    model === "sol" ? FIXTURE_HEAVY_MODEL_ID : model === "terra" ? FIXTURE_MID_MODEL_ID : model;
-  return { provider, id };
 }
 function captured(index = boundary.options.length - 1): SessionOptions {
   const options = boundary.options[index];
@@ -275,9 +264,10 @@ beforeEach(() => {
   });
   cpSync(path.join(PROJECT_ROOT, ".pi", "SYSTEM.md"), path.join(project, ".pi", "SYSTEM.md"));
   writeFileSync(path.join(project, "AGENTS.md"), "Provider-free project fixture.");
-  writeModelSelectionFixture(agentDir, path.join(project, ".pi", "agents"));
+  writeModelSelectionFixture(agentDir);
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
   vi.stubEnv("PROJECT_ROOT", project);
+  vi.stubEnv("PENNY_RUNTIME_ROLE", "primary");
   vi.stubEnv("PENNY_STATE_ROOT", path.join(root, "state"));
   vi.stubEnv("PENNY_SKILLS_DIR", path.join(project, ".pi", "skills"));
   vi.stubEnv("PENNY_RESEARCH_DEFAULT_MODEL", undefined);
@@ -333,7 +323,7 @@ describe("R3 profile selection through the public compiled service", () => {
     if (profilesTool === undefined) throw new Error("profile management tool not registered");
     const skill = "research";
     const name = "edited";
-    const lineup = fixtureLineup(skill, "fixture-other", FIXTURE_OVERRIDE_MODEL_ID);
+    const lineup = fixtureLineup(skill, "fixture-other", "approved");
     const target = { skill_name: skill, name };
     const result = await profilesTool.execute(
       "profile-publish",
@@ -371,11 +361,7 @@ describe("R3 profile selection through the public compiled service", () => {
       const registry = PLAYBOOK_REGISTRY.get(skill);
       if (registry === undefined) throw new Error("missing registered fixture");
       const profiles = new SkillModelProfiles(project);
-      await profiles.publish(
-        registry,
-        name,
-        fixtureLineup(skill, "fixture-other", FIXTURE_OVERRIDE_MODEL_ID)
-      );
+      await profiles.publish(registry, name, fixtureLineup(skill, "fixture-other", "approved"));
       await invoke(input);
       expect(boundary.options).toHaveLength(1);
       assertIdentity(captured(), "fixture-other", FIXTURE_OVERRIDE_MODEL_ID);
@@ -385,13 +371,34 @@ describe("R3 profile selection through the public compiled service", () => {
         details: { success: false, refusal_code: "MODEL_PROFILE_REFUSED" },
       });
       expect(boundary.options).toHaveLength(1);
-      await profiles.publish(registry, name, fixtureLineup(skill, "openai", FIXTURE_MID_MODEL_ID));
+      await profiles.publish(registry, name, fixtureLineup(skill, "openai", "terra"));
       expect(boundary.options).toHaveLength(1);
       await invoke({ ...step(skill), session_id: input.session_id });
       expect(boundary.options).toHaveLength(2);
       assertIdentity(captured(), "openai", FIXTURE_MID_MODEL_ID);
     }
   );
+
+  it("re-resolves an unchanged published alias on eligible resume without rewriting publication", async () => {
+    const skill = "research";
+    const input = { ...step(skill), session_id: "fixture-alias-rebind" };
+    const text = fixtureLineup(skill, "fixture-other", "approved");
+    writeFileSync(profileFile(skill, "default"), text);
+    await invoke(input);
+    assertIdentity(captured(), "fixture-other", FIXTURE_OVERRIDE_MODEL_ID);
+    const configPath = path.join(agentDir, "models.json");
+    writeFileSync(
+      configPath,
+      readFileSync(configPath, "utf8").replaceAll(
+        FIXTURE_OVERRIDE_MODEL_ID,
+        "replacement-physical-id"
+      )
+    );
+    await invoke(input);
+    expect(boundary.options).toHaveLength(2);
+    assertIdentity(captured(), "fixture-other", "replacement-physical-id");
+    expect(readFileSync(profileFile(skill, "default"), "utf8")).toBe(text);
+  });
 
   it("resolves a shared group name independently per skill and clears a missing inherited name with explicit default", async () => {
     writeFileSync(
@@ -440,19 +447,46 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
     expect(roles.size).toBeGreaterThan(1);
     for (const [agent, invocation] of roles) {
       await expect(client().runAgent(invocation)).rejects.toBe(boundary.error);
-      const { provider, id } = expectedCatalogIdentity(agent);
-      assertIdentity(captured(), provider, id);
-      expect(captured().tools).toEqual(parseSsotTools(doc(agent), agent));
+      const source = doc(agent);
+      const alias = ssotModel(source);
+      expect(ssotProvider(source)).toBeUndefined();
+      if (alias !== "sol" && alias !== "terra")
+        throw new Error(`fixture has no declared alias '${alias}'`);
+      assertIdentity(
+        captured(),
+        "openai",
+        alias === "sol" ? FIXTURE_HEAVY_MODEL_ID : FIXTURE_MID_MODEL_ID
+      );
+      expect(captured().tools).toEqual(parseSsotTools(source, agent));
     }
     expect(boundary.options).toHaveLength(roles.size);
   });
 
+  it("resolves the same unpinned catalog aliases on another machine's provider", async () => {
+    const config = readFileSync(path.join(agentDir, "models.json"), "utf8");
+    writeFileSync(
+      path.join(agentDir, "models.json"),
+      config.replace('"openai":', '"portable-provider":')
+    );
+    await expect(client().runAgent(catalogInvocation())).rejects.toBe(boundary.error);
+    assertIdentity(captured(), "portable-provider", FIXTURE_HEAVY_MODEL_ID);
+  });
+
+  it("refuses duplicate unscoped aliases but accepts explicit provider scope", async () => {
+    const config = readFileSync(path.join(agentDir, "models.json"), "utf8");
+    writeFileSync(path.join(agentDir, "models.json"), config.replace('"collision"', '"sol"'));
+    await expect(client().runAgent(catalogInvocation())).rejects.toThrow(/unavailable/u);
+    expect(boundary.options).toHaveLength(0);
+    replaceIdentity("sol", "openai");
+    await expect(client().runAgent(catalogInvocation())).rejects.toBe(boundary.error);
+    assertIdentity(captured(), "openai", FIXTURE_HEAVY_MODEL_ID);
+  });
+
   it.each([
-    [undefined, "openai", /requires both 'model:' and 'provider:'/u],
-    ["sol", undefined, /requires both 'model:' and 'provider:'/u],
+    [undefined, "openai", /requires 'model:'/u],
     ["not-configured", "openai", /unavailable or not configured/u],
     ["sol", "not-configured", /unavailable or not configured/u],
-    ["fixture", "openai", /does not match configured identity/u],
+    ["fixture", "openai", /unavailable or not configured/u],
   ])(
     "refuses missing/unavailable/mismatched SSOT identity %s / %s before a session",
     async (model, provider, message) => {
@@ -481,7 +515,6 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
   });
 
   it("honors bare aliases on the catalog provider and composite overrides on another provider without changing host thinking/tools", async () => {
-    replaceIdentity("sol", "openai");
     await expect(
       client().runAgent({ ...catalogInvocation(), modelOverride: "terra", thinkingLevel: "medium" })
     ).rejects.toBe(boundary.error);
@@ -554,12 +587,8 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
     async (name) => {
       await invoke(step(name));
       const defaults = captured();
-      const registration = PLAYBOOK_REGISTRY.get(name);
-      if (registration === undefined) throw new Error(`fixture skill '${name}' is not registered`);
-      expect(profileRoster(registration).map(expectedCatalogIdentity)).toContainEqual({
-        provider: defaults.model?.provider,
-        id: defaults.model?.id,
-      });
+      expect(defaults.model?.provider).toBe("openai");
+      expect([FIXTURE_HEAVY_MODEL_ID, FIXTURE_MID_MODEL_ID]).toContain(defaults.model?.id);
       for (const params of [
         step(name, "fixture-other/approved"),
         {
@@ -605,7 +634,7 @@ describe("generic catalog model selection (provider execution NOT RUN)", () => {
       model: "fixture-other/approved",
       chain: [step("assess", "terra")],
     });
-    assertIdentity(captured(), expectedCatalogIdentity("annie").provider, FIXTURE_MID_MODEL_ID);
+    assertIdentity(captured(), "openai", FIXTURE_MID_MODEL_ID);
   });
 
   it("takes the invocation override ahead of a Research directive default without mutating environment", async () => {

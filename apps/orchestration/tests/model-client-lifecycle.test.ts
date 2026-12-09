@@ -1240,12 +1240,6 @@ describe("PiAgentClient created-session lifecycle", () => {
   it("passes model and thinking with explicit research preset, test seam, then catalog YAML precedence", async () => {
     const { projectRoot, sessionRoot } = temporaryProject("copied");
     setFixtureThinking(projectRoot, '"off"');
-    // Match the offline inventory's OpenAI alias in this copied catalog only.
-    const echo = path.join(projectRoot, ".pi", "agents", "echo.md");
-    const catalog = readFileSync(echo, "utf8")
-      .replace(/^provider:.*\r?\n/mu, "")
-      .replace(/^model:.*$/mu, "model: sol\nprovider: openai");
-    writeFileSync(echo, catalog);
     const fixtureModel = {
       id: "fixture-model",
       name: "Fixture Model",
@@ -1260,8 +1254,8 @@ describe("PiAgentClient created-session lifecycle", () => {
     } satisfies Awaited<ReturnType<NonNullable<PiAgentClientOptions["resolveModel"]>>>;
     const client = new PiAgentClient({
       resolveModel: (requested, provider) => {
-        if (requested === "sol" && provider === "openai") {
-          return { ...fixtureModel, id: FIXTURE_HEAVY_MODEL_ID, name: "sol", provider };
+        if (requested === "sol" && provider === undefined) {
+          return { ...fixtureModel, id: FIXTURE_HEAVY_MODEL_ID, name: "sol", provider: "openai" };
         }
         return fixtureModel;
       },
