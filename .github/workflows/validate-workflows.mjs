@@ -164,6 +164,8 @@ if (/\$\{\{\s*secrets\./u.test(typescript)) {
 for (const [variable, expected] of [
   ["PENNY_MEMORY_MCP_TOKEN_ENV", '""'],
   ["PENNY_MEMORY_MCP_TOKEN_FILE", '""'],
+  ["PENNY_CHILD_WORKFLOW_MODEL_SMOKE", '"0"'],
+  ["PENNY_ORDINARY_SKILLS_LIVE", '"0"'],
   ["PENNY_BROWSER_TESTS", '"0"'],
   ["PENNY_YOUTUBE_NETWORK_TESTS", '"0"'],
 ]) {

@@ -51,6 +51,21 @@ Normal root commands pass no migration baseline. Do not create, check in, or rel
 baseline: any current finding fails the applicable command, and a baseline-aware migration pass is not
 full compliance.
 
+## Generated orchestration builds
+
+The agent that changes an orchestration build input owns the rebuild. After the final change,
+run `bun run build:orchestration` from the root of the checkout being handed off. Record the
+result; a passing typecheck, source-only test, or build in another checkout does not establish
+that this checkout's `dist` is current. A failed or skipped rebuild is a blocker, not a routine
+step to leave to the operator.
+
+This applies to orchestration source and build scripts, bundled helpers, and any manifests,
+lockfiles, or other files recorded in build provenance. Use an isolated checkout if live Pi or
+workers are using the original. Do not replace their compiled files mid-session. When applying
+the change to the destination checkout, wait until its consumers have stopped and rebuild there
+before reporting it ready. The operator can then start a fresh process with plain `pi`; `/reload`
+does not replace a generation already loaded in memory.
+
 ## Canonical type-aware ESLint matrix
 
 Every owned file resolves every rule below to `error`:

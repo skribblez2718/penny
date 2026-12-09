@@ -24,6 +24,7 @@ Run from the checkout root (`$PROJECT_ROOT`), as the account that will run Pi.
 
   ```bash
   export PATH="$PWD/node_modules/.bin:$PATH"
+  export PI_PACKAGE_DIR="$PWD/node_modules/@earendil-works/pi-coding-agent"
   node --version
   bun --version
   pi --version
@@ -35,6 +36,14 @@ Run from the checkout root (`$PROJECT_ROOT`), as the account that will run Pi.
 - Use the ignored root **`.env`**, not a file named `env`. For a fresh binding only, create it with `(umask 077; set -C; cat .env.example > .env)`. Verify it is ignored, operator-owned, a regular single-link file, and mode `0600`. For an existing binding, use [`.env.example`](.env.example) to reconcile **names**, not to replace the file. Preserve destination credentials, state and palace identities, and approved policy. Leave commented settings absent unless needed. Nonempty process overrides can take precedence; check for stale overrides without displaying their values. Restart Pi after configuration changes rather than relying on `/reload`.
 - Confirm the resolved `PENNY_STATE_ROOT` before setup, including process overrides. If unset, the default is `penny` under Pi's effective agent directory. `PI_CODING_AGENT_DIR` is a launch-shell setting; it also changes where Pi finds settings and credentials. For an isolated test, choose a separate private state root and Pi agent directory or `HOME`. Do not treat an empty-looking directory as safe to replace.
 - If observability is enabled, configure its loopback `PI_OBSERVABILITY_REST_URL` and a destination-local `PI_OBSERVABILITY_API_KEY` matching the server. An empty key disables the server's authentication check. If starting the server manually, align its bind host, port, and state root with the client binding. Do not copy credentials from another installation.
+
+## Update Pi
+
+From the checkout root, with the global `pi` on `PATH`, run `bun run pi:update`. Close Pi sessions and workers using this checkout first: the compatibility checks rebuild orchestration. The command compares the published release with the actual global CLI and the checkout pins. If only the global CLI is behind, it validates the frozen checkout once and updates the CLI without rewriting manifests or the lockfile. If local pins need to change, it checks the existing and proposed dependency graphs before accepting the change. It does not call `pi update --self` when the global CLI is already at the target.
+
+`BASELINE_FAILED` means the current checkout failed before the updater changed any pins or the global CLI. The lockfile freezes **dependencies**, not source: uncommitted and untracked TypeScript are checked too. Fix the first failed command shown; reinstalling Pi won't fix a checkout compiler error.
+
+After a successful update, start a **new** `pi` process, not `/reload`. Use the launch-shell exports above to keep `pi` and its package directory tied to the same checkout. Selecting a local CLI on `PATH` while leaving `PI_PACKAGE_DIR` pointed at a different install can make even `pi --version` report the other install's version.
 
 ## Update the Node runtime pin
 
@@ -119,6 +128,18 @@ After the operator's normal Pi project trust decision, launch the checkout-local
 Check `pi list` for packages, the account and project extension directories, both scopes' explicit settings, and command-line extensions (`--extension` / `-e`). Check what each extension registers, including tools and flags; different package names can still register the same names. For example, Penny expects [the project search extension](.pi/extensions/search/README.md) to own both `web_search` and `web_fetch`.
 
 If registrations conflict, stop. Show the registration and both owners, identify which owner Penny expects, and ask which to keep. Do not remove or disable one silently. Prefer a project-scoped exclusion if the other extension is needed elsewhere (`pi config --local` starts in project scope). After an approved change, restart with the same account and intended launch options and recheck the owner and load diagnostics. If the operator keeps a different owner, report the deviation.
+
+### Enable the compact primary tool loadout
+
+In a trusted checkout running Pi 1.7.0, merge this entry into the local `.pi/settings.json` and start a fresh `pi` session:
+
+```json
+{
+  "defaultTools": ["read", "bash", "edit", "write", "grep", "tool_search"]
+}
+```
+
+Keep the built-in `builtin:tool-search` extension enabled. Penny adds its six direct startup tools (`artifact_read`, `questionnaire`, `web_search`, `web_fetch`, `skill`, and `subagent`); other Penny capabilities load through search or their own loader. Use `defaultTools`, not a plain `--tools` list: the latter filters the registry that `tool_search` can see. Catalog workers keep their own exact tool lists.
 
 ### Verify the live binding
 

@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "n
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Type } from "typebox";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   OrchestrationService,
   canonicalJson,
@@ -60,15 +60,18 @@ import {
   copyAdmissionPromptCatalog,
   defineAuthorPrompt,
 } from "./helpers/admission-prompt-catalog.js";
+import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
 
 const projectRoot = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 function environment(project = projectRoot): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-assurance-"));
   roots.push(root);
+  stubCatalogModelFixture(root);
   const env = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),

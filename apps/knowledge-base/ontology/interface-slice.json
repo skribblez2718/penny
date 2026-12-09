@@ -1,0 +1,406 @@
+{
+  "ontology": {
+    "version": 1,
+    "id": "penny-pi-interfaces",
+    "purpose": "Answer what Plan takes and returns, what skill discovery proves about executable admission, and how Pi extensions can register tools. Preserve contract level, scope, behavior versus execution, and version limits.",
+    "sources": [
+      {
+        "scope": "penny",
+        "path": "docs/agents/skills/active-domain-skills.md"
+      },
+      {
+        "scope": "penny",
+        "path": "docs/agents/vocabulary/artifacts-and-evidence.md"
+      },
+      {
+        "scope": "penny",
+        "path": "docs/agents/vocabulary/workflows.md"
+      },
+      {
+        "scope": "penny",
+        "path": "docs/agents/vocabulary/runtime-and-guidance.md"
+      },
+      {
+        "scope": "@earendil-works/pi-coding-agent",
+        "path": "docs/extensions.md"
+      }
+    ],
+    "entities": [
+      {
+        "id": "workflow",
+        "definition": "A named workflow contract, not a specific run or a discoverable package."
+      },
+      {
+        "id": "product-type",
+        "definition": "The named meaning of a workflow result, not stored bytes."
+      },
+      {
+        "id": "port",
+        "definition": "A named typed interface of an owning contract, not an artifact or slot."
+      },
+      {
+        "id": "discovery",
+        "definition": "Finding an instruction package, not obtaining permission to run it."
+      },
+      {
+        "id": "registration",
+        "definition": "A registry declaration of executable workflow policy."
+      },
+      {
+        "id": "contract",
+        "definition": "What a registration declares about construction, ingress, phases or completion."
+      },
+      {
+        "id": "extension",
+        "definition": "Code loaded by Pi that may provide integrations; a type need not denote an installed object."
+      },
+      {
+        "id": "tool",
+        "definition": "A callable interface, distinct from its host, implementation and actual calls."
+      },
+      {
+        "id": "api",
+        "definition": "An interface used by extension code, not the tool installed through it."
+      },
+      {
+        "id": "loading-policy",
+        "definition": "The rule for loading a stated class of extensions, not a load event."
+      },
+      {
+        "id": "prerequisite",
+        "definition": "A documented necessary condition, not proof it has been met."
+      }
+    ],
+    "relations": [
+      {
+        "id": "consumes",
+        "from": "workflow",
+        "to": "product-type",
+        "definition": "Names a product type accepted as input, with requiredness and scope in the description.",
+        "positive": "Plan optionally accepts a Specification.",
+        "negative": "Context is not a native input."
+      },
+      {
+        "id": "produces",
+        "from": "workflow",
+        "to": "product-type",
+        "definition": "Names a semantic output type of the workflow contract.",
+        "positive": "Plan emits Strategy.",
+        "negative": "No claim about any run or exact artifact follows."
+      },
+      {
+        "id": "returns-via",
+        "from": "workflow",
+        "to": "port",
+        "definition": "Names the workflow output port.",
+        "positive": "Plan returns via strategy.",
+        "negative": "The Strategy type itself is not a port or a stored result."
+      },
+      {
+        "id": "establishes",
+        "from": "discovery",
+        "to": "registration",
+        "definition": "Whether discovery itself demonstrates executable registration; carry explicit polarity.",
+        "positive": "A positive edge would need a statement that discovery establishes the registry binding.",
+        "negative": "Finding a Pi skill does not establish a Penny registration."
+      },
+      {
+        "id": "declares",
+        "from": "registration",
+        "to": "contract",
+        "definition": "The registration owns the stated executable contract.",
+        "positive": "A playbook registration binds construction, ingress, phases and completion policy.",
+        "negative": "A discoverable package is not that registration."
+      },
+      {
+        "id": "may-register",
+        "from": "extension",
+        "to": "tool",
+        "definition": "A capability to register a tool; never assert that a particular tool was registered.",
+        "positive": "A Pi extension may register a model-facing tool.",
+        "negative": "Some extensions have no model tools."
+      },
+      {
+        "id": "may-use",
+        "from": "extension",
+        "to": "api",
+        "definition": "A documented API that extension code can use.",
+        "positive": "An extension can call pi.registerTool during loading or later.",
+        "negative": "An API existing is not evidence of an invocation."
+      },
+      {
+        "id": "requires",
+        "from": "loading-policy",
+        "to": "prerequisite",
+        "definition": "A necessary condition for the stated loading policy.",
+        "positive": "Project-local entries load only after project trust.",
+        "negative": "Trust does not establish tool registration."
+      }
+    ]
+  },
+  "batches": [
+    {
+      "source": "penny:docs/agents/skills/active-domain-skills.md",
+      "reply": {
+        "version": 1,
+        "request": "ontology-request-v1:1d3d3b5d6d2392d95d8ff2552a956241ffeb149568912d336fe4d4b962c3e514",
+        "entities": [
+          {
+            "type": "workflow",
+            "key": "penny.plan",
+            "label": "Plan",
+            "description": "The named Plan workflow interface.",
+            "quote": "`plan` actively emits `Strategy`."
+          },
+          {
+            "type": "product-type",
+            "key": "penny.specification",
+            "label": "Specification",
+            "description": "An exact input of the named product type accepted by Plan.",
+            "quote": "It optionally consumes one exact `Specification` in addition to GroundedSynthesis, Decision, and EvidenceContext."
+          },
+          {
+            "type": "product-type",
+            "key": "penny.strategy",
+            "label": "Strategy",
+            "description": "The named product type; Specification-informed runs preserve requirement dispositions and outcome rationale.",
+            "quote": "A specification-informed strategy gives every required source item one disposition and maps every outcome back to source items or an explicit derived-need rationale."
+          }
+        ],
+        "relationships": [
+          {
+            "from": {
+              "type": "workflow",
+              "key": "penny.plan"
+            },
+            "relation": "consumes",
+            "to": {
+              "type": "product-type",
+              "key": "penny.specification"
+            },
+            "description": "Plan optionally accepts one exact Specification. This does not establish the requiredness of other inputs.",
+            "quote": "It optionally consumes one exact `Specification` in addition to GroundedSynthesis, Decision, and EvidenceContext.",
+            "polarity": "positive"
+          },
+          {
+            "from": {
+              "type": "workflow",
+              "key": "penny.plan"
+            },
+            "relation": "produces",
+            "to": {
+              "type": "product-type",
+              "key": "penny.strategy"
+            },
+            "description": "Plan emits the Strategy product type; this does not establish that a particular run produced an artifact.",
+            "quote": "`plan` actively emits `Strategy`.",
+            "polarity": "positive"
+          }
+        ],
+        "discoveries": []
+      }
+    },
+    {
+      "source": "penny:docs/agents/vocabulary/artifacts-and-evidence.md",
+      "reply": {
+        "version": 1,
+        "request": "ontology-request-v1:c92f8e0a987d1177b1e02a2043b5312c50eb92f07b230eeb356ed7f3b3be5b12",
+        "entities": [
+          {
+            "type": "port",
+            "key": "penny.plan.output.strategy",
+            "label": "strategy",
+            "description": "The named Plan output port, not stored work.",
+            "quote": "For example, Plan returns `strategy`. A port is neither a stored result nor a per-assignment name."
+          }
+        ],
+        "relationships": [
+          {
+            "from": {
+              "type": "workflow",
+              "key": "penny.plan"
+            },
+            "relation": "returns-via",
+            "to": {
+              "type": "port",
+              "key": "penny.plan.output.strategy"
+            },
+            "description": "Plan returns via the strategy port; this is not a claim about stored bytes or a port-to-product schema mapping.",
+            "quote": "For example, Plan returns `strategy`. A port is neither a stored result nor a per-assignment name.",
+            "polarity": "positive"
+          }
+        ],
+        "discoveries": []
+      }
+    },
+    {
+      "source": "penny:docs/agents/vocabulary/workflows.md",
+      "reply": {
+        "version": 1,
+        "request": "ontology-request-v1:44ffda66e3a38e901c7a07d0dbc57189801cfd0a8ea89b7da7d7d24eb5e0f2f2",
+        "entities": [
+          {
+            "type": "product-type",
+            "key": "penny.strategy",
+            "label": "Strategy",
+            "description": "Outcomes, dependencies and contingencies, not a task graph, permission, or execution evidence.",
+            "quote": "Outcomes, dependencies and contingencies. Not a task graph, execution approval or proof that the goal was met."
+          },
+          {
+            "type": "discovery",
+            "key": "pi.skill-discovery",
+            "label": "Pi skill discovery",
+            "description": "Finding instructions; no registry decision follows.",
+            "quote": "Discovery makes instructions available; it does not establish a Penny executable registration."
+          },
+          {
+            "type": "registration",
+            "key": "penny.playbook-registration",
+            "label": "Playbook registration",
+            "description": "The executable declaration in the Penny registry.",
+            "quote": "The executable declaration in `PLAYBOOK_REGISTRY`: binds construction, ingress, phase contracts and completion policy."
+          },
+          {
+            "type": "contract",
+            "key": "penny.playbook-registration.execution",
+            "label": "Playbook registration contract",
+            "description": "Construction, ingress, phase contracts and completion policy.",
+            "quote": "The executable declaration in `PLAYBOOK_REGISTRY`: binds construction, ingress, phase contracts and completion policy."
+          }
+        ],
+        "relationships": [
+          {
+            "from": {
+              "type": "discovery",
+              "key": "pi.skill-discovery"
+            },
+            "relation": "establishes",
+            "to": {
+              "type": "registration",
+              "key": "penny.playbook-registration"
+            },
+            "description": "Pi skill discovery makes instructions available but does not establish a Penny executable registration.",
+            "quote": "Discovery makes instructions available; it does not establish a Penny executable registration.",
+            "polarity": "negative"
+          },
+          {
+            "from": {
+              "type": "registration",
+              "key": "penny.playbook-registration"
+            },
+            "relation": "declares",
+            "to": {
+              "type": "contract",
+              "key": "penny.playbook-registration.execution"
+            },
+            "description": "Registration binds construction, ingress, phase contracts and completion policy.",
+            "quote": "The executable declaration in `PLAYBOOK_REGISTRY`: binds construction, ingress, phase contracts and completion policy.",
+            "polarity": "positive"
+          }
+        ],
+        "discoveries": []
+      }
+    },
+    {
+      "source": "penny:docs/agents/vocabulary/runtime-and-guidance.md",
+      "reply": {
+        "version": 1,
+        "request": "ontology-request-v1:6a6e8bb89075b2d4a41017b1dff9080e1e5298542816b43db30392b5f52b61ea",
+        "entities": [
+          {
+            "type": "extension",
+            "key": "pi.extension",
+            "label": "Pi extension",
+            "description": "Integration code loaded by Pi.",
+            "quote": "Integration code loaded by Pi. It may register tools, commands, event handlers or UI; some extensions register no model tools."
+          },
+          {
+            "type": "tool",
+            "key": "pi.custom-tool",
+            "label": "Custom tool",
+            "description": "An interface that extension code may register.",
+            "quote": "Integration code loaded by Pi. It may register tools, commands, event handlers or UI; some extensions register no model tools."
+          }
+        ],
+        "relationships": [
+          {
+            "from": {
+              "type": "extension",
+              "key": "pi.extension"
+            },
+            "relation": "may-register",
+            "to": {
+              "type": "tool",
+              "key": "pi.custom-tool"
+            },
+            "description": "Registration is a capability. Some extensions register no model tools.",
+            "quote": "Integration code loaded by Pi. It may register tools, commands, event handlers or UI; some extensions register no model tools.",
+            "polarity": "positive"
+          }
+        ],
+        "discoveries": []
+      }
+    },
+    {
+      "source": "@earendil-works/pi-coding-agent:docs/extensions.md",
+      "reply": {
+        "version": 1,
+        "request": "ontology-request-v1:0a921c2b7d33f34094160a03b05443c6d31b8dc71ed028408c1b5d3f2a0684b0",
+        "entities": [
+          {
+            "type": "api",
+            "key": "pi.registertool",
+            "label": "pi.registerTool",
+            "description": "Registration API, not a record of a tool or call.",
+            "quote": "`pi.registerTool()` works both during extension load and after startup. You can call it inside `session_start`, command handlers, or other event handlers. New tools are refreshed immediately in the same session, so they appear in `pi.getAllTools()` without `/reload`. Registering a tool activates it unless it sets `defaultActive: false` or an [exposure](#tool-exposure) other than `direct` or `model-only`."
+          },
+          {
+            "type": "loading-policy",
+            "key": "pi.project-local-extension-load",
+            "label": "Project-local extension loading",
+            "description": "Rules for loading project-local entries in the pinned Pi source.",
+            "quote": "Project-local `.pi/extensions` entries load only after the project is trusted."
+          },
+          {
+            "type": "prerequisite",
+            "key": "pi.project-trust",
+            "label": "Project trust",
+            "description": "A necessary condition for project-local extension loading.",
+            "quote": "Project-local `.pi/extensions` entries load only after the project is trusted."
+          }
+        ],
+        "relationships": [
+          {
+            "from": {
+              "type": "extension",
+              "key": "pi.extension"
+            },
+            "relation": "may-use",
+            "to": {
+              "type": "api",
+              "key": "pi.registertool"
+            },
+            "description": "Works during load or after startup. Registration refreshes tool visibility; activation has defaultActive and exposure exceptions. This is general extension capability, not proof that a particular project-local extension registered anything.",
+            "quote": "`pi.registerTool()` works both during extension load and after startup. You can call it inside `session_start`, command handlers, or other event handlers. New tools are refreshed immediately in the same session, so they appear in `pi.getAllTools()` without `/reload`. Registering a tool activates it unless it sets `defaultActive: false` or an [exposure](#tool-exposure) other than `direct` or `model-only`.",
+            "polarity": "positive"
+          },
+          {
+            "from": {
+              "type": "loading-policy",
+              "key": "pi.project-local-extension-load"
+            },
+            "relation": "requires",
+            "to": {
+              "type": "prerequisite",
+              "key": "pi.project-trust"
+            },
+            "description": "Project-local .pi/extensions entries load only after the project is trusted.",
+            "quote": "Project-local `.pi/extensions` entries load only after the project is trusted.",
+            "polarity": "positive"
+          }
+        ],
+        "discoveries": []
+      }
+    }
+  ]
+}

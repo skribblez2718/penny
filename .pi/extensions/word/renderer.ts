@@ -1153,10 +1153,26 @@ class InlineRenderer {
     return tokens.length - 1;
   }
 
-  private resolveImagePath(source: string): string {
-    const expanded = source.startsWith("~")
-      ? path.join(process.env.HOME ?? process.env.USERPROFILE ?? "", source.slice(1))
-      : source;
+  private resolveImagePath(source: string): string | undefined {
+    // markdown-it URL-encodes destinations, even when the target is a local file.
+    let localPath: string;
+    try {
+      localPath = decodeURIComponent(source);
+    } catch {
+      return undefined;
+    }
+    const nativeDrivePath = process.platform === "win32" && /^[a-z]:[/\\]/iu.test(localPath);
+    if (
+      !localPath ||
+      localPath.includes("\0") ||
+      /^[\\/]{2}/u.test(localPath) ||
+      (!nativeDrivePath && /^[a-z][a-z0-9+.-]*:/iu.test(localPath))
+    )
+      return undefined;
+
+    const expanded = localPath.startsWith("~")
+      ? path.join(process.env.HOME ?? process.env.USERPROFILE ?? "", localPath.slice(1))
+      : localPath;
     return path.isAbsolute(expanded) ? expanded : path.join(this.options.project_root, expanded);
   }
 
@@ -1183,7 +1199,7 @@ class InlineRenderer {
 
   private async inlineImage(source: string, alt: string): Promise<ImageRun | TextRun> {
     const resolved = this.resolveImagePath(source);
-    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+    if (resolved === undefined || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
       this.warnings.push(`image not found: ${source}`);
       return new TextRun({
         text: `[image unavailable: ${alt || source}]`,

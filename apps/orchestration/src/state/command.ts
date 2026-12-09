@@ -11,8 +11,10 @@ import {
 import {
   applyArtifactRetirement,
   cutoverArtifactRetirement,
+  expireRunArtifacts,
   releaseArtifact,
   type ArtifactRetirementResult,
+  type RunExpirationResult,
 } from "./artifact-retirement.js";
 import { deleteStateMigrationLegacy, prepareStateMigrationDeletion } from "./deletion.js";
 import { createStateMigrationPlan } from "./migration-plan.js";
@@ -82,6 +84,7 @@ export type StateCommandResult =
   | ArtifactCleanupReport
   | ArtifactWriteSweepResult
   | ArtifactRetirementResult
+  | RunExpirationResult
   | {
       readonly schema_version: 1;
       readonly action: "artifact-cleanup-check-lock";
@@ -100,7 +103,8 @@ const HELP = [
   "  penny-state artifact-cleanup-staged-writes --project-root=PATH (unpublished scratch only)",
   "  penny-state artifact-retirement-cutover --project-root=PATH --confirm=PROJECT_ID:COLD-BACKUP-VERIFIED",
   "  penny-state artifact-release --project-root=PATH --artifact-id=ID --sha256=DIGEST --confirm=ID:DIGEST:ALL-OWNERS-RELEASED",
-  "  penny-state artifact-cleanup-apply --project-root=PATH",
+  "  penny-state artifact-cleanup-apply --project-root=PATH (explicit releases only)",
+  "  penny-state artifact-expire-runs --project-root=PATH [--apply] (24-hour retention)",
   "  penny-state artifact-pin --project-root=PATH --artifact-id=ID",
   "  penny-state artifact-unpin --project-root=PATH --artifact-id=ID",
   "  penny-state upgrade --project-root=PATH --backup-dir=PATH",
@@ -194,6 +198,13 @@ export async function executeStateCommand(
       throw new Error("artifact-cleanup-staged-writes accepts only --project-root=PATH");
     }
     return sweepStagedArtifactWrites(resolvePennyProjectState(projectRoot, { env }));
+  }
+  if (command === "artifact-expire-runs") {
+    const projectRoot = requiredAbsoluteOption(arguments_, "project-root");
+    const apply = arguments_.includes("--apply");
+    if (arguments_.length !== (apply ? 3 : 2))
+      throw new Error("artifact-expire-runs accepts only --project-root=PATH and optional --apply");
+    return expireRunArtifacts(resolvePennyProjectState(projectRoot, { env }), apply);
   }
   if (
     command === "artifact-cleanup-apply" ||

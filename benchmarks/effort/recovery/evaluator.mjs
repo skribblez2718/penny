@@ -78,6 +78,50 @@ async function configuredModel(entry) {
   return model;
 }
 
+function modelConfigDigest(model) {
+  return hash(
+    JSON.stringify([
+      model.api,
+      model.baseUrl,
+      model.reasoning,
+      model.thinkingLevelMap,
+      model.input,
+      model.inputLimits,
+      model.contextWindow,
+      model.maxTokens,
+      model.promptCache,
+      model.compat,
+      model.samplingParams,
+      model.samplingParamsByThinkingLevel,
+    ])
+  );
+}
+
+// Catalog declarations are a pre-spend check, not evidence of provider-internal reasoning.
+export async function packetModelChecks({ models, jobs }, workspace) {
+  const runtime = { ...adapterRuntime(workspace), pi: piVersion() };
+  ensure(runtime.pi === runtime.sdk, "Installed Pi and SDK versions differ; no dispatch");
+  const checks = [];
+  for (const [alias, entry] of Object.entries(models)) {
+    const model = await configuredModel(entry),
+      levels = [
+        ...new Set(
+          jobs.filter((j) => j.alias === alias && j.effort !== "default").map((j) => j.effort)
+        ),
+      ];
+    ensure(
+      levels.every((l) => getSupportedThinkingLevels(model).includes(l)),
+      `${alias}: unsupported requested effort; no dispatch`
+    );
+    ensure(
+      new Set(levels.map((l) => model.thinkingLevelMap?.[l] ?? l)).size === levels.length,
+      `${alias}: requested efforts collapse in the Pi catalog; no dispatch`
+    );
+    checks.push({ alias, levels, modelConfigDigest: modelConfigDigest(model), runtime });
+  }
+  return checks;
+}
+
 function nativeControls(model) {
   const supported = getSupportedThinkingLevels(model);
   ensure(
@@ -223,22 +267,7 @@ export async function evaluatorEnvironment(entry, workspace) {
       model: entry.provider + "/" + entry.id,
       controls,
       // Freeze catalog settings without persisting routes, headers, credentials or provider responses.
-      modelConfigDigest: hash(
-        JSON.stringify([
-          model.api,
-          model.baseUrl,
-          model.reasoning,
-          model.thinkingLevelMap,
-          model.input,
-          model.inputLimits,
-          model.contextWindow,
-          model.maxTokens,
-          model.promptCache,
-          model.compat,
-          model.samplingParams,
-          model.samplingParamsByThinkingLevel,
-        ])
-      ),
+      modelConfigDigest: modelConfigDigest(model),
       runtime,
       weights,
       cache,

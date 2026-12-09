@@ -1,5 +1,5 @@
 [Unit]
-Description=Penny artifact retirement of explicitly released IDs
+Description=Penny expiration of settled runs and their unneeded artifacts
 
 [Service]
 Type=oneshot
@@ -8,7 +8,7 @@ UnsetEnvironment=NODE_OPTIONS NODE_PATH
 ExecStartPre=/usr/bin/test -d ${PENNY_STATE_ROOT}
 ExecStartPre=/usr/bin/test -x ${PENNY_NODE}
 ExecStartPre=/usr/bin/test -f ${PENNY_STATE_CLI}
-ExecStart=/usr/bin/env -- ${PENNY_NODE} ${PENNY_STATE_CLI} artifact-cleanup-apply --project-root=${PENNY_PROJECT_ROOT}
+ExecStart=/usr/bin/env -- ${PENNY_NODE} ${PENNY_STATE_CLI} artifact-expire-runs --project-root=${PENNY_PROJECT_ROOT} --apply
 TimeoutStartSec=2min
 NoNewPrivileges=yes
 UMask=0077

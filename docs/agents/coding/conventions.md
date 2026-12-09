@@ -6,6 +6,29 @@ Every code-affecting task. These conventions are language- and framework-neutral
 quality obligations; apply the mandatory security route before changing, reviewing,
 diagnosing, or recommending executable behavior.
 
+## Coding philosophy
+
+Use these practices in every language. They adapt [the Zen of Python](https://peps.python.org/pep-0020/)
+for day-to-day engineering and apply DRY (Don't Repeat Yourself) to knowledge, not to matching
+lines of code.
+
+- **Give each rule one authoritative home.** Share knowledge that must change together.
+  Leave similar code separate when it represents independent decisions. Derive or check
+  other representations where practical without removing necessary boundary enforcement.
+  See [Knowledge duplication and independence](design/modularity.md#knowledge-duplication-and-independence).
+- **Make common operations easy to use correctly.** Prefer [deep modules](design/modularity.md#judge-the-readers-work):
+  expose what callers need to accomplish and hide the mechanics. Keep material effects,
+  costs, failures, and caller obligations explicit in the [contract](design/interfaces.md).
+- **Make intent readable where it matters.** Use [meaningful names](construction/readability.md)
+  and [explicit dependencies and direct control flow](construction/routines-and-state.md).
+  Extract a helper when it names a real concept or protects an invariant, not to meet a line count.
+- **Don't guess or silently succeed.** Distinguish expected absence, invalid input, and
+  operational failure. Default or suppress an error only when the contract makes that choice
+  explicit and preserves what the caller needs to know. See [Distinguish failure meanings](construction/errors-and-resources.md#distinguish-failure-meanings).
+- **Prefer the simplest design that preserves the guarantees.** Add an abstraction when it
+  reduces what callers need to know, localizes change, or protects an invariant. Don't add
+  layers for hypothetical reuse or remove a necessary boundary for the sake of brevity.
+
 ## Requirements
 
 1. Preserve the changed contract with appropriately scoped tests or other executable
@@ -20,6 +43,8 @@ diagnosing, or recommending executable behavior.
 5. Read [Security Invariants](security/security-invariants.md) and every
    task-triggered security guide. Map affected invariants to evidence, an explicit
    blocker, or an approved exception; an agent cannot self-authorize an exception.
+6. When changing inputs to generated runtime code, rebuild the affected outputs before
+   handoff. For Penny orchestration, follow the [build and handoff standard](typescript.md#generated-orchestration-builds).
 
 ## Task modes
 

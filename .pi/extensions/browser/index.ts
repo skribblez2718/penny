@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createLogger } from "../../lib/logger/logger.js";
+import { usesPrimaryToolSearch } from "../../lib/primary-tool-discovery.js";
 import { loadConfig, parseBrowserPrimaryBinding } from "./config.js";
 import { BrowserManager } from "./browser.js";
 import { registerNavigationTools } from "./tools/navigate.js";
@@ -187,7 +188,8 @@ export default function browserExtension(pi: ExtensionAPI) {
     async () => {
       if (persistent() && caller !== null) await caller.refreshPrimary(pi.getActiveTools());
     },
-    assertConfigurationAdmitted
+    assertConfigurationAdmitted,
+    () => configuredPrimaryGroups(config)
   );
 
   pi.on("session_start", async (_event, ctx) => {
@@ -414,6 +416,7 @@ export default function browserExtension(pi: ExtensionAPI) {
     if (
       scopedCaller === undefined &&
       isUnmarkedPrimaryRuntime(process.env) &&
+      !usesPrimaryToolSearch(pi, ctx) &&
       pi.getActiveTools().includes(BROWSER_LOADER_TOOL)
     )
       pi.setActiveTools(

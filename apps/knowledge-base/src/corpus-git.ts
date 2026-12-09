@@ -81,7 +81,11 @@ function gitPaths(root: FileHandle, args: string[], input?: string): Promise<str
   });
 }
 
-function listFiles(root: FileHandle, selector: "--others" | "--ignored"): Promise<string[]> {
+function listFiles(
+  root: FileHandle,
+  selector: "--others" | "--ignored",
+  roots: readonly string[]
+): Promise<string[]> {
   return gitPaths(root, [
     "ls-files",
     "-z",
@@ -89,7 +93,7 @@ function listFiles(root: FileHandle, selector: "--others" | "--ignored"): Promis
     selector,
     "--exclude-standard",
     "--",
-    ...CORPUS_ROOTS,
+    ...roots,
   ]);
 }
 
@@ -105,11 +109,15 @@ export async function ignoredAbsentPaths(
   return new Set(await gitPaths(root, ["check-ignore", "--no-index", "--stdin", "-z"], input));
 }
 
-export async function listCorpusCandidates(root: FileHandle): Promise<string[]> {
-  const paths = await listFiles(root, "--others");
+export async function listCorpusCandidates(
+  root: FileHandle,
+  scope: "all" | "guides" = "all"
+): Promise<string[]> {
+  const roots = scope === "guides" ? ["docs/agents/"] : CORPUS_ROOTS;
+  const paths = await listFiles(root, "--others", roots);
   // --cached ignores the ignore rules unless --ignored is explicit. Subtract
   // these matches even when an operator force-added an otherwise ignored file.
-  const ignored = new Set(await listFiles(root, "--ignored"));
+  const ignored = new Set(await listFiles(root, "--ignored", roots));
   const candidates = new Set<string>();
   for (const path of paths) {
     if (!hasActiveMarkdownExtension(path) || ignored.has(path)) continue;

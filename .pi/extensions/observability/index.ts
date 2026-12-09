@@ -1,4 +1,4 @@
-import { registerTool } from "../../lib/pi-tool-registration.js";
+import { registerPrimaryTool } from "../../lib/primary-tool-discovery.js";
 import { lstatSync, readdirSync } from "node:fs";
 import path from "node:path";
 
@@ -299,7 +299,7 @@ export default function observabilityExtension(pi: ExtensionAPI): void {
     }
   );
 
-  registerTool(pi, {
+  registerPrimaryTool(pi, {
     name: "observability_query_logs",
     label: "Query Observability Logs",
     description:
@@ -329,7 +329,7 @@ export default function observabilityExtension(pi: ExtensionAPI): void {
     },
   });
 
-  registerTool(pi, {
+  registerPrimaryTool(pi, {
     name: "observability_query_history",
     label: "Query Pi Session History",
     description:

@@ -1,0 +1,21 @@
+# Client decisions and evidence
+
+- [Overview](overview.md): MUST READ FOR deriving client or device-boundary assessments — authorization, claim separation, missing evidence and review limits.
+- [Artifact admission and integrity](admission-and-integrity.md): READ WHEN assessing signatures, quarantine, launch constraints, attestation or boot provenance — decision-specific comparisons, evidence contracts and claim bounds.
+- [Caller and delegated authority](caller-authority.md): READ WHEN assessing IPC, service, provider or helper authorization — decision-specific comparisons, evidence contracts and claim bounds.
+- [Consent and user intent](consent-and-intent.md): READ WHEN assessing privacy grants, synthetic input, sensors or selected-data transfers — decision-specific comparisons, evidence contracts and claim bounds.
+- [Enrollment and management authority](enrollment-and-management.md): READ WHEN assessing fleet enrollment, profiles, enterprise roles or device associations — decision-specific comparisons, evidence contracts and claim bounds.
+- [Launch and code selection](launch-and-load.md): READ WHEN assessing startup, loader, plugin, interpreter or updater selection — decision-specific comparisons, evidence contracts and claim bounds.
+- [Modified fixtures and runtime intervention](modified-fixtures.md): READ WHEN assessing hooks, debugging, repackaging, emulators or runtime overrides — decision-specific comparisons, evidence contracts and claim bounds.
+- [Navigation and content bridges](navigation-and-bridges.md): READ WHEN assessing deep links, intents, web content or renderer-to-host calls — decision-specific comparisons, evidence contracts and claim bounds.
+- [Transport and peer identity](network-and-peer.md): READ WHEN assessing proximity, TLS, relay, pairing, remote input or traffic policy — decision-specific comparisons, evidence contracts and claim bounds.
+- [Artifact and observation validity](observation-validity.md): READ WHEN assessing acquisition, recovered structures, telemetry or reconstructed code — decision-specific comparisons, evidence contracts and claim bounds.
+- [Parser and native capability evidence](parser-and-capability.md): READ WHEN assessing parser state, memory safety, ABI or native exploitation preconditions — decision-specific comparisons, evidence contracts and claim bounds.
+- [Effective platform confinement](platform-confinement.md): READ WHEN assessing sandbox, SIP, SELinux, entitlements or process boundary inheritance — decision-specific comparisons, evidence contracts and claim bounds.
+- [Stored data and resource lifetime](storage-and-lifetime.md): READ WHEN assessing files, keys, caches, memory residuals, shared state or revocation — decision-specific comparisons, evidence contracts and claim bounds.
+- [Android assessment entry points](android.md): READ WHEN the assessed client uses Android components or enterprise profiles — connected decisions and evidence boundaries.
+- [Cross-platform evidence boundaries](cross-cutting.md): READ WHEN an assessment crosses client platforms, enrollment or hardware boundaries — connected decisions and evidence boundaries.
+- [Desktop shell assessment entry points](desktop.md): READ WHEN the assessed client embeds a renderer, preload or native host — connected decisions and evidence boundaries.
+- [Instrumented and Modified Client Evidence](instrumentation.md): READ WHEN an owned client requires runtime observation, hooking or artifact modification — connected decisions and evidence boundaries.
+- [iOS assessment entry points](ios.md): READ WHEN the assessed client uses iOS applications or extensions — connected decisions and evidence boundaries.
+- [macOS assessment entry points](macos.md): READ WHEN the assessed client is a macOS application or helper — connected decisions and evidence boundaries.

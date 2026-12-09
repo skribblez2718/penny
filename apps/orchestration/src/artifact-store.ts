@@ -161,6 +161,7 @@ const CURRENT_MANIFEST_NAME = "manifest.db";
 const RETIREMENT_MANIFEST_VERSION = 2;
 const RETIREMENT_TABLE = "locked_artifacts";
 const RETIREMENT_BATCH = 32;
+const EXPIRATION_BATCH = 512;
 const DIGEST_PATTERN = /^[a-f0-9]{64}$/u;
 // Read conservatively before commit; this also bounds synchronous checksum work per pass.
 const RETIREMENT_VERIFY_BYTES = 64 * 1024 * 1024;
@@ -192,6 +193,23 @@ export class ArtifactExpiredError extends Error {
 interface RetirementRoots {
   readonly refs: Iterable<string | ArtifactRef>;
   readonly runIds: Iterable<string>;
+}
+
+interface RunArtifactExpirationScope extends RetirementRoots {
+  /** Only validated terminal runs; map values are exact writes or conservative settlement bounds. */
+  readonly candidates: ReadonlyMap<string, string>;
+  readonly witnessedRunIds: ReadonlySet<string>;
+  readonly individualRuns: ReadonlySet<string>;
+}
+
+export interface RunArtifactExpirationResult {
+  readonly eligible_refs: number;
+  readonly unclassified_refs: number;
+  readonly batch_refs: number;
+  readonly reclaimable_content_bytes: number;
+  readonly retired_refs: number;
+  readonly reclaimed_objects: number;
+  readonly reclaimed_content_bytes: number;
 }
 
 /** Only shared-lock holders write here; neither exact reader nor legacy writers use it. */
@@ -747,14 +765,234 @@ export class ArtifactStore implements Disposable {
     return { retired: retiring.length, reclaimed, blocked: blocked.size };
   }
 
-  private reclaimPending(): { processed: number; reclaimed: number } {
+  /** Plan under the same lease on both stores. Commit controls first so replay never sees expired inputs. */
+  expireRunArtifacts(
+    loadScope: (heldRuns: ReadonlySet<string>) => RunArtifactExpirationScope,
+    observedAt: string,
+    commitControl?: () => void,
+    ownerReleased?: ReadonlyMap<string, string>
+  ): RunArtifactExpirationResult {
+    this.requireRetirementLease();
+    const entries = new Map<
+      string,
+      { ref: CurrentArtifactRef; createdAt: string; edges: string[] }
+    >();
+    const inbound = new Map<string, number>();
+    let scanned = 0;
+    let indexBytes = 0;
+    for (const row of this.db
+      .prepare(
+        `SELECT artifact_id, created_at FROM ${RETIREMENT_TABLE}
+          ${this.liveRows()} ORDER BY artifact_id`
+      )
+      .iterate()) {
+      if (++scanned > PROTECTION_EDGE_SCAN_LIMIT)
+        throw new Error("artifact expiration scan limit exceeded");
+      const id = sqliteText(row, "artifact_id", "live artifact");
+      const ref = this.refById(id);
+      if (ref === undefined) throw new Error("artifact expiration found an absent manifest entry");
+      const metadata = this.metadata(ref);
+      if (artifactIdFor(metadata) !== id)
+        throw new Error("artifact expiration found inconsistent metadata");
+      const edges: string[] = [];
+      for (const target of [
+        metadata.parent_ref,
+        metadata.domain_revision_parent_ref,
+        ...metadata.upstream_refs,
+      ]) {
+        if (target) edges.push(target.artifact_id);
+      }
+      if (ref.kind === "handoff-index" && ref.producer === "extension:compaction") {
+        indexBytes += ref.byte_length;
+        if (indexBytes > PI_RECOVERY_INDEX_MAX_BYTES)
+          throw new Error("legacy Pi recovery index byte limit exceeded");
+        for (const target of this.piHandoffMembers(ref)) {
+          const member = this.refById(target.artifact_id);
+          if (member === undefined || member.content_digest !== target.digest)
+            throw new Error("legacy Pi recovery index member does not match the manifest");
+          edges.push(member.artifact_id);
+        }
+      }
+      scanned += edges.length;
+      if (scanned > PROTECTION_EDGE_SCAN_LIMIT)
+        throw new Error("artifact expiration scan limit exceeded");
+      for (const edge of edges) inbound.set(edge, (inbound.get(edge) ?? 0) + 1);
+      entries.set(id, { ref, createdAt: sqliteText(row, "created_at", "live artifact"), edges });
+    }
+    if (
+      this.db
+        .prepare(
+          `SELECT 1 FROM artifact_selections s
+      LEFT JOIN ${RETIREMENT_TABLE} a ON a.artifact_id=s.artifact_id
+      WHERE a.artifact_id IS NULL OR s.run_id<>a.run_id OR s.phase<>a.phase OR
+      s.branch_key<>a.branch_key OR s.kind<>a.kind OR s.version<>a.version LIMIT 1`
+        )
+        .get() !== undefined
+    )
+      throw new Error("artifact expiration found inconsistent selection ownership");
+
+    // An operator-authorized cohort is exact, including any explicitly withdrawn Pi hold.
+    // Missing or changed membership invalidates the request, including on a resumed pass.
+    if (ownerReleased !== undefined) {
+      const lookup = this.db.prepare(
+        `SELECT content_digest FROM ${RETIREMENT_TABLE} WHERE artifact_id=?`
+      );
+      if (ownerReleased.size === 0 || ownerReleased.size > PROTECTION_EDGE_SCAN_LIMIT)
+        throw new Error("invalid exact artifact release cohort size");
+      for (const [id, digest] of ownerReleased) {
+        if (
+          !ARTIFACT_ID_PATTERN.test(id) ||
+          !DIGEST_PATTERN.test(digest) ||
+          lookup.get(id)?.content_digest !== digest
+        )
+          throw new Error("owner release cohort does not match an exact manifest ID and digest");
+      }
+    }
+    const heldRuns = new Set<string>();
+    const protectedRefs = new Set<string>();
+    let scope = loadScope(heldRuns);
+    const eligibleByOwner = (ref: CurrentArtifactRef, createdAt: string): boolean => {
+      if (ref.byte_length > RETIREMENT_VERIFY_BYTES) return false;
+      if (ownerReleased !== undefined) return ownerReleased.has(ref.artifact_id);
+      const terminalAt = scope.candidates.get(ref.run_id);
+      if (terminalAt === undefined || createdAt > terminalAt) return false;
+      const stamp = new Date(createdAt);
+      return Number.isFinite(stamp.valueOf()) && stamp.toISOString() === createdAt;
+    };
+    // Some roots are not in control (for example, a pin or a retained legacy artifact).
+    // Promote their producer cohorts to retained and re-run until no additional run is held.
+    for (;;) {
+      const seen = new Set<string>();
+      const protection = this.cleanupProtection(scope.refs, scope.runIds, seen, ownerReleased);
+      if (protection.coverage_limited || protection.unresolved_refs !== 0)
+        throw new Error("cannot expire artifacts with unresolved or incomplete recovery roots");
+      for (const run of scope.runIds) heldRuns.add(run);
+      const queue = [...seen];
+      const push = (id: string) => {
+        if (!seen.has(id) && entries.has(id)) {
+          seen.add(id);
+          queue.push(id);
+        }
+      };
+      for (const { ref, createdAt } of entries.values()) {
+        if (!eligibleByOwner(ref, createdAt)) push(ref.artifact_id);
+      }
+      for (const id of queue) {
+        const entry = entries.get(id);
+        if (entry === undefined)
+          throw new Error("artifact expiration lost a protected manifest row");
+        if (!scope.individualRuns.has(entry.ref.run_id)) heldRuns.add(entry.ref.run_id);
+        for (const edge of entry.edges) push(edge);
+      }
+      if (
+        ownerReleased !== undefined ||
+        ![...scope.candidates.keys()].some((id) => heldRuns.has(id))
+      ) {
+        for (const id of seen) protectedRefs.add(id);
+        break;
+      }
+      scope = loadScope(heldRuns);
+    }
+
+    const isCandidate = (entry: { ref: CurrentArtifactRef; createdAt: string }): boolean =>
+      !protectedRefs.has(entry.ref.artifact_id) && eligibleByOwner(entry.ref, entry.createdAt);
+    const knownRuns = new Set(scope.runIds);
+    let eligible = 0;
+    let unclassified = 0;
+    let batchBytes = 0;
+    const batch: CurrentArtifactRef[] = [];
+    const frontier: string[] = [];
+    const digests = new Map<string, { bytes: number; held: boolean }>();
+    for (const entry of entries.values()) {
+      const { ref } = entry;
+      const candidate = isCandidate(entry);
+      const digest = digests.get(ref.content_digest);
+      if (digest !== undefined && digest.bytes !== ref.byte_length)
+        throw new Error("artifact expiration found inconsistent digest lengths");
+      digests.set(ref.content_digest, {
+        bytes: ref.byte_length,
+        held: !candidate || digest?.held === true,
+      });
+      if (!candidate) {
+        if (
+          ownerReleased !== undefined
+            ? ownerReleased.has(ref.artifact_id)
+            : !knownRuns.has(ref.run_id) && !scope.witnessedRunIds.has(ref.run_id)
+        )
+          unclassified++;
+        continue;
+      }
+      eligible++;
+      if (!inbound.has(ref.artifact_id)) frontier.push(ref.artifact_id);
+    }
+    // An ancestor can join the same atomic manifest batch only after every live child joins it.
+    for (const id of frontier) {
+      if (batch.length === EXPIRATION_BATCH) break;
+      const entry = entries.get(id);
+      if (entry === undefined || !isCandidate(entry)) continue;
+      const { ref, edges } = entry;
+      if (batchBytes + ref.byte_length > RETIREMENT_VERIFY_BYTES) continue;
+      this.verifyRetirementObject(ref.content_digest, ref.byte_length, false);
+      batchBytes += ref.byte_length;
+      batch.push(ref);
+      for (const edge of edges) {
+        const count = inbound.get(edge);
+        if (count === undefined || count < 1)
+          throw new Error("artifact expiration lost a lineage edge");
+        inbound.set(edge, count - 1);
+        if (count === 1) frontier.push(edge);
+      }
+    }
+    let reclaimable = 0;
+    for (const { bytes, held } of digests.values()) if (!held) reclaimable += bytes;
+    let reclaimed = { processed: 0, reclaimed: 0, reclaimedBytes: 0 };
+    if (commitControl !== undefined) {
+      // The terminal write for any legacy run is saved in the same commit as its eviction;
+      // an interruption here leaves readable artifacts that qualify on the next pass.
+      commitControl();
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        const expire = this.db
+          .prepare(`INSERT INTO artifact_release(artifact_id, status, released_digest, released_at)
+          VALUES (?, 'pending', ?, ?) ON CONFLICT(artifact_id) DO UPDATE SET
+          status='pending', released_digest=excluded.released_digest, released_at=excluded.released_at
+          WHERE artifact_release.status IN ('enrolled','released')`);
+        const forget = this.db.prepare("DELETE FROM artifact_selections WHERE artifact_id=?");
+        for (const ref of batch) {
+          if (Number(expire.run(ref.artifact_id, ref.content_digest, observedAt).changes) !== 1)
+            throw new Error("run artifact changed during expiration");
+          forget.run(ref.artifact_id);
+        }
+        this.db.exec("COMMIT");
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+      reclaimed = this.reclaimPending(EXPIRATION_BATCH);
+    }
+    return {
+      eligible_refs: eligible,
+      unclassified_refs: unclassified,
+      batch_refs: batch.length,
+      reclaimable_content_bytes: reclaimable,
+      retired_refs: commitControl === undefined ? 0 : batch.length,
+      reclaimed_objects: reclaimed.reclaimed,
+      reclaimed_content_bytes: reclaimed.reclaimedBytes,
+    };
+  }
+
+  private reclaimPending(limit = RETIREMENT_BATCH): {
+    processed: number;
+    reclaimed: number;
+    reclaimedBytes: number;
+  } {
     const pending = this.db
       .prepare(
         `SELECT r.artifact_id, r.released_digest, a.content_digest, a.byte_length
       FROM artifact_release r JOIN ${RETIREMENT_TABLE} a ON a.artifact_id = r.artifact_id
       WHERE r.status='pending' ORDER BY r.artifact_id LIMIT ?`
       )
-      .all(RETIREMENT_BATCH);
+      .all(limit);
     const live = this.db.prepare(
       `SELECT 1 FROM ${RETIREMENT_TABLE} WHERE content_digest=? ${this.livePredicate()} LIMIT 1`
     );
@@ -763,6 +1001,7 @@ export class ArtifactStore implements Disposable {
     );
     let bytes = 0;
     let reclaimed = 0;
+    let reclaimedBytes = 0;
     let processed = 0;
     for (const row of pending) {
       const label = "pending artifact retirement";
@@ -785,6 +1024,7 @@ export class ArtifactStore implements Disposable {
         if (exists) {
           unlinkSync(file);
           reclaimed++;
+          reclaimedBytes += length;
         }
         // An already-absent file can be a crash between unlink and fsync.
         fsyncDirectory(path.dirname(file));
@@ -793,7 +1033,7 @@ export class ArtifactStore implements Disposable {
         throw new Error("pending retirement changed during recovery");
       processed++;
     }
-    return { processed, reclaimed };
+    return { processed, reclaimed, reclaimedBytes };
   }
 
   private verifyRetirementObject(
@@ -862,7 +1102,8 @@ export class ArtifactStore implements Disposable {
   private cleanupProtection(
     roots: Iterable<string | ArtifactRef>,
     protectedRunIds: Iterable<string>,
-    seen?: Set<string>
+    seen?: Set<string>,
+    withdrawnPiHolds?: ReadonlyMap<string, string>
   ): ArtifactCleanupProtection {
     const refs = new Map<string, CurrentArtifactRef | undefined>();
     const queue: CurrentArtifactRef[] = [];
@@ -896,7 +1137,8 @@ export class ArtifactStore implements Disposable {
           `SELECT artifact_id FROM ${this.artifactTable} WHERE run_id = ? ${this.livePredicate()}`
         )
         .iterate(PI_RECOVERY_HOLD_RUN)) {
-        if (!visit(sqliteText(row, "artifact_id", "Pi recovery hold"))) return false;
+        const id = sqliteText(row, "artifact_id", "Pi recovery hold");
+        if (!withdrawnPiHolds?.has(id) && !visit(id)) return false;
       }
       for (const root of roots) {
         if (!(typeof root === "string" ? visit(root) : visit(root.artifact_id, root))) {
@@ -1031,6 +1273,31 @@ export class ArtifactStore implements Disposable {
     this.resources = resources.move();
   }
 
+  private piHandoffMembers(ref: CurrentArtifactRef): readonly PiArtifactRecoveryRef[] {
+    if (ref.byte_length > PI_RECOVERY_INDEX_MAX_BYTES)
+      throw new Error("Pi recovery index exceeds the supported byte bound");
+    let index: unknown;
+    const bytes = this.readObject(ref);
+    try {
+      index = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    } catch {
+      throw new Error("invalid Pi recovery handoff index encoding");
+    }
+    if (!isUnknownRecord(index) || index.schema_version !== 1 || !Array.isArray(index.records))
+      throw new Error("invalid Pi recovery handoff index");
+    if (index.records.length > PI_RECOVERY_EDGE_LIMIT)
+      throw new Error("Pi artifact recovery references exceed the supported bound");
+    return index.records.map((entry: unknown) => {
+      if (
+        !isUnknownRecord(entry) ||
+        typeof entry.artifact_id !== "string" ||
+        typeof entry.digest !== "string"
+      )
+        throw new Error("invalid Pi recovery handoff member");
+      return { artifact_id: entry.artifact_id, digest: entry.digest };
+    });
+  }
+
   /**
    * Bind exact references before returning a Pi result. Publication may occur after the
    * shared lock is released. Holds are never released on tool return or session shutdown.
@@ -1057,27 +1324,10 @@ export class ArtifactStore implements Disposable {
         if (stored.byte_length > PI_RECOVERY_INDEX_MAX_BYTES - indexBytes)
           throw new Error("Pi recovery indexes exceed the supported byte bound");
         indexBytes += stored.byte_length;
-        const bytes = this.readObject(stored);
-        let index: unknown;
-        try {
-          index = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-        } catch {
-          // Native parse errors can quote data from the artifact; do not expose it.
-          throw new Error("invalid Pi recovery handoff index encoding");
-        }
-        if (!isUnknownRecord(index) || index.schema_version !== 1 || !Array.isArray(index.records))
-          throw new Error("invalid Pi recovery handoff index");
-        if (index.records.length > PI_RECOVERY_EDGE_LIMIT - pending.length)
+        const members = this.piHandoffMembers(stored);
+        if (members.length > PI_RECOVERY_EDGE_LIMIT - pending.length)
           throw new Error("Pi artifact recovery references exceed the supported bound");
-        for (const entry of index.records) {
-          if (
-            !isUnknownRecord(entry) ||
-            typeof entry.artifact_id !== "string" ||
-            typeof entry.digest !== "string"
-          )
-            throw new Error("invalid Pi recovery handoff member");
-          pending.push({ artifact_id: entry.artifact_id, digest: entry.digest });
-        }
+        pending.push(...members);
       }
     }
     if (verified.size === 0) return;

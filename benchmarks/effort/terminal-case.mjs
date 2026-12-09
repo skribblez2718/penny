@@ -3,12 +3,19 @@ import { Buffer } from "node:buffer";
 import console from "node:console";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-import { catalog, materialize, grade } from "./suite.mjs";
+import { catalog, materialize, grade, hash } from "./suite.mjs";
 
-export function terminalCase(id, world) {
+import { packetProtocol } from "./packet-profile.mjs";
+
+export function terminalCase(id, world, protocol) {
   const f = catalog().find((f) => f.id === id);
   if (!f || !["0", "1"].includes(world)) throw Error("Expected a scored family and case 0 or 1");
-  const { prompt, gold } = materialize(f, Number(world), "cedar-1", 1);
+  const { prompt, gold } = materialize(
+    f,
+    Number(world),
+    protocol === packetProtocol ? packetProtocol : "cedar-1",
+    1
+  );
   const { ticket, records } = JSON.parse(prompt);
   // This is the job's deliverable, not a system prompt or restriction on tool use.
   const task = [
@@ -18,7 +25,11 @@ export function terminalCase(id, world) {
     "",
     "Return one plain JSON object with exactly three keys: answer, check, and evidence. For evidence, list the source IDs establishing the applicable rules and case facts, including changes or supersessions, but not unrelated background.",
   ].join("\n");
-  return { task, gradeAnswer: (text) => grade(text, gold) };
+  return {
+    task,
+    fingerprint: hash(JSON.stringify([task, gold])),
+    gradeAnswer: (text) => grade(text, gold),
+  };
 }
 async function main() {
   const [cmd, id, world, ...rest] = process.argv.slice(2);

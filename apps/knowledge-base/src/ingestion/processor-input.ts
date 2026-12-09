@@ -1,7 +1,7 @@
 import { Value } from "typebox/value";
 import { buildProvenanceGraph } from "../provenance.js";
 import { compareText, identity, sha256 } from "../provenance-source.js";
-import { denseList, eligibleKey } from "./capture-contract.js";
+import { denseList, eligibleKey, isVocabularyPath } from "./capture-contract.js";
 import { captureInventory, type CaptureManifest } from "./capture.js";
 import {
   policySchema,
@@ -51,10 +51,6 @@ function orderedEntries<T>(entries: Iterable<readonly [string, T]>) {
   return [...entries].sort(([a], [b]) => compareText(a, b));
 }
 
-function canonicalVocabularyPath(path: string): boolean {
-  return path === "docs/agents/glossary.md" || path.startsWith("docs/agents/vocabulary/");
-}
-
 function pinVocabulary({
   entityTypes,
   relationships,
@@ -101,7 +97,7 @@ function workFromCapture(
   const { documents, sections } = captureInventory(input.manifest, input.originals);
   const sourceDocuments = documents.filter(({ path, pin }) => {
     if (pin.role === "vocabulary") return false;
-    if (pin.key.namespace === "penny" && canonicalVocabularyPath(path))
+    if (pin.key.namespace === "penny" && isVocabularyPath(path))
       throw new Error("Canonical vocabulary requires a vocabulary pin");
     return true;
   });
@@ -152,7 +148,7 @@ function workFromLegacy(input: ProcessorInput) {
     input.originals.some(
       (original) =>
         !eligibleKey("release", { namespace: "penny", path: original.path }) ||
-        canonicalVocabularyPath(original.path) ||
+        isVocabularyPath(original.path) ||
         "pin" in original ||
         "role" in original
     ) ||

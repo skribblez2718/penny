@@ -152,6 +152,31 @@ export interface ArtifactProtectionRoots {
 const EXACT_ARTIFACT_ID = /^art_[a-f0-9]{64}$/u;
 const DIRECT_ARTIFACT_RUN_ID = /^subagent-(single|parallel|chain):[a-f0-9-]{36}$/u;
 
+type DirectArtifactOutcome = "complete" | "incomplete" | "error" | "cancelled";
+
+interface TerminalRetentionWitness {
+  readonly status: string;
+  readonly digest: string;
+  readonly writtenAt: string;
+}
+
+function isExactTimestamp(value: string): boolean {
+  const date = new Date(value);
+  return Number.isFinite(date.valueOf()) && date.toISOString() === value;
+}
+
+function directSettlementDigest(runId: string, status: string): string {
+  return sha256(canonicalJson({ type: "direct-artifact-settlement", runId, status }));
+}
+
+export interface RunExpirationScope {
+  readonly candidates: ReadonlyMap<string, string>;
+  readonly runIds: readonly string[];
+  readonly witnessedRunIds: ReadonlySet<string>;
+  readonly individualRuns: ReadonlySet<string>;
+  readonly roots: ArtifactProtectionRoots;
+}
+
 export interface ArtifactCleanupRunObservation {
   readonly checkpoint: { readonly status: string; readonly updatedAt: string } | undefined;
   readonly terminalWrite: { readonly status: string; readonly recordedAt: string } | undefined;
@@ -241,7 +266,8 @@ type CheckpointerOpenMode =
   | "verify"
   | "upgrade-inspect"
   | "upgrade"
-  | "retirement-cutover";
+  | "retirement-cutover"
+  | "run-expiration";
 
 export interface CheckpointerOptions {
   readonly maxRetainedRuns?: number;
@@ -874,6 +900,193 @@ export class Checkpointer implements Disposable {
     });
   }
 
+  /** Keep one canonical control writer and the project lease across planning and control commit. */
+  static withRunExpiration<T>(
+    dbPath: string,
+    projectId: string,
+    lease: Disposable,
+    cutoff: string,
+    use: (
+      scope: (heldRuns: ReadonlySet<string>) => RunExpirationScope,
+      retire: (scope: RunExpirationScope) => void
+    ) => T
+  ): T {
+    using control = new Checkpointer(dbPath, undefined, { projectId }, "run-expiration", lease);
+    if (control.userVersion() !== ARTIFACT_RETIREMENT_CONTROL_VERSION)
+      throw new Error("run expiration requires the completed control cutover");
+    control.db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
+    try {
+      const witnesses = control.expirationWitnesses(cutoff);
+      const witnessedRunIds = new Set(witnesses.keys());
+      let issued: RunExpirationScope | undefined;
+      return use(
+        (heldRuns) => {
+          if (!control.db.isTransaction) throw new Error("run expiration scope already committed");
+          const keep = new Set(heldRuns);
+          for (const id of control.retainedArtifactRunIds()) {
+            if (!witnesses.has(id)) keep.add(id);
+          }
+          const runIds = witnesses.size === 0 ? [] : control.terminalRunRetentionPlan(keep);
+          const removed = new Set(runIds);
+          const candidates = new Map<string, string>();
+          for (const [id, witness] of witnesses) {
+            if (!heldRuns.has(id) && (removed.has(id) || !control.runExists(id))) {
+              candidates.set(id, witness.writtenAt);
+            }
+          }
+          issued = {
+            candidates,
+            runIds,
+            witnessedRunIds,
+            individualRuns: new Set(
+              [...candidates.keys()].filter((id) => DIRECT_ARTIFACT_RUN_ID.test(id))
+            ),
+            roots: control.artifactProtectionRoots(removed),
+          };
+          return issued;
+        },
+        (scope) => {
+          if (issued !== scope || !control.db.isTransaction)
+            throw new Error("run expiration requires the active control scope");
+          const insert = control.db.prepare(`INSERT INTO artifact_terminal_writes
+            (run_id, status, terminal_sha256, recorded_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(run_id) DO NOTHING`);
+          const remove = control.db.prepare("DELETE FROM runs WHERE run_id=?");
+          for (const id of scope.runIds) {
+            const witness = requiredCheckpointValue(witnesses.get(id), "expiration witness");
+            insert.run(id, witness.status, witness.digest, witness.writtenAt);
+            if (numberValue(remove.run(id).changes) !== 1)
+              throw new CheckpointIdentityError("run expiration lost its checkpoint");
+          }
+          control.db.exec("COMMIT");
+        }
+      );
+    } finally {
+      if (control.db.isTransaction) control.db.exec("ROLLBACK");
+    }
+  }
+
+  /** Explicit local owner abandonment for exact checkpoints of an unregistered playbook. */
+  static withAbandonedArtifactRuns<T>(
+    dbPath: string,
+    projectId: string,
+    lease: Disposable,
+    playbook: string,
+    runIds: readonly string[],
+    use: (roots: ArtifactProtectionRoots, commit: () => void) => T
+  ): T {
+    using control = new Checkpointer(dbPath, undefined, { projectId }, "run-expiration", lease);
+    if (
+      control.userVersion() !== ARTIFACT_RETIREMENT_CONTROL_VERSION ||
+      playbook === "knowledge-base" ||
+      runIds.length === 0 ||
+      new Set(runIds).size !== runIds.length
+    )
+      throw new Error("invalid abandoned checkpoint scope");
+    control.db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
+    try {
+      const excluded = new Set<string>();
+      const blockers = control.db
+        .prepare(`SELECT 1 FROM child_workflow_calls WHERE parent_run_id=? OR child_run_id=?
+        UNION ALL SELECT 1 FROM host_operation_calls WHERE run_id=? AND lifecycle<>'consumed'
+        UNION ALL SELECT 1 FROM private_inputs WHERE run_id=? AND state<>'discarded'
+        UNION ALL SELECT 1 FROM start_admissions WHERE run_id=? AND state<>'terminal' LIMIT 1`);
+      for (const id of runIds) {
+        const row = control.db.prepare("SELECT playbook FROM runs WHERE run_id=?").get(id);
+        if (row === undefined) continue; // Repeat a previously committed exact request.
+        if (row.playbook !== playbook || blockers.get(id, id, id, id, id) !== undefined)
+          throw new Error("abandoned checkpoint has a different owner or unsettled custody");
+        excluded.add(id);
+      }
+      return use(control.artifactProtectionRoots(excluded), () => {
+        const remove = control.db.prepare("DELETE FROM runs WHERE run_id=?");
+        for (const id of excluded) {
+          if (numberValue(remove.run(id).changes) !== 1)
+            throw new Error("abandoned checkpoint changed before retirement");
+        }
+        control.db.exec("COMMIT");
+      });
+    } finally {
+      if (control.db.isTransaction) control.db.exec("ROLLBACK");
+    }
+  }
+
+  /** A legacy terminal checkpoint proves settlement no later than its own durable write. */
+  private expirationWitnesses(cutoff: string): ReadonlyMap<string, TerminalRetentionWitness> {
+    const witnesses = new Map<string, TerminalRetentionWitness>();
+    for (const row of this.db
+      .prepare(
+        `SELECT run_id, status, terminal_sha256, recorded_at
+      FROM artifact_terminal_writes`
+      )
+      .iterate()) {
+      const label = "terminal write evidence";
+      const id = sqliteText(row, "run_id", label);
+      const status = sqliteText(row, "status", label);
+      const digest = sqliteText(row, "terminal_sha256", label);
+      const writtenAt = sqliteText(row, "recorded_at", label);
+      if (
+        isExactTimestamp(writtenAt) &&
+        /^[a-f0-9]{64}$/u.test(digest) &&
+        (!DIRECT_ARTIFACT_RUN_ID.test(id) || digest === directSettlementDigest(id, status))
+      ) {
+        witnesses.set(id, { status, digest, writtenAt });
+      } else {
+        throw new CheckpointIdentityError("invalid terminal write evidence");
+      }
+    }
+    for (const value of this.db.prepare("SELECT * FROM runs").iterate()) {
+      const row = runRow(value);
+      const recorded = witnesses.get(row.run_id);
+      witnesses.delete(row.run_id);
+      if ((recorded?.writtenAt ?? sqliteText(value, "updated_at", "terminal checkpoint")) > cutoff)
+        continue;
+      const witness = this.terminalCheckpointWitness(value);
+      if (witness === undefined) continue;
+      if (
+        recorded !== undefined &&
+        (recorded.status !== witness.status ||
+          recorded.digest !== witness.digest ||
+          recorded.writtenAt > witness.writtenAt)
+      )
+        continue;
+      witnesses.set(row.run_id, recorded ?? witness);
+    }
+    for (const [id, witness] of witnesses) {
+      if (witness.writtenAt > cutoff) witnesses.delete(id);
+    }
+    return witnesses;
+  }
+
+  private terminalCheckpointWitness(value: SqliteRow): TerminalRetentionWitness | undefined {
+    const row = runRow(value);
+    const writtenAt = sqliteText(value, "updated_at", "terminal checkpoint");
+    const status = sqliteText(value, "status", "terminal checkpoint");
+    if (
+      row.playbook === "knowledge-base" ||
+      DIRECT_ARTIFACT_RUN_ID.test(row.run_id) ||
+      !isExactTimestamp(writtenAt) ||
+      (status !== "complete" &&
+        status !== "incomplete" &&
+        status !== "error" &&
+        status !== "cancelled")
+    )
+      return undefined;
+    const checkpoint = this.artifactRecoveryCheckpoint(row);
+    const terminal = checkpoint.terminal_directive;
+    if (
+      terminal === null ||
+      terminal.action !== status ||
+      terminal.status !== status ||
+      checkpoint.status !== status ||
+      terminal.met !== checkpoint.met ||
+      canonicalJson(terminal.identity) !== canonicalJson(checkpoint.identity) ||
+      canonicalJson(terminal) !== canonicalJson(checkpoint.pending_directive)
+    )
+      return undefined;
+    return { status, digest: sha256(canonicalJson(terminal)), writtenAt };
+  }
+
   /** Project lifecycle and protection roots, never checkpoint bodies, from one read-only snapshot. */
   static inspectArtifactCleanupRuns<T>(
     dbPath: string,
@@ -937,7 +1150,7 @@ export class Checkpointer implements Disposable {
     );
   }
 
-  /** Register direct work before dispatch. Tool completion and process shutdown do not release it. */
+  /** Register direct work before dispatch. Process shutdown alone does not release it. */
   beginDirectArtifactHandoff(runId: string, inputIds: readonly string[]): void {
     if (
       !DIRECT_ARTIFACT_RUN_ID.test(runId) ||
@@ -947,9 +1160,37 @@ export class Checkpointer implements Disposable {
     }
     const inputs = new Set(inputIds);
     this.transaction(() => {
+      this.assertUnusedArtifactRunId(runId, true);
+      if (this.runExists(runId))
+        throw new CheckpointIdentityError("direct handoff ID belongs to a workflow checkpoint");
       const insert = this.db.prepare("INSERT INTO artifact_protection_roots VALUES (?, ?, ?)");
       insert.run("direct_run", runId, runId);
       for (const id of inputs) insert.run("direct_input", runId, id);
+    });
+  }
+
+  /** Settle only after every exposed output has a durable exact hold. An interrupted owner keeps custody. */
+  finishDirectArtifactHandoff(runId: string, status: DirectArtifactOutcome): void {
+    if (!DIRECT_ARTIFACT_RUN_ID.test(runId) || !isTerminalStatus(status))
+      throw new CheckpointIdentityError("invalid direct artifact termination");
+    this.transaction(() => {
+      const removed = this.db
+        .prepare(
+          `DELETE FROM artifact_protection_roots
+        WHERE kind='direct_run' AND owner_id=? AND subject_id=?`
+        )
+        .run(runId, runId);
+      if (numberValue(removed.changes) !== 1 || this.runExists(runId))
+        throw new CheckpointIdentityError("direct artifact handoff is not active");
+      this.db
+        .prepare(
+          `INSERT INTO artifact_terminal_writes
+        (run_id, status, terminal_sha256, recorded_at) VALUES (?, ?, ?, ?)`
+        )
+        .run(runId, status, directSettlementDigest(runId, status), now());
+      this.db
+        .prepare(`DELETE FROM artifact_protection_roots WHERE kind='direct_input' AND owner_id=?`)
+        .run(runId);
     });
   }
 
@@ -967,7 +1208,9 @@ export class Checkpointer implements Disposable {
     });
   }
 
-  private artifactProtectionRoots(): ArtifactProtectionRoots {
+  private artifactProtectionRoots(
+    excluded: ReadonlySet<string> = new Set()
+  ): ArtifactProtectionRoots {
     const directRunIds: string[] = [];
     const directInputIds = new Set<string>();
     const operatorPinIds: string[] = [];
@@ -1006,30 +1249,37 @@ export class Checkpointer implements Disposable {
       directRunIds,
       directInputIds: [...directInputIds],
       operatorPinIds,
-      retainedRunIds: this.retainedArtifactRunIds(),
-      recoveryRefs: this.retainedArtifactRecoveryRefs(),
+      retainedRunIds: this.retainedArtifactRunIds(excluded),
+      recoveryRefs: this.retainedArtifactRecoveryRefs(excluded),
     };
   }
 
-  private *retainedArtifactRunIds(): Iterable<string> {
+  private *retainedArtifactRunIds(excluded: ReadonlySet<string> = new Set()): Iterable<string> {
     for (const row of this.db.prepare("SELECT run_id FROM runs").iterate()) {
-      yield sqliteText(row, "run_id", "artifact recovery run");
+      const id = sqliteText(row, "run_id", "artifact recovery run");
+      if (!excluded.has(id)) yield id;
     }
   }
 
+  private artifactRecoveryCheckpoint(row: RunRow) {
+    const checkpoint = orchestrationDurableStateCodec.decodeCheckpoint(
+      parseRecoveryJson(row.context_json),
+      {
+        playbook: row.playbook,
+        // The retired advisory codec needs a placeholder; do not hydrate a retired data root.
+        ...(row.playbook === "knowledge-base" ? { projectRoot: path.resolve(path.sep) } : {}),
+      }
+    );
+    this.assertIdentityRow(checkpoint.identity, row);
+    return checkpoint;
+  }
+
   /** Known exact operands. Protect the entire retained run too: replay may consult unselected evidence. */
-  private *retainedArtifactRecoveryRefs(): Iterable<ArtifactRef> {
+  private *retainedArtifactRecoveryRefs(excluded: ReadonlySet<string>): Iterable<ArtifactRef> {
     for (const value of this.db.prepare("SELECT * FROM runs").iterate()) {
       const row = runRow(value);
-      const checkpoint = orchestrationDurableStateCodec.decodeCheckpoint(
-        parseRecoveryJson(row.context_json),
-        {
-          playbook: row.playbook,
-          // The retired advisory codec needs a placeholder; do not hydrate a retired data root.
-          ...(row.playbook === "knowledge-base" ? { projectRoot: path.resolve(path.sep) } : {}),
-        }
-      );
-      this.assertIdentityRow(checkpoint.identity, row);
+      if (excluded.has(row.run_id)) continue;
+      const checkpoint = this.artifactRecoveryCheckpoint(row);
       yield* checkpoint.selected_artifacts;
       for (const { ref } of checkpoint.admitted_input_artifacts?.artifacts ?? []) yield ref;
       for (const branch of checkpoint.pending_branches) {
@@ -1041,6 +1291,7 @@ export class Checkpointer implements Disposable {
     for (const row of this.db
       .prepare("SELECT receipt_id, run_id, result_json FROM receipts")
       .iterate()) {
+      if (excluded.has(sqliteText(row, "run_id", "artifact recovery receipt"))) continue;
       const receipt = receiptRow(row);
       const result = validateContract(
         PhaseResultSchema,
@@ -1062,6 +1313,8 @@ export class Checkpointer implements Disposable {
         this.childWorkflowCall(sqliteText(row, "call_id", "artifact recovery child call")),
         "artifact recovery child call"
       );
+      if (excluded.has(record.parent_identity.run_id) && excluded.has(record.child_identity.run_id))
+        continue;
       yield* directiveArtifactRefs(record.directive);
       if (record.output_artifact !== null) yield record.output_artifact;
     }
@@ -1074,6 +1327,7 @@ export class Checkpointer implements Disposable {
         ),
         "artifact recovery host call"
       );
+      if (excluded.has(record.identity.run_id)) continue;
       yield* directiveArtifactRefs(record.directive);
       const wrapper = record.result_wrapper?.ref;
       if (wrapper !== undefined && wrapper !== null) yield wrapper;
@@ -1141,14 +1395,16 @@ export class Checkpointer implements Disposable {
     using resources = new DisposableStack();
     if (lease !== undefined) {
       if (
-        (mode !== "retirement-cutover" && mode !== "upgrade-inspect") ||
+        (mode !== "retirement-cutover" &&
+          mode !== "upgrade-inspect" &&
+          mode !== "run-expiration") ||
         path.basename(dbPath) !== "orchestration.db"
       ) {
         throw new Error("unexpected control database maintenance lease");
       }
       assertProjectMaintenanceLease(lease, path.dirname(dbPath), "orchestration");
-    } else if (mode === "retirement-cutover") {
-      throw new Error("control cutover requires an exclusive project lease");
+    } else if (mode === "retirement-cutover" || mode === "run-expiration") {
+      throw new Error("control maintenance requires an exclusive project lease");
     } else if (dbPath !== ":memory:")
       resources.use(acquireCanonicalStoreAccess(path.dirname(dbPath)));
     this.maxRetainedRuns = options.maxRetainedRuns ?? 500;
@@ -2332,7 +2588,11 @@ export class Checkpointer implements Disposable {
     }
   }
 
-  private assertUnusedArtifactRunId(runId: string): void {
+  private assertUnusedArtifactRunId(runId: string, direct = false): void {
+    if (!direct && DIRECT_ARTIFACT_RUN_ID.test(runId))
+      throw new CheckpointIdentityError(
+        "workflow run ID uses the reserved direct handoff namespace"
+      );
     if (
       this.db.prepare("SELECT 1 FROM artifact_terminal_writes WHERE run_id = ?").get(runId) !==
       undefined
@@ -4819,8 +5079,10 @@ export class Checkpointer implements Disposable {
     const version = this.retentionDataVersion();
     this.db.exec("BEGIN DEFERRED");
     let candidates: readonly string[];
+    let witnesses: ReadonlyMap<string, TerminalRetentionWitness>;
     try {
       candidates = this.terminalRunRetentionPlan();
+      witnesses = this.countEvictionWitnesses(candidates);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -4839,7 +5101,12 @@ export class Checkpointer implements Disposable {
       }
       const deleted: string[] = [];
       const deleteStmt = this.db.prepare("DELETE FROM runs WHERE run_id = ?");
+      const remember = this.db.prepare(`INSERT INTO artifact_terminal_writes
+        (run_id, status, terminal_sha256, recorded_at) VALUES (?, ?, ?, ?)`);
       for (const runId of candidates) {
+        const witness = witnesses.get(runId);
+        if (witness !== undefined)
+          remember.run(runId, witness.status, witness.digest, witness.writtenAt);
         if (numberValue(deleteStmt.run(runId).changes) !== 1) {
           throw new CheckpointIdentityError("retention candidate disappeared during deletion");
         }
@@ -4853,6 +5120,38 @@ export class Checkpointer implements Disposable {
     }
   }
 
+  /** Snapshot the legacy evidence that would otherwise be lost on count eviction. */
+  private countEvictionWitnesses(
+    candidates: readonly string[]
+  ): ReadonlyMap<string, TerminalRetentionWitness> {
+    const found = new Map<string, TerminalRetentionWitness>();
+    if (candidates.length === 0) return found;
+    const checkpoint = this.db.prepare("SELECT * FROM runs WHERE run_id=?");
+    const recorded = this.db.prepare(
+      "SELECT status, terminal_sha256, recorded_at FROM artifact_terminal_writes WHERE run_id=?"
+    );
+    for (const runId of candidates) {
+      const row = requiredCheckpointValue(checkpoint.get(runId), "retention candidate");
+      const witness = this.terminalCheckpointWitness(row);
+      const existing = recorded.get(runId);
+      if (existing === undefined) {
+        if (witness !== undefined) found.set(runId, witness);
+      } else if (
+        witness === undefined ||
+        existing.status !== witness.status ||
+        existing.terminal_sha256 !== witness.digest ||
+        typeof existing.recorded_at !== "string" ||
+        !isExactTimestamp(existing.recorded_at) ||
+        existing.recorded_at > witness.writtenAt
+      ) {
+        throw new CheckpointIdentityError(
+          "count retention found inconsistent terminal custody evidence"
+        );
+      }
+    }
+    return found;
+  }
+
   private retentionDataVersion(): number {
     return sqliteInteger(
       requiredCheckpointValue(this.db.prepare("PRAGMA main.data_version").get(), "data version"),
@@ -4862,9 +5161,18 @@ export class Checkpointer implements Disposable {
   }
 
   /** Read-snapshot-only planning; no context hydration or history replay in the write phase. */
-  private terminalRunRetentionPlan(): readonly string[] {
+  private terminalRunRetentionPlan(ageKeep?: ReadonlySet<string>): readonly string[] {
     const terminalStatuses = ["complete", "incomplete", "error", "cancelled"];
     const placeholders = terminalStatuses.map(() => "?").join(", ");
+    const keepSet = ageKeep ?? this.countRetentionKeepSet(placeholders, terminalStatuses);
+    if (keepSet === null) return [];
+    return this.terminalRunCohorts(terminalStatuses, keepSet);
+  }
+
+  private countRetentionKeepSet(
+    placeholders: string,
+    terminalStatuses: readonly string[]
+  ): ReadonlySet<string> | null {
     // Most shutdowns have nothing to evict. Do not load contexts, calls or event history,
     // and in particular do not compete for the writer reservation on this path.
     if (
@@ -4872,7 +5180,7 @@ export class Checkpointer implements Disposable {
         .prepare(`SELECT 1 FROM runs WHERE status IN (${placeholders}) LIMIT 1 OFFSET ?`)
         .get(...terminalStatuses, this.maxRetainedRuns) === undefined
     )
-      return [];
+      return null;
     // Keep the newest `maxRetainedRuns` terminal runs; delete the rest.
     // DESC ordering selects the newest first, with insertion order breaking timestamp ties.
     const keep = this.db
@@ -4883,10 +5191,14 @@ export class Checkpointer implements Disposable {
          LIMIT ?`
       )
       .all(...terminalStatuses, this.maxRetainedRuns);
-    const keepIds = keep.map((row) => sqliteText(row, "run_id", "retained orchestration run"));
+    return new Set(keep.map((row) => sqliteText(row, "run_id", "retained orchestration run")));
+  }
+
+  private terminalRunCohorts(
+    terminalStatuses: readonly string[],
+    keepSet: ReadonlySet<string>
+  ): readonly string[] {
     // Keep linked parent/child control rows and catalog sessions as an indivisible cohort.
-    // No artifact objects are deleted here; immutable media remains under artifact custody.
-    const keepSet = new Set(keepIds);
     const runs = this.db.prepare("SELECT run_id, status FROM runs ORDER BY rowid").all();
     // A retired run is never a pruning candidate, even if no custody row pins it.
     const blocked = new Set(

@@ -44,6 +44,7 @@ import {
   validateSealDiagnosticsProjection,
 } from "../dist/skill-contracts/sealing.js";
 import { persistEvidenceContext } from "./helpers/evidence-context.js";
+import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
@@ -52,6 +53,7 @@ let sequence = 0;
 function environment(): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-decide-playbook-"));
   roots.push(root);
+  stubCatalogModelFixture(root);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),
@@ -242,6 +244,7 @@ async function reachState(
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });

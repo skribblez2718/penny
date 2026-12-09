@@ -31,3 +31,6 @@
 - [Secure Error Handling](error-handling.md): READ WHEN code handles malformed requests, parser failures, exceptions, partial state, retries, fallbacks, or user-visible errors — fail-closed behavior and controlled disclosure.
 - [Incident Response and Recovery](incident-response.md): READ WHEN changing security-sensitive services, credentials, sessions, privileged surfaces, public exposure, alerts, revocation, disablement, restore, or recovery procedures — containment and recovery.
 - [Security Verification](security-verification.md): READ WHEN a task changes a trust boundary or security-sensitive behavior and requires security-specific evidence — adversarial checks and honest verification gaps.
+- [Defensive Review Map](defensive-review-map.md): CONSULT WHEN a finding crosses controls or ownership is unclear — demonstrated-decision routing to existing defensive owners.
+- [Authorized Security Testing](authorized-testing.md): READ WHEN coordinating an authorized assessment or handling a finding through remediation — engagement scope, finding status and fix-retest ownership.
+- [Security Assessment Methods](testing/AGENTS.md): READ WHEN designing, running or reporting authorized adversarial experiments — shared method and domain-specific decision owners.

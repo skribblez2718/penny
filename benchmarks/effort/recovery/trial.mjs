@@ -163,6 +163,7 @@ function snapshot(id) {
   const method = [
     "README.md",
     "terminal.sh",
+    "finish-session.mjs",
     "recovery/trial.mjs",
     "recovery/prepare.sh",
     "recovery/mock-transport.mjs",
@@ -232,7 +233,9 @@ async function main() {
   }
   ensure(
     (["check", "grade"].includes(cmd) && args.length === 2) ||
-      (cmd === "start" && args.length === 3 && ["1", "2"].includes(arm)),
+      (cmd === "start" &&
+        (args.length === 3 || (args.length === 4 && args[3] === "--auto-exit")) &&
+        ["1", "2"].includes(arm)),
     usage
   );
   const [id, digest, ...extra] = token.split("@");
@@ -290,11 +293,15 @@ async function main() {
       JSON.stringify({ token, arm, effort, utc: new Date().toISOString(), cold: env.cold }) + "\n",
       { mode: 0o600, flag: "wx" }
     );
-    const r = spawnSync(join(root, "terminal.sh"), [env.identity.model, effort, task(id)], {
-      stdio: "inherit",
-      // Native inference is the only provider activity needed; do not refresh the catalog.
-      env: { ...process.env, PI_OFFLINE: "1" },
-    });
+    const r = spawnSync(
+      join(root, "terminal.sh"),
+      [...args.slice(3), env.identity.model, effort, task(id)],
+      {
+        stdio: "inherit",
+        // Native inference is the only provider activity needed; do not refresh the catalog.
+        env: { ...process.env, PI_OFFLINE: "1" },
+      }
+    );
     ensure(snapshot(id).digest === digest, "Fixture changed during session. Invalidate the pair");
     writeFileSync(
       join(receipts, arm + ".closed"),

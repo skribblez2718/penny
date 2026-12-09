@@ -717,6 +717,7 @@ test("an already aligned installation exits without compatibility or install wor
   const { runner, state } = createFakeRunner(projectRoot, {
     globalVersion: OLD_VERSION,
     candidateVersion: OLD_VERSION,
+    candidateTypeboxVersion: OLD_TYPEBOX_VERSION,
   });
 
   const result = runPiUpdate({
@@ -736,6 +737,136 @@ test("an already aligned installation exits without compatibility or install wor
     state.calls.some((call) => call.args[0] === "run"),
     false
   );
+});
+
+function runFixture(projectRoot, runner) {
+  return runPiUpdate({
+    projectRoot,
+    globalPiExecutable: "pi",
+    runCommand: runner,
+    log: () => {},
+    acquireLock: false,
+  });
+}
+
+test("global-only catch-up validates the frozen target once, then a second run does not reinstall", () => {
+  const projectRoot = createFixture(NEW_VERSION, NEW_TYPEBOX_VERSION);
+  const before = snapshot(projectRoot);
+  const { runner, state } = createFakeRunner(projectRoot);
+  assert.equal(runFixture(projectRoot, runner).status, "updated");
+  assert.equal(state.globalVersion, NEW_VERSION);
+  assert.deepEqual(
+    state.calls.filter((c) => c.cwd === projectRoot && c.args[0] === "install").map((c) => c.args),
+    [["install", "--frozen-lockfile"]]
+  );
+  assert.deepEqual(
+    state.calls.filter((c) => c.args[0] === "run").map((c) => c.args[1]),
+    ["build:orchestration", "typescript:architecture", "typecheck:all", "test:pi-compat"]
+  );
+  assert.deepEqual(snapshot(projectRoot), before);
+  state.calls.length = 0;
+  assert.equal(runFixture(projectRoot, runner).status, "already_aligned");
+  assert.equal(
+    state.calls.some((c) => ["install", "run", "update"].includes(c.args[0])),
+    false
+  );
+});
+
+test("a checkout PI_PACKAGE_DIR cannot disguise an old global executable as already current", () => {
+  const projectRoot = createFixture(NEW_VERSION, NEW_TYPEBOX_VERSION);
+  const globalRoot = createFixture();
+  const globalPackage = path.join(globalRoot, "node_modules", PI_PACKAGES[2]);
+  const inheritedPackage = path.join(projectRoot, "node_modules", PI_PACKAGES[2]);
+  const child = createChildRequest(`
+    import { readFileSync } from 'node:fs';
+    import path from 'node:path';
+    const dir = process.env.PI_PACKAGE_DIR || process.argv[2];
+    process.stdout.write(JSON.parse(readFileSync(path.join(dir, 'package.json'))).version);
+  `);
+  const actual = createCommandRunner({ ...process.env, PI_PACKAGE_DIR: inheritedPackage });
+  const probe = { ...child, args: [...child.args, globalPackage] };
+  assert.equal(
+    actual(probe).stdout,
+    NEW_VERSION,
+    "control: the inherited override lies about global Pi"
+  );
+  const { runner } = createFakeRunner(projectRoot);
+  let updates = 0;
+  const result = runFixture(projectRoot, (request) => {
+    if (request.command === "pi" && request.args[0] === "--version") {
+      return actual({ ...probe, extraEnvironment: request.extraEnvironment });
+    }
+    if (request.command === "pi" && request.args[0] === "update") {
+      updates++;
+      writeInstalledPackages(globalRoot, NEW_VERSION, NEW_TYPEBOX_VERSION);
+    }
+    return runner(request);
+  });
+  assert.equal(result.status, "updated");
+  assert.equal(updates, 1);
+});
+
+test("a failed global-only update leaves target pins alone and does not run a rollback install", () => {
+  const projectRoot = createFixture(NEW_VERSION, NEW_TYPEBOX_VERSION);
+  const before = snapshot(projectRoot);
+  const { runner, state } = createFakeRunner(projectRoot, { failGlobalUpdate: true });
+  assert.throws(
+    () => runFixture(projectRoot, runner),
+    /checkout pins were already at the target and were not changed/u
+  );
+  assert.equal(state.globalVersion, OLD_VERSION);
+  assert.deepEqual(snapshot(projectRoot), before);
+  assert.equal(
+    state.calls.filter((c) => c.cwd === projectRoot && c.args[0] === "install").length,
+    1
+  );
+});
+
+test("matching global and manifest versions cannot hide stale installed Pi packages", () => {
+  const projectRoot = createFixture(NEW_VERSION, NEW_TYPEBOX_VERSION);
+  writeInstalledPackages(projectRoot, OLD_VERSION, OLD_TYPEBOX_VERSION);
+  const { runner, state } = createFakeRunner(projectRoot, { globalVersion: NEW_VERSION });
+  assert.equal(runFixture(projectRoot, runner).status, "updated");
+  assert.equal(state.updateAttempted, undefined);
+  assert.equal(
+    JSON.parse(readFileSync(path.join(projectRoot, "node_modules", PI_PACKAGES[2], "package.json")))
+      .version,
+    NEW_VERSION
+  );
+  assert.equal(state.calls.filter((c) => c.args.join(" ") === "run typecheck:all").length, 1);
+});
+
+test("a zero-exit global smoke with a startup error cannot report alignment, even on retry", () => {
+  const projectRoot = createFixture(NEW_VERSION, NEW_TYPEBOX_VERSION);
+  const { runner, state } = createFakeRunner(projectRoot);
+  const brokenSmoke = (request) => {
+    const result = runner(request);
+    if (request.command === "pi" && request.args.includes("--list-models")) {
+      assert.equal(request.capture, true);
+      return {
+        stdout: "models listed",
+        stderr: "\u001b[31mError: Failed to load extension fixture\u001b[39m\n",
+      };
+    }
+    return result;
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.throws(
+      () => runFixture(projectRoot, brokenSmoke),
+      (error) =>
+        error.code === PI_UPDATE_ERROR_CODES.GLOBAL_SMOKE_FAILED &&
+        /Failed to load extension fixture/u.test(formatPiUpdateFailure(error))
+    );
+  }
+  assert.equal(state.calls.filter((c) => c.args[0] === "update").length, 1);
+});
+
+test("a stale coordinated TypeBox declaration needs local staging even when Pi versions match", () => {
+  const projectRoot = createFixture(NEW_VERSION, OLD_TYPEBOX_VERSION);
+  const { runner, state } = createFakeRunner(projectRoot, { globalVersion: NEW_VERSION });
+  assert.equal(runFixture(projectRoot, runner).status, "updated");
+  assert.deepEqual(pinnedTypeboxVersions(projectRoot), [NEW_TYPEBOX_VERSION, NEW_TYPEBOX_VERSION]);
+  assert.equal(state.updateAttempted, undefined);
 });
 
 for (const stale of KNOWLEDGE_BASE_PI_PACKAGES) {
@@ -758,6 +889,7 @@ for (const stale of KNOWLEDGE_BASE_PI_PACKAGES) {
       { status: "updated", version: NEW_VERSION }
     );
     assert.equal(readPinnedVersions(projectRoot).knowledgeBase[stale], NEW_VERSION);
+    assert.equal(state.updateAttempted, undefined, "a current global Pi must not self-update");
     assert.equal(
       state.calls.filter((call) => call.args.join(" ") === "run typecheck:all").length,
       2
@@ -900,6 +1032,7 @@ test("a successful update runs compatibility checks once per graph before updati
     ])
   );
   const expectedEnvironment = {
+    PI_PACKAGE_DIR: path.join(projectRoot, "node_modules", PI_PACKAGES[2]),
     PI_OFFLINE: "1",
     PROJECT_ROOT: projectRoot,
     PENNY_SKILLS_DIR: path.join(projectRoot, ".pi", "skills"),
@@ -912,13 +1045,25 @@ test("a successful update runs compatibility checks once per graph before updati
   );
   assert.deepEqual(
     globalSmokeCalls.map((call) => [call.cwd, call.args, call.extraEnvironment]),
-    [[projectRoot, ["--approve", "--no-session", "--list-models"], expectedEnvironment]]
+    [
+      [
+        projectRoot,
+        ["--approve", "--no-session", "--list-models"],
+        { ...expectedEnvironment, PI_PACKAGE_DIR: "" },
+      ],
+    ]
   );
   const consumerCalls = state.calls.filter((call) => call.cwd !== projectRoot);
   assert.equal(consumerCalls.length, 3);
   assert.deepEqual(
     consumerCalls.map((call) => call.extraEnvironment),
-    [{}, { PI_OFFLINE: "1" }, { PI_OFFLINE: "1" }],
+    [
+      {},
+      ...consumerCalls.slice(1).map(({ cwd }) => ({
+        PI_OFFLINE: "1",
+        PI_PACKAGE_DIR: path.join(cwd, "node_modules", PI_PACKAGES[2]),
+      })),
+    ],
     "clean-consumer install, import and CLI must not receive checkout roots"
   );
   for (const call of state.calls.filter(
@@ -929,7 +1074,11 @@ test("a successful update runs compatibility checks once per graph before updati
   )) {
     assert.deepEqual(
       call.extraEnvironment,
-      call.command === "bun" && call.args[0] === "install" ? { PI_OFFLINE: "1" } : {},
+      call.command === "bun" && call.args[0] === "install"
+        ? { PI_OFFLINE: "1" }
+        : call.command === "pi"
+          ? { PI_PACKAGE_DIR: "" }
+          : {},
       "installs, registry/release discovery and global update/version checks must stay independent"
     );
   }
@@ -1044,6 +1193,7 @@ test("candidate failure restores exact project files and does not update global 
     "rollback must restore the frozen graph before rebuilding orchestration"
   );
   assert.deepEqual(state.calls[rollbackBuildIndex].extraEnvironment, {
+    PI_PACKAGE_DIR: path.join(projectRoot, "node_modules", PI_PACKAGES[2]),
     PI_OFFLINE: "1",
     PROJECT_ROOT: projectRoot,
     PENNY_SKILLS_DIR: path.join(projectRoot, ".pi", "skills"),
@@ -1127,7 +1277,7 @@ test("a newer release appearing during validation restores local state before gl
         log: () => {},
         acquireLock: false,
       }),
-    /no longer the latest release/u
+    /confirm the validated candidate is still the latest release/u
   );
 
   assert.equal(state.globalVersion, OLD_VERSION);
@@ -1151,7 +1301,7 @@ test("global update failure restores local state when global Pi remains unchange
         log: () => {},
         acquireLock: false,
       }),
-    /restored the matching project-local SDK/u
+    /restored the previous project-local SDK/u
   );
 
   assert.equal(state.globalVersion, OLD_VERSION);

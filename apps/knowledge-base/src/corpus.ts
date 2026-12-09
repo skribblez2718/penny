@@ -77,14 +77,17 @@ async function observeMissingTargets(
   return absent;
 }
 
+type CorpusCaptureMode = "projection" | "discovery" | "ingestion-guides";
+
 async function capturePinned(
   path: string,
   root: FileHandle,
-  discoveryOnly: boolean
+  mode: CorpusCaptureMode
 ): Promise<CorpusCapture> {
   const anchor = await worktreeAnchor(root);
-  const candidates = await listCorpusCandidates(root);
-  const admitted = discoveryOnly ? candidates.filter(isRouteSearchPath) : candidates;
+  const scope = mode === "ingestion-guides" ? "guides" : "all";
+  const candidates = await listCorpusCandidates(root, scope);
+  const admitted = mode === "discovery" ? candidates.filter(isRouteSearchPath) : candidates;
   if (candidates.length > MAX_CANDIDATES) {
     throw new CorpusCaptureError("incomplete", "Corpus path count limit exceeded");
   }
@@ -100,6 +103,11 @@ async function capturePinned(
       Math.min(MAX_DOCUMENT_BYTES, remainingBytes)
     );
     if (!observed.bytes) {
+      // Release input may omit a tracked file deleted from the working copy, but
+      // must not silently reduce scope when a present original is unsafe to open.
+      if (mode === "ingestion-guides" && !observed.missing) {
+        throw new CorpusCaptureError("refused", "An ingestion guide is not a safe regular file");
+      }
       observations.set(candidate, { stamp: observed.stamp });
       continue;
     }
@@ -110,8 +118,8 @@ async function capturePinned(
   }
 
   const targets = new Set<string>();
-  // A discovery snapshot needs no relationship or absent-target evidence.
-  for (const target of discoveryOnly ? [] : absentReferencePaths(documents)) {
+  // Only the structural projection needs absent-target evidence.
+  for (const target of mode === "projection" ? absentReferencePaths(documents) : []) {
     targets.add(target);
     if (targets.size > MAX_CANDIDATES)
       throw new CorpusCaptureError("incomplete", "Corpus reference path limit exceeded");
@@ -123,7 +131,7 @@ async function capturePinned(
   // without changing any returned file. Recheck bytes and lineage in reverse
   // read order so early reads span the verification window. Do not rely on
   // timestamp precision alone for same-size edits.
-  const confirmed = await listCorpusCandidates(root);
+  const confirmed = await listCorpusCandidates(root, scope);
   if (
     confirmed.length !== candidates.length ||
     confirmed.some((candidate, i) => candidate !== candidates[i])
@@ -153,7 +161,11 @@ async function capturePinned(
   const worktreeId = sha256(JSON.stringify(["penny.corpus.worktree.v1", path, anchor.identity]));
   const revision = sha256(
     JSON.stringify([
-      discoveryOnly ? "penny.corpus.discovery.v1" : "penny.corpus.revision.v2",
+      mode === "projection"
+        ? "penny.corpus.revision.v2"
+        : mode === "discovery"
+          ? "penny.corpus.discovery.v1"
+          : "penny.corpus.ingestion-guides.v1",
       worktreeId,
       documents.map(({ path, digest }) => [path, digest]),
       [...missing.keys()],
@@ -169,20 +181,25 @@ async function capturePinned(
  * lock. Never returns a partial corpus; recheck before publishing or serving it.
  */
 export async function captureCorpus(projectRoot: string): Promise<CorpusCapture> {
-  return capture(projectRoot, false);
+  return capture(projectRoot, "projection");
 }
 
 /** Offline lexical projection inputs only; never opens gated protocol files for content. */
 export async function captureDiscoveryCorpus(projectRoot: string): Promise<CorpusCapture> {
-  return capture(projectRoot, true);
+  return capture(projectRoot, "discovery");
 }
 
-async function capture(projectRoot: string, discoveryOnly: boolean): Promise<CorpusCapture> {
+/** Release input only. Never enumerate protocol paths or open link destinations. */
+export async function captureIngestionGuideCorpus(projectRoot: string): Promise<CorpusCapture> {
+  return capture(projectRoot, "ingestion-guides");
+}
+
+async function capture(projectRoot: string, mode: CorpusCaptureMode): Promise<CorpusCapture> {
   try {
     const path = rootPath(projectRoot);
     const root = await pinRoot(path);
     try {
-      return await capturePinned(path, root, discoveryOnly);
+      return await capturePinned(path, root, mode);
     } finally {
       await root.close();
     }

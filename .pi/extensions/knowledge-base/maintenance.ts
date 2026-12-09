@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { registerTool } from "../../lib/pi-tool-registration.js";
+import { registerPrimaryTool } from "../../lib/primary-tool-discovery.js";
 import {
   createNeo4jPublisher,
   createNeo4jReader,
@@ -63,7 +63,7 @@ export function registerKnowledgeBaseMaintenance(
   binding: MaintenanceBinding
 ) {
   let busy = false;
-  registerTool(pi, {
+  registerPrimaryTool(pi, {
     name: KNOWLEDGE_BASE_MAINTAIN,
     label: "Maintain documentation graph",
     description:

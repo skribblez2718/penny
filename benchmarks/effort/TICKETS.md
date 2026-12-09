@@ -2,7 +2,7 @@
 
 From `benchmarks/effort/`, each command runs the selected public ticket once per model on the current seven-model roster, using Pi's configured effort. For one model and a specific setting, use `node effort.mjs ticket byte-range 0 high --models astra --sessions 1`. For a different roster, add `--roster FILE` and use its previewed count. To preview any row without inference, replace `--sessions 7` with `--preview`.
 
-Exit Pi after each first final answer. The coordinator grades it and prints the run's `results/native/` summary path. See the [full-suite and recovery commands](README.md#run-the-full-effort-benchmark).
+No keyboard input is needed. The coordinator closes each session automatically, grades its first final answer, and prints the run's `results/native/` summary path. See the [full-suite and recovery commands](README.md#run-the-packet-only-effort-benchmark).
 
 | What it tests                                            | Case 0                                                     | Case 1                                                     |
 | -------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- |

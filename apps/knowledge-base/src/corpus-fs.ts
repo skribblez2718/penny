@@ -1,7 +1,7 @@
 import type { BigIntStats } from "node:fs";
 import { constants } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
-import { open, readFile, statfs } from "node:fs/promises";
+import { open, opendir, readFile, statfs } from "node:fs/promises";
 import { TextDecoder } from "node:util";
 import { inCorpusRoots } from "./corpus-path.js";
 
@@ -65,7 +65,7 @@ function childPath(parent: FileHandle, component: string): string {
   return `${fdPath(parent)}/${component}`;
 }
 
-async function mountId(handle: FileHandle): Promise<string> {
+export async function mountId(handle: FileHandle): Promise<string> {
   // fdinfo is kernel-generated. Reject bind mounts as well as different devices.
   const info = await readFile(`/proc/self/fdinfo/${handle.fd}`, "utf8");
   const id = /^mnt_id:\s*([0-9]+)$/m.exec(info)?.[1];
@@ -118,7 +118,10 @@ export async function pinRoot(path: string): Promise<FileHandle> {
   }
 }
 
-async function pinChild(parent: FileHandle, name: string): Promise<FileHandle | undefined> {
+/** Pin exactly one directory entry, never a descendant path or a followed symlink. */
+export async function pinChild(parent: FileHandle, name: string): Promise<FileHandle | undefined> {
+  if (!name || name === "." || name === ".." || /[/\0]/u.test(name))
+    throw new CorpusCaptureError("refused", "Invalid pinned child component");
   try {
     return await open(childPath(parent, name), PIN_ENTRY);
   } catch (error) {
@@ -171,11 +174,22 @@ interface PathObservation {
   missing?: true;
 }
 
-async function readPinned(
+export async function readPinnedDirectory(entry: FileHandle) {
+  if (!(await entry.stat({ bigint: true })).isDirectory()) {
+    throw new CorpusCaptureError("refused", "Expected a pinned directory");
+  }
+  return opendir(fdPath(entry));
+}
+
+/** Read an ordinary file from its existing pin. The caller owns mount and link-count policy. */
+export async function readPinned(
   entry: FileHandle,
   before: BigIntStats,
   maxBytes: number
 ): Promise<Buffer> {
+  if (!before.isFile()) {
+    throw new CorpusCaptureError("refused", "Expected a pinned regular file");
+  }
   if (before.size < 0n || before.size > BigInt(maxBytes)) {
     throw new CorpusCaptureError("incomplete", "Corpus byte limit exceeded");
   }

@@ -1,6 +1,6 @@
 # Penny benchmarks
 
-- [Reasoning effort](effort/README.md): compare low and high on matched tickets, run one ticket, or compare recovery advice. Review native runs at the printed `effort/results/native/<run-id>/summary.json` path. The runbook also covers the separate direct-adapter diagnostic.
+- [Reasoning effort](effort/README.md): compare low, medium and high on matched packet-only tickets, run one ticket, or compare recovery advice. Review native runs at the printed `effort/results/native/<run-id>/summary.json` path. The runbook also covers the separate direct-adapter diagnostic.
 - [GraphRAG versus document routing](graphrag/README.md): ask the same question in two fresh Pi sessions per model, one per router.
 
 ## Model selection standard

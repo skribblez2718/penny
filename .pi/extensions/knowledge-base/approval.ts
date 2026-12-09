@@ -12,6 +12,7 @@ import type {
 import type { EnrichmentChanges } from "../../../apps/knowledge-base/src/refresh.js";
 
 import { isEligibleMarkdownPath } from "../../../apps/knowledge-base/src/corpus-path.js";
+import type { ExtractionRunProposal } from "../../../apps/knowledge-base/src/ingestion/extraction-run.js";
 
 export const TERRA_MODEL_ID = "gpt-6.1-terra";
 const APPROVAL_MS = 120_000;
@@ -134,6 +135,35 @@ async function reviewEnrichment(
     display: `${metadata}\n${body}`,
     instruction: "Continue only if public and fully visible",
     approve: "Send this exact public selection once",
+    allowed,
+    signal,
+  });
+}
+
+/** Operator approval for one pinned, bounded sample. Does not grant review or graph writes. */
+export function reviewIngestionTransfer(
+  ctx: ExtensionContext,
+  proposal: ExtractionRunProposal,
+  samples: readonly { path: string; sectionId: string; digest: string; text: string }[],
+  requestMaxMs: number,
+  allowed: () => boolean,
+  signal: AbortSignal
+): Promise<boolean> {
+  return reviewPages(ctx, {
+    title: "KB ingestion: OpenAI disclosure review",
+    display: preview({
+      model: `${proposal.recipient.provider}/${proposal.recipient.modelId}`,
+      endpoint: proposal.recipient.endpoint,
+      authentication: "Existing Pi ChatGPT subscription (no API key)",
+      runPin: proposal.scope.runPin,
+      maxRequests: proposal.scope.policy.maxSubmissions,
+      maxSecondsPerRequest: requestMaxMs / 1000,
+      purpose:
+        "Measure evidence-backed extraction coverage. Earlier sample checkpoints are unchanged.",
+      samples,
+    }),
+    instruction: "Continue only if this exact sample may be sent",
+    approve: "Send only these public sections using my Pi subscription",
     allowed,
     signal,
   });

@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import { Type, type Static } from "typebox";
 
 import { createLogger } from "../../lib/logger/logger.js";
-import { registerTool } from "../../lib/pi-tool-registration.js";
+import { registerPrimaryTool } from "../../lib/primary-tool-discovery.js";
 import {
   extractVideoId,
   fetchTranscript,
@@ -74,7 +74,7 @@ type TranscriptParams = Static<typeof TranscriptParams>;
 
 export function createYoutubeExtension(dependencies: TranscriptDependencies = {}) {
   return async function youtubeExtension(pi: ExtensionAPI): Promise<void> {
-    registerTool(pi, {
+    registerPrimaryTool(pi, {
       name: "youtube_transcript",
       label: "YouTube Transcript",
       description:

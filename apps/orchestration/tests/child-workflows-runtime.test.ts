@@ -37,6 +37,7 @@ import {
 } from "./fixtures/define-fixtures.js";
 import { definitionRequestConstraints } from "../dist/skill-contracts/define.js";
 import { persistEvidenceContext } from "./helpers/evidence-context.js";
+import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
@@ -44,6 +45,7 @@ const roots: string[] = [];
 function environment(): NodeJS.ProcessEnv {
   const root = mkdtempSync(path.join(tmpdir(), "penny-child-runtime-"));
   roots.push(root);
+  stubCatalogModelFixture(root);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PENNY_STATE_ROOT: path.join(root, "state"),
@@ -323,6 +325,7 @@ function parentRegistration(
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 

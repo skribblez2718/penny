@@ -50,6 +50,7 @@ vi.mock("node:child_process", async (importOriginal) => ({
   spawn: mockSpawn,
 }));
 
+import { stubCatalogModelFixture } from "../../../../../apps/orchestration/tests/helpers/model-selection-fixture.js";
 import { unavailableMemoryReplacement } from "../../../../../apps/orchestration/tests/helpers/unavailable-memory-replacement.js";
 import { createTestExtensionApi, createTestToolInfos } from "../../../../lib/tests/pi-test-host.js";
 import { isRecord } from "../../../../lib/tests/test-narrowers.js";
@@ -203,6 +204,7 @@ describe("subagent production-mode exact tool surfaces", () => {
     process.env.PENNY_STATE_ROOT = path.join(temporaryRoot, "state");
     process.env.PI_DIRECTORY = path.join(PROJECT_ROOT, ".pi");
     process.env.PROJECT_ROOT = PROJECT_ROOT;
+    stubCatalogModelFixture(temporaryRoot);
     initializePennyState(PROJECT_ROOT, { env: process.env });
 
     spawnCaptures.length = 0;
@@ -365,6 +367,7 @@ describe("direct Echo cold documentation reader", () => {
       for (const source of [
         ".pi/extensions/knowledge-base",
         ".pi/lib/pi-tool-registration.ts",
+        ".pi/lib/primary-tool-discovery.ts",
         ".pi/agents/echo.md",
         "apps/knowledge-base/src",
       ]) {

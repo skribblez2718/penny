@@ -1,6 +1,7 @@
 /** Isolated SDK configuration: no private models, credentials, sessions, or provider calls. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { vi } from "vitest";
 
 export const FIXTURE_HEAVY_MODEL_ID = "zz-fixture-heavy";
 export const FIXTURE_MID_MODEL_ID = "zz-fixture-mid";
@@ -47,4 +48,11 @@ export function writeModelSelectionFixture(agentDir: string): void {
       cacheWarming: "off",
     })
   );
+}
+
+/** Supply main's offline alias inventory; restore the environment with vi.unstubAllEnvs(). */
+export function stubCatalogModelFixture(temporaryRoot: string): void {
+  const agentDir = path.join(temporaryRoot, "agent");
+  writeModelSelectionFixture(agentDir);
+  vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
 }
