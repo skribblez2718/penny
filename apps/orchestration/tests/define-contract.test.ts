@@ -1,3 +1,4 @@
+import { SkillSchemaValidationError } from "../dist/skill-contracts/common.js";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -58,6 +59,242 @@ function validateIndexedDraft(
 }
 
 describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
+  it("R07/R19 refuses missing or invalid handoff with typed schema errors", () => {
+    const { specification, request } = genericSpecificationFixture();
+    const { handoff, ...missing } = specification;
+    expect(handoff).toEqual(request.handoff);
+    expect(() => validateSpecification(missing)).toThrow(SkillSchemaValidationError);
+    for (const invalid of [
+      undefined,
+      { ...handoff, fitness_target: "unknown" },
+      { ...handoff, consumer: " " },
+    ]) {
+      expect(() =>
+        canonicalizeDefinitionRequest({
+          goal: request.goal,
+          constraints: { ...definitionRequestConstraints(request), handoff: invalid },
+          exactInputArtifactIds: [],
+        })
+      ).toThrow(SkillSchemaValidationError);
+    }
+    expect(() =>
+      validateSpecification({
+        ...specification,
+        handoff: { ...handoff, consumer: "Changed consumer" },
+      })
+    ).toThrow(SkillSchemaValidationError);
+  });
+
+  it("R01 seals conduct-only sources without any product links and rejects all other dispositions", () => {
+    const base = genericDefinitionRequest();
+    const request = canonicalizeDefinitionRequest({
+      goal: base.goal,
+      constraints: {
+        ...definitionRequestConstraints(base),
+        run_constraints: ["Use only the assigned evidence during this run."],
+      },
+      exactInputArtifactIds: [],
+    });
+    const frame = genericDefinitionFrame(request);
+    const sources = definitionRequestSourceItems(request);
+    const ordinal = sources.find((source) => source.kind === "run_constraint")?.ordinal;
+    if (ordinal === undefined) throw new Error("missing conduct ordinal");
+    const draft = keyedSpecificationDraft(
+      {
+        ...genericSpecificationFixture().draft,
+        source_coverage: [
+          ...genericSpecificationCore(frame).source_coverage,
+          {
+            source_item_index: ordinal,
+            disposition: "conduct_only",
+            rationale: "Binding run conduct, not product content.",
+          },
+        ],
+      },
+      request
+    );
+    const product = sealSpecification({
+      request,
+      frame,
+      draft,
+      draftBytes: serializeSpecificationDraft(draft),
+      requestSha256: definitionRequestSha256(request),
+      sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+      sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+      exactInputArtifactIds: [],
+    });
+    expect(product.handoff).toEqual(request.handoff);
+    expect(product.source_coverage.find((row) => row.disposition === "conduct_only")).toMatchObject(
+      { product_item_ids: [] }
+    );
+    for (const disposition of ["incorporated", "excluded", "unresolved"] as const) {
+      expect(() =>
+        validateSpecificationDraft(
+          {
+            ...draft,
+            specification: {
+              ...draft.specification,
+              source_coverage: draft.specification.source_coverage.map((row) =>
+                row.source_item_index === ordinal ? { ...row, disposition } : row
+              ),
+            },
+          },
+          { request, frame }
+        )
+      ).toThrow(SpecificationDraftValidationError);
+    }
+    expect(() =>
+      validateSpecificationDraft(
+        {
+          ...draft,
+          specification: {
+            ...draft.specification,
+            source_coverage: draft.specification.source_coverage.map((row) =>
+              row.source_item_index === 0 ? { ...row, disposition: "conduct_only" } : row
+            ),
+          },
+        },
+        { request, frame }
+      )
+    ).toThrow(SpecificationDraftValidationError);
+    // Every semantic collection is prohibited, not only requirements and constraints.
+    for (const collection of [
+      "objectives",
+      "requirements",
+      "acceptance_criteria",
+      "constraints",
+      "non_goals",
+      "assumptions",
+      "risks",
+      "open_questions",
+      "standards_status",
+    ] as const) {
+      const core = structuredClone(draft.specification);
+      switch (collection) {
+        case "assumptions":
+          core.assumptions.push({
+            draft_key: "conduct-assumption",
+            statement: "Conduct assumption",
+            source_item_indexes: [ordinal],
+          });
+          break;
+        case "risks":
+          core.risks.push({
+            draft_key: "conduct-risk",
+            statement: "Conduct risk",
+            impact: "Run impact",
+            mitigation: "Run mitigation",
+            source_item_indexes: [ordinal],
+          });
+          break;
+        case "open_questions":
+          core.open_questions.push({
+            draft_key: "conduct-question",
+            question: "Run question?",
+            owner: "caller",
+            blocking: false,
+            source_item_indexes: [ordinal],
+          });
+          break;
+        case "standards_status":
+          core.standards_status.push({
+            draft_key: "conduct-standard",
+            category: "conduct",
+            standard: "Run standard",
+            status: "not_assessed",
+            rationale: "Run rule",
+            evidence_artifact_slots: [],
+            source_item_indexes: [ordinal],
+          });
+          break;
+        default: {
+          const item = core[collection][0];
+          if (item === undefined) throw new Error(`missing fixture collection ${collection}`);
+          item.source_item_indexes.push(ordinal);
+        }
+      }
+      try {
+        validateSpecificationDraft({ ...draft, specification: core }, { request, frame });
+        throw new Error(`expected conduct refusal for ${collection}`);
+      } catch (error) {
+        expect(error).toBeInstanceOf(SpecificationDraftValidationError);
+        if (!(error instanceof SpecificationDraftValidationError)) throw error;
+        expect(error.sealIssues).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ code: "CONDUCT_SOURCE_LINKED", source_ordinals: [ordinal] }),
+          ])
+        );
+      }
+    }
+  });
+
+  it.each(["requirements", "constraints", "non_goals"] as const)(
+    "R03 preserves a binding effect verbatim in %s with its source link",
+    (collection) => {
+      const base = genericDefinitionRequest();
+      const effect = "Retain the existing interface.";
+      const request = canonicalizeDefinitionRequest({
+        goal: base.goal,
+        constraints: {
+          ...definitionRequestConstraints(base),
+          prior_decisions: [{ statement: "Keep the interface.", binding_effect: effect }],
+        },
+        exactInputArtifactIds: [],
+      });
+      const frame = genericDefinitionFrame(request);
+      const ordinal = definitionRequestSourceItems(request).find(
+        (source) => source.kind === "prior_decision"
+      )?.ordinal;
+      if (ordinal === undefined) throw new Error("missing decision ordinal");
+      const core = structuredClone(genericSpecificationFixture().draft);
+      const row = { statement: effect, source_item_indexes: [ordinal] };
+      if (collection === "requirements") {
+        core.requirements.push({
+          ...row,
+          category: "constraint",
+          priority: "must",
+          objective_indexes: [0],
+        });
+        core.acceptance_criteria.push({
+          statement: "The interface is retained.",
+          observation: "Inspect the interface contract.",
+          requirement_indexes: [core.requirements.length - 1],
+          source_item_indexes: [ordinal],
+        });
+      } else core[collection].push(row);
+      core.source_coverage.push({
+        source_item_index: ordinal,
+        disposition: "incorporated",
+        rationale: "Preserve the prior decision.",
+      });
+      const draft = keyedSpecificationDraft(core, request);
+      expect(() => validateSpecificationDraft(draft, { request, frame })).not.toThrow();
+      const product = sealSpecification({
+        request,
+        frame,
+        draft,
+        draftBytes: serializeSpecificationDraft(draft),
+        requestSha256: definitionRequestSha256(request),
+        sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+        sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+        exactInputArtifactIds: [],
+      });
+      expect(product[collection]).toEqual(
+        expect.arrayContaining([expect.objectContaining({ statement: effect })])
+      );
+      for (const defect of ["paraphrase", "missing link"] as const) {
+        const invalid = structuredClone(draft);
+        const item = invalid.specification[collection].find((item) => item.statement === effect);
+        if (item === undefined) throw new Error("missing binding item");
+        if (defect === "paraphrase") item.statement = "Keep the interface similar.";
+        else item.source_item_indexes = [0];
+        expect(() => validateSpecificationDraft(invalid, { request, frame })).toThrow(
+          SpecificationDraftValidationError
+        );
+      }
+    }
+  );
+
   it("refuses impossible protected text before a Define start can materialize artifacts", () => {
     const base = genericDefinitionRequest();
     const make = (out: string[], non: string[] = []) =>
@@ -476,12 +713,12 @@ describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
       }).draft
     ).toEqual(value.keyedDraft);
     const specification = validateSpecification(value.specification);
-    // Digests captured from the pre-cutover V3 sealing path, not the retired draft parser.
+    // R07 adds the unchanged request handoff to the sealed product; draft bytes stay stable.
     expect(sha256(value.draftBytes)).toBe(
       "d62bebcdd61a323b1321fef7411361e01cf82aaded0ba3bfdd90e703348d55d8"
     );
     expect(sha256(canonicalJson(specification))).toBe(
-      "ac982845f3cfd222e0cd373d6db520a321c8836663b9390fc72420a967d6dd2d"
+      "972acb4ba0537613c8b8f878cd891820b4924964e7e4dfaf1134c6070d4c914a"
     );
     expect(specification.profile.profile_id).toBe("generic");
     expect(specification.planning_handoff.planning_ready).toBe(true);
@@ -833,6 +1070,12 @@ describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
     const request = canonicalizeDefinitionRequest({
       goal: prior.request.goal,
       constraints: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         mode: "revise",
         requested_profile_id: "generic",

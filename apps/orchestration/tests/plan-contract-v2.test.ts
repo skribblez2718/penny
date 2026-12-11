@@ -28,6 +28,12 @@ function fixture() {
   const request = canonicalizePlanRequest({
     goal: "Plan the defined transition without execution.",
     constraints: {
+      run_constraints: [],
+      handoff: {
+        consumer: "Planning consumers",
+        fitness_target: "planning_input",
+        clarification_tolerance: "Clarifying questions are acceptable.",
+      },
       schema_version: 1,
       desired_outcomes: ["The defined transition is ready for safe planning."],
       current_state: { status: "provided", facts: ["The specification is available."] },
@@ -53,6 +59,7 @@ function fixture() {
     ],
     dependencies: [],
     request_coverage: {
+      run_constraint_indexes: [],
       current_state_fact_indexes: [0],
       input_artifact_slots: [0],
       hard_constraint_indexes: [0],
@@ -217,6 +224,12 @@ describe("StrategyDraft and Strategy specification composition", () => {
     const standaloneRequest = canonicalizePlanRequest({
       goal: value.request.goal,
       constraints: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         desired_outcomes: value.request.desired_outcomes,
         current_state: value.request.current_state,

@@ -22,6 +22,12 @@ export function genericDefinitionRequest(): DefinitionRequest {
   return canonicalizeDefinitionRequest({
     goal: "Define a safe service transition.",
     constraints: {
+      run_constraints: [],
+      handoff: {
+        consumer: "Planning consumers",
+        fitness_target: "planning_input",
+        clarification_tolerance: "Clarifying questions are acceptable.",
+      },
       schema_version: 1,
       mode: "create",
       requested_profile_id: "generic",
@@ -46,9 +52,7 @@ export function definitionFrameFixture(
     "request" | "requestRef" | "orientationRef" | "discoveredQuestions"
   > & {
     request: DefinitionRequest;
-    discoveredQuestions?: Parameters<
-      typeof canonicalizeDefinitionFrame
-    >[0]["discoveredQuestions"];
+    discoveredQuestions?: Parameters<typeof canonicalizeDefinitionFrame>[0]["discoveredQuestions"];
   }
 ) {
   const bytes = Buffer.from(canonicalJson(input.request), "utf8");
@@ -276,6 +280,12 @@ export function fortySixSourceFixture(): {
   const request = canonicalizeDefinitionRequest({
     goal: "Define a synthetic inventory workflow.",
     constraints: {
+      run_constraints: [],
+      handoff: {
+        consumer: "Planning consumers",
+        fitness_target: "planning_input",
+        clarification_tolerance: "Clarifying questions are acceptable.",
+      },
       schema_version: 1,
       mode: "create",
       requested_profile_id: "generic",
@@ -482,7 +492,6 @@ export function persistedSpecificationDraft(
 }
 
 // Fixture consumers that build by index still serialize only current V3 bytes.
-
 
 export function answeredDefinitionClaim(request: DefinitionRequest, question: string) {
   return {

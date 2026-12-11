@@ -1,15 +1,11 @@
 {
   "request": {
-    "audiences": [
-      "Visitors to the synthetic talk"
-    ],
+    "audiences": ["Visitors to the synthetic talk"],
     "desired_outcomes": [
       "Visitors can read that doors open at 18:00, the talk starts at 18:30, and entry is free."
     ],
     "goal": "Define a small generic specification for a synthetic event notice; all caller intent and facts are supplied, no external evidence is needed. Specify requirements and observable acceptance criteria, not a strategy or tasks. Use only the supplied synthetic facts and exact assigned artifacts. Do not use memory, web, shell, filesystem tools, child workflows, private state, or external services. Do not write files, run tests, execute changes, publish, or take external actions. Return compact complete stage content under the registered schema; host artifact persistence is separate.",
-    "hard_constraints": [
-      "Preserve the exact times 18:00 and 18:30 and free entry."
-    ],
+    "hard_constraints": ["Preserve the exact times 18:00 and 18:30 and free entry."],
     "in_scope": [
       "Readable notice content containing door-opening time, talk start time and entry price"
     ],
@@ -17,17 +13,19 @@
     "known_assumptions": [],
     "known_uncertainties": [],
     "mode": "create",
-    "non_goals": [
-      "Do not publish the notice or create an implementation task list."
-    ],
-    "out_of_scope": [
-      "Real venue investigation"
-    ],
+    "non_goals": ["Do not publish the notice or create an implementation task list."],
+    "out_of_scope": ["Real venue investigation"],
     "prior_decisions": [],
-    "request_id": "definition-request-740fd4001de6c52f67e84c4c3bf5b59d37773ca81576032038f91a3359e7c146",
+    "request_id": "definition-request-d446ff36459bc78aece9e66f6762b9a041026b3b70106695c2c00d9605c955a6",
     "requested_profile_id": "generic",
     "schema_version": 1,
-    "standard_hints": []
+    "standard_hints": [],
+    "run_constraints": [],
+    "handoff": {
+      "consumer": "Planning consumers",
+      "fitness_target": "planning_input",
+      "clarification_tolerance": "Clarifying questions are acceptable."
+    }
   },
   "outputs": [
     "**Ready for authoring under `generic`.** The exact request, source manifest, and composition assurance were read completely.\n\nThe caller explicitly selected `generic`. The synthetic notice’s audience, scope, facts, and exclusions are sufficiently defined: doors open at 18:00, the talk starts at 18:30, and entry is free. No material clarification or external evidence gap was identified. Authoring remains specification-only, excluding publication, implementation tasks, and execution.\n\nSUMMARY:{\"confidence\":\"PROBABLE\",\"orientation_complete\":true,\"gap_kind\":\"none\",\"repair_owner\":\"none\",\"selected_profile_id\":\"generic\",\"profile_selection_basis\":\"The caller explicitly requested generic for a bounded synthetic event-notice specification.\",\"route\":\"author\",\"route_reason\":\"The supplied synthetic facts and scope support faithful specification without additional caller choices or external evidence.\",\"clarification_questions\":[],\"evidence_questions\":[],\"findings\":[],\"specification_delta\":\"Author the compact complete generic specification from the admitted request and source manifest, preserving exact facts and exclusions and including observable acceptance criteria.\"}",

@@ -193,6 +193,7 @@ function strategyCore(): StrategyCore {
     ],
     dependencies: [],
     request_coverage: {
+      run_constraint_indexes: [],
       current_state_fact_indexes: [0],
       input_artifact_slots: [0, 1],
       hard_constraint_indexes: [0],
@@ -217,6 +218,12 @@ function planStart(root: string, runId: string, grounded: ArtifactRef, decision:
     constraints: {
       schema_version: 2,
       request: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         desired_outcomes: ["A provider-free workflow chain is demonstrated."],
         current_state: { status: "provided", facts: ["Research and Decide completed."] },

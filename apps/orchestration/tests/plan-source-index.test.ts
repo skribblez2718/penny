@@ -76,6 +76,12 @@ function start(runId: string, ref: ArtifactRef) {
       schema_version: 2,
       specification_assurance: "semantic_only",
       request: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         desired_outcomes: ["Synthetic readiness is reviewable."],
         current_state: { status: "unavailable", reason: "No additional state is needed." },
@@ -166,6 +172,7 @@ describe("Plan exact specification source-index artifact transport", () => {
             ],
             dependencies: [],
             request_coverage: {
+              run_constraint_indexes: [],
               current_state_fact_indexes: [],
               input_artifact_slots: [0],
               hard_constraint_indexes: [],

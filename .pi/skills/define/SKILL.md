@@ -41,7 +41,7 @@ This block is generated from the active runtime registration, its real caller co
 skill({
   skill_name: "define",
   goal: "Define an expiring document-share-link capability.",
-  constraints: {"request":{"audiences":["Document owners","Link recipients"],"desired_outcomes":["Owners can issue and revoke bounded public links."],"hard_constraints":["Do not expose document identifiers."],"in_scope":["Creation, expiry, and revocation"],"known_assumptions":[],"known_uncertainties":[],"mode":"create","non_goals":[],"out_of_scope":["Changing authenticated sharing"],"prior_decisions":[],"requested_profile_id":"software","schema_version":1,"standard_hints":[]},"schema_version":2,"specification_assurance":"reviewed_definition"},
+  constraints: {"request":{"audiences":["Document owners","Link recipients"],"desired_outcomes":["Owners can issue and revoke bounded public links."],"handoff":{"clarification_tolerance":"Clarifying questions are acceptable.","consumer":"Planning consumers","fitness_target":"planning_input"},"hard_constraints":["Do not expose document identifiers."],"in_scope":["Creation, expiry, and revocation"],"known_assumptions":[],"known_uncertainties":[],"mode":"create","non_goals":[],"out_of_scope":["Changing authenticated sharing"],"prior_decisions":[],"requested_profile_id":"software","run_constraints":[],"schema_version":1,"standard_hints":[]},"schema_version":2,"specification_assurance":"reviewed_definition"},
 });
 ```
 
@@ -84,6 +84,8 @@ See [Worker contract names](resources/reference.md#worker-contract-names) for ph
         "audiences",
         "in_scope",
         "out_of_scope",
+        "handoff",
+        "run_constraints",
         "hard_constraints",
         "non_goals",
         "known_assumptions",
@@ -171,6 +173,56 @@ See [Worker contract names](resources/reference.md#worker-contract-names) for ph
             "maxLength": 4096
           },
           "maxItems": 32
+        },
+        "handoff": {
+          "type": "object",
+          "required": [
+            "consumer",
+            "fitness_target",
+            "clarification_tolerance"
+          ],
+          "properties": {
+            "consumer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "fitness_target": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "implementation_ready"
+                },
+                {
+                  "type": "string",
+                  "const": "planning_input"
+                },
+                {
+                  "type": "string",
+                  "const": "decision_support"
+                },
+                {
+                  "type": "string",
+                  "const": "exploratory"
+                }
+              ]
+            },
+            "clarification_tolerance": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "additionalProperties": false
+        },
+        "run_constraints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "maxItems": 64
         },
         "hard_constraints": {
           "type": "array",

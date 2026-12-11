@@ -3180,7 +3180,16 @@ export class DefinePlaybook
       agent: DEFINE_AGENT_BY_STATE[state],
       attempt: context.stepCount,
       trust_profile: context.trustProfile,
-      task: [taskForState(state, narrowRepair, acquisitionLine), mechanicalEvidence]
+      task: [
+        taskForState(state, narrowRepair, acquisitionLine),
+        this.artifactStore === undefined
+          ? ""
+          : (() => {
+              const request = canonicalDefinitionRequest(this.artifactStore, context);
+              return `Binding conduct rules (not product content): ${canonicalJson(request.run_constraints)}\nDeclared handoff (host copies unchanged): ${canonicalJson(request.handoff)}\nRun constraints require conduct_only coverage and must not link to any product item.`;
+            })(),
+        mechanicalEvidence,
+      ]
         .filter(Boolean)
         .join("\n\n"),
       input_artifacts: {
@@ -4772,6 +4781,12 @@ function defineRegistration(input: {
           schema_version: 2,
           specification_assurance: "reviewed_definition",
           request: {
+            run_constraints: [],
+            handoff: {
+              consumer: "Planning consumers",
+              fitness_target: "planning_input",
+              clarification_tolerance: "Clarifying questions are acceptable.",
+            },
             schema_version: 1,
             mode: "create",
             requested_profile_id: "software",

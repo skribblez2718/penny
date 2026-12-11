@@ -89,6 +89,7 @@ export const DefinitionTraceSchema = Type.Object(
           source_item_id: OpaqueIdSchema,
           ordinal: Type.Integer({ minimum: 0, maximum: 127 }),
           disposition: Type.Union([
+            Type.Literal("conduct_only"),
             Type.Literal("incorporated"),
             Type.Literal("excluded"),
             Type.Literal("unresolved"),
@@ -383,7 +384,7 @@ export function projectDefinitionTrace(
       source.kind === "hard_constraint"
         ? product.constraints
         : source.kind === "prior_decision"
-          ? product.requirements
+          ? [...product.requirements, ...product.constraints, ...product.non_goals]
           : product.non_goals;
     const matching = items.find(
       (item) => item.statement === value && item.source_item_ids.includes(source.source_item_id)

@@ -1,3 +1,4 @@
+import { SkillSchemaValidationError } from "../dist/skill-contracts/common.js";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -29,6 +30,12 @@ const DRAFT_ARTIFACT = `art_${"d".repeat(64)}`;
 
 function constraints(): PlanRequestConstraints {
   return {
+    run_constraints: [],
+    handoff: {
+      consumer: "Planning consumers",
+      fitness_target: "planning_input",
+      clarification_tolerance: "Clarifying questions are acceptable.",
+    },
     schema_version: 1,
     desired_outcomes: ["A safe migration is ready.", "Rollback remains possible."],
     current_state: {
@@ -57,6 +64,7 @@ function request(inputIds: readonly string[] = []) {
 
 function coverage(inputCount = 0) {
   return {
+    run_constraint_indexes: [],
     current_state_fact_indexes: [1, 0],
     input_artifact_slots: Array.from({ length: inputCount }, (_, index) => inputCount - index - 1),
     hard_constraint_indexes: [0],
@@ -125,6 +133,7 @@ function notApplicableCore(): StrategyCore {
     outcomes: [],
     dependencies: [],
     request_coverage: {
+      run_constraint_indexes: [],
       current_state_fact_indexes: [],
       input_artifact_slots: [],
       hard_constraint_indexes: [],
@@ -147,6 +156,68 @@ function draft(core: StrategyCore, report = "A bounded strategy report."): Strat
 }
 
 describe("PlanRequest, StrategyDraft, and Strategy", () => {
+  it("R01/R07/R19 seals exact conduct coverage and unchanged handoff, refusing missing required product fields", () => {
+    const native = constraints();
+    const request = canonicalizePlanRequest({
+      goal: "Plan safely.",
+      constraints: { ...native, run_constraints: ["Use assigned evidence only."] },
+      exactInputArtifactIds: [],
+    });
+    const core = readyCore();
+    core.request_coverage.run_constraint_indexes.push(0);
+    const draft = { ...core, strategy_report: "A bounded strategy report." };
+    const product = sealStrategy({
+      request,
+      draft,
+      draftBytes: Buffer.from(persisted(core)),
+      requestSha256: planRequestSha256(request),
+      sourceRequestArtifactId: REQUEST_ARTIFACT,
+      sourceDraftArtifactId: DRAFT_ARTIFACT,
+      exactInputArtifactIds: [],
+    });
+    expect(product.handoff).toEqual(request.handoff);
+    expect(product.request_coverage.run_constraint_ids).toEqual(
+      planRequestItemIds(request).run_constraint_ids
+    );
+    const { handoff, ...missing } = product;
+    expect(() => validateStrategy(missing)).toThrow(SkillSchemaValidationError);
+    expect(() =>
+      validateStrategy({ ...product, handoff: { ...handoff, consumer: "Changed" } })
+    ).toThrow(SkillSchemaValidationError);
+    for (const indexes of [[], [1], [0, 0]]) {
+      expect(() =>
+        validateStrategyDraft(
+          {
+            ...draft,
+            request_coverage: { ...draft.request_coverage, run_constraint_indexes: indexes },
+          },
+          { request }
+        )
+      ).toThrow(StrategyDraftValidationError);
+    }
+    for (const invalid of [undefined, { ...handoff, fitness_target: "unknown" }]) {
+      expect(() =>
+        canonicalizePlanRequest({
+          goal: "Plan safely.",
+          constraints: { ...native, handoff: invalid },
+          exactInputArtifactIds: [],
+        })
+      ).toThrow(SkillSchemaValidationError);
+    }
+    expect(() =>
+      validateStrategyDraft(
+        {
+          ...notApplicableCore(),
+          strategy_report: "No strategy applies.",
+          request_coverage: {
+            ...notApplicableCore().request_coverage,
+            run_constraint_indexes: [0],
+          },
+        },
+        { request }
+      )
+    ).toThrow(StrategyDraftValidationError);
+  });
   it("derives stable request and item IDs from canonical values and exact sorted inputs", () => {
     const value = request([ARTIFACT_B, ARTIFACT_A]);
     expect(value.input_artifact_ids).toEqual([ARTIFACT_A, ARTIFACT_B]);

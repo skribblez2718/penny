@@ -2014,6 +2014,10 @@ export class PlanPlaybook
     if (state !== "verifying_strategy")
       validateSelectedPlanSourceIndex(context, this.artifactStore);
     let task = taskForState(state);
+    if (this.artifactStore !== undefined) {
+      const request = canonicalPlanRequest(this.artifactStore, context);
+      task += `\n\nBinding conduct rules (not product content): ${canonicalJson(request.run_constraints)}\nDeclared handoff (host copies unchanged): ${canonicalJson(request.handoff)}\nCover every run constraint exactly in request_coverage.run_constraint_indexes; never turn conduct into product obligations. Read the Specification handoff when supplied: Plan may narrow it but must not silently widen it; any widening of fitness_target needs an explicit statement in the Plan request. Vera must check that consistency.`;
+    }
     if (state === "verifying_strategy") {
       try {
         task += `\n\nHOST_MECHANICAL_CHECKS:${this.mechanicalChecks(context)}`;
@@ -3326,6 +3330,12 @@ function planRegistration(input: {
           schema_version: 2,
           specification_assurance: "reviewed_definition",
           request: {
+            run_constraints: [],
+            handoff: {
+              consumer: "Planning consumers",
+              fitness_target: "planning_input",
+              clarification_tolerance: "Clarifying questions are acceptable.",
+            },
             schema_version: 1,
             desired_outcomes: ["A staged migration strategy."],
             current_state: { status: "provided", facts: ["The current system is running."] },

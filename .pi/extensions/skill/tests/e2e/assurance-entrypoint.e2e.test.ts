@@ -187,6 +187,12 @@ function createOutputs(): string[] {
   ];
 }
 const planRequest = {
+  run_constraints: [],
+  handoff: {
+    consumer: "Planning consumers",
+    fitness_target: "planning_input",
+    clarification_tolerance: "Clarifying questions are acceptable.",
+  },
   schema_version: 1,
   desired_outcomes: ["A bounded transition is ready for planning."],
   current_state: { status: "provided", facts: ["The reviewed specification is available."] },
@@ -217,6 +223,7 @@ function planOutputs(specification: ReturnType<typeof validateSpecification>): s
     ],
     dependencies: [],
     request_coverage: {
+      run_constraint_indexes: [],
       current_state_fact_indexes: [0],
       input_artifact_slots: [0],
       hard_constraint_indexes: [],

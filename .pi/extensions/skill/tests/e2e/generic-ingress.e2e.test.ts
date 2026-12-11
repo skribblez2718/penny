@@ -254,6 +254,12 @@ describe("generic skill ingress E2E", () => {
     const policy = {
       schema_version: 2,
       request: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         desired_outcomes: ["Plan"],
         current_state: { status: "provided", facts: ["Known"] },

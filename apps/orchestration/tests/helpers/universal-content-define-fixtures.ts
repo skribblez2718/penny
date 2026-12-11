@@ -62,6 +62,12 @@ export function bulletinDefinitionRequest(irrelevant = false): DefinitionRequest
       ? "Define requirements for a welcome notice containing the caller's greeting: Welcome, reader."
       : "Define requirements for a single-source result bulletin that faithfully reports the separately supplied contextual product.",
     constraints: {
+      run_constraints: [],
+      handoff: {
+        consumer: "Planning consumers",
+        fitness_target: "planning_input",
+        clarification_tolerance: "Clarifying questions are acceptable.",
+      },
       schema_version: 1,
       mode: "create",
       requested_profile_id: "generic",

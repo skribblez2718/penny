@@ -136,6 +136,12 @@ function step(name: string, model?: string) {
       schema_version: 2,
       specification_assurance: "semantic_only",
       request: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         mode: "create",
         requested_profile_id: "generic",
@@ -163,6 +169,12 @@ function step(name: string, model?: string) {
       schema_version: 2,
       specification_assurance: "semantic_only",
       request: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         desired_outcomes: ["A bounded strategy"],
         current_state: { status: "provided", facts: ["A current system exists"] },

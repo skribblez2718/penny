@@ -41,7 +41,7 @@ This block is generated from the active runtime registration, its real caller co
 skill({
   skill_name: "plan",
   goal: "Plan the migration.",
-  constraints: {"request":{"current_state":{"facts":["The current system is running."],"status":"provided"},"desired_outcomes":["A staged migration strategy."],"hard_constraints":["Do not deploy."],"known_uncertainties":[],"non_goals":[],"prior_decisions":[],"schema_version":1},"schema_version":2,"specification_assurance":"reviewed_definition"},
+  constraints: {"request":{"current_state":{"facts":["The current system is running."],"status":"provided"},"desired_outcomes":["A staged migration strategy."],"handoff":{"clarification_tolerance":"Clarifying questions are acceptable.","consumer":"Planning consumers","fitness_target":"planning_input"},"hard_constraints":["Do not deploy."],"known_uncertainties":[],"non_goals":[],"prior_decisions":[],"run_constraints":[],"schema_version":1},"schema_version":2,"specification_assurance":"reviewed_definition"},
 });
 ```
 
@@ -80,6 +80,8 @@ See [Worker contract names](resources/reference.md#worker-contract-names) for ph
         "schema_version",
         "desired_outcomes",
         "current_state",
+        "handoff",
+        "run_constraints",
         "hard_constraints",
         "non_goals",
         "known_uncertainties",
@@ -146,6 +148,56 @@ See [Worker contract names](resources/reference.md#worker-contract-names) for ph
               "additionalProperties": false
             }
           ]
+        },
+        "handoff": {
+          "type": "object",
+          "required": [
+            "consumer",
+            "fitness_target",
+            "clarification_tolerance"
+          ],
+          "properties": {
+            "consumer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "fitness_target": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "implementation_ready"
+                },
+                {
+                  "type": "string",
+                  "const": "planning_input"
+                },
+                {
+                  "type": "string",
+                  "const": "decision_support"
+                },
+                {
+                  "type": "string",
+                  "const": "exploratory"
+                }
+              ]
+            },
+            "clarification_tolerance": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "additionalProperties": false
+        },
+        "run_constraints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "maxItems": 64
         },
         "hard_constraints": {
           "type": "array",

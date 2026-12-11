@@ -397,6 +397,12 @@ function produceFixture(): OrdinaryContextFixture {
 function planFixture(): OrdinaryContextFixture {
   function constraints(): PlanRequestConstraints {
     return {
+      run_constraints: [],
+      handoff: {
+        consumer: "Planning consumers",
+        fitness_target: "planning_input",
+        clarification_tolerance: "Clarifying questions are acceptable.",
+      },
       schema_version: 1,
       desired_outcomes: ["A safe transition is ready.", "Rollback remains possible."],
       current_state: { status: "provided", facts: ["The current system is active."] },
@@ -411,6 +417,7 @@ function planFixture(): OrdinaryContextFixture {
 
   function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): StrategyCore {
     const emptyCoverage = {
+      run_constraint_indexes: [],
       current_state_fact_indexes: [],
       input_artifact_slots: [],
       hard_constraint_indexes: [],
@@ -451,6 +458,7 @@ function planFixture(): OrdinaryContextFixture {
       ],
       dependencies: [{ from_outcome_index: 0, to_outcome_index: 1, kind: "informational" }],
       request_coverage: {
+        run_constraint_indexes: [],
         current_state_fact_indexes: [0],
         input_artifact_slots: [],
         hard_constraint_indexes: [0],

@@ -71,6 +71,12 @@ function environment(): NodeJS.ProcessEnv {
 
 function constraints(): PlanRequestConstraints {
   return {
+    run_constraints: [],
+    handoff: {
+      consumer: "Planning consumers",
+      fitness_target: "planning_input",
+      clarification_tolerance: "Clarifying questions are acceptable.",
+    },
     schema_version: 1,
     desired_outcomes: ["A safe transition is ready.", "Rollback remains possible."],
     current_state: { status: "provided", facts: ["The current system is active."] },
@@ -85,6 +91,7 @@ function constraints(): PlanRequestConstraints {
 
 function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): StrategyCore {
   const emptyCoverage = {
+    run_constraint_indexes: [],
     current_state_fact_indexes: [],
     input_artifact_slots: [],
     hard_constraint_indexes: [],
@@ -125,6 +132,7 @@ function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): St
     ],
     dependencies: [{ from_outcome_index: 0, to_outcome_index: 1, kind: "informational" }],
     request_coverage: {
+      run_constraint_indexes: [],
       current_state_fact_indexes: [0],
       input_artifact_slots: [],
       hard_constraint_indexes: [0],
@@ -1226,10 +1234,16 @@ describe("provider-free orchestrated plan workflow", () => {
   });
 
   it("routes one closed Piper evidence gap through Echo using admitted refs only", async () => {
+    const native = {
+      ...constraints(),
+      run_constraints: ["Use assigned evidence only during this planning run."],
+    };
+    const authored = core("blocked");
+    authored.request_coverage.run_constraint_indexes.push(0);
     const client = new ScriptedPlanClient([
       orientationEvidenceGap(),
       evidencePacket(),
-      persistedStrategy(core("blocked")),
+      persistedStrategy(authored),
       veraPass(),
       carrenApprove(),
     ]);
@@ -1241,7 +1255,14 @@ describe("provider-free orchestrated plan workflow", () => {
     });
     sequence += 1;
     const terminal = completeDirective(
-      await service.execute(start(`run-plan-evidence-gap-${sequence}`))
+      await service.execute({
+        ...start(`run-plan-evidence-gap-${sequence}`),
+        constraints: {
+          schema_version: 2,
+          request: native,
+          specification_assurance: "semantic_only",
+        },
+      })
     );
     expect(client.invocations.map((invocation) => invocation.stateId)).toEqual([
       "orienting_strategy",
@@ -1250,6 +1271,16 @@ describe("provider-free orchestrated plan workflow", () => {
       "verifying_strategy",
       "critiquing_strategy",
     ]);
+    for (const invocation of client.invocations) {
+      expect(invocation.task).toContain(
+        `Binding conduct rules (not product content): ${canonicalJson(native.run_constraints)}`
+      );
+      expect(invocation.task).toContain(
+        `Declared handoff (host copies unchanged): ${canonicalJson(native.handoff)}`
+      );
+      expect(invocation.task).toContain("Plan may narrow it but must not silently widen it");
+      expect(invocation.task).toContain("Vera must check that consistency");
+    }
     expect(client.invocations[1]).toMatchObject({ agent: "echo" });
     expect(client.invocations[1]?.task).toContain(
       "narrowly targeted read-only local inspection or web retrieval"

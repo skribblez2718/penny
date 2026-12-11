@@ -5,6 +5,8 @@ import type { EvidenceAdmissionV2 } from "./evidence-admission.js";
 import { canonicalJson, sha256 } from "../checkpointer.js";
 import { ArtifactRefSchema, ConfidenceSchema, type ArtifactRef } from "../contracts.js";
 import {
+  HandoffSchema,
+  validateHandoff,
   ArtifactIdSchema,
   OpaqueIdSchema,
   Sha256Schema,
@@ -81,6 +83,10 @@ const DefinitionRequestConstraintProperties = {
   }),
   out_of_scope: Type.Array(TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }), {
     maxItems: 32,
+  }),
+  handoff: HandoffSchema,
+  run_constraints: Type.Array(TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }), {
+    maxItems: 64,
   }),
   hard_constraints: Type.Array(TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }), {
     maxItems: 64,
@@ -634,6 +640,7 @@ const SourceItemKindSchema = Type.Union([
   Type.Literal("in_scope"),
   Type.Literal("out_of_scope"),
   Type.Literal("hard_constraint"),
+  Type.Literal("run_constraint"),
   Type.Literal("non_goal"),
   Type.Literal("assumption"),
   Type.Literal("uncertainty"),
@@ -702,6 +709,7 @@ const DraftSourceCoverageSchema = Type.Object(
   {
     source_item_index: Type.Integer({ minimum: 0, maximum: 127 }),
     disposition: Type.Union([
+      Type.Literal("conduct_only"),
       Type.Literal("incorporated"),
       Type.Literal("excluded"),
       Type.Literal("unresolved"),
@@ -1258,6 +1266,22 @@ function v3DraftSealIssues(
       continue;
     }
     const linkCount = itemLinks.get(source.ordinal) ?? 0;
+    if ((source.kind === "run_constraint") !== (row.disposition === "conduct_only")) {
+      add(
+        "CONDUCT_COVERAGE_INVALID",
+        `/specification/source_coverage/by-ordinal/${source.ordinal}/disposition`,
+        "Only run constraints require conduct_only coverage.",
+        [source.ordinal]
+      );
+    }
+    if (source.kind === "run_constraint" && linkCount > 0) {
+      add(
+        "CONDUCT_SOURCE_LINKED",
+        `/specification/source_links/${source.ordinal}`,
+        "Run constraints cannot link to any product item.",
+        [source.ordinal]
+      );
+    }
     if (row.disposition === "incorporated" && linkCount === 0) {
       add(
         "UNLINKED_INCORPORATED_SOURCE",
@@ -1413,6 +1437,7 @@ const SpecificationSourceCoverageSchema = Type.Object(
   {
     source_item_id: OpaqueIdSchema,
     disposition: Type.Union([
+      Type.Literal("conduct_only"),
       Type.Literal("incorporated"),
       Type.Literal("excluded"),
       Type.Literal("unresolved"),
@@ -1477,6 +1502,7 @@ export const SpecificationLineageSchema = Type.Object(
 );
 
 const SpecificationSemanticProperties = {
+  handoff: HandoffSchema,
   disposition: SpecificationDispositionSchema,
   applicability_reason: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
   profile: ProfileBindingSchema,
@@ -1805,6 +1831,8 @@ function definitionRequestSeed(input: {
     audiences: input.constraints.audiences,
     in_scope: input.constraints.in_scope,
     out_of_scope: input.constraints.out_of_scope,
+    handoff: input.constraints.handoff,
+    run_constraints: input.constraints.run_constraints,
     hard_constraints: input.constraints.hard_constraints,
     non_goals: input.constraints.non_goals,
     known_assumptions: input.constraints.known_assumptions,
@@ -1823,6 +1851,7 @@ function definitionRequestSourceCount(request: DefinitionRequest): number {
     request.in_scope.length +
     request.out_of_scope.length +
     request.hard_constraints.length +
+    request.run_constraints.length +
     request.non_goals.length +
     request.known_assumptions.length +
     request.known_uncertainties.length +
@@ -1833,6 +1862,7 @@ function definitionRequestSourceCount(request: DefinitionRequest): number {
 }
 
 function validateDefinitionRequestContent(request: DefinitionRequest): void {
+  validateHandoff(request.handoff);
   const issues: string[] = [];
   const textValues: readonly (readonly [string, string, number])[] = [
     [request.goal, "goal", 16_384],
@@ -1841,6 +1871,7 @@ function validateDefinitionRequestContent(request: DefinitionRequest): void {
     ...request.in_scope.map((value) => [value, "in-scope item", 4_096] as const),
     ...request.out_of_scope.map((value) => [value, "out-of-scope item", 4_096] as const),
     ...request.hard_constraints.map((value) => [value, "hard constraint", 4_096] as const),
+    ...request.run_constraints.map((value) => [value, "run constraint", 4_096] as const),
     ...request.non_goals.map((value) => [value, "non-goal", 4_096] as const),
   ];
   for (const [value, label, maximum] of textValues) {
@@ -1876,6 +1907,7 @@ function validateDefinitionRequestContent(request: DefinitionRequest): void {
     [request.in_scope, "in-scope items"],
     [request.out_of_scope, "out-of-scope items"],
     [request.hard_constraints, "hard constraints"],
+    [request.run_constraints, "run constraints"],
     [request.non_goals, "non-goals"],
     [request.known_assumptions, "assumptions"],
     [request.known_uncertainties, "uncertainties"],
@@ -1948,6 +1980,8 @@ export function definitionRequestConstraints(value: unknown): DefinitionRequestC
     audiences: request.audiences,
     in_scope: request.in_scope,
     out_of_scope: request.out_of_scope,
+    handoff: request.handoff,
+    run_constraints: request.run_constraints,
     hard_constraints: request.hard_constraints,
     non_goals: request.non_goals,
     known_assumptions: request.known_assumptions,
@@ -2034,6 +2068,7 @@ export function definitionRequestSourceItems(value: unknown): readonly Definitio
     ...request.known_uncertainties.map((entry) => ({ kind: "uncertainty" as const, value: entry })),
     ...request.prior_decisions.map((entry) => ({ kind: "prior_decision" as const, value: entry })),
     ...request.standard_hints.map((entry) => ({ kind: "standard_hint" as const, value: entry })),
+    ...request.run_constraints.map((entry) => ({ kind: "run_constraint" as const, value: entry })),
     ...request.input_artifact_ids.map((entry) => ({
       kind: "input_artifact" as const,
       value: entry,
@@ -2206,7 +2241,7 @@ export function validateProtectedDefinitionDraft(input: {
     requireItem(
       "prior_decision",
       value.binding_effect,
-      draft.requirements,
+      [...draft.requirements, ...draft.constraints, ...draft.non_goals],
       index,
       "prior_decisions"
     )
@@ -2634,6 +2669,7 @@ function projectValidatedSpecificationDraft(
     sortedQuestions.filter((entry) => entry.blocking).map((entry) => entry.item_id)
   );
   const semantic = {
+    handoff: request.handoff,
     disposition: draft.disposition,
     applicability_reason: draft.applicability_reason,
     profile: draft.profile,
@@ -2695,6 +2731,12 @@ function validateSpecificationSemantics(
   specification: Specification,
   options: { readonly priorSpecification?: Specification; readonly skipRevisionClosure?: boolean }
 ): void {
+  validateHandoff(specification.handoff);
+  if (canonicalJson(specification.handoff) !== canonicalJson(specification.request.handoff)) {
+    throw new SkillSchemaValidationError("Specification", [
+      "handoff must match its request unchanged",
+    ]);
+  }
   assertProfileBinding(specification.profile);
   validateSpecificationReport(
     specification.specification_report,
@@ -2868,6 +2910,14 @@ function validateSpecificationSemantics(
     }
   }
   for (const coverage of specification.source_coverage) {
+    const source = expectedSources.find(
+      (entry) => entry.source_item_id === coverage.source_item_id
+    );
+    if ((source?.kind === "run_constraint") !== (coverage.disposition === "conduct_only")) {
+      throw new SkillSchemaValidationError("Specification", [
+        "only run constraints require conduct_only coverage",
+      ]);
+    }
     assertSorted(coverage.product_item_ids, "Specification source product IDs");
     if (coverage.product_item_ids.some((id) => !itemIds.has(id))) {
       throw new Error("Specification source coverage references an unknown item");
@@ -3206,7 +3256,7 @@ export function specificationDraftPromptContract(): string {
     draft_keys:
       "Assign a stable draft_key to every semantic item. Keep each collection's keys unique and unchanged across corrections. Use objective_keys, requirement_keys, standard_key, and {kind,draft_key} replacement refs; never derive or renumber array indexes. Draft keys are temporary authoring identities and never claim canonical Specification item IDs.",
     source_ordinals:
-      "source_item_indexes and source_coverage.source_item_index remain the exact immutable DefinitionSourceManifest ordinals. Do not author product_item_ids; the host derives them from the item-side links.",
+      "source_item_indexes and source_coverage.source_item_index remain the exact immutable DefinitionSourceManifest ordinals. Do not author product_item_ids; the host derives them from the item-side links. Every run_constraint uses conduct_only and no product item may link to it; no other source may use conduct_only. Binding decision effects may be preserved verbatim as requirement, constraint or non_goal with their source ordinal and incorporated coverage.",
     support:
       "Use only ordered support_slots from EvidenceAdmission. Question claims name the exact question target and carry status and rationale; standard claims target standard_key and carry neither. Every standard requires evidence_artifact_slots: []. A satisfied_with_evidence standard cites exact admitted evidence only via its target-specific support_claims[].support; other standard claims use support: []. Material unresolved questions require blocked disposition and a blocking open question.",
     revision:

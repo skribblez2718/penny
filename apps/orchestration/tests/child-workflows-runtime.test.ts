@@ -183,6 +183,12 @@ class ChildDispatchParent implements Playbook {
         : canonicalizePlanRequest({
             goal: "Plan a bounded transition.",
             constraints: {
+              run_constraints: [],
+              handoff: {
+                consumer: "Planning consumers",
+                fitness_target: "planning_input",
+                clarification_tolerance: "Clarifying questions are acceptable.",
+              },
               schema_version: 1,
               desired_outcomes: ["A bounded next step exists."],
               current_state: { status: "provided", facts: ["The specification is available."] },
@@ -999,6 +1005,7 @@ describe("lease-bound depth-one child-workflow owner", () => {
       outcomes: [],
       dependencies: [],
       request_coverage: {
+        run_constraint_indexes: [],
         current_state_fact_indexes: [],
         input_artifact_slots: [],
         hard_constraint_indexes: [],

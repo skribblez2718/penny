@@ -9,6 +9,8 @@ import {
   type Specification,
 } from "./define.js";
 import {
+  HandoffSchema,
+  validateHandoff,
   ArtifactIdSchema,
   OpaqueIdSchema,
   Sha256Schema,
@@ -68,6 +70,8 @@ const PlanRequestConstraintProperties = {
     maxItems: 24,
   }),
   current_state: CurrentStateSchema,
+  handoff: HandoffSchema,
+  run_constraints: Type.Array(TextSchema({ maxBytes: 4_096, multiline: true }), { maxItems: 64 }),
   hard_constraints: Type.Array(TextSchema({ maxBytes: 4_096, multiline: true }), {
     maxItems: 64,
   }),
@@ -107,6 +111,8 @@ export const PlanRequestSchema = Type.Object(
     goal: TextSchema({ minBytes: 1, maxBytes: 16_384, multiline: true }),
     desired_outcomes: PlanRequestConstraintsSchema.properties.desired_outcomes,
     current_state: CurrentStateSchema,
+    handoff: HandoffSchema,
+    run_constraints: PlanRequestConstraintsSchema.properties.run_constraints,
     hard_constraints: PlanRequestConstraintsSchema.properties.hard_constraints,
     non_goals: PlanRequestConstraintsSchema.properties.non_goals,
     known_uncertainties: PlanRequestConstraintsSchema.properties.known_uncertainties,
@@ -162,6 +168,10 @@ const StrategyCoverageCoreSchema = Type.Object(
     }),
     input_artifact_slots: Type.Array(Type.Integer({ minimum: 0 }), {
       maxItems: MAX_PLAN_INPUTS,
+      uniqueItems: true,
+    }),
+    run_constraint_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
+      maxItems: 64,
       uniqueItems: true,
     }),
     hard_constraint_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
@@ -325,6 +335,7 @@ const StrategyCoverageSchema = Type.Object(
       maxItems: MAX_PLAN_INPUTS,
       uniqueItems: true,
     }),
+    run_constraint_ids: Type.Array(OpaqueIdSchema, { maxItems: 64, uniqueItems: true }),
     hard_constraint_ids: Type.Array(OpaqueIdSchema, { maxItems: 64, uniqueItems: true }),
     non_goal_ids: Type.Array(OpaqueIdSchema, { maxItems: 32, uniqueItems: true }),
     uncertainty_ids: Type.Array(OpaqueIdSchema, { maxItems: 32, uniqueItems: true }),
@@ -338,6 +349,7 @@ const StrategyCoverageSchema = Type.Object(
 );
 
 const StrategySemanticProperties = {
+  handoff: HandoffSchema,
   disposition: StrategyDispositionSchema,
   applicability_reason: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
   outcomes: Type.Array(StrategyOutcomeSchema, { maxItems: 24 }),
@@ -564,6 +576,8 @@ function planRequestSeed(input: {
     goal: input.goal,
     desired_outcomes: input.constraints.desired_outcomes,
     current_state: input.constraints.current_state,
+    handoff: input.constraints.handoff,
+    run_constraints: input.constraints.run_constraints,
     hard_constraints: input.constraints.hard_constraints,
     non_goals: input.constraints.non_goals,
     known_uncertainties: input.constraints.known_uncertainties,
@@ -573,6 +587,7 @@ function planRequestSeed(input: {
 }
 
 function validatePlanRequestContent(request: PlanRequest): void {
+  validateHandoff(request.handoff);
   const issues: string[] = [];
   collectIssue(issues, () => validateBoundedText(request.goal, "PlanRequest.goal", 16_384, 1));
   for (const value of request.desired_outcomes) {
@@ -592,7 +607,11 @@ function validatePlanRequestContent(request: PlanRequest): void {
       validateBoundedText(reason, "PlanRequest unavailable reason", 4_096, 1)
     );
   }
-  for (const value of [...request.hard_constraints, ...request.non_goals]) {
+  for (const value of [
+    ...request.hard_constraints,
+    ...request.run_constraints,
+    ...request.non_goals,
+  ]) {
     collectIssue(issues, () => validateBoundedText(value, "PlanRequest constraint context", 4_096));
   }
   for (const value of request.known_uncertainties) {
@@ -613,6 +632,9 @@ function validatePlanRequestContent(request: PlanRequest): void {
   );
   collectIssue(issues, () =>
     assertCanonicalUnique(request.hard_constraints, "PlanRequest hard constraints")
+  );
+  collectIssue(issues, () =>
+    assertCanonicalUnique(request.run_constraints, "PlanRequest run constraints")
   );
   collectIssue(issues, () => assertCanonicalUnique(request.non_goals, "PlanRequest non-goals"));
   collectIssue(issues, () =>
@@ -676,6 +698,8 @@ export function planRequestConstraints(value: unknown): PlanRequestConstraints {
     schema_version: 1,
     desired_outcomes: request.desired_outcomes,
     current_state: request.current_state,
+    handoff: request.handoff,
+    run_constraints: request.run_constraints,
     hard_constraints: request.hard_constraints,
     non_goals: request.non_goals,
     known_uncertainties: request.known_uncertainties,
@@ -690,6 +714,7 @@ export function planRequestSha256(value: unknown): string {
 export interface PlanRequestItemIds {
   readonly desired_outcome_ids: readonly string[];
   readonly current_state_fact_ids: readonly string[];
+  readonly run_constraint_ids: readonly string[];
   readonly hard_constraint_ids: readonly string[];
   readonly non_goal_ids: readonly string[];
   readonly uncertainty_ids: readonly string[];
@@ -706,6 +731,7 @@ export function planRequestItemIds(value: unknown): PlanRequestItemIds {
       request.current_state.status === "provided"
         ? request.current_state.facts.map((item) => stablePlanId("current-state-fact", item))
         : [],
+    run_constraint_ids: request.run_constraints.map((item) => stablePlanId("run-constraint", item)),
     hard_constraint_ids: request.hard_constraints.map((item) =>
       stablePlanId("hard-constraint", item)
     ),
@@ -787,6 +813,7 @@ function expectedCoverageLengths(request: PlanRequest) {
   return {
     current: request.current_state.status === "provided" ? request.current_state.facts.length : 0,
     inputs: request.input_artifact_ids.length,
+    conduct: request.run_constraints.length,
     hard: request.hard_constraints.length,
     nonGoals: request.non_goals.length,
     uncertainties: request.known_uncertainties.length,
@@ -827,6 +854,7 @@ function strategySemanticIssues(
   const coverageFields = [
     [coverage.current_state_fact_indexes, lengths.current, "current-state coverage"],
     [coverage.input_artifact_slots, lengths.inputs, "input-artifact coverage"],
+    [coverage.run_constraint_indexes, lengths.conduct, "run-constraint coverage"],
     [coverage.hard_constraint_indexes, lengths.hard, "hard-constraint coverage"],
     [coverage.non_goal_indexes, lengths.nonGoals, "non-goal coverage"],
     [coverage.uncertainty_indexes, lengths.uncertainties, "uncertainty coverage"],
@@ -840,6 +868,7 @@ function strategySemanticIssues(
   const exactCoverage =
     sameNumbers(coverage.current_state_fact_indexes, range(lengths.current)) &&
     sameNumbers(coverage.input_artifact_slots, range(lengths.inputs)) &&
+    sameNumbers(coverage.run_constraint_indexes, range(lengths.conduct)) &&
     sameNumbers(coverage.hard_constraint_indexes, range(lengths.hard)) &&
     sameNumbers(coverage.non_goal_indexes, range(lengths.nonGoals)) &&
     sameNumbers(coverage.uncertainty_indexes, range(lengths.uncertainties)) &&
@@ -874,6 +903,7 @@ function strategySemanticIssues(
     core.blockers.length !== 0 ||
     coverage.current_state_fact_indexes.length !== 0 ||
     coverage.input_artifact_slots.length !== 0 ||
+    coverage.run_constraint_indexes.length !== 0 ||
     coverage.hard_constraint_indexes.length !== 0 ||
     coverage.non_goal_indexes.length !== 0 ||
     coverage.uncertainty_indexes.length !== 0 ||
@@ -995,6 +1025,7 @@ function projectStrategyOutcomes(
     StrategySemanticProjectionSchema,
     {
       schema_version: 1,
+      handoff: request.handoff,
       disposition: draft.disposition,
       applicability_reason: draft.applicability_reason,
       outcomes,
@@ -1012,6 +1043,13 @@ function projectStrategyOutcomes(
             draft.request_coverage.input_artifact_slots,
             request.input_artifact_ids,
             "input artifact"
+          )
+        ),
+        run_constraint_ids: sortedStrings(
+          mappedValues(
+            draft.request_coverage.run_constraint_indexes,
+            itemIds.run_constraint_ids,
+            "run constraint"
           )
         ),
         hard_constraint_ids: sortedStrings(
@@ -1071,6 +1109,7 @@ function semanticProjectionFromStrategy(strategy: Strategy): StrategySemanticPro
     StrategySemanticProjectionSchema,
     {
       schema_version: 1,
+      handoff: strategy.handoff,
       disposition: strategy.disposition,
       applicability_reason: strategy.applicability_reason,
       outcomes: strategy.outcomes,
@@ -1136,6 +1175,11 @@ function coreFromStrategy(strategy: Strategy, request: PlanRequest): StrategyOut
         strategy.request_coverage.input_artifact_ids,
         request.input_artifact_ids,
         "Strategy input coverage"
+      ),
+      run_constraint_indexes: indexValues(
+        strategy.request_coverage.run_constraint_ids,
+        itemIds.run_constraint_ids,
+        "Strategy run-constraint coverage"
       ),
       hard_constraint_indexes: indexValues(
         strategy.request_coverage.hard_constraint_ids,
@@ -1219,6 +1263,7 @@ function validateStrategyLineageAndGraph(strategy: Strategy): void {
   for (const [values, label] of [
     [strategy.request_coverage.current_state_fact_ids, "current-state coverage"],
     [strategy.request_coverage.input_artifact_ids, "input coverage"],
+    [strategy.request_coverage.run_constraint_ids, "run-constraint coverage"],
     [strategy.request_coverage.hard_constraint_ids, "hard-constraint coverage"],
     [strategy.request_coverage.non_goal_ids, "non-goal coverage"],
     [strategy.request_coverage.uncertainty_ids, "uncertainty coverage"],
@@ -1828,6 +1873,10 @@ export function validateStrategy(
   } = {}
 ): Strategy {
   const strategy = validateSkillSchema(StrategySchema, value, "Strategy");
+  validateHandoff(strategy.handoff);
+  if (canonicalJson(strategy.handoff) !== canonicalJson(strategy.request.handoff)) {
+    throw new SkillSchemaValidationError("Strategy", ["handoff must match its request unchanged"]);
+  }
   validateStrategyLineageAndGraph(strategy);
   const specification =
     options.specification === undefined
@@ -1924,6 +1973,7 @@ export function sealStrategy(input: {
       })
     ),
     strategy_report: draft.strategy_report,
+    handoff: request.handoff,
     disposition: projection.base.disposition,
     applicability_reason: projection.base.applicability_reason,
     outcomes: projection.base.outcomes,

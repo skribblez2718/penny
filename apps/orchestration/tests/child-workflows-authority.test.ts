@@ -89,6 +89,12 @@ const NATIVE_REQUESTS: Readonly<Record<GenericChildWorkflowName, JsonValue>> = {
   define: canonicalizeDefinitionRequest({
     goal: "Define a bounded fixture.",
     constraints: {
+      run_constraints: [],
+      handoff: {
+        consumer: "Planning consumers",
+        fitness_target: "planning_input",
+        clarification_tolerance: "Clarifying questions are acceptable.",
+      },
       schema_version: 1,
       mode: "create",
       requested_profile_id: "generic",
@@ -119,6 +125,12 @@ const NATIVE_REQUESTS: Readonly<Record<GenericChildWorkflowName, JsonValue>> = {
   plan: canonicalizePlanRequest({
     goal: "Plan the bounded fixture.",
     constraints: {
+      run_constraints: [],
+      handoff: {
+        consumer: "Planning consumers",
+        fitness_target: "planning_input",
+        clarification_tolerance: "Clarifying questions are acceptable.",
+      },
       schema_version: 1,
       desired_outcomes: ["The fixture has an ordered plan."],
       current_state: { status: "provided", facts: ["The input is complete."] },
