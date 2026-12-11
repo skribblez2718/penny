@@ -3,9 +3,11 @@ import {
   canonicalJson,
   canonicalizeDefinitionRequest,
   definitionRequestSha256,
+  definitionRequestConstraints,
   definitionRequestSourceItems,
   canonicalizePlanRequest,
   planRequestSha256,
+  persistedSpecificationDraft as serializeKeyedDraft,
   sealSpecification,
   sealStrategy,
   specificationStrategySourceItems,
@@ -16,14 +18,17 @@ import {
   genericDefinitionFrame,
   genericSpecificationCore,
   keyedSpecificationDraft,
-  persistedSpecificationDraft,
   DEFINE_REQUEST_ARTIFACT_ID,
   DEFINE_DRAFT_ARTIFACT_ID,
 } from "./define-fixtures.js";
 
 /** Synthetic current-schema products sealed through the real host contracts. */
 export function markdownFixtures() {
-  const original = genericDefinitionRequest();
+  const original = canonicalizeDefinitionRequest({
+    goal: "Define a safe service transition. The caller reports guide revision 4 section 2 as a candidate review starting point, not independently verified.",
+    constraints: definitionRequestConstraints(genericDefinitionRequest()),
+    exactInputArtifactIds: [],
+  });
   const { goal, request_id, input_artifact_ids, ...constraints } = original;
   void request_id;
   void input_artifact_ids;
@@ -96,8 +101,13 @@ export function markdownFixtures() {
       },
     ],
   };
-  const keyed = keyedSpecificationDraft(draft, request);
-  const draftBytes = persistedSpecificationDraft(draft, request);
+  const baseKeyed = keyedSpecificationDraft(draft, request);
+  const keyed = { ...baseKeyed, specification: { ...baseKeyed.specification,
+    category_applicability: [{ category: "accessibility", status: "not_applicable" as const, rationale: "This synthetic service has no user interface." }],
+    references: [{ draft_key: "ref-guide", label: "Synthetic reference guide", locator: "guide revision 4 section 2", note: "Candidate starting point, not verified.", source_item_indexes: [0] }],
+    design_decisions: [{ draft_key: "candidate-guide", statement: "Propose the reference guide as the review starting point.", decision_status: "proposed" as const, evidence_status: "source_reported" as const, basis: "The request reports this qualified starting point.", reference_keys: ["ref-guide"], requirement_keys: ["req-1"], change_trigger: "Replace if the guide becomes unsuitable." }],
+  } };
+  const draftBytes = serializeKeyedDraft(keyed);
   const specification = sealSpecification({
     request,
     frame,

@@ -7,6 +7,7 @@ import {
   DefinePlaybook,
   DEFINE_PLAYBOOK_REGISTRATION,
   SpecificationDraftFooterSchema,
+  persistedSpecificationDraft as serializeKeyedDraft,
   canonicalJson,
   sha256,
   MAX_DEFINITION_TRACE_BYTES,
@@ -18,6 +19,7 @@ import {
   definitionQuestionId,
   initializePennyState,
   validateDefinitionTrace,
+  validateSpecification,
   validateDefinitionRequest,
   validateEvidenceAdmissionV2,
   type AgentCompletion,
@@ -33,6 +35,8 @@ import {
   persistedSpecificationDraft,
 } from "./fixtures/define-fixtures.js";
 import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
+
+import { markdownFixtures } from "./fixtures/render-markdown-fixtures.js";
 
 const projectRoot = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
@@ -107,6 +111,84 @@ const orientation = `Framed for authoring.\nSUMMARY:${canonicalJson({
 })}`;
 
 describe("active Define stage 2", () => {
+  it("R04 traces new decision/reference coverage and refuses admitted-positive claims before product persistence", async () => {
+    for (const admitted of [false, true]) {
+      const fixture = markdownFixtures();
+      const candidate = fixture.keyed.specification.design_decisions[0];
+      if (candidate === undefined) throw new Error("missing candidate");
+      const runId = `define-decision-${admitted ? "unsupported" : "reported"}`;
+      const authored = {
+        ...fixture.keyed,
+        specification: {
+          ...fixture.keyed.specification,
+          design_decisions: [
+            {
+              ...candidate,
+              evidence_status: admitted
+                ? ("admitted_evidence" as const)
+                : ("source_reported" as const),
+              source_item_indexes: [0],
+            },
+          ],
+        },
+      };
+      const client = new Client([
+        orientation,
+        Buffer.from(serializeKeyedDraft(authored)).toString("utf8"),
+      ]);
+      using service = new OrchestrationService({
+        projectRoot,
+        env: env(),
+        modelClient: client,
+        playbookRegistration: DEFINE_PLAYBOOK_REGISTRATION,
+      });
+      const request = start(runId);
+      await expect(
+        service.execute({
+          ...request,
+          goal: fixture.request.goal,
+          constraints: {
+            schema_version: 2,
+            request: definitionRequestConstraints(fixture.request),
+            specification_assurance: "semantic_only",
+          },
+        })
+      ).rejects.toThrow(/unexpected Define worker/u);
+      const selected = service.checkpointer.loadRunById(runId)?.selectedArtifacts ?? [];
+      const product = selected.find((ref) => ref.kind === "specification");
+      const traceRef = selected.find((ref) => ref.kind === "definition-trace");
+      if (admitted) {
+        expect(product).toBeUndefined();
+        expect(traceRef).toBeUndefined();
+        const diagnostic = selected.find((ref) => ref.kind === "seal-diagnostic");
+        if (diagnostic === undefined) throw new Error("missing typed refusal");
+        expect(service.artifacts.readById(diagnostic.artifact_id).toString("utf8")).toContain(
+          "UNSUPPORTED_DECISION_EVIDENCE_STATUS"
+        );
+        expect(
+          client.invocations.some((invocation) => invocation.stateId === "verifying_specification")
+        ).toBe(false);
+      } else {
+        if (product === undefined || traceRef === undefined)
+          throw new Error("missing sealed graph");
+        const spec = validateSpecification(
+          JSON.parse(service.artifacts.readById(product.artifact_id).toString("utf8"))
+        );
+        const trace = validateDefinitionTrace(
+          JSON.parse(service.artifacts.readById(traceRef.artifact_id).toString("utf8"))
+        );
+        expect(trace.coverage.flatMap((row) => row.product_item_ids)).toContain(
+          spec.design_decisions?.[0]?.item_id
+        );
+        expect(trace.coverage.flatMap((row) => row.product_item_ids)).toContain(
+          spec.references?.[0]?.item_id
+        );
+        expect(trace.support_refs).toEqual([]);
+        expect(client.invocations.at(-1)?.stateId).toBe("verifying_specification");
+      }
+    }
+  });
+
   it("seals V2 admission and product-bound trace before any review, adopting a crash after trace persistence", async () => {
     const vars = env();
     const runId = "define-stage2-crash";

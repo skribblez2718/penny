@@ -226,7 +226,7 @@ const StrategyPhaseCoreSchema = Type.Object(
       uniqueItems: true,
     }),
     addresses_source_item_ids: Type.Optional(
-      Type.Array(OpaqueIdSchema, { maxItems: 512, uniqueItems: true })
+      Type.Array(OpaqueIdSchema, { maxItems: 608, uniqueItems: true })
     ),
   },
   { additionalProperties: false }
@@ -483,7 +483,7 @@ const StrategySourceDispositionSchema = Type.Union([
 
 const DraftSourceItemCoverageSchema = Type.Object(
   {
-    source_item_index: Type.Integer({ minimum: 0, maximum: 511 }),
+    source_item_index: Type.Integer({ minimum: 0, maximum: 607 }),
     disposition: StrategySourceDispositionSchema,
     strategy_outcome_indexes: Type.Array(Type.Integer({ minimum: 0, maximum: 23 }), {
       maxItems: 24,
@@ -507,7 +507,7 @@ export const StrategyCoreSchema = Type.Object(
   {
     schema_version: Type.Literal(2),
     ...StrategyCoreProperties,
-    source_item_coverage: Type.Array(DraftSourceItemCoverageSchema, { maxItems: 512 }),
+    source_item_coverage: Type.Array(DraftSourceItemCoverageSchema, { maxItems: 608 }),
     unsupported_strategy_elements: Type.Array(DraftUnsupportedStrategyElementSchema, {
       maxItems: 64,
     }),
@@ -565,7 +565,7 @@ export const StrategySchema = Type.Object(
       multiline: true,
     }),
     ...StrategySemanticProperties,
-    source_item_coverage: Type.Array(StrategySourceItemCoverageSchema, { maxItems: 512 }),
+    source_item_coverage: Type.Array(StrategySourceItemCoverageSchema, { maxItems: 608 }),
     unsupported_strategy_elements: Type.Array(UnsupportedStrategyElementSchema, {
       maxItems: 64,
     }),
@@ -1597,6 +1597,16 @@ export function specificationStrategySourceItems(
       source_item_type: "open_question",
       required: entry.blocking,
     })),
+    ...(specification.design_decisions ?? []).map((entry) => ({
+      source_item_id: entry.item_id,
+      source_item_type: "design_decision",
+      required: entry.decision_status === "caller_selected",
+    })),
+    ...(specification.references ?? []).map((entry) => ({
+      source_item_id: entry.item_id,
+      source_item_type: "reference",
+      required: false,
+    })),
     ...specification.standards_status.map((entry) => ({
       source_item_id: entry.item_id,
       source_item_type: "standard",
@@ -1623,7 +1633,7 @@ export const PlanSpecificationSourceIndexSchema = Type.Object(
     entries: Type.Array(
       Type.Object(
         {
-          index: Type.Integer({ minimum: 0, maximum: 511 }),
+          index: Type.Integer({ minimum: 0, maximum: 607 }),
           source_item_id: OpaqueIdSchema,
           source_item_type: Type.Union([
             Type.Literal("requirement"),
@@ -1633,18 +1643,20 @@ export const PlanSpecificationSourceIndexSchema = Type.Object(
             Type.Literal("risk"),
             Type.Literal("open_question"),
             Type.Literal("standard"),
+            Type.Literal("design_decision"),
+            Type.Literal("reference"),
           ]),
           required: Type.Boolean(),
           // JSON pointer into the exact canonical Specification, not a prose locator.
           source_locator: Type.String({
             pattern:
-              "^/(requirements|constraints|non_goals|assumptions|risks|open_questions|standards_status)/[0-9]+$",
+              "^/(requirements|constraints|non_goals|assumptions|risks|open_questions|standards_status|design_decisions|references)/[0-9]+$",
           }),
           source_value_sha256: Sha256Schema,
         },
         { additionalProperties: false }
       ),
-      { minItems: 1, maxItems: 512 }
+      { minItems: 1, maxItems: 608 }
     ),
   },
   { additionalProperties: false }
@@ -1668,8 +1680,10 @@ export function planSpecificationSourceIndex(
     "risks",
     "open_questions",
     "standards_status",
+    "design_decisions",
+    "references",
   ] as const) {
-    specification[collection].forEach((entry, index) => {
+    (specification[collection] ?? []).forEach((entry, index) => {
       locators.set(entry.item_id, {
         source_locator: `/${collection}/${index}`,
         source_value_sha256: sha256(canonicalJson(entry)),
@@ -2393,7 +2407,7 @@ export function strategyDraftPromptContract(): string {
     structure:
       "Emit phases with statement, outcome_indexes, depends_on_phase_indexes, exit_gate, retires_risk_indexes, and optional addresses_source_item_ids from the exact Specification source index. Emit risks with statement and affected_outcome_indexes; contingencies with trigger, response and risk_indexes. All indexes are unique within each field and in range. Phase dependencies are acyclic. Ready needs at least one phase and every outcome in a phase; blocked may have phases for unblocked outcomes. Phases are strategy-level, never executor tasks, assignees, durations or file-level steps.",
     source_item_indexing:
-      "when Specification is supplied, fully read the exact PlanSpecificationSourceIndex artifact in input_artifacts slot plan-specification-source-index; its entries are the only indexed source-item namespace: requirements, constraints, non_goals, assumptions, risks, open_questions, and standards_status ordered by source_item_id then source_item_type; objectives and acceptance_criteria are authoritative semantics but are not source_item_coverage entries; standalone source_item_coverage is empty. This coverage is separate from request_coverage. If the Specification has planning_handoff.planning_ready: false, the strategy must be blocked.",
+      "when Specification is supplied, fully read the exact PlanSpecificationSourceIndex artifact in input_artifacts slot plan-specification-source-index; its entries are the only indexed source-item namespace: requirements, constraints, non_goals, assumptions, risks, open_questions, standards_status, design_decisions, and references ordered by source_item_id then source_item_type; objectives and acceptance_criteria are authoritative semantics but are not source_item_coverage entries; standalone source_item_coverage is empty. This coverage is separate from request_coverage. If the Specification has planning_handoff.planning_ready: false, the strategy must be blocked.",
     traceability:
       "every required source item has exactly one disposition; addressed maps to outcomes; every outcome has exactly one basis: source coverage or one derived-need rationale, never both; each outcome index appears at most once in unsupported_strategy_elements",
     ids: "model emits relationship indexes except optional addresses_source_item_ids copied from the source index; host assigns every new stable ID",

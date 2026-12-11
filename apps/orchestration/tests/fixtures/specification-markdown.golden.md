@@ -48,7 +48,7 @@ service/
 
 A bounded transition is ready for planning.
 
-**Source items:** definition-source-55a2d245e77f619752f50838db7ca6797312e69a9eb6ae9af28e48544b0e8219, definition-source-6764f049c738dcf0179d765b1b768fe8f0472a9e4bb7dbd2eb84d28d1a774289, definition-source-9a39c3663ab5c124344b9abc6ff2024f4d11eab2df1e7bdeaf979d423d1c4851, definition-source-eceff5acebcdec9a2b854bfd47281ed099795b0ceb090055b358ee2a532fed1d
+**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259, definition-source-55a2d245e77f619752f50838db7ca6797312e69a9eb6ae9af28e48544b0e8219, definition-source-6764f049c738dcf0179d765b1b768fe8f0472a9e4bb7dbd2eb84d28d1a774289, definition-source-9a39c3663ab5c124344b9abc6ff2024f4d11eab2df1e7bdeaf979d423d1c4851
 
 ## Requirements
 
@@ -78,7 +78,7 @@ The specification must be objectively reviewable.
 
 **Objectives:** [O01](#o01)
 
-**Source items:** definition-source-eceff5acebcdec9a2b854bfd47281ed099795b0ceb090055b358ee2a532fed1d
+**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
 
 <a id="r03"></a>
 
@@ -106,7 +106,7 @@ Every requirement has an observable acceptance condition.
 
 **Requirements:** [R02](#r02)
 
-**Source items:** definition-source-eceff5acebcdec9a2b854bfd47281ed099795b0ceb090055b358ee2a532fed1d
+**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
 
 <a id="ac02"></a>
 
@@ -160,7 +160,7 @@ Do not redesign unrelated services.
 
 A reviewer is available.
 
-**Source items:** definition-source-eceff5acebcdec9a2b854bfd47281ed099795b0ceb090055b358ee2a532fed1d
+**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
 
 ## Risks
 
@@ -174,7 +174,7 @@ Readiness evidence can become stale.
 
 **Mitigation:** Recheck evidence before planning.
 
-**Source items:** definition-source-eceff5acebcdec9a2b854bfd47281ed099795b0ceb090055b358ee2a532fed1d
+**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
 
 ## Open questions
 
@@ -188,7 +188,7 @@ Readiness evidence can become stale.
 
 **Blocking:** false
 
-**Source items:** definition-source-eceff5acebcdec9a2b854bfd47281ed099795b0ceb090055b358ee2a532fed1d
+**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
 
 ## Standards
 
@@ -206,7 +206,51 @@ Readiness evidence can become stale.
 
 **Evidence artifacts:** None.
 
-**Source items:** definition-source-eceff5acebcdec9a2b854bfd47281ed099795b0ceb090055b358ee2a532fed1d
+**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
+
+## Design decisions
+
+<a id="d01"></a>
+
+### D01
+
+Propose the reference guide as the review starting point.
+
+**Decision status:** proposed
+
+**Evidence status:** source\_reported
+
+**Basis:** The request reports this qualified starting point.
+
+**Change trigger:** Replace if the guide becomes unsuitable.
+
+**References:** [REF01](#ref01)
+
+**Requirements:** [R03](#r03)
+
+**Source items:** None.
+
+## References
+
+<a id="ref01"></a>
+
+### REF01
+
+**Label:** Synthetic reference guide
+
+**Locator:** guide revision 4 section 2
+
+**Note:** Candidate starting point, not verified.
+
+**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
+
+## Category applicability
+
+
+-
+  - **category:** accessibility
+  - **rationale:** This synthetic service has no user interface.
+  - **status:** not\_applicable
 
 ## Source coverage
 
@@ -218,6 +262,20 @@ Readiness evidence can become stale.
   - [NG01](#ng01)
 - **rationale:** The explicit non-goal is preserved.
 - **source\_item\_id:** definition-source-481c1a083da3f7ed63750a04755c7c880b84edbc46014ee16328a047a3065299
+
+**definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259:**
+- **disposition:** incorporated
+- **product\_item\_ids:**
+  - [AC01](#ac01)
+  - [A01](#a01)
+  - [O01](#o01)
+  - [Q01](#q01)
+  - [REF01](#ref01)
+  - [R02](#r02)
+  - [K01](#k01)
+  - [S01](#s01)
+- **rationale:** The goal establishes the objective and reviewability boundary.
+- **source\_item\_id:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
 
 **definition-source-55a2d245e77f619752f50838db7ca6797312e69a9eb6ae9af28e48544b0e8219:**
 - **disposition:** incorporated
@@ -251,19 +309,6 @@ Readiness evidence can become stale.
 - **rationale:** The no-execution boundary is a mandatory requirement and constraint.
 - **source\_item\_id:** definition-source-bbe2e02d84e7eae036175943e2f991593058bdc110c4e2835aaae66fbcbe77fa
 
-**definition-source-eceff5acebcdec9a2b854bfd47281ed099795b0ceb090055b358ee2a532fed1d:**
-- **disposition:** incorporated
-- **product\_item\_ids:**
-  - [AC01](#ac01)
-  - [A01](#a01)
-  - [O01](#o01)
-  - [Q01](#q01)
-  - [R02](#r02)
-  - [K01](#k01)
-  - [S01](#s01)
-- **rationale:** The goal establishes the objective and reviewability boundary.
-- **source\_item\_id:** definition-source-eceff5acebcdec9a2b854bfd47281ed099795b0ceb090055b358ee2a532fed1d
-
 ### excluded (0)
 
 ### unresolved (0)
@@ -282,10 +327,10 @@ Run conduct is not product content.
 
 
 -
-  - **canonical\_value\_sha256:** 24b714461c3c0180082713616725a8de2a44e652fea1e37f469f819384efcaa3
+  - **canonical\_value\_sha256:** db739ad089ef6ee265a58844b556c376e18eb865defe4037032514833e632e8c
   - **kind:** goal
   - **ordinal:** 0
-  - **source\_item\_id:** definition-source-eceff5acebcdec9a2b854bfd47281ed099795b0ceb090055b358ee2a532fed1d
+  - **source\_item\_id:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
 -
   - **canonical\_value\_sha256:** c8b761222a7cef96a9a3cb9eee4297cac8340b2f5e2a34be420f5b1da4a296b4
   - **kind:** desired\_outcome
@@ -361,7 +406,7 @@ Run conduct is not product content.
     - Transition planners
   - **desired\_outcomes:**
     - A bounded transition specification is ready for planning.
-  - **goal:** Define a safe service transition.
+  - **goal:** Define a safe service transition. The caller reports guide revision 4 section 2 as a candidate review starting point, not independently verified.
   - **handoff:**
     - **clarification\_tolerance:** Clarifying questions are acceptable.
     - **consumer:** Planning consumers
@@ -378,22 +423,22 @@ Run conduct is not product content.
     - Do not redesign unrelated services.
   - **out\_of\_scope:** None.
   - **prior\_decisions:** None.
-  - **request\_id:** definition-request-984c11625c4d77751afadbf7257c4f3fca25b7286edc211753909f7c1c127c30
+  - **request\_id:** definition-request-4a3284fbf7527c5f1f750293a149c3ca01b2dbdaac1c557e885d2a001d4a246d
   - **requested\_profile\_id:** generic
   - **run\_constraints:**
     - Use only supplied inputs during this run.
   - **schema\_version:** 1
   - **standard\_hints:** None.
-- **request\_sha256:** d41fca9dd128de6096efe34c49ded1123168b08ee70b02e5edc9122f9346a88a
+- **request\_sha256:** 4cbc8f85d212c8b0d7133713d8d2ca0a01f873c6447231fcf827a94ee0ff1b14
 - **source\_lineage:**
   - **draft\_artifact\_id:** art\_2222222222222222222222222222222222222222222222222222222222222222
-  - **draft\_sha256:** 1744d32526ea412d762a058b174d57c77c5dcbbf4b2a940a39bd230446641ebf
+  - **draft\_sha256:** 1198c53ea9942fdaf68c180d0018457632d7a27495a9569e281f111f118bab87
   - **input\_artifact\_ids:** None.
-  - **lineage\_sha256:** ba73840fc1a6da0bdd315ab0ae1bc603415722e6b4354a4bb7fbbab65fdb39d8
+  - **lineage\_sha256:** 9335da7a15dbb7bf7755b153edf348589110b02ced77b2ab067b88dde4cf4ec8
   - **prior\_specification\_artifact\_id:** None.
   - **prior\_specification\_id:** None.
   - **request\_artifact\_id:** art\_1111111111111111111111111111111111111111111111111111111111111111
-- **specification\_id:** specification-2b46dbcb69843ab7d90f10b214f7327c8ff6cc6d1eb370af04f8b12c9b682750
+- **specification\_id:** specification-f68d3e40ccd2336cf086a4845ed041f9697a717184a77a86c8d1316d8c26614e
 - **taskification\_started:** false
 
 ## Canonical-ID appendix
@@ -413,3 +458,5 @@ Labels are presentation only; canonical IDs remain the identity for lineage and 
 - K01: spec-risk-70205b09a4f6e62e83a86ea6ad7809fcebadee5f8db6009c4995cbff2fe1e2a4
 - Q01: spec-question-0961c1d27d75493e57d1a5ee4c11c3fe6543e6528a53a920b50cbe8ff2ed314e
 - S01: spec-standard-18405cdf02a2ba756b5527455462f0d54f48232992081b104c0a06ebcad01cdf
+- D01: spec-design-decision-ea69709f7321201de54fd62f60ebde5a38359a32f794359157af7ca4479056f5
+- REF01: spec-reference-13bc5bea908c2918fe1f92ee159f68c42955cf1f663b802d04745a62e8d7c4b9

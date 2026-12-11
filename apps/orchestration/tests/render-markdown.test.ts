@@ -69,6 +69,8 @@ describe("deterministic readable product handoff", () => {
       spec.risks,
       spec.open_questions,
       spec.standards_status,
+      spec.design_decisions ?? [],
+      spec.references ?? [],
     ]) {
       expect(collection.length).toBeGreaterThan(0);
       for (const item of collection) {
@@ -96,6 +98,15 @@ describe("deterministic readable product handoff", () => {
     for (const entry of strategy.unsupported_strategy_elements) {
       expect(strategyView).toContain(escaped(entry.statement));
       expect(strategyView).toContain(escaped(entry.rationale));
+    }
+    expect(rendered).toContain("### D01");
+    expect(rendered).toContain("### REF01");
+    expect(rendered).toContain("[REF01](#ref01)");
+    expect(rendered).toContain("[R01](#r01)");
+    for (const entry of spec.category_applicability) {
+      expect(rendered).toContain(escaped(entry.category));
+      expect(rendered).toContain(escaped(entry.status));
+      expect(rendered).toContain(escaped(entry.rationale));
     }
     expect(strategyView).toContain("→");
     expect(rendered).toContain("### Conduct only (1)");

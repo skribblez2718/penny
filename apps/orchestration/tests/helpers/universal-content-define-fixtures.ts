@@ -460,6 +460,7 @@ export class DefineContentClient implements ModelClient {
       risks: [],
       open_questions: [],
       standards_status: [],
+      category_applicability: [],
       source_coverage: sources.map((row) => ({
         source_item_index: row.ordinal,
         disposition: "incorporated",

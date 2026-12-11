@@ -704,6 +704,8 @@ const ProductItemKindSchema = Type.Union([
   Type.Literal("risk"),
   Type.Literal("open_question"),
   Type.Literal("standard"),
+  Type.Literal("design_decision"),
+  Type.Literal("reference"),
 ]);
 const DraftSourceCoverageSchema = Type.Object(
   {
@@ -846,6 +848,60 @@ const DraftStandardSchema = Type.Object(
   },
   { additionalProperties: false }
 );
+const DecisionStatusSchema = Type.Union([
+  Type.Literal("proposed"),
+  Type.Literal("caller_selected"),
+  Type.Literal("open"),
+]);
+const DecisionEvidenceStatusSchema = Type.Union([
+  Type.Literal("none"),
+  Type.Literal("source_reported"),
+  Type.Literal("admitted_evidence"),
+]);
+const OptionalDraftSourcesSchema = Type.Optional(
+  Type.Array(Type.Integer({ minimum: 0, maximum: 127 }), { maxItems: 64, uniqueItems: true })
+);
+const DecisionFields = {
+  statement: DraftStatementSchema,
+  decision_status: DecisionStatusSchema,
+  evidence_status: DecisionEvidenceStatusSchema,
+  basis: DraftDetailSchema,
+  change_trigger: DraftDetailSchema,
+};
+const ReferenceFields = {
+  label: TextSchema({ minBytes: 1, maxBytes: 512, multiline: true }),
+  locator: DraftStatementSchema,
+  note: Type.Optional(DraftDetailSchema),
+};
+const DraftDesignDecisionSchema = Type.Object(
+  {
+    draft_key: DraftKeySchema,
+    ...DecisionFields,
+    reference_keys: Type.Array(DraftKeySchema, { maxItems: 64, uniqueItems: true }),
+    requirement_keys: Type.Array(DraftKeySchema, { maxItems: 128, uniqueItems: true }),
+    source_item_indexes: OptionalDraftSourcesSchema,
+  },
+  { additionalProperties: false }
+);
+const DraftReferenceSchema = Type.Object(
+  {
+    draft_key: DraftKeySchema,
+    ...ReferenceFields,
+    source_item_indexes: DraftSourceIndexesSchema,
+  },
+  { additionalProperties: false }
+);
+const CategoryApplicabilitySchema = Type.Array(
+  Type.Object(
+    {
+      category: OpaqueIdSchema,
+      status: Type.Literal("not_applicable"),
+      rationale: DraftDetailSchema,
+    },
+    { additionalProperties: false }
+  ),
+  { maxItems: 128 }
+);
 const DraftProductItemRefSchema = Type.Object(
   { kind: ProductItemKindSchema, draft_key: DraftKeySchema },
   { additionalProperties: false }
@@ -873,6 +929,9 @@ export const SpecificationCoreForDraftSchema = Type.Object(
     risks: Type.Array(DraftRiskSchema, { maxItems: 64 }),
     open_questions: Type.Array(DraftQuestionSchema, { maxItems: 64 }),
     standards_status: Type.Array(DraftStandardSchema, { maxItems: 64 }),
+    design_decisions: Type.Optional(Type.Array(DraftDesignDecisionSchema, { maxItems: 64 })),
+    references: Type.Optional(Type.Array(DraftReferenceSchema, { maxItems: 64 })),
+    category_applicability: CategoryApplicabilitySchema,
     source_coverage: Type.Array(DraftSourceCoverageSchema, { minItems: 1, maxItems: 128 }),
     supersession_intents: Type.Array(DraftSupersessionIntentSchema, { maxItems: 512 }),
   },
@@ -1089,6 +1148,8 @@ function v3CollectionKeys(draft: SpecificationDraft): Readonly<Record<string, re
     risks: draft.specification.risks.map((entry) => entry.draft_key),
     open_questions: draft.specification.open_questions.map((entry) => entry.draft_key),
     standards_status: draft.specification.standards_status.map((entry) => entry.draft_key),
+    design_decisions: (draft.specification.design_decisions ?? []).map((entry) => entry.draft_key),
+    references: (draft.specification.references ?? []).map((entry) => entry.draft_key),
   };
 }
 
@@ -1175,6 +1236,10 @@ function v3DraftSealIssues(
         return keys.open_questions ?? [];
       case "standard":
         return keys.standards_status ?? [];
+      case "design_decision":
+        return keys.design_decisions ?? [];
+      case "reference":
+        return keys.references ?? [];
     }
   };
   for (const intent of draft.specification.supersession_intents) {
@@ -1199,6 +1264,60 @@ function v3DraftSealIssues(
       );
     }
   }
+  const referenceKeys = new Set(keys.references ?? []);
+  const selectionSources = definitionRequestSourceItems(request);
+  for (const decision of draft.specification.design_decisions ?? []) {
+    const path = draftKeyPath("design_decisions", decision.draft_key);
+    if (decision.evidence_status === "admitted_evidence") {
+      add(
+        "UNSUPPORTED_DECISION_EVIDENCE_STATUS",
+        `${path}/evidence_status`,
+        "admitted_evidence design decisions are unsupported; no evidence claim can be accepted."
+      );
+    }
+    for (const key of decision.reference_keys) {
+      if (!referenceKeys.has(key))
+        add("UNKNOWN_REFERENCE_KEY", `${path}/reference_keys`, `Unknown reference key '${key}'.`);
+    }
+    for (const key of decision.requirement_keys) {
+      if (!requirementKeys.has(key))
+        add(
+          "UNKNOWN_REQUIREMENT_KEY",
+          `${path}/requirement_keys`,
+          `Unknown requirement key '${key}'.`
+        );
+    }
+    if (
+      decision.decision_status === "caller_selected" &&
+      !(decision.source_item_indexes ?? []).some((index) =>
+        ["prior_decision", "in_scope"].includes(selectionSources[index]?.kind ?? "")
+      )
+    )
+      add(
+        "CALLER_SELECTION_SOURCE_REQUIRED",
+        `${path}/source_item_indexes`,
+        "caller_selected requires an exact request prior_decision or in_scope source that semantically selects it."
+      );
+    if (
+      decision.evidence_status === "source_reported" &&
+      !decision.reference_keys.some((key) =>
+        (draft.specification.references ?? []).some(
+          (ref) =>
+            ref.draft_key === key &&
+            (ref.source_item_indexes ?? []).some(
+              (index) =>
+                selectionSources[index] !== undefined &&
+                selectionSources[index]?.kind !== "run_constraint"
+            )
+        )
+      )
+    )
+      add(
+        "ATTRIBUTED_REFERENCE_REQUIRED",
+        `${path}/reference_keys`,
+        "source_reported requires an attributed reference to an imported input or request source."
+      );
+  }
   const sources = definitionRequestSourceItems(request);
   const sourceCount = sources.length;
   const itemLinks = new Map<number, number>();
@@ -1212,10 +1331,14 @@ function v3DraftSealIssues(
     draft.specification.risks,
     draft.specification.open_questions,
     draft.specification.standards_status,
+    ...(draft.specification.design_decisions === undefined
+      ? []
+      : [draft.specification.design_decisions]),
+    ...(draft.specification.references === undefined ? [] : [draft.specification.references]),
   ];
   for (const collection of itemCollections) {
     for (const item of collection) {
-      for (const ordinal of item.source_item_indexes) {
+      for (const ordinal of item.source_item_indexes ?? []) {
         if (ordinal >= sourceCount) {
           add(
             "OUT_OF_RANGE_SOURCE_ORDINAL",
@@ -1428,10 +1551,29 @@ const SpecificationStandardSchema = Type.Object(
   },
   { additionalProperties: false }
 );
+const OptionalItemSourcesSchema = Type.Array(OpaqueIdSchema, { maxItems: 64, uniqueItems: true });
+const SpecificationDesignDecisionSchema = Type.Object(
+  {
+    item_id: OpaqueIdSchema,
+    ...DecisionFields,
+    reference_ids: Type.Array(OpaqueIdSchema, { maxItems: 64, uniqueItems: true }),
+    requirement_ids: Type.Array(OpaqueIdSchema, { maxItems: 128, uniqueItems: true }),
+    source_item_ids: OptionalItemSourcesSchema,
+  },
+  { additionalProperties: false }
+);
+const SpecificationReferenceSchema = Type.Object(
+  {
+    item_id: OpaqueIdSchema,
+    ...ReferenceFields,
+    source_item_ids: ItemSourceIdsSchema,
+  },
+  { additionalProperties: false }
+);
 // A single admitted source may legitimately support every semantic item. These collection
 // maxima are the closed draft core capacities: 24 + 128 + 256 + 64 + 32 +
-// 64 + 64 + 64 + 64 = 760. The reciprocal host-derived index must represent that relation.
-export const MAX_SPECIFICATION_SEMANTIC_ITEMS = 760;
+// 64 + 64 + 64 + 64 + 64 + 64 = 888. The reciprocal host-derived index must represent that relation.
+export const MAX_SPECIFICATION_SEMANTIC_ITEMS = 888;
 
 const SpecificationSourceCoverageSchema = Type.Object(
   {
@@ -1526,6 +1668,9 @@ const SpecificationSemanticProperties = {
   risks: Type.Array(SpecificationRiskSchema, { maxItems: 64 }),
   open_questions: Type.Array(SpecificationQuestionSchema, { maxItems: 64 }),
   standards_status: Type.Array(SpecificationStandardSchema, { maxItems: 64 }),
+  design_decisions: Type.Optional(Type.Array(SpecificationDesignDecisionSchema, { maxItems: 64 })),
+  references: Type.Optional(Type.Array(SpecificationReferenceSchema, { maxItems: 64 })),
+  category_applicability: CategoryApplicabilitySchema,
   source_coverage: Type.Array(SpecificationSourceCoverageSchema, {
     minItems: 1,
     maxItems: 128,
@@ -2124,6 +2269,8 @@ const DRAFT_ITEM_KINDS = [
   "risk",
   "open_question",
   "standard",
+  "design_decision",
+  "reference",
 ] as const satisfies readonly Static<typeof ProductItemKindSchema>[];
 
 function draftCollections(core: DraftCore) {
@@ -2137,6 +2284,8 @@ function draftCollections(core: DraftCore) {
     risk: core.risks,
     open_question: core.open_questions,
     standard: core.standards_status,
+    design_decision: core.design_decisions ?? [],
+    reference: core.references ?? [],
   };
 }
 
@@ -2151,6 +2300,7 @@ function validateDraftCore(core: DraftCore): void {
     collectIssue(issues, () => validateText(value, `Specification draft ${label}`, maxBytes));
   }
   collectIssue(issues, () => assertProfileBinding(core.profile));
+  collectIssue(issues, () => validateDecisionReferenceText(core));
   for (const [kind, items] of Object.entries(draftCollections(core))) {
     // Draft identity does not make otherwise duplicate authored rows distinct.
     collectIssue(issues, () =>
@@ -2181,6 +2331,8 @@ function priorSpecificationItemIds(
     | "risks"
     | "open_questions"
     | "standards_status"
+    | "design_decisions"
+    | "references"
   >
 ): readonly string[] {
   return [
@@ -2193,6 +2345,8 @@ function priorSpecificationItemIds(
     ...specification.risks,
     ...specification.open_questions,
     ...specification.standards_status,
+    ...(specification.design_decisions ?? []),
+    ...(specification.references ?? []),
   ].map((entry) => entry.item_id);
 }
 
@@ -2257,6 +2411,59 @@ type SpecificationDraftContext = {
   readonly admission?: EvidenceAdmissionV2;
 };
 
+function validateDecisionReferenceText(core: {
+  readonly design_decisions?: readonly {
+    readonly statement: string;
+    readonly basis: string;
+    readonly change_trigger: string;
+  }[];
+  readonly references?: readonly {
+    readonly label: string;
+    readonly locator: string;
+    readonly note?: string;
+  }[];
+}): void {
+  for (const entry of core.design_decisions ?? []) {
+    validateText(entry.statement, "design decision statement", 4_096);
+    validateText(entry.basis, "design decision basis", 2_048);
+    validateText(entry.change_trigger, "design decision change trigger", 2_048);
+  }
+  for (const entry of core.references ?? []) {
+    validateText(entry.label, "reference label", 512);
+    validateText(entry.locator, "reference locator", 4_096);
+    if (entry.note !== undefined) validateText(entry.note, "reference note", 2_048);
+  }
+}
+
+function categoryApplicabilityIssues(
+  core: {
+    readonly requirements: readonly { readonly category: string }[];
+    readonly category_applicability: DraftCore["category_applicability"];
+  },
+  profile: SpecificationProfile
+): string[] {
+  const issues: string[] = [];
+  const categories = new Set(core.requirements.map((entry) => entry.category));
+  const exclusions = new Set<string>();
+  for (const entry of core.category_applicability) {
+    if (exclusions.has(entry.category))
+      issues.push(`duplicate category applicability '${entry.category}'`);
+    exclusions.add(entry.category);
+    if (categories.has(entry.category))
+      issues.push(
+        `category '${entry.category}' has both requirements and not_applicable rationale`
+      );
+    collectIssue(issues, () =>
+      validateText(entry.rationale, "category applicability rationale", 2_048)
+    );
+  }
+  for (const required of profile.required_requirement_categories) {
+    if (!categories.has(required) && !exclusions.has(required))
+      issues.push(`profile-required requirement category '${required}' is absent`);
+  }
+  return issues;
+}
+
 function validateAndProjectDraft(draft: SpecificationDraft, input: SpecificationDraftContext) {
   const { request, admission } = input;
   const frame = validateSkillSchema(DefinitionFrameSchema, input.frame, "DefinitionFrame");
@@ -2308,11 +2515,7 @@ function validateAndProjectDraft(draft: SpecificationDraft, input: Specification
       issues.push("only satisfied_with_evidence may claim exact evidence artifacts");
   }
   const profile = assertProfileBinding(core.profile);
-  const categories = new Set(core.requirements.map((entry) => entry.category));
-  for (const required of profile.required_requirement_categories) {
-    if (!categories.has(required))
-      issues.push(`profile-required requirement category '${required}' is absent`);
-  }
+  issues.push(...categoryApplicabilityIssues(core, profile));
   const standardCategories = new Set(core.standards_status.map((entry) => entry.category));
   for (const required of profile.required_standard_categories) {
     if (!standardCategories.has(required))
@@ -2453,6 +2656,8 @@ function assertProjectedItemIdsUnique(
     | "risks"
     | "open_questions"
     | "standards_status"
+    | "design_decisions"
+    | "references"
   >
 ): void {
   const collections = {
@@ -2465,6 +2670,8 @@ function assertProjectedItemIdsUnique(
     risk: semantic.risks,
     open_question: semantic.open_questions,
     standard: semantic.standards_status,
+    design_decision: semantic.design_decisions ?? [],
+    reference: semantic.references ?? [],
   };
   for (const [kind, items] of Object.entries(collections)) {
     const seen = new Map<string, number>();
@@ -2588,6 +2795,42 @@ function projectValidatedSpecificationDraft(
       source_item_ids: mapSources(entry.source_item_indexes),
     };
   });
+  const references = (draft.references ?? []).map((entry) => {
+    const seed = {
+      label: entry.label,
+      locator: entry.locator,
+      ...(entry.note === undefined ? {} : { note: entry.note }),
+    };
+    return {
+      item_id: itemId("reference", seed),
+      ...seed,
+      source_item_ids: mapSources(entry.source_item_indexes ?? []),
+    };
+  });
+  const referenceIds = new Map(
+    (draft.references ?? []).map((entry, index) => [
+      entry.draft_key,
+      mappedValue(index, references, "reference").item_id,
+    ])
+  );
+  const designDecisions = (draft.design_decisions ?? []).map((entry) => {
+    const seed = {
+      statement: entry.statement,
+      decision_status: entry.decision_status,
+      evidence_status: entry.evidence_status,
+      basis: entry.basis,
+      change_trigger: entry.change_trigger,
+      reference_ids: sortedStrings(entry.reference_keys.map((key) => mappedKey(key, referenceIds))),
+      requirement_ids: sortedStrings(
+        entry.requirement_keys.map((key) => mappedKey(key, requirementIds))
+      ),
+    };
+    return {
+      item_id: itemId("design-decision", seed),
+      ...seed,
+      source_item_ids: mapSources(entry.source_item_indexes ?? []),
+    };
+  });
   const itemCollections = {
     objective: objectives,
     requirement: requirements,
@@ -2598,6 +2841,8 @@ function projectValidatedSpecificationDraft(
     risk: risks,
     open_question: openQuestions,
     standard: standardsStatus,
+    design_decision: designDecisions,
+    reference: references,
   };
   assertProjectedItemIdsUnique({
     objectives,
@@ -2609,6 +2854,8 @@ function projectValidatedSpecificationDraft(
     risks,
     open_questions: openQuestions,
     standards_status: standardsStatus,
+    design_decisions: designDecisions,
+    references,
   });
   const itemIdByRef = new Map<string, string>();
   const productIdsBySource = new Map<string, string[]>();
@@ -2690,6 +2937,13 @@ function projectValidatedSpecificationDraft(
     risks: sortedRisks,
     open_questions: sortedQuestions,
     standards_status: sortedStandards,
+    ...(draft.design_decisions === undefined
+      ? {}
+      : { design_decisions: sortItems(designDecisions) }),
+    ...(draft.references === undefined ? {} : { references: sortItems(references) }),
+    category_applicability: [...draft.category_applicability].sort((a, b) =>
+      a.category.localeCompare(b.category)
+    ),
     source_coverage: sourceCoverage,
     supersession,
     supersedes_specification_ids: prior === undefined ? [] : [prior.specification_id],
@@ -2732,6 +2986,7 @@ function validateSpecificationSemantics(
   options: { readonly priorSpecification?: Specification; readonly skipRevisionClosure?: boolean }
 ): void {
   validateHandoff(specification.handoff);
+  validateDecisionReferenceText(specification);
   if (canonicalJson(specification.handoff) !== canonicalJson(specification.request.handoff)) {
     throw new SkillSchemaValidationError("Specification", [
       "handoff must match its request unchanged",
@@ -2750,11 +3005,13 @@ function validateSpecificationSemantics(
     throw new Error("Specification source items drifted from its request");
   }
   const profile = specificationProfile(specification.profile.profile_id);
-  const requirementCategories = new Set(specification.requirements.map((entry) => entry.category));
-  for (const required of profile.required_requirement_categories) {
-    if (!requirementCategories.has(required))
-      throw new Error(`required profile category '${required}' is absent`);
-  }
+  const applicabilityIssues = categoryApplicabilityIssues(specification, profile);
+  if (applicabilityIssues.length > 0)
+    throw new SkillSchemaValidationError("Specification", applicabilityIssues);
+  assertSorted(
+    specification.category_applicability.map((entry) => entry.category),
+    "category applicability"
+  );
   const standardCategories = new Set(specification.standards_status.map((entry) => entry.category));
   for (const required of profile.required_standard_categories) {
     if (!standardCategories.has(required))
@@ -2770,6 +3027,8 @@ function validateSpecificationSemantics(
     ...specification.risks,
     ...specification.open_questions,
     ...specification.standards_status,
+    ...(specification.design_decisions ?? []),
+    ...(specification.references ?? []),
   ];
   assertUnique(
     allItems.map((entry) => entry.item_id),
@@ -2793,6 +3052,8 @@ function validateSpecificationSemantics(
     specification.risks,
     specification.open_questions,
     specification.standards_status,
+    specification.design_decisions ?? [],
+    specification.references ?? [],
   ]) {
     assertSorted(
       collection.map((entry) => entry.item_id),
@@ -2891,6 +3152,53 @@ function validateSpecificationSemantics(
       })
     )
       throw new Error("Specification standard stable ID drifted");
+  }
+  const referenceIds = new Set((specification.references ?? []).map((entry) => entry.item_id));
+  for (const reference of specification.references ?? []) {
+    const { item_id, source_item_ids: _sources, ...seed } = reference;
+    if (item_id !== itemId("reference", seed))
+      throw new Error("Specification reference stable ID drifted");
+  }
+  for (const decision of specification.design_decisions ?? []) {
+    if (decision.evidence_status === "admitted_evidence")
+      throw new SkillSchemaValidationError("Specification", [
+        "UNSUPPORTED_DECISION_EVIDENCE_STATUS: admitted_evidence design decisions are unsupported",
+      ]);
+    assertSorted(decision.reference_ids, "design decision reference IDs");
+    assertSorted(decision.requirement_ids, "design decision requirement IDs");
+    if (
+      decision.reference_ids.some((id) => !referenceIds.has(id)) ||
+      decision.requirement_ids.some((id) => !requirementIds.has(id))
+    )
+      throw new Error("Specification design decision has dangling links");
+    if (
+      decision.decision_status === "caller_selected" &&
+      !decision.source_item_ids.some((id) =>
+        expectedSources.some(
+          (source) =>
+            source.source_item_id === id && ["prior_decision", "in_scope"].includes(source.kind)
+        )
+      )
+    )
+      throw new Error("caller_selected requires an exact selecting request source");
+    if (
+      decision.evidence_status === "source_reported" &&
+      !decision.reference_ids.some((id) =>
+        (specification.references ?? []).some(
+          (ref) =>
+            ref.item_id === id &&
+            ref.source_item_ids.some((sourceId) =>
+              expectedSources.some(
+                (source) => source.source_item_id === sourceId && source.kind !== "run_constraint"
+              )
+            )
+        )
+      )
+    )
+      throw new Error("source_reported requires an attributed reference");
+    const { item_id, source_item_ids: _sources, ...seed } = decision;
+    if (item_id !== itemId("design-decision", seed))
+      throw new Error("Specification design decision stable ID drifted");
   }
   assertSorted(
     specification.source_coverage.map((entry) => entry.source_item_id),
@@ -3254,9 +3562,13 @@ export function specificationDraftPromptContract(): string {
       forbidden_text: _FORBIDDEN_FRAMING_TEXT,
     },
     draft_keys:
-      "Assign a stable draft_key to every semantic item. Keep each collection's keys unique and unchanged across corrections. Use objective_keys, requirement_keys, standard_key, and {kind,draft_key} replacement refs; never derive or renumber array indexes. Draft keys are temporary authoring identities and never claim canonical Specification item IDs.",
+      "Assign a stable draft_key to every semantic item. Keep each collection's keys unique and unchanged across corrections. Use objective_keys, requirement_keys, reference_keys, standard_key, and {kind,draft_key} replacement refs; never derive or renumber array indexes. Draft keys are temporary authoring identities and never claim canonical Specification item IDs.",
     source_ordinals:
       "source_item_indexes and source_coverage.source_item_index remain the exact immutable DefinitionSourceManifest ordinals. Do not author product_item_ids; the host derives them from the item-side links. Every run_constraint uses conduct_only and no product item may link to it; no other source may use conduct_only. Binding decision effects may be preserved verbatim as requirement, constraint or non_goal with their source ordinal and incorporated coverage.",
+    decisions:
+      "Optional design_decisions use proposed/caller_selected/open and none/source_reported. admitted_evidence is unsupported and fails with UNSUPPORTED_DECISION_EVIDENCE_STATUS before sealing. caller_selected requires an exact selecting request prior_decision or in_scope source. source_reported requires a linked attributed reference. Proposed/open decisions may omit source links; every reference requires nonempty source_item_indexes naming the request or imported input that actually reports it. Structural linkage alone does not establish semantic attribution; no dangling keys or run-constraint links. Decisions never override requirements or constraints.",
+    category_applicability:
+      "For every required requirement category, consider it and decide whether it applies: requirements XOR one not_applicable entry with substantive rationale. Never both or neither.",
     support:
       "Use only ordered support_slots from EvidenceAdmission. Question claims name the exact question target and carry status and rationale; standard claims target standard_key and carry neither. Every standard requires evidence_artifact_slots: []. A satisfied_with_evidence standard cites exact admitted evidence only via its target-specific support_claims[].support; other standard claims use support: []. Material unresolved questions require blocked disposition and a blocking open question.",
     revision:

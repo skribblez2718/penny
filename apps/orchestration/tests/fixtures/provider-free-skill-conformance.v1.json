@@ -158,14 +158,14 @@
           "category": "known_good",
           "tier": 1,
           "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequest, DefinitionFrame, and Specification seals one planning-ready cross-domain specification with exact source coverage"
+          "full_name": "DefinitionRequest, DefinitionFrame, and Specification R04 seals all supported decision statuses with attributed references and stable roundtrip"
         },
         {
           "check_id": "define-known-bad",
           "category": "known_bad",
           "tier": 1,
           "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequest, DefinitionFrame, and Specification rejects missing profile categories, incomplete source coverage, and fabricated schema fields"
+          "full_name": "DefinitionRequest, DefinitionFrame, and Specification R04 refuses admitted evidence, unselected caller decisions, unattributed reporting and dangling links with typed diagnostics"
         },
         {
           "check_id": "define-boundary",

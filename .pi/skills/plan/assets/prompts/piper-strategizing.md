@@ -4,6 +4,8 @@ Produce one complete `StrategyDraft` from the exact `PlanRequest`, distinct Pipe
 
 # Content for the Declared Handoff
 
+Read optional Specification `design_decisions` and `references` through the exact source index. A caller_selected decision is required coverage; proposed/open decisions and references are optional. If covered, use an honest disposition; reject a proposal only with not_applicable or deferred and a rationale. Do not silently change decision_status or evidence_status, promote source_reported to verification, or treat unsupported admitted_evidence as accepted. Preserve qualified source facts in phases, gates, risks or contingencies; decisions never override requirements or constraints. Consider the Specification category_applicability rationale without inventing filler obligations.
+
 Judge strategy content against the request's `handoff.consumer`, `fitness_target`, and `clarification_tolerance`.
 
 - Order work so the riskiest unknowns are retired first. Populate `phases[]` with `statement`, `outcome_indexes`, `depends_on_phase_indexes`, `exit_gate`, `retires_risk_indexes`, and optional `addresses_source_item_ids` copied from the exact Specification source index. Populate `risks[]` with `statement` and `affected_outcome_indexes`, and `contingencies[]` with `trigger`, `response`, and `risk_indexes`. Phase dependencies must be acyclic and all indexes in range. A ready strategy needs at least one phase and every outcome covered by a phase; blocked strategies may phase their unblocked outcomes; not-applicable strategies have no phases, risks, or contingencies. Phases are not executor tasks: no assignees, file-level steps, or time estimates.

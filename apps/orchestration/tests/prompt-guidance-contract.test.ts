@@ -450,8 +450,8 @@ describe("closed prompt-guidance surfaces", () => {
     expect(author).toContain("full replacement");
     expect(author).toContain("planning, taskification, execution");
     expect(author).toContain("required_requirement_categories");
-    expect(author).toContain("requirement.category` is scalar");
-    expect(author).toContain("never fix one absence by removing or renaming another");
+    expect(author).toContain("consider it and decide whether it applies");
+    expect(author).toContain("never fix one absence by dropping another");
     expect(author).toContain("sole model-authored source-to-product relation");
     expect(author).toContain("Do not emit `product_item_ids` in the draft");
     expect(author).not.toContain("product_item_refs");
@@ -743,8 +743,8 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
     const clauses = [
       "Judge content against the request's `handoff.consumer`, `fitness_target`, and `clarification_tolerance`.",
       "Write requirements a builder can act on. Acceptance criteria name domain-relevant concrete scenarios and negative cases with observable results, not a universal checklist.",
-      "Resolve material decisions, explicitly bound them as design decisions in the report where the current contract permits, or raise them as open questions. Supply no detailed design beyond what the declared handoff needs; do not invent structured fields.",
-      'Extract consequential, attributable input facts from the request and imported products: versions, revisions, URLs, observed behaviors, and documented caveats. Carry them into requirement detail, risks, assumptions, or references/design decisions when supported by the supplied contract, preserving attribution and qualifications. Record deliberate exclusions in a short "excluded input facts" list in the report. Use judgment about consequence for the declared handoff; exhaustive extraction is not required.',
+      "Resolve material decisions, explicitly bound them in `design_decisions`, or raise them as open questions. Supply no detailed design beyond what the declared handoff needs; do not invent structured fields.",
+      'Extract consequential, attributable input facts from the request and imported products: versions, revisions, URLs, observed behaviors, and documented caveats. Carry them into requirement detail, risks, assumptions, or `references`/`design_decisions`, preserving attribution and qualifications. Record deliberate exclusions in a short "excluded input facts" list in the report. Use judgment about consequence for the declared handoff; exhaustive extraction is not required.',
       "Do not invent mandatory user-facing inputs, options, or operator obligations unsupported by any source. If one is genuinely needed, present it as a design decision with rationale and, where possible, a default, not as an unexplained caller burden.",
       "State the source basis for every derived value, including a version range, limit, or default. A dependency's own requirements do not become product requirements unless that dependency is adopted.",
       'The readable report never refers to content it does not contain; do not promise a core "below" that is absent from that report.',
@@ -770,9 +770,9 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "Check that placing a binding effect as a requirement, constraint, or non-goal preserves the decision's meaning.",
       "Check handoff consistency: the product carries the request's exact handoff.",
       "Check unsupported inventions: mandatory user-facing inputs, options, or operator obligations with no source support; derived version ranges, limits, or defaults without a stated basis; and requirements copied from a dependency that was not adopted.",
-      "Only when the supplied product contract exposes design decisions, check decision-status honesty, evidence-status support, and conflicts with requirements or constraints.",
-      "Only when it exposes category applicability, check the not-applicable rationales.",
-      "Do not demand absent fields or treat these presence-guarded checks as schema changes.",
+      "Check `design_decisions` decision-status honesty and conflicts with requirements or constraints: decisions never override them.",
+      "`admitted_evidence` decisions are unsupported, not accepted evidence.",
+      "required category XOR requirement coverage, never both or neither.",
     ];
     for (const clause of clauses) expect(prompt).toContain(clause);
   });
@@ -837,9 +837,9 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "Compare the Specification handoff with the Plan request; narrowing is allowed, but widening the fitness target needs an explicit Plan request statement.",
       "Check that every unknown's severity matches the Specification: no silent promotion of nonblocking questions to release gates or demotion of blockers; raise mismatches as issues.",
       "Check unsupported inventions: mandatory user-facing inputs, options, or operator obligations with no source support; derived version ranges, limits, or defaults without a stated basis; and requirements copied from a dependency that was not adopted.",
-      "Only when the supplied product contract exposes design decisions, check decision-status honesty, evidence-status support, and conflicts with requirements or constraints.",
-      "Only when it exposes category applicability, check the not-applicable rationales.",
-      "Do not demand absent fields or treat these presence-guarded checks as schema changes.",
+      "caller_selected decisions require coverage; proposed/open decisions and references are optional",
+      "Do not silently change decision_status or evidence_status.",
+      "Check `category_applicability` rationales",
     ];
     for (const clause of clauses) expect(prompt).toContain(clause);
   });
@@ -889,5 +889,50 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "Distinguish proposals from binding choices",
     ])
       expect(readme).toContain(clause);
+  });
+});
+
+describe("Stage5 concrete structure guidance (R04 R06 R11)", () => {
+  it("activates decision reference and category fields without unsupported evidence claims", () => {
+    const author = readFileSync(
+      path.join(PROJECT_ROOT, ".pi/skills/define/assets/prompts/rhea-authoring_specification.md"),
+      "utf8"
+    );
+    for (const clause of [
+      "`reference_keys`",
+      "`requirement_keys`",
+      "`change_trigger`",
+      "`source_reported`",
+      "`admitted_evidence`",
+      "typed refusal",
+      "consider it and decide whether it applies",
+      "XOR",
+      "Run-constraint links are forbidden",
+      "nonempty `source_item_indexes` naming the request or imported input that actually reports the reference",
+      "every reference requires nonempty attribution",
+      "A structurally valid link is not proof that its source reports the fact",
+    ])
+      expect(author).toContain(clause);
+    const verifier = readFileSync(
+      path.join(PROJECT_ROOT, ".pi/skills/define/assets/prompts/vera-verifying_specification.md"),
+      "utf8"
+    );
+    expect(verifier).not.toContain("Only when the supplied product contract exposes");
+    expect(verifier).toContain("semantically selects it");
+    expect(verifier).toContain("every reference requires nonempty links");
+    expect(verifier).toContain("Structural linkage alone does not establish semantic attribution");
+    expect(verifier).not.toContain("reference points may omit source links");
+    expect(author).not.toContain("Unattributed reference points may remain provisional");
+    const piper = readFileSync(
+      path.join(PROJECT_ROOT, ".pi/skills/plan/assets/prompts/piper-strategizing.md"),
+      "utf8"
+    );
+    for (const clause of [
+      "caller_selected decision is required coverage",
+      "proposed/open decisions and references are optional",
+      "not_applicable or deferred",
+      "Do not silently change decision_status or evidence_status",
+    ])
+      expect(piper).toContain(clause);
   });
 });

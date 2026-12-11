@@ -229,6 +229,7 @@ export function genericSpecificationCore(
     risks: [],
     open_questions: [],
     standards_status: [],
+    category_applicability: [],
     source_coverage: [
       {
         source_item_index: 0,

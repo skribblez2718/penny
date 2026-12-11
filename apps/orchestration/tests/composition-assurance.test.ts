@@ -1381,7 +1381,8 @@ describe("project-bound composition assurance", () => {
         modelClient: new Client(outputs, false),
       });
       const ref = await completed(owner, `streaming-${size}-producer`, fixture.request);
-      if (size === "observed") expect(ref.byte_length).toBe(17_743);
+      // Required empty category_applicability adds 28 canonical UTF-8 bytes.
+      if (size === "observed") expect(ref.byte_length).toBe(17_771);
       else expect(ref.byte_length).toBeGreaterThan(64 * 1024);
       const input = admission(owner, ref);
       const original = prepareCompositionAssurance(input);

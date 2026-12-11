@@ -110,7 +110,7 @@ None.
 - **hard\_constraint\_ids:**
   - hard-constraint-49bc3297b08e358885989bec83be367dbf49e4c843d5cb09ac87294802c768c3
 - **input\_artifact\_ids:**
-  - art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+  - art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
 - **non\_goal\_ids:**
   - non-goal-8f0c0802a41fa7ebc7478cf56093f35defc5a16abaafa00c6ba6790999a1075a
 - **prior\_decision\_ids:** None.
@@ -125,7 +125,7 @@ Run conduct is not product content.
 
 ## Specification traceability
 
-**Specification:** specification-2b46dbcb69843ab7d90f10b214f7327c8ff6cc6d1eb370af04f8b12c9b682750
+**Specification:** specification-f68d3e40ccd2336cf086a4845ed041f9697a717184a77a86c8d1316d8c26614e
 
 <a id="o01"></a>
 
@@ -205,12 +205,24 @@ Which optional review format is preferred?
 
 Synthetic review guide
 
-### addressed (9)
+<a id="d01"></a>
+
+### D01
+
+Propose the reference guide as the review starting point.
+
+<a id="ref01"></a>
+
+### REF01
+
+Synthetic reference guide
+
+### addressed (11)
 
 
 - **disposition:** addressed
 - **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
 - **source\_item\_id:** [A01](#a01)
 - **source\_item\_type:** assumption
 - **strategy\_outcome\_ids:**
@@ -219,7 +231,7 @@ Synthetic review guide
 
 - **disposition:** addressed
 - **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
 - **source\_item\_id:** [C01](#c01)
 - **source\_item\_type:** constraint
 - **strategy\_outcome\_ids:**
@@ -228,7 +240,16 @@ Synthetic review guide
 
 - **disposition:** addressed
 - **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
+- **source\_item\_id:** [D01](#d01)
+- **source\_item\_type:** design\_decision
+- **strategy\_outcome\_ids:**
+  - [SO02](#so02)
+
+
+- **disposition:** addressed
+- **rationale:** Preserve this source in the readiness outcome.
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
 - **source\_item\_id:** [NG01](#ng01)
 - **source\_item\_type:** non\_goal
 - **strategy\_outcome\_ids:**
@@ -237,7 +258,7 @@ Synthetic review guide
 
 - **disposition:** addressed
 - **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
 - **source\_item\_id:** [Q01](#q01)
 - **source\_item\_type:** open\_question
 - **strategy\_outcome\_ids:**
@@ -246,7 +267,16 @@ Synthetic review guide
 
 - **disposition:** addressed
 - **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
+- **source\_item\_id:** [REF01](#ref01)
+- **source\_item\_type:** reference
+- **strategy\_outcome\_ids:**
+  - [SO02](#so02)
+
+
+- **disposition:** addressed
+- **rationale:** Preserve this source in the readiness outcome.
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
 - **source\_item\_id:** [R01](#r01)
 - **source\_item\_type:** requirement
 - **strategy\_outcome\_ids:**
@@ -255,7 +285,7 @@ Synthetic review guide
 
 - **disposition:** addressed
 - **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
 - **source\_item\_id:** [R02](#r02)
 - **source\_item\_type:** requirement
 - **strategy\_outcome\_ids:**
@@ -264,7 +294,7 @@ Synthetic review guide
 
 - **disposition:** addressed
 - **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
 - **source\_item\_id:** [R03](#r03)
 - **source\_item\_type:** requirement
 - **strategy\_outcome\_ids:**
@@ -273,7 +303,7 @@ Synthetic review guide
 
 - **disposition:** addressed
 - **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
 - **source\_item\_id:** [K01](#k01)
 - **source\_item\_type:** risk
 - **strategy\_outcome\_ids:**
@@ -282,7 +312,7 @@ Synthetic review guide
 
 - **disposition:** addressed
 - **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
 - **source\_item\_id:** [S01](#s01)
 - **source\_item\_type:** standard
 - **strategy\_outcome\_ids:**
@@ -322,24 +352,24 @@ Synthetic review guide
   - **hard\_constraints:**
     - Do not execute the transition.
   - **input\_artifact\_ids:**
-    - art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
+    - art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
   - **known\_uncertainties:** None.
   - **non\_goals:**
     - Do not redesign unrelated services.
   - **prior\_decisions:** None.
-  - **request\_id:** plan-request-21abd1c75eeb7fa6ee4a0020dc61df08bf9ef756052bbb38dc25fb93a7152a8e
+  - **request\_id:** plan-request-d983e28df42ead3bd5604d73008ae82e708ba469f1c04d7fe206fb91caca86a7
   - **run\_constraints:**
     - Use only supplied inputs during this run.
   - **schema\_version:** 1
-- **request\_sha256:** 1fc4bbc708f96afecec32621e813aa8927352f2ae1f7aef9f22bdaf8c80afb98
+- **request\_sha256:** fce649210fc9505df3db69ea04810a41c93749386b5db17b469ad14b940ecbdc
 - **source\_lineage:**
   - **draft\_artifact\_id:** art\_5555555555555555555555555555555555555555555555555555555555555555
-  - **draft\_sha256:** b46939768026c8ac7ab76b2026fab55b2f5a376186aa27178a3668447f99f45c
+  - **draft\_sha256:** 1b9eaea866cda1dcbebd6b92ea39e90740dac1bf355834bba3bd27d666c4c091
   - **input\_artifact\_ids:**
-    - art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
-  - **lineage\_sha256:** 48eae374f93283ca2fffff2b9d4658b44181ea2260a04e455eb151e9fbb9d336
+    - art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
+  - **lineage\_sha256:** fa9aedaa7d4d686929488d8e65f3a7b5389c452b2ae7bef04574c12d4d28f571
   - **request\_artifact\_id:** art\_4444444444444444444444444444444444444444444444444444444444444444
-- **strategy\_id:** strategy-v2-54889f73a2fdf7a5cfd3416ca7bfe5f5ce850e551c28fcf98997eaf4f64bddc8
+- **strategy\_id:** strategy-v2-89c49319438c2650512d2a637537b8fc12d258c5f5ab5618c30f3eca5913e509
 
 ## Canonical-ID appendix
 
@@ -358,6 +388,8 @@ Labels are presentation only; canonical IDs remain the identity for lineage and 
 - K01: spec-risk-70205b09a4f6e62e83a86ea6ad7809fcebadee5f8db6009c4995cbff2fe1e2a4
 - Q01: spec-question-0961c1d27d75493e57d1a5ee4c11c3fe6543e6528a53a920b50cbe8ff2ed314e
 - S01: spec-standard-18405cdf02a2ba756b5527455462f0d54f48232992081b104c0a06ebcad01cdf
+- D01: spec-design-decision-ea69709f7321201de54fd62f60ebde5a38359a32f794359157af7ca4479056f5
+- REF01: spec-reference-13bc5bea908c2918fe1f92ee159f68c42955cf1f663b802d04745a62e8d7c4b9
 - SO01: strategy-outcome-a9a2f88a5662774b23764ba666f5f9fe1b3c1660f8e0a05f2091e52f0283820b
 - SO02: strategy-outcome-cd82109b42563f3d45f9df50d5fc3f99acb3861fc8546a32e9ea154af896999f
 - P01: strategy-phase-882391c49cb5a0fbb8afc26c92492415a5184d7e8786f67c7baf4675a267a030

@@ -15,7 +15,13 @@ const specificationCollections = [
   ["risks", "K", "Risks"],
   ["open_questions", "Q", "Open questions"],
   ["standards_status", "S", "Standards"],
+  ["design_decisions", "D", "Design decisions"],
+  ["references", "REF", "References"],
 ] as const;
+
+type SpecificationItem = NonNullable<
+  Specification[(typeof specificationCollections)[number][0]]
+>[number];
 
 type Labels = ReadonlyMap<string, string>;
 
@@ -26,7 +32,9 @@ function label(prefix: string, index: number): string {
 function specificationLabels(spec: Specification): Map<string, string> {
   const labels = new Map<string, string>();
   for (const [collection, prefix] of specificationCollections) {
-    spec[collection].forEach((item, index) => labels.set(item.item_id, label(prefix, index)));
+    (spec[collection] ?? []).forEach((item: SpecificationItem, index) =>
+      labels.set(item.item_id, label(prefix, index))
+    );
   }
   return labels;
 }
@@ -106,10 +114,19 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   out += field("Profile", details(spec.profile, labels));
   for (const [collection, prefix, heading] of specificationCollections) {
     out += `## ${heading}\n\n`;
-    if (spec[collection].length === 0) out += "None.\n\n";
-    spec[collection].forEach((item, index) => {
+    if ((spec[collection] ?? []).length === 0) out += "None.\n\n";
+    (spec[collection] ?? []).forEach((item: SpecificationItem, index) => {
       out += itemHeading(label(prefix, index));
       if ("statement" in item) out += text(item.statement) + "\n\n";
+      if ("decision_status" in item) out += field("Decision status", text(item.decision_status));
+      if ("evidence_status" in item) out += field("Evidence status", text(item.evidence_status));
+      if ("basis" in item) out += field("Basis", text(item.basis));
+      if ("change_trigger" in item) out += field("Change trigger", text(item.change_trigger));
+      if ("reference_ids" in item)
+        out += field("References", references(item.reference_ids, labels));
+      if ("label" in item) out += field("Label", text(item.label));
+      if ("locator" in item) out += field("Locator", text(item.locator));
+      if ("note" in item && item.note !== undefined) out += field("Note", text(item.note));
       if ("category" in item) out += field("Category", text(item.category));
       if ("priority" in item) out += field("Priority", item.priority);
       if ("objective_ids" in item)
@@ -130,6 +147,7 @@ export function renderSpecificationMarkdown(spec: Specification): string {
       out += field("Source items", references(item.source_item_ids, labels));
     });
   }
+  out += "## Category applicability\n\n" + details(spec.category_applicability, labels) + "\n\n";
   out += "## Source coverage\n\n";
   for (const disposition of ["incorporated", "excluded", "unresolved"] as const) {
     const entries = spec.source_coverage.filter((entry) => entry.disposition === disposition);
@@ -241,7 +259,7 @@ export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification)
     out += field("Specification", text(spec.specification_id));
     // Supply real anchor targets and source meaning, not dead cross-document links.
     for (const [collection, prefix] of specificationCollections) {
-      spec[collection].forEach((item, index) => {
+      (spec[collection] ?? []).forEach((item: SpecificationItem, index) => {
         out += itemHeading(label(prefix, index));
         out +=
           text(
@@ -249,7 +267,9 @@ export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification)
               ? item.statement
               : "question" in item
                 ? item.question
-                : item.standard
+                : "standard" in item
+                  ? item.standard
+                  : item.label
           ) + "\n\n";
       });
     }

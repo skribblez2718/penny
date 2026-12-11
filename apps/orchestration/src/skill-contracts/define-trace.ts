@@ -10,6 +10,7 @@ import {
   validateSkillSchema,
 } from "./common.js";
 import {
+  MAX_SPECIFICATION_SEMANTIC_ITEMS,
   definitionRequestSourceItems,
   definitionStandardEvidenceIds,
   validateDefinitionRequest,
@@ -94,7 +95,9 @@ export const DefinitionTraceSchema = Type.Object(
             Type.Literal("excluded"),
             Type.Literal("unresolved"),
           ]),
-          product_item_ids: Type.Array(OpaqueIdSchema, { maxItems: 760 }),
+          product_item_ids: Type.Array(OpaqueIdSchema, {
+            maxItems: MAX_SPECIFICATION_SEMANTIC_ITEMS,
+          }),
         },
         { additionalProperties: false }
       ),
