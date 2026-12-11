@@ -68,6 +68,24 @@ The active V2 model core contains disposition, applicability reason, indexed out
 - Every specification-informed strategy outcome maps backward to source items or carries an explicit derived-need rationale. If the Specification has `planning_handoff.planning_ready: false`, the strategy must be `blocked`.
 - Request/specification conflicts remain visible. Evidence can resolve facts but cannot silently revise caller intent, normative requirements, or profile semantics.
 
+### Structured strategy fields
+
+The draft uses relationship indexes; the host assigns canonical IDs. All new collections
+are required, even when empty under their disposition rules:
+
+| Collection | Draft row fields | Canonical projection |
+| --- | --- | --- |
+| `phases` | `statement`, `outcome_indexes`, `depends_on_phase_indexes`, `exit_gate`, `retires_risk_indexes`, optional `addresses_source_item_ids` | `phase_id`, `statement`, `outcome_ids`, `depends_on_phase_ids`, `exit_gate`, `retires_risk_ids`, same optional source IDs |
+| `risks` | `statement`, `affected_outcome_indexes` | `risk_id`, `statement`, `affected_outcome_ids` |
+| `contingencies` | `trigger`, `response`, `risk_indexes` | `contingency_id`, `trigger`, `response`, `risk_ids` |
+
+Each phase needs at least one outcome. Phase/risk/contingency text fields are at most
+1 KiB each. Indexes must be in range and unique within each set-valued field; phase
+dependencies are acyclic. Exact or normalized projected-ID collisions are diagnosed
+before sealing rather than merged. The renderer shows `SO` outcomes, `P` phases, `SK`
+risks and `CT` contingencies, including gates and canonical-ID mappings; supplying the
+exact Specification adds its display labels without changing identity.
+
 ## Stable host projection and lineage
 
 `stable_id(namespace,value)` is `namespace + "-" + sha256(canonicalJson(value))`. Fixed namespaces cover the request, request-item families, outcomes, phases, risks, contingencies, and strategy. Request-item IDs hash values rather than positions. Outcome, risk and contingency IDs hash their projected content without their IDs. Phase IDs hash their projected content and dependency IDs recursively over the acyclic graph. Reordering draft rows with consistently remapped indexes preserves those identities. `strategy_id` binds the semantic product, request digest, and exact report digest while excluding run-specific artifact IDs.
