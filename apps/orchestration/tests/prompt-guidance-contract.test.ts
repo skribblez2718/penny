@@ -936,3 +936,72 @@ describe("Stage5 concrete structure guidance (R04 R06 R11)", () => {
       expect(piper).toContain(clause);
   });
 });
+
+describe("Define and Plan current documentation (R18 R19)", () => {
+  const read = (relative: string): string =>
+    readFileSync(path.join(PROJECT_ROOT, relative), "utf8");
+
+  it("documents conduct, handoff and the explicit decision-evidence limitation on every reader route", () => {
+    for (const file of [
+      ".pi/skills/define/README.md",
+      ".pi/skills/define/resources/reference.md",
+      ".pi/skills/plan/README.md",
+      ".pi/skills/plan/resources/reference.md",
+      "docs/agents/skills/active-domain-skills.md",
+      "docs/humans/skills/overview.md",
+    ]) {
+      const text = read(file);
+      for (const clause of [
+        "handoff",
+        "run_constraint",
+        "caller_selected",
+        "source_reported",
+        "admitted_evidence",
+        "deferred",
+      ])
+        expect(text, `${file}: ${clause}`).toContain(clause);
+    }
+    const define = read(".pi/skills/define/resources/reference.md").replace(/\s+/gu, " ");
+    for (const clause of [
+      "UNSUPPORTED_DECISION_EVIDENCE_STATUS",
+      "nonempty `source_item_indexes`",
+      "nonempty `source_item_ids`",
+      "`reference_keys`",
+      "`requirement_keys`",
+      "`change_trigger`",
+      "XOR",
+      "`conduct_only`",
+    ])
+      expect(define).toContain(clause);
+    expect(define).not.toContain("all nine semantic collections");
+    const plan = read(".pi/skills/plan/resources/reference.md");
+    for (const clause of [
+      "design decisions, and references",
+      "`run_constraint_indexes`",
+      "`run_constraint_ids`",
+      "widening needs an",
+      "Locator-backed findings need no excerpt",
+    ])
+      expect(plan).toContain(clause);
+    expect(plan).not.toContain("open questions, and standards, sorted");
+  });
+
+  it.each(["define", "plan"])(
+    "retains %s self-contained author transport when optional trimming is skipped",
+    (skill) => {
+      const file = skill === "define" ? "rhea-authoring_specification.md" : "piper-strategizing.md";
+      const prompt = read(`.pi/skills/${skill}/assets/prompts/${file}`);
+      for (const clause of [
+        "artifact_read",
+        "next_range",
+        "missing_input:",
+        "Never discover predecessors",
+        "The owner captures and persists your output, then re-reads the exact bytes",
+        "Do not claim persistence",
+        "# Complete Output",
+        "SUMMARY:",
+      ])
+        expect(prompt).toContain(clause);
+    }
+  );
+});

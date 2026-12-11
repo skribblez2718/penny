@@ -941,6 +941,24 @@ describe("Define/Plan real skill entrypoint assurance", () => {
         .filter((item) => item.workflowSession?.run_id === "chain-plan")[0]
         ?.inputArtifacts.map((ref) => ref.artifact_id)
     ).toContain(exactRef.artifact_id);
+
+    // R19: resume the real completed chain through the public tool, not a mocked engine.
+    const chainId = chained.details.chain_session_id;
+    if (chainId === undefined) throw new Error("completed chain omitted checkpoint identity");
+    const callsBeforeResume = scripted.invocations.length;
+    const resumed = await tool.execute(
+      "resume-reviewed-chain",
+      { resume_chain: chainId },
+      undefined,
+      undefined,
+      context()
+    );
+    expect(resumed.details).toMatchObject({ success: true, mode: "chain" });
+    expect(scripted.invocations).toHaveLength(callsBeforeResume);
+    expect(resumed.details.chain_results?.map((item) => item.output_artifact_ref)).toEqual(
+      chained.details.chain_results?.map((item) => item.output_artifact_ref)
+    );
+    assertAssurance(owner, "chain-plan", exactRef);
   });
 
   it("completes strict Define revision from an exact reviewed parent", async () => {
