@@ -95,6 +95,17 @@ function readyCore(inputCount = 0): StrategyCore {
       },
     ],
     dependencies: [{ from_outcome_index: 0, to_outcome_index: 1, kind: "informational" }],
+    phases: [
+      {
+        statement: "Establish bounded readiness.",
+        outcome_indexes: [0, 1],
+        depends_on_phase_indexes: [],
+        exit_gate: "Readiness evidence is reviewable.",
+        retires_risk_indexes: [],
+      },
+    ],
+    risks: [],
+    contingencies: [],
     request_coverage: coverage(inputCount),
     blockers: [],
     confidence: "PROBABLE",
@@ -114,6 +125,17 @@ function blockedCore(inputCount = 0): StrategyCore {
     disposition: "blocked",
     outcomes: [outcomeAt(ready, 0)],
     dependencies: [],
+    phases: [
+      {
+        statement: "Establish bounded readiness.",
+        outcome_indexes: [0],
+        depends_on_phase_indexes: [],
+        exit_gate: "Readiness evidence is reviewable.",
+        retires_risk_indexes: [],
+      },
+    ],
+    risks: [],
+    contingencies: [],
     request_coverage: {
       ...coverage(inputCount),
       blocked_desired_outcome_indexes: [1],
@@ -132,6 +154,9 @@ function notApplicableCore(): StrategyCore {
     applicability_reason: "The request is already achieved and needs no strategy.",
     outcomes: [],
     dependencies: [],
+    phases: [],
+    risks: [],
+    contingencies: [],
     request_coverage: {
       run_constraint_indexes: [],
       current_state_fact_indexes: [],
@@ -156,6 +181,159 @@ function draft(core: StrategyCore, report = "A bounded strategy report."): Strat
 }
 
 describe("PlanRequest, StrategyDraft, and Strategy", () => {
+  it("R14 admits six outcomes for two desired outcomes and rejects omission or blocked overlap", () => {
+    const base = readyCore();
+    const expanded = {
+      ...base,
+      outcomes: Array.from({ length: 6 }, (_, index) => ({
+        statement: `Readiness dimension ${index}.`,
+        desired_outcome_indexes: [index % 2],
+        success_signal: `Dimension ${index} is observable.`,
+      })),
+      phases: [
+        {
+          statement: "Establish six dimensions.",
+          outcome_indexes: [0, 1, 2, 3, 4, 5],
+          depends_on_phase_indexes: [],
+          exit_gate: "All dimensions are reviewable.",
+          retires_risk_indexes: [],
+        },
+      ],
+    };
+    expect(validateStrategyDraft(draft(expanded), { request: request() }).outcomes).toHaveLength(6);
+    expect(() =>
+      validateStrategyDraft(
+        draft({
+          ...expanded,
+          outcomes: expanded.outcomes.map((outcome) => ({
+            ...outcome,
+            desired_outcome_indexes: [0],
+          })),
+        }),
+        { request: request() }
+      )
+    ).toThrow(/cover each desired outcome at least once/u);
+    const blocked: StrategyCore = {
+      ...expanded,
+      disposition: "blocked",
+      outcomes: expanded.outcomes.map((outcome) => ({ ...outcome, desired_outcome_indexes: [0] })),
+      blockers: ["Second desired outcome is blocked."],
+      request_coverage: { ...expanded.request_coverage, blocked_desired_outcome_indexes: [1] },
+    };
+    expect(validateStrategyDraft(draft(blocked), { request: request() }).outcomes).toHaveLength(6);
+    expect(() =>
+      validateStrategyDraft(
+        draft({
+          ...blocked,
+          request_coverage: {
+            ...blocked.request_coverage,
+            blocked_desired_outcome_indexes: [0, 1],
+          },
+        }),
+        { request: request() }
+      )
+    ).toThrow(/disjoint/u);
+    expect(() =>
+      validateStrategyDraft(
+        draft({
+          ...blocked,
+          request_coverage: { ...blocked.request_coverage, blocked_desired_outcome_indexes: [0] },
+        }),
+        { request: request() }
+      )
+    ).toThrow(/disjoint/u);
+    expect(
+      validateStrategyDraft(draft(notApplicableCore()), { request: request() }).outcomes
+    ).toEqual([]);
+  });
+
+  it("R15 seals five phased gates with stable IDs and refuses cycles, gaps, bad indexes and task fields", () => {
+    const base = readyCore();
+    const phased: StrategyCore = {
+      ...base,
+      phases: Array.from({ length: 5 }, (_, index) => ({
+        statement: `Retire uncertainty ${index}.`,
+        outcome_indexes: [index % 2],
+        depends_on_phase_indexes: index === 0 ? [] : [index - 1],
+        exit_gate: `Observation ${index} is recorded.`,
+        retires_risk_indexes: [0],
+      })),
+      risks: [{ statement: "Readiness may be unsupported.", affected_outcome_indexes: [0, 1] }],
+      contingencies: [
+        {
+          trigger: "Readiness observations fail.",
+          response: "Keep the transition blocked.",
+          risk_indexes: [0],
+        },
+      ],
+    };
+    const seal = (candidate: StrategyCore) =>
+      sealStrategy({
+        request: request(),
+        draft: draft(candidate),
+        draftBytes: Buffer.from(persisted(candidate)),
+        requestSha256: planRequestSha256(request()),
+        sourceRequestArtifactId: REQUEST_ARTIFACT,
+        sourceDraftArtifactId: DRAFT_ARTIFACT,
+        exactInputArtifactIds: [],
+      });
+    const product = seal(phased);
+    expect(product.phases).toHaveLength(5);
+    expect(validateCanonicalStrategyBytes(Buffer.from(canonicalJson(product)))).toEqual(product);
+    const reversed: StrategyCore = {
+      ...phased,
+      phases: [...phased.phases].reverse().map((phase) => ({
+        ...phase,
+        depends_on_phase_indexes: phase.depends_on_phase_indexes.map((index) => 4 - index),
+      })),
+    };
+    expect(seal(reversed).phases).toEqual(product.phases);
+    expect(seal(reversed).risks).toEqual(product.risks);
+    expect(seal(reversed).contingencies).toEqual(product.contingencies);
+    const variants = [
+      {
+        ...phased,
+        phases: phased.phases.map((phase, index) =>
+          index === 0 ? { ...phase, depends_on_phase_indexes: [4] } : phase
+        ),
+      },
+      { ...phased, phases: phased.phases.map((phase) => ({ ...phase, outcome_indexes: [0] })) },
+      { ...phased, phases: [] },
+      {
+        ...phased,
+        phases: phased.phases.map((phase) => ({ ...phase, retires_risk_indexes: [1] })),
+      },
+      { ...phased, contingencies: [{ trigger: "Fails.", response: "Block.", risk_indexes: [1] }] },
+      { ...phased, risks: [{ statement: "Unknown.", affected_outcome_indexes: [2] }] },
+      {
+        ...phased,
+        phases: phased.phases.map((phase) => ({ ...phase, depends_on_phase_indexes: [5] })),
+      },
+      { ...phased, phases: phased.phases.map((phase) => ({ ...phase, outcome_indexes: [2] })) },
+      { ...phased, phases: phased.phases.map((phase) => ({ ...phase, assignee: "executor" })) },
+      {
+        ...phased,
+        phases: phased.phases.map((phase) => ({ ...phase, statement: "é".repeat(513) })),
+      },
+      { ...notApplicableCore(), phases: phased.phases },
+    ];
+    for (const candidate of variants)
+      expect(() => validateStrategyDraft(draft(candidate), { request: request() })).toThrow(
+        StrategyDraftValidationError
+      );
+    expect(
+      validateStrategyDraft(draft({ ...blockedCore(), phases: [] }), { request: request() }).phases
+    ).toEqual([]);
+    const { phases, ...obsolete } = product;
+    expect(phases).toHaveLength(5);
+    expect(() => validateStrategy(obsolete)).toThrow(SkillSchemaValidationError);
+    const altered = structuredClone(product);
+    const phase = altered.phases[0];
+    if (phase === undefined) throw new Error("missing test phase");
+    phase.exit_gate = "Unbound replacement gate.";
+    expect(() => validateStrategy(altered)).toThrow(/stable IDs/u);
+  });
+
   it("R01/R07/R19 seals exact conduct coverage and unchanged handoff, refusing missing required product fields", () => {
     const native = constraints();
     const request = canonicalizePlanRequest({
@@ -297,6 +475,9 @@ describe("PlanRequest, StrategyDraft, and Strategy", () => {
         input_artifact_slots: [0, 1],
       },
       dependencies: canonicalCore.dependencies,
+      phases: canonicalCore.phases,
+      risks: canonicalCore.risks,
+      contingencies: canonicalCore.contingencies,
       outcomes: canonicalCore.outcomes.map((outcome) => ({
         ...outcome,
         desired_outcome_indexes: [...outcome.desired_outcome_indexes].reverse(),

@@ -170,6 +170,11 @@ export function renderSpecificationMarkdown(spec: Specification): string {
 export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification): string {
   const labels = spec === undefined ? new Map<string, string>() : specificationLabels(spec);
   strategy.outcomes.forEach((item, index) => labels.set(item.outcome_id, label("SO", index)));
+  strategy.phases.forEach((item, index) => labels.set(item.phase_id, label("P", index)));
+  strategy.risks.forEach((item, index) => labels.set(item.risk_id, label("SK", index)));
+  strategy.contingencies.forEach((item, index) =>
+    labels.set(item.contingency_id, label("CT", index))
+  );
   let out = "# Strategy\n\n";
   out += field("Disposition", text(strategy.disposition));
   out += field("Confidence", strategy.confidence);
@@ -182,6 +187,34 @@ export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification)
     out += itemHeading(label("SO", index)) + text(item.statement) + "\n\n";
     out += field("Success signal", text(item.success_signal));
     out += field("Desired outcomes", references(item.desired_outcome_ids, labels));
+  });
+  out += "## Phases\n\n";
+  if (strategy.phases.length === 0) out += "None.\n\n";
+  strategy.phases.forEach((phase, index) => {
+    out += itemHeading(label("P", index)) + text(phase.statement) + "\n\n";
+    out += field("Outcomes", references(phase.outcome_ids, labels));
+    out += field("Depends on phases", references(phase.depends_on_phase_ids, labels));
+    out += field("Exit gate", text(phase.exit_gate));
+    out += field("Retires risks", references(phase.retires_risk_ids, labels));
+    if (phase.addresses_source_item_ids !== undefined)
+      out += field(
+        "Addresses Specification items",
+        references(phase.addresses_source_item_ids, labels)
+      );
+  });
+  out += "## Strategy risks\n\n";
+  if (strategy.risks.length === 0) out += "None.\n\n";
+  strategy.risks.forEach((risk, index) => {
+    out += itemHeading(label("SK", index)) + text(risk.statement) + "\n\n";
+    out += field("Affected outcomes", references(risk.affected_outcome_ids, labels));
+  });
+  out += "## Contingencies\n\n";
+  if (strategy.contingencies.length === 0) out += "None.\n\n";
+  strategy.contingencies.forEach((contingency, index) => {
+    out += itemHeading(label("CT", index));
+    out += field("Trigger", text(contingency.trigger));
+    out += field("Response", text(contingency.response));
+    out += field("Risks", references(contingency.risk_ids, labels));
   });
   out += "## Dependencies\n\n";
   if (strategy.dependencies.length === 0) out += "None.\n\n";

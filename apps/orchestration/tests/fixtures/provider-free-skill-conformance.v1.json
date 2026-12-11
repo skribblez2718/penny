@@ -280,14 +280,14 @@
           "category": "known_good",
           "tier": 1,
           "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequest, StrategyDraft, and Strategy accepts the complete ready semantic disposition"
+          "full_name": "PlanRequest, StrategyDraft, and Strategy R15 seals five phased gates with stable IDs and refuses cycles, gaps, bad indexes and task fields"
         },
         {
           "check_id": "plan-known-bad",
           "category": "known_bad",
           "tier": 1,
           "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequest, StrategyDraft, and Strategy collects independent semantic defects and rejects graph, disposition, and coverage mutations"
+          "full_name": "PlanRequest, StrategyDraft, and Strategy R14 admits six outcomes for two desired outcomes and rejects omission or blocked overlap"
         },
         {
           "check_id": "plan-boundary",

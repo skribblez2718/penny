@@ -107,6 +107,9 @@ function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): St
       applicability_reason: "No planning work applies to the already achieved goal.",
       outcomes: [],
       dependencies: [],
+      phases: [],
+      risks: [],
+      contingencies: [],
       request_coverage: emptyCoverage,
       blockers: [],
       confidence: "CERTAIN",
@@ -131,6 +134,17 @@ function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): St
       },
     ],
     dependencies: [{ from_outcome_index: 0, to_outcome_index: 1, kind: "informational" }],
+    phases: [
+      {
+        statement: "Establish bounded readiness.",
+        outcome_indexes: [0, 1],
+        depends_on_phase_indexes: [],
+        exit_gate: "Readiness evidence is reviewable.",
+        retires_risk_indexes: [],
+      },
+    ],
+    risks: [],
+    contingencies: [],
     request_coverage: {
       run_constraint_indexes: [],
       current_state_fact_indexes: [0],
@@ -154,6 +168,17 @@ function core(disposition: "ready" | "blocked" | "not_applicable" = "ready"): St
     disposition: "blocked",
     outcomes: [firstOutcome],
     dependencies: [],
+    phases: [
+      {
+        statement: "Establish bounded readiness.",
+        outcome_indexes: [0],
+        depends_on_phase_indexes: [],
+        exit_gate: "Readiness evidence is reviewable.",
+        retires_risk_indexes: [],
+      },
+    ],
+    risks: [],
+    contingencies: [],
     request_coverage: { ...ready.request_coverage, blocked_desired_outcome_indexes: [1] },
     blockers: ["Rollback access is unavailable."],
     confidence: "POSSIBLE",
@@ -307,9 +332,12 @@ function reviewBlocker() {
   };
 }
 
+type TestReviewBlocker = Omit<ReturnType<typeof reviewBlocker>, "excerpt"> &
+  ({ excerpt: string } | { locator: { kind: "json_pointer"; pointer: string } });
+
 function veraGap(
   kind: "evidence_gap" | "analysis_gap" | "product_gap",
-  blocker = reviewBlocker()
+  blocker: TestReviewBlocker = reviewBlocker()
 ): string {
   return summary({
     verdict: "FAIL",
@@ -335,7 +363,7 @@ function carrenApprove(minor = false): string {
 
 function carrenGap(
   kind: "evidence_gap" | "analysis_gap" | "product_gap",
-  blocker = reviewBlocker(),
+  blocker: TestReviewBlocker = reviewBlocker(),
   findings: readonly { severity: "minor" | "major" | "critical"; message: string }[] = [
     { severity: "major", message: `Carren found a ${kind}.` },
   ]
@@ -1312,6 +1340,144 @@ describe("provider-free orchestrated plan workflow", () => {
       }).disposition
     ).toBe("blocked");
   });
+
+  it.each(REVIEW_STATES)(
+    "R09/R10 admits JSON omission locators and measures recurrence at %s",
+    async (reviewer) => {
+      const { excerpt, ...base } = strategyBlocker("latest-strategy");
+      expect(excerpt.length).toBeGreaterThan(0);
+      const blocker = {
+        ...base,
+        check: "phases",
+        locator: { kind: "json_pointer" as const, pointer: "/phases" },
+      };
+      const critique = reviewer === "critiquing_strategy";
+      const gap = critique ? carrenGap("product_gap", blocker) : veraGap("product_gap", blocker);
+      const candidate = persistedStrategy(core());
+      const client = new ScriptedPlanClient([
+        orientationPass(),
+        candidate,
+        ...(critique ? [veraPass()] : []),
+        gap,
+        candidate,
+        ...(critique ? [veraPass()] : []),
+        gap,
+      ]);
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env: environment(),
+        modelClient: client,
+        playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
+      });
+      const runId = `run-plan-pointer-recurrence-${++sequence}`;
+      const terminal = await service.execute(start(runId));
+      expect(terminal).toMatchObject({
+        action: "incomplete",
+        met: false,
+        result: { incomplete_reason: "repair_stalled" },
+      });
+      expect(service.checkpointer.loadRunById(runId)?.iteration).toBe(1);
+      expect(
+        await service.execute({ schema_version: 2, action: "recover", identity: identity(runId) })
+      ).toEqual(terminal);
+    }
+  );
+
+  it("R10 measures distinct locator anchors instead of ignoring pointer changes", async () => {
+    const { excerpt, ...base } = strategyBlocker("latest-strategy");
+    expect(excerpt.length).toBeGreaterThan(0);
+    const pointer = (value: string) =>
+      veraGap("product_gap", {
+        ...base,
+        check: "handoff_fitness",
+        locator: { kind: "json_pointer", pointer: value },
+      });
+    const candidate = persistedStrategy(core());
+    const client = new ScriptedPlanClient([
+      orientationPass(),
+      candidate,
+      pointer("/phases"),
+      candidate,
+      pointer("/contingencies"),
+      candidate,
+      veraPass(),
+      carrenApprove(),
+    ]);
+    using service = new OrchestrationService({
+      projectRoot: PROJECT_ROOT,
+      env: environment(),
+      modelClient: client,
+      playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
+    });
+    const runId = `run-plan-pointer-change-${++sequence}`;
+    expect(await service.execute(start(runId))).toMatchObject({ action: "complete", met: true });
+    expect(service.checkpointer.loadRunById(runId)?.iteration).toBe(2);
+  });
+
+  it.each([
+    ["latest-strategy", "/missing", "locator_not_found"],
+    ["latest-strategy", "/phases/99", "locator_not_found"],
+    ["latest-strategy", "/phases/00", "locator_not_found"],
+    ["latest-strategy", "/toString", "locator_not_found"],
+    ["latest-strategy-draft", "/phases", "locator_requires_json"],
+  ])("R10 refuses a pointer in %s at %s without author repair", async (slot, pointer, reason) => {
+    const { excerpt, ...base } = { ...strategyBlocker("latest-strategy"), source_slot: slot };
+    expect(excerpt.length).toBeGreaterThan(0);
+    const client = new ScriptedPlanClient([
+      orientationPass(),
+      persistedStrategy(core()),
+      veraGap("product_gap", { ...base, locator: { kind: "json_pointer", pointer } }),
+    ]);
+    using service = new OrchestrationService({
+      projectRoot: PROJECT_ROOT,
+      env: environment(),
+      modelClient: client,
+      playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
+    });
+    const runId = `run-plan-pointer-refusal-${++sequence}`;
+    expect(await service.execute(start(runId))).toMatchObject({
+      action: "incomplete",
+      met: false,
+      result: {
+        incomplete_reason: "review_blocker_unsubstantiated",
+        review_blocker_reason: reason,
+      },
+    });
+    expect(service.checkpointer.loadRunById(runId)?.iteration).toBe(0);
+  });
+
+  it.each(REVIEW_STATES)(
+    "R09/R10 closes blocker checks and requires excerpt XOR locator for %s",
+    (state) => {
+      if (PLAN_PLAYBOOK_REGISTRATION.worker.kind !== "catalog-agent")
+        throw new Error("missing catalog worker");
+      const phase = PLAN_PLAYBOOK_REGISTRATION.worker.phases.get(state);
+      if (phase === undefined) throw new Error("missing reviewer phase");
+      const { excerpt, ...base } = reviewBlocker();
+      const report =
+        state === "verifying_strategy" ? veraGap("product_gap") : carrenGap("product_gap");
+      const summaryLine = report.split("\n").find((line) => line.startsWith("SUMMARY:"));
+      if (summaryLine === undefined) throw new Error("missing fixture summary");
+      const parsed: unknown = JSON.parse(summaryLine.slice("SUMMARY:".length));
+      if (parsed === null || typeof parsed !== "object") throw new Error("bad summary fixture");
+      for (const check of ["phases", "handoff_fitness"]) {
+        const details = Object.fromEntries(
+          Object.entries(parsed).filter(([key]) => key !== "confidence")
+        );
+        const valid = {
+          ...details,
+          blocker: { ...base, check, locator: { kind: "json_pointer", pointer: "/phases" } },
+        };
+        expect(() => validateContract(phase.schema, valid, "review")).not.toThrow();
+        for (const blocker of [
+          base,
+          { ...base, excerpt, locator: { kind: "json_pointer", pointer: "/phases" } },
+          { ...base, locator: { kind: "json_pointer", pointer: "/bad~2escape" } },
+        ])
+          expect(() => validateContract(phase.schema, { ...details, blocker }, "review")).toThrow();
+      }
+    }
+  );
 
   it.each(
     REVIEW_STATES.flatMap((state) =>

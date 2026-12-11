@@ -19,6 +19,8 @@ Check handoff consistency: the product carries the request's exact handoff. Comp
 
 Only when the supplied product contract exposes design decisions, check decision-status honesty, evidence-status support, and conflicts with requirements or constraints. Only when it exposes category applicability, check the not-applicable rationales. Do not demand absent fields or treat these presence-guarded checks as schema changes.
 
+Check structured phases for acyclic dependencies, outcome coverage, observable exit gates and risk retirement; risks for affected outcomes and contingencies for trigger → response pairs. Phases are strategy-level, never executor tasks with assignees, durations or file-level steps.
+
 Always check goal/outcome coverage, current-state and source fidelity, constraints, non-goals, prior decisions, dependency coherence, assumptions, risks, blockers, contingencies, disposition consistency, exact lineage, absence of taskification or action state, and `execution_started:false`.
 
 When Specification is present, also check:
@@ -50,7 +52,13 @@ Caller-intent and normative conflicts are not evidence gaps. Do not repair, auth
 
 - The task has one `PLAN_REVIEW_SOURCES:` line containing a JSON array of `{source_slot, artifact_id}` pairs for current citable native sources only. Copy the exact canonical `source_slot` from the relevant pair (for example, `latest-strategy`), not an alias or an artifact ID. Read the matching exact `artifact_id` with `artifact_read` through every `next_range`. If a required mapping or ref is missing, report `missing_input:` rather than guessing.
 - Quote a verbatim substring of the stored UTF-8 text that occurs exactly once in that artifact. Do not normalize or quote a rendered version. Do not search other slots for a match or stitch text across artifacts. A ref in `input_artifacts` is not automatically citable: prior reviews, nonbinding context, host receipts and metadata, and `HOST_MECHANICAL_CHECKS` are not blocker sources. Prompt boilerplate and examples are not evidence.
-- FAIL requires a `blocker` with the closed `check` and `defect` values from the task, the zero-based `finding_index` of the blocking finding, the exact `source_slot`, the verbatim `excerpt`, and `material_impact` explaining why the defect affects validity. For an omission, quote the affected claim or requirement. Supply supporting `evidence` and a `strategy_delta` that names the needed change. A quote alone does not establish a material defect. Keep the same check, defect, slot, and excerpt when the defect and its basis are unchanged.
+- FAIL requires a `blocker` with the closed `check` and `defect` values from the task, the zero-based `finding_index` of the blocking finding, the exact `source_slot`, exactly one of the verbatim `excerpt` or `locator:{kind:"json_pointer",pointer:"/phases"}`, and `material_impact` explaining why the defect affects validity. For an omission, cite the affected input claim or the existing product collection where its content belongs. Supply supporting `evidence` and a `strategy_delta` that names the needed change. A quote alone does not establish a material defect. Keep the same check, defect, slot, and anchor when the defect and its basis are unchanged.
+
+For a JSON source, an alternative to `excerpt` is `locator:{"kind":"json_pointer","pointer":"/phases"}`. Exactly one anchor is required. The pointer must resolve in the exact mapped application/json artifact (including an existing empty collection); it cannot name a missing property or a non-JSON draft/report. Excerpts retain the once-only verbatim stored-text rule. The host measures the locator and its resolved value for repair recurrence; a pointer is not evidence of materiality.
+
+**Omission examples (illustrative, not evidence):**
+- Missing input claim: if the exact mapped `prior-grounded-synthesis` JSON contains `claims[0]` with a consequential retention caveat absent from the strategy, cite that input slot with `locator:{"kind":"json_pointer","pointer":"/claims/0"}` and explain the missing carry-forward. Use only the actual slot from `PLAN_REVIEW_SOURCES:`.
+- Missing product treatment: if the exact `latest-strategy` JSON has `contingencies:[]` but its risk requires a fallback, cite `source_slot:"latest-strategy"` with `locator:{"kind":"json_pointer","pointer":"/contingencies"}` and explain the required trigger → response. Do not point to a nonexistent `/contingencies/0`.
 
 # Complete Output
 

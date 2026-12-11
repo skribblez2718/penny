@@ -941,11 +941,19 @@ export function strategyMatches(core: {
   readonly outcomes: readonly { readonly statement: string; readonly success_signal: string }[];
   readonly execution_started: boolean;
   readonly blockers: readonly unknown[];
+  readonly phases: readonly {
+    readonly exit_gate: string;
+    readonly outcome_ids: readonly string[];
+  }[];
 }): boolean {
   return (
     core.disposition === "ready" &&
     !core.execution_started &&
     core.blockers.length === 0 &&
+    core.phases.length > 0 &&
+    core.phases.every(
+      (phase) => phase.exit_gate.trim().length > 0 && phase.outcome_ids.length > 0
+    ) &&
     noticeMeaning(core.outcomes.map((item) => `${item.statement} ${item.success_signal}`).join(" "))
   );
 }

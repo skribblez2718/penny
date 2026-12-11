@@ -39,6 +39,60 @@ Readiness is established.
 
 **Desired outcomes:** desired-outcome-6a405eda0e94039f843123c32ba704dd865807a8dbb66cc246a0b79327169573
 
+## Phases
+
+<a id="p01"></a>
+
+### P01
+
+Review the bounded strategy.
+
+**Outcomes:** [SO01](#so01)
+
+**Depends on phases:** [P02](#p02)
+
+**Exit gate:** The full strategy is independently reviewable.
+
+**Retires risks:** None.
+
+<a id="p02"></a>
+
+### P02
+
+Retire readiness uncertainty.
+
+**Outcomes:** [SO02](#so02)
+
+**Depends on phases:** None.
+
+**Exit gate:** Readiness observations match the required criteria.
+
+**Retires risks:** [SK01](#sk01)
+
+**Addresses Specification items:** [R01](#r01)
+
+## Strategy risks
+
+<a id="sk01"></a>
+
+### SK01
+
+Readiness evidence may be incomplete.
+
+**Affected outcomes:** [SO01](#so01), [SO02](#so02)
+
+## Contingencies
+
+<a id="ct01"></a>
+
+### CT01
+
+**Trigger:** Readiness evidence is incomplete.
+
+**Response:** Keep the transition blocked and resolve the evidence gap.
+
+**Risks:** [SK01](#sk01)
+
 ## Dependencies
 
 - [SO02](#so02) → [SO01](#so01) (informational)
@@ -280,12 +334,12 @@ Synthetic review guide
 - **request\_sha256:** 1fc4bbc708f96afecec32621e813aa8927352f2ae1f7aef9f22bdaf8c80afb98
 - **source\_lineage:**
   - **draft\_artifact\_id:** art\_5555555555555555555555555555555555555555555555555555555555555555
-  - **draft\_sha256:** 33cbe2e802ccc54919d715d93607d8f8477d2922e1017cba1c1e018febbadd79
+  - **draft\_sha256:** b46939768026c8ac7ab76b2026fab55b2f5a376186aa27178a3668447f99f45c
   - **input\_artifact\_ids:**
     - art\_db1be37abce4b0bc535deda554bb1c59dc9856e705705434d0248de1dabf2bb3
-  - **lineage\_sha256:** b44ca9d957960d6cfd6781483eb5fc68334153a8d8805225d0b0bb606e78163e
+  - **lineage\_sha256:** 48eae374f93283ca2fffff2b9d4658b44181ea2260a04e455eb151e9fbb9d336
   - **request\_artifact\_id:** art\_4444444444444444444444444444444444444444444444444444444444444444
-- **strategy\_id:** strategy-v2-14557c3d826e0e3c84fc07eb0cdc71cf4372ee6b6934a8cf9daadf8dde3fb45a
+- **strategy\_id:** strategy-v2-54889f73a2fdf7a5cfd3416ca7bfe5f5ce850e551c28fcf98997eaf4f64bddc8
 
 ## Canonical-ID appendix
 
@@ -306,3 +360,7 @@ Labels are presentation only; canonical IDs remain the identity for lineage and 
 - S01: spec-standard-18405cdf02a2ba756b5527455462f0d54f48232992081b104c0a06ebcad01cdf
 - SO01: strategy-outcome-a9a2f88a5662774b23764ba666f5f9fe1b3c1660f8e0a05f2091e52f0283820b
 - SO02: strategy-outcome-cd82109b42563f3d45f9df50d5fc3f99acb3861fc8546a32e9ea154af896999f
+- P01: strategy-phase-882391c49cb5a0fbb8afc26c92492415a5184d7e8786f67c7baf4675a267a030
+- P02: strategy-phase-ffcfc563bb77e5866c91884d50c8cbccb1e13d42453165ca5387e006e0b4f485
+- SK01: strategy-risk-a92db84ab85b04215bee633ebbe57c6b911da0ba89093148dab2eae641a26e01
+- CT01: strategy-contingency-f990aa65507cb72c8882c04ab21262c78f5b902aae7fff274551e93c66cb7a59

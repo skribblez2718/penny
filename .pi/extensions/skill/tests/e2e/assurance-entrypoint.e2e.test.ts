@@ -222,6 +222,17 @@ function planOutputs(specification: ReturnType<typeof validateSpecification>): s
       },
     ],
     dependencies: [],
+    phases: [
+      {
+        statement: "Establish bounded readiness.",
+        outcome_indexes: [0],
+        depends_on_phase_indexes: [],
+        exit_gate: "Readiness evidence is reviewable.",
+        retires_risk_indexes: [],
+      },
+    ],
+    risks: [],
+    contingencies: [],
     request_coverage: {
       run_constraint_indexes: [],
       current_state_fact_indexes: [0],

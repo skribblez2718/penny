@@ -105,6 +105,17 @@ function producerFixture(skill: ContentProducer, variant: ProducerVariant): Ordi
           disposition: "blocked" as const,
           outcomes: [requireArrayItem(core.outcomes, 0, "transition outcome")],
           dependencies: [],
+          phases: [
+            {
+              statement: "Establish bounded readiness.",
+              outcome_indexes: [0],
+              depends_on_phase_indexes: [],
+              exit_gate: "Readiness evidence is reviewable.",
+              retires_risk_indexes: [],
+            },
+          ],
+          risks: [],
+          contingencies: [],
           request_coverage: { ...core.request_coverage, blocked_desired_outcome_indexes: [1] },
           blockers: ["Rollback access is unavailable."],
           confidence: "POSSIBLE" as const,

@@ -58,6 +58,17 @@ function fixture() {
       },
     ],
     dependencies: [],
+    phases: [
+      {
+        statement: "Establish bounded readiness.",
+        outcome_indexes: [0],
+        depends_on_phase_indexes: [],
+        exit_gate: "Readiness evidence is reviewable.",
+        retires_risk_indexes: [],
+      },
+    ],
+    risks: [],
+    contingencies: [],
     request_coverage: {
       run_constraint_indexes: [],
       current_state_fact_indexes: [0],
@@ -133,12 +144,10 @@ describe("StrategyDraft and Strategy specification composition", () => {
 
   it("projects exact outcome and specification traceability rules into the model contract", () => {
     const contract = strategyDraftPromptContract();
-    expect(contract).toContain("For ready and blocked, partition request desired-outcome indexes");
+    expect(contract).toContain("repeated links across outcomes are allowed");
+    expect(contract).toContain("Ready covers every desired outcome at least once");
     expect(contract).toContain(
-      "each index exactly once across outcomes with an empty blocked list"
-    );
-    expect(contract).toContain(
-      "For not_applicable, emit no outcomes, dependencies, or blockers and leave every request_coverage array empty"
+      "For not_applicable, emit no outcomes, dependencies, phases, risks, contingencies, or blockers and leave every request_coverage array empty"
     );
     expect(contract).toContain(
       "planning_handoff.planning_ready: false, the strategy must be blocked"
@@ -247,6 +256,52 @@ describe("StrategyDraft and Strategy specification composition", () => {
     expect(() =>
       validateStrategyDraft(fabricatedStandalone, { request: standaloneRequest })
     ).toThrow(/standalone StrategyDraft cannot fabricate source item coverage/u);
+  });
+
+  it("R15 validates optional phase source IDs against the exact Specification index", () => {
+    const value = fixture();
+    const source = value.sourceItems[0];
+    const phase = value.draft.phases[0];
+    if (source === undefined || phase === undefined)
+      throw new Error("missing phase/source fixture");
+    const linked = {
+      ...value.draft,
+      phases: [{ ...phase, addresses_source_item_ids: [source.source_item_id] }],
+    };
+    const options = {
+      request: value.request,
+      specification: value.specification,
+      specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+    };
+    expect(validateStrategyDraft(linked, options).phases[0]?.addresses_source_item_ids).toEqual([
+      source.source_item_id,
+    ]);
+    expect(() =>
+      validateStrategyDraft(
+        { ...linked, phases: [{ ...phase, addresses_source_item_ids: ["unknown-source"] }] },
+        options
+      )
+    ).toThrow(/unknown Specification source item/u);
+    const sealed = sealStrategy({
+      request: value.request,
+      draft: linked,
+      draftBytes: Buffer.from(
+        `${linked.strategy_report}\nSTRATEGY_CORE:${canonicalJson(Object.fromEntries(Object.entries(linked).filter(([key]) => key !== "strategy_report")))}\nSUMMARY:{"confidence":"CERTAIN","complete":true}`
+      ),
+      requestSha256: planRequestSha256(value.request),
+      sourceRequestArtifactId: PLAN_REQUEST_ARTIFACT_ID,
+      sourceDraftArtifactId: PLAN_DRAFT_ARTIFACT_ID,
+      exactInputArtifactIds: [SPECIFICATION_ARTIFACT_ID],
+      specification: value.specification,
+      specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+    });
+    expect(
+      validateCanonicalStrategyBytes(Buffer.from(canonicalJson(sealed)), undefined, {
+        specification: value.specification,
+        specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+        strictSourceValidation: true,
+      }).phases
+    ).toEqual(sealed.phases);
   });
 
   it("rejects product tampering, wrong source identity, and a stale specification binding", () => {

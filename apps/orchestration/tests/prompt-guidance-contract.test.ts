@@ -530,8 +530,8 @@ describe("closed prompt-guidance surfaces", () => {
       }
     }
     const strategist = readFileSync(path.join(promptRoot, "piper-strategizing.md"), "utf8");
-    expect(strategist).toContain("For `ready` and `blocked`, partition");
-    expect(strategist).toContain("each index appears exactly once across");
+    expect(strategist).toContain("repeated links across different outcomes are allowed");
+    expect(strategist).toContain("never both; include at least one blocked index and blocker");
     expect(strategist).toContain("For `not_applicable`, return no outcomes");
     expect(strategist).toContain("leave every `request_coverage` array empty");
     expect(strategist).toContain(
@@ -542,6 +542,29 @@ describe("closed prompt-guidance surfaces", () => {
     expect(strategist).not.toContain("MECHANICALLY_PROJECTED_SPECIFICATION_SOURCE_ITEMS");
     expect(strategist).toContain("objectives and acceptance criteria");
     expect(strategist).toContain("never both");
+    for (const field of [
+      "phases[]",
+      "outcome_indexes",
+      "depends_on_phase_indexes",
+      "exit_gate",
+      "retires_risk_indexes",
+      "addresses_source_item_ids",
+      "risks[]",
+      "affected_outcome_indexes",
+      "contingencies[]",
+      "trigger",
+      "response",
+      "risk_indexes",
+    ])
+      expect(strategist).toContain(`\`${field}\``);
+    for (const role of ["vera-verifying_strategy", "carren-critiquing_strategy"]) {
+      const prompt = readFileSync(path.join(promptRoot, `${role}.md`), "utf8");
+      expect(prompt).toContain("Exactly one anchor is required");
+      expect(prompt).toContain('"pointer":"/claims/0"');
+      expect(prompt).toContain('"pointer":"/contingencies"');
+      expect(prompt).toContain("application/json");
+      expect(prompt).toContain("cannot name a missing property or a non-JSON");
+    }
     const echo = readFileSync(path.join(promptRoot, "echo-gathering_strategy_evidence.md"), "utf8");
     expect(echo).toContain("narrowly targeted read-only local or web evidence");
     expect(echo).toContain("provide a precise locator");
@@ -779,7 +802,7 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
     );
     const clauses = [
       "Judge strategy content against the request's `handoff.consumer`, `fitness_target`, and `clarification_tolerance`.",
-      "Order work so the riskiest unknowns are retired first. Describe strategy-level phases with outcomes, dependencies, observable exit gates, and the risks they retire in the prose under the current contract; do not invent structured fields. Phases are not executor tasks: no assignees, file-level steps, or time estimates.",
+      "Order work so the riskiest unknowns are retired first. Populate `phases[]` with `statement`, `outcome_indexes`, `depends_on_phase_indexes`, `exit_gate`, `retires_risk_indexes`, and optional `addresses_source_item_ids` copied from the exact Specification source index. Populate `risks[]` with `statement` and `affected_outcome_indexes`, and `contingencies[]` with `trigger`, `response`, and `risk_indexes`. Phase dependencies must be acyclic and all indexes in range. A ready strategy needs at least one phase and every outcome covered by a phase; blocked strategies may phase their unblocked outcomes; not-applicable strategies have no phases, risks, or contingencies. Phases are not executor tasks: no assignees, file-level steps, or time estimates.",
       "State contingencies as trigger → response pairs. Make the first actionable phase identifiable without inventing material decisions.",
       'Extract consequential, attributable input facts from the request and imported products: versions, revisions, URLs, observed behaviors, and documented caveats. Carry them into phases, gates, risks, or contingencies with attribution and qualifications preserved, or record deliberate exclusions in a short "excluded input facts" list in the report. Use judgment about consequence for the declared handoff; exhaustive extraction is not required.',
       "Match each unknown's severity to the Specification. Do not silently turn a nonblocking question into a release gate, or a blocking unknown into a nonblocking one. Raise any mismatch as an issue rather than quietly resolving it.",

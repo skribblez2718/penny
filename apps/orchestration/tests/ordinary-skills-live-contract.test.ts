@@ -1017,8 +1017,10 @@ describe("ordinary live harness oracles (provider execution NOT RUN)", () => {
       ],
       execution_started: false,
       blockers: [],
+      phases: [{ exit_gate: "All notice facts are observable.", outcome_ids: ["notice-outcome"] }],
     } satisfies Parameters<typeof strategyMatches>[0];
     expect(strategyMatches(core)).toBe(true);
+    expect(strategyMatches({ ...core, phases: [] })).toBe(false);
     expect(
       strategyMatches({
         ...core,

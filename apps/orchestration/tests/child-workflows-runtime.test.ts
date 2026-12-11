@@ -1004,6 +1004,9 @@ describe("lease-bound depth-one child-workflow owner", () => {
       applicability_reason: "No planning work applies to the already completed goal.",
       outcomes: [],
       dependencies: [],
+      phases: [],
+      risks: [],
+      contingencies: [],
       request_coverage: {
         run_constraint_indexes: [],
         current_state_fact_indexes: [],

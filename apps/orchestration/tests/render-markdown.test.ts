@@ -82,6 +82,15 @@ describe("deterministic readable product handoff", () => {
       expect(strategyView).toContain(escaped(item.statement));
       expect(strategyView).toContain(escaped(item.success_signal));
     }
+    for (const phase of strategy.phases) {
+      expect(strategyView).toContain(escaped(phase.statement));
+      expect(strategyView).toContain(escaped(phase.exit_gate));
+    }
+    for (const risk of strategy.risks) expect(strategyView).toContain(escaped(risk.statement));
+    for (const contingency of strategy.contingencies) {
+      expect(strategyView).toContain(escaped(contingency.trigger));
+      expect(strategyView).toContain(escaped(contingency.response));
+    }
     for (const entry of strategy.source_item_coverage)
       expect(strategyView).toContain(escaped(entry.rationale));
     for (const entry of strategy.unsupported_strategy_elements) {

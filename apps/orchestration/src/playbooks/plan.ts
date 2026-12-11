@@ -182,6 +182,8 @@ const FindingsSchema = Type.Array(FindingSchema, { maxItems: 32 });
 const EvidenceChecksSchema = Type.Array(FindingSchema, { minItems: 1, maxItems: 64 });
 const REVIEW_CHECKS = [
   "outcomes",
+  "handoff_fitness",
+  "phases",
   "current_state",
   "constraints",
   "non_goals",
@@ -199,21 +201,39 @@ const REVIEW_CHECKS = [
 const REVIEW_DEFECTS = ["omission", "conflict", "unsupported_claim", "misleading_framing"] as const;
 const REVIEW_SOURCES_MARKER = "PLAN_REVIEW_SOURCES:";
 const STRATEGY_SOURCE_SLOT = "latest-strategy";
-const ReviewBlockerSchema = Type.Object(
-  {
-    check: Type.Union(REVIEW_CHECKS.map((check) => Type.Literal(check))),
-    defect: Type.Union(REVIEW_DEFECTS.map((defect) => Type.Literal(defect))),
-    finding_index: Type.Integer({ minimum: 0, maximum: 31 }),
-    source_slot: Type.String({
-      minLength: 1,
-      maxLength: 256,
-      description: `Copy the source_slot from the current ${REVIEW_SOURCES_MARKER} list. Use ${STRATEGY_SOURCE_SLOT} for the sealed Strategy.`,
-    }),
-    excerpt: Type.String({ minLength: 1, maxLength: 1024, pattern: "\\S" }),
-    material_impact: Type.String({ minLength: 1, maxLength: 4096, pattern: "\\S" }),
-  },
-  { additionalProperties: false }
-);
+const ReviewBlockerProperties = {
+  check: Type.Union(REVIEW_CHECKS.map((check) => Type.Literal(check))),
+  defect: Type.Union(REVIEW_DEFECTS.map((defect) => Type.Literal(defect))),
+  finding_index: Type.Integer({ minimum: 0, maximum: 31 }),
+  source_slot: Type.String({
+    minLength: 1,
+    maxLength: 256,
+    description: `Copy the source_slot from the current ${REVIEW_SOURCES_MARKER} list. Use ${STRATEGY_SOURCE_SLOT} for the sealed Strategy.`,
+  }),
+  material_impact: Type.String({ minLength: 1, maxLength: 4096, pattern: "\\S" }),
+};
+const ReviewBlockerSchema = Type.Union([
+  Type.Object(
+    {
+      ...ReviewBlockerProperties,
+      excerpt: Type.String({ minLength: 1, maxLength: 1024, pattern: "\\S" }),
+    },
+    { additionalProperties: false }
+  ),
+  Type.Object(
+    {
+      ...ReviewBlockerProperties,
+      locator: Type.Object(
+        {
+          kind: Type.Literal("json_pointer"),
+          pointer: Type.String({ maxLength: 1024, pattern: "^(?:/(?:[^~/]|~[01])*)*$" }),
+        },
+        { additionalProperties: false }
+      ),
+    },
+    { additionalProperties: false }
+  ),
+]);
 const CritiqueFindingSchema = Type.Object(
   {
     severity: Type.Union([Type.Literal("minor"), Type.Literal("major"), Type.Literal("critical")]),
@@ -1110,7 +1130,9 @@ type ReviewBlockerResolution =
         check: (typeof REVIEW_CHECKS)[number];
         defect: (typeof REVIEW_DEFECTS)[number];
         source_slot: string;
-        excerpt: string;
+        excerpt?: string;
+        locator?: { kind: "json_pointer"; pointer: string };
+        located_value_sha256?: string;
       };
     }
   | {
@@ -1121,8 +1143,29 @@ type ReviewBlockerResolution =
         | "finding_not_material"
         | "missing_review_support"
         | "excerpt_not_found"
-        | "excerpt_not_unique";
+        | "excerpt_not_unique"
+        | "locator_requires_json"
+        | "locator_not_found";
     };
+
+/** RFC 6901 lookup: own properties only, no URI decoding or array index aliases. */
+function reviewPointerValue(
+  root: unknown,
+  pointer: string
+): { found: true; value: unknown } | { found: false } {
+  let value: unknown = root;
+  if (pointer === "") return { found: true, value };
+  for (const encoded of pointer.slice(1).split("/")) {
+    const key = encoded.replaceAll("~1", "/").replaceAll("~0", "~");
+    if (Array.isArray(value)) {
+      if (!/^(0|[1-9][0-9]*)$/u.test(key) || !Object.hasOwn(value, key)) return { found: false };
+      value = value[Number(key)];
+    } else if (value !== null && typeof value === "object" && Object.hasOwn(value, key)) {
+      value = Object.getOwnPropertyDescriptor(value, key)?.value;
+    } else return { found: false };
+  }
+  return { found: true, value };
+}
 
 type ReviewSource = { slot: string; ref: ArtifactRef };
 
@@ -1159,10 +1202,11 @@ function taskForState(state: PlanWorkerState): string {
     `defect (one of ${REVIEW_DEFECTS.join(", ")}); finding_index (zero-based index of the ` +
     `blocking finding, major or critical for Carren); source_slot (copy the canonical slot from ` +
     `the ${REVIEW_SOURCES_MARKER} list; use ${STRATEGY_SOURCE_SLOT} for the sealed Strategy); excerpt ` +
-    "(specific verbatim text appearing once in that artifact); and material_impact (why the " +
+    "(specific verbatim text appearing once in that artifact) XOR locator:{kind:json_pointer,pointer} " +
+    "(an existing JSON location in that exact application/json artifact); and material_impact (why the " +
     "issue changes planning validity or usefulness). For an omission, cite the affected claim " +
     "or requirement that makes the omission consequential. Cite the same check, defect and " +
-    "excerpt if the issue and basis are unchanged. Previous reviews, host metadata and " +
+    "anchor if the issue and basis are unchanged. Previous reviews, host metadata and " +
     "nonbinding context are not source anchors.";
   const common =
     "When Specification is supplied, fully read both prior-specification and plan-specification-source-index from their exact input_artifacts refs. The PlanSpecificationSourceIndex entries are the complete and only source_item_coverage index namespace, with exact source IDs, JSON-pointer locators and digest lineage; source bytes remain authoritative. Never reconstruct, summarize, truncate or inline its rows into task, metadata or context. If either required ref is absent, return missing_input:. artifact_read is mandatory for every needed exact workflow predecessor in input_artifacts; continue through next_range. No other tool or channel may substitute for a missing predecessor ref: never discover predecessor output through memory, /tmp, repository search, historical sessions, or name-only pointers. If an exact EvidenceContext is supplied, read it and any needed source_ref artifacts through artifact_read; treat it only as contextual input and never copy the packet into task prose or relabel it as native EvidenceAdmission, gathered evidence, approval, or proof. Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not bypass host-owned evidence admission. On repair, the latest same-run sealed Strategy is the exact previously reviewed product; use it and the latest reports from both review stages to fix the whole reported contract, not just one example. Reports about earlier product versions are historical feedback, never approval or evidence for a newly sealed product. Recheck the current sealed product; a current-product Vera PASS and its host validity receipt support validity only, not automatic quality approval. The owner captures and re-reads complete bytes; do not claim persistence.";
@@ -1187,7 +1231,7 @@ function taskForState(state: PlanWorkerState): string {
     case "verifying_strategy":
       return [
         common,
-        "Verify the exact latest sealed Strategy against the exact PlanRequest, optional Specification, Piper orientation and draft, optional admitted evidence, and every imported source ref. Check request/specification compatibility, mandatory requirement and acceptance fidelity, constraint/non-goal/standard preservation, complete forward and backward source traceability, unsupported-scope rationales, goal/outcome coverage, dependencies, assumptions, blockers, disposition consistency, no silent specification revision, no taskification, and no execution. Without a specification, preserve current standalone Plan validity semantics. PASS only when valid.",
+        "Verify the exact latest sealed Strategy against the exact PlanRequest, optional Specification, Piper orientation and draft, optional admitted evidence, and every imported source ref. Check request/specification compatibility, mandatory requirement and acceptance fidelity, constraint/non-goal/standard preservation, complete forward and backward source traceability, unsupported-scope rationales, goal/outcome coverage, dependencies, phases with observable exit gates and risk retirement, structured risks and contingencies, handoff_fitness, assumptions, blockers, disposition consistency, no silent specification revision, no taskification, and no execution. Without a specification, preserve current standalone Plan validity semantics. PASS only when valid.",
         "On FAIL emit exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/piper, or product_gap/piper. On PASS use none/none. If the available evidence cannot establish validity, emit UNVERIFIABLE/verification_incomplete/none with findings and evidence limitations, never an author repair. A valid blocked strategy is distinct from verification inability. HOST_MECHANICAL_CHECKS is scoped host evidence, not semantic approval or proof of effect absence. Integrity/envelope artifacts are post-review and are not author deliverables. Never emit a target state.",
         blockerGuidance,
       ].join("\n\n");
@@ -2137,17 +2181,31 @@ export class PlanPlaybook
       )
         return { supported: false, reason: "source_unverified" };
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      const start = text.indexOf(blocker.excerpt);
-      if (start < 0) return { supported: false, reason: "excerpt_not_found" };
-      if (start !== text.lastIndexOf(blocker.excerpt))
-        return { supported: false, reason: "excerpt_not_unique" };
+      let anchor;
+      if ("locator" in blocker) {
+        if (!/^application\/json(?:;|$)/u.test(source.media_type))
+          return { supported: false, reason: "locator_requires_json" };
+        const parsed: unknown = JSON.parse(text);
+        const located = reviewPointerValue(parsed, blocker.locator.pointer);
+        if (!located.found) return { supported: false, reason: "locator_not_found" };
+        anchor = {
+          locator: blocker.locator,
+          located_value_sha256: sha256(canonicalJson(located.value)),
+        };
+      } else {
+        const start = text.indexOf(blocker.excerpt);
+        if (start < 0) return { supported: false, reason: "excerpt_not_found" };
+        if (start !== text.lastIndexOf(blocker.excerpt))
+          return { supported: false, reason: "excerpt_not_unique" };
+        anchor = { excerpt: blocker.excerpt };
+      }
       return {
         supported: true,
         anchor: {
           check: blocker.check,
           defect: blocker.defect,
           source_slot: sourceSlot,
-          excerpt: blocker.excerpt,
+          ...anchor,
         },
       };
     } catch {
