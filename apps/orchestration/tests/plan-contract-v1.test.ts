@@ -334,6 +334,91 @@ describe("PlanRequest, StrategyDraft, and Strategy", () => {
     expect(() => validateStrategy(altered)).toThrow(/stable IDs/u);
   });
 
+  it.each(["phases", "risks", "contingencies"] as const)(
+    "R15 rejects exact and normalized projected-ID duplicates in %s before sealing",
+    (collection) => {
+      for (const reorder of [false, true]) {
+        const candidate = { ...readyCore() };
+        const risk = { statement: "Readiness may fail.", affected_outcome_indexes: [0, 1] };
+        candidate.risks = [risk, { ...risk, statement: "Rollback may fail." }];
+        const phase = {
+          statement: "Establish bounded readiness.",
+          outcome_indexes: [0, 1],
+          depends_on_phase_indexes: [0, 1],
+          exit_gate: "Readiness is observable.",
+          retires_risk_indexes: [0, 1],
+          addresses_source_item_ids: [],
+        };
+        candidate.phases = [
+          { ...phase, statement: "First prerequisite.", depends_on_phase_indexes: [] },
+          { ...phase, statement: "Second prerequisite.", depends_on_phase_indexes: [] },
+          phase,
+        ];
+        const contingency = {
+          trigger: "Readiness fails.",
+          response: "Block.",
+          risk_indexes: [0, 1],
+        };
+        candidate.contingencies = [contingency];
+        if (collection === "risks")
+          candidate.risks.push({ ...risk, affected_outcome_indexes: reorder ? [1, 0] : [0, 1] });
+        if (collection === "phases")
+          candidate.phases.push({
+            ...phase,
+            outcome_indexes: reorder ? [1, 0] : [0, 1],
+            depends_on_phase_indexes: reorder ? [1, 0] : [0, 1],
+            retires_risk_indexes: reorder ? [1, 0] : [0, 1],
+          });
+        if (collection === "contingencies")
+          candidate.contingencies.push({ ...contingency, risk_indexes: reorder ? [1, 0] : [0, 1] });
+        const check = (operation: () => unknown) => {
+          expect(operation).toThrow(StrategyDraftValidationError);
+          try {
+            operation();
+          } catch (error) {
+            if (!(error instanceof StrategyDraftValidationError)) throw error;
+            expect(error.failureClass).toBe("SEMANTIC_INVALID");
+            expect(error.issues).toEqual([
+              `strategy ${collection}[${candidate[collection].length - 1}] duplicates projected ID of ${collection}[${collection === "phases" ? 2 : 0}]`,
+            ]);
+          }
+        };
+        check(() => validateStrategyDraft(draft(candidate), { request: request() }));
+        check(() => parseStrategyDraft(Buffer.from(persisted(candidate)), { request: request() }));
+        check(() =>
+          sealStrategy({
+            request: request(),
+            draft: draft(candidate),
+            draftBytes: Buffer.from(persisted(candidate)),
+            requestSha256: planRequestSha256(request()),
+            sourceRequestArtifactId: REQUEST_ARTIFACT,
+            sourceDraftArtifactId: DRAFT_ARTIFACT,
+            exactInputArtifactIds: [],
+          })
+        );
+      }
+    }
+  );
+
+  it("R15 preserves distinct phase graph nodes with equal prose but different dependencies", () => {
+    const candidate = { ...readyCore() };
+    const phase = candidate.phases[0];
+    if (phase === undefined) throw new Error("phase absent");
+    candidate.phases = [phase, { ...phase, depends_on_phase_indexes: [0] }];
+    const product = sealStrategy({
+      request: request(),
+      draft: draft(candidate),
+      draftBytes: Buffer.from(persisted(candidate)),
+      requestSha256: planRequestSha256(request()),
+      sourceRequestArtifactId: REQUEST_ARTIFACT,
+      sourceDraftArtifactId: DRAFT_ARTIFACT,
+      exactInputArtifactIds: [],
+    });
+    expect(product.phases).toHaveLength(2);
+    expect(new Set(product.phases.map((entry) => entry.phase_id)).size).toBe(2);
+    expect(validateCanonicalStrategyBytes(Buffer.from(canonicalJson(product)))).toEqual(product);
+  });
+
   it("R01/R07/R19 seals exact conduct coverage and unchanged handoff, refusing missing required product fields", () => {
     const native = constraints();
     const request = canonicalizePlanRequest({

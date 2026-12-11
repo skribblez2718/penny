@@ -1056,6 +1056,36 @@ function strategySemanticIssues(
   ) {
     issues.push("strategy outcomes must be semantically unique");
   }
+  // Projection requires valid ranges and an acyclic graph. Compare the exact host-derived
+  // identities only after those preconditions hold; never merge duplicate graph nodes.
+  if (issues.length === 0) {
+    const desiredIds = planRequestItemIds(request).desired_outcome_ids;
+    const outcomeIds = core.outcomes.map((outcome) =>
+      stablePlanId("strategy-outcome", {
+        statement: outcome.statement,
+        desired_outcome_ids: sortedStrings(
+          mappedValues(outcome.desired_outcome_indexes, desiredIds, "desired outcome")
+        ),
+        success_signal: outcome.success_signal,
+      })
+    );
+    const structure = projectStrategyStructure(core, outcomeIds);
+    for (const [collection, ids] of [
+      ["risks", structure.risks.map((risk) => risk.risk_id)],
+      ["phases", structure.phases.map((phase) => phase.phase_id)],
+      ["contingencies", structure.contingencies.map((entry) => entry.contingency_id)],
+    ] as const) {
+      const firstIndex = new Map<string, number>();
+      ids.forEach((id, index) => {
+        const previous = firstIndex.get(id);
+        if (previous === undefined) firstIndex.set(id, index);
+        else
+          issues.push(
+            `strategy ${collection}[${index}] duplicates projected ID of ${collection}[${previous}]`
+          );
+      });
+    }
+  }
   return sanitizedIssues(issues);
 }
 
@@ -1152,22 +1182,16 @@ function projectStrategyStructure(draft: StrategyOutcomeGraph, outcomeIds: reado
     return { contingency_id: stablePlanId("strategy-contingency", seed), ...seed };
   });
   const projectedPhases = draft.phases.map((_, index) => phaseAt(index));
-  assertUnique(
-    risks.map((risk) => risk.risk_id),
-    "Strategy risk IDs"
-  );
-  assertUnique(
-    projectedPhases.map((phase) => phase.phase_id),
-    "Strategy phase IDs"
-  );
-  assertUnique(
-    contingencies.map((entry) => entry.contingency_id),
-    "Strategy contingency IDs"
-  );
+  return { phases: projectedPhases, risks, contingencies };
+}
+
+function canonicalStrategyStructure(structure: ReturnType<typeof projectStrategyStructure>) {
   return {
-    phases: projectedPhases.sort((a, b) => a.phase_id.localeCompare(b.phase_id)),
-    risks: risks.sort((a, b) => a.risk_id.localeCompare(b.risk_id)),
-    contingencies: contingencies.sort((a, b) => a.contingency_id.localeCompare(b.contingency_id)),
+    phases: structure.phases.sort((a, b) => a.phase_id.localeCompare(b.phase_id)),
+    risks: structure.risks.sort((a, b) => a.risk_id.localeCompare(b.risk_id)),
+    contingencies: structure.contingencies.sort((a, b) =>
+      a.contingency_id.localeCompare(b.contingency_id)
+    ),
   };
 }
 
@@ -1226,7 +1250,7 @@ function projectStrategyOutcomes(
       applicability_reason: draft.applicability_reason,
       outcomes,
       dependencies,
-      ...projectStrategyStructure(draft, outcomeIds),
+      ...canonicalStrategyStructure(projectStrategyStructure(draft, outcomeIds)),
       request_coverage: {
         current_state_fact_ids: sortedStrings(
           mappedValues(
@@ -1521,9 +1545,11 @@ function validateStrategyLineageAndGraph(strategy: Strategy): void {
   validateGraphShape(graph);
   const issues = strategySemanticIssues(graph, request);
   if (issues.length) throw new StrategyDraftValidationError("SEMANTIC_INVALID", issues);
-  const structure = projectStrategyStructure(
-    graph,
-    strategy.outcomes.map((outcome) => outcome.outcome_id)
+  const structure = canonicalStrategyStructure(
+    projectStrategyStructure(
+      graph,
+      strategy.outcomes.map((outcome) => outcome.outcome_id)
+    )
   );
   if (
     canonicalJson(structure) !==
@@ -1831,8 +1857,6 @@ export function validateStrategyDraft(
   let draft: StrategyDraft;
   try {
     draft = validateStrategyDraftShape(value);
-    const issues = strategySemanticIssues(draft, request);
-    if (issues.length) throw new StrategyDraftValidationError("SEMANTIC_INVALID", issues);
   } catch (error) {
     if (error instanceof StrategyDraftValidationError) throw error;
     const issues =
@@ -1841,6 +1865,9 @@ export function validateStrategyDraft(
         : [error instanceof Error ? error.message : "closed schema validation failed"];
     throw new StrategyDraftValidationError("SCHEMA_INVALID", sanitizedIssues(issues));
   }
+  // Semantic rejection is authored-input feedback; unexpected projection failures stay host faults.
+  const issues = strategySemanticIssues(draft, request);
+  if (issues.length) throw new StrategyDraftValidationError("SEMANTIC_INVALID", issues);
   const specification =
     input.specification === undefined
       ? undefined

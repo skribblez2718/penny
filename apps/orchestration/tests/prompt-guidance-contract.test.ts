@@ -560,6 +560,10 @@ describe("closed prompt-guidance surfaces", () => {
     for (const role of ["vera-verifying_strategy", "carren-critiquing_strategy"]) {
       const prompt = readFileSync(path.join(promptRoot, `${role}.md`), "utf8");
       expect(prompt).toContain("Exactly one anchor is required");
+      expect(prompt).toContain("Choose exactly one anchor: `excerpt`");
+      expect(prompt).toContain("If choosing `excerpt`, quote a verbatim substring");
+      expect(prompt).toContain("A locator-backed blocker does not require an excerpt");
+      expect(prompt).not.toContain("- Quote a verbatim substring");
       expect(prompt).toContain('"pointer":"/claims/0"');
       expect(prompt).toContain('"pointer":"/contingencies"');
       expect(prompt).toContain("application/json");

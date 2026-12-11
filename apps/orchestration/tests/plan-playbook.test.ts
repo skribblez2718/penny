@@ -1917,6 +1917,65 @@ describe("provider-free orchestrated plan workflow", () => {
     }
   );
 
+  it.each(["phases", "risks", "contingencies"] as const)(
+    "R15 routes duplicate %s through exact seal diagnostics and author correction, not a host error",
+    async (collection) => {
+      const invalid = { ...core() };
+      if (collection === "phases") invalid.phases = [...invalid.phases, ...invalid.phases];
+      if (collection === "risks") {
+        const risk = { statement: "Readiness may fail.", affected_outcome_indexes: [0, 1] };
+        invalid.risks = [risk, { ...risk, affected_outcome_indexes: [1, 0] }];
+      }
+      if (collection === "contingencies") {
+        const contingency = { trigger: "Readiness fails.", response: "Block.", risk_indexes: [] };
+        invalid.contingencies = [contingency, contingency];
+      }
+      const rejected = persistedStrategy(invalid);
+      const client = new ScriptedPlanClient([
+        orientationPass(),
+        rejected,
+        persistedStrategy(core()),
+        veraPass(),
+        carrenApprove(),
+      ]);
+      using service = new OrchestrationService({
+        projectRoot: PROJECT_ROOT,
+        env: environment(),
+        modelClient: client,
+        playbookRegistration: PLAN_PLAYBOOK_REGISTRATION,
+      });
+      const runId = `run-plan-duplicate-${collection}-${++sequence}`;
+      const terminal = completeDirective(await service.execute(start(runId)));
+      expect(terminal).toMatchObject({ action: "complete", met: true });
+      expect(client.invocations.map((entry) => entry.stateId)).toEqual([
+        "orienting_strategy",
+        "strategizing",
+        "strategizing",
+        "verifying_strategy",
+        "critiquing_strategy",
+      ]);
+      const authors = client.invocations.filter((entry) => entry.stateId === "strategizing");
+      const correction = authors[1];
+      if (correction === undefined) throw new Error("correction absent");
+      const diagnostics = correction.inputArtifacts.filter((ref) => ref.kind === "seal-diagnostic");
+      expect(diagnostics).toHaveLength(1);
+      const diagnostic = diagnostics[0];
+      if (diagnostic === undefined) throw new Error("diagnostic absent");
+      expect(readJson(service, diagnostic.artifact_id)).toMatchObject({
+        failure_class: "SEMANTIC_INVALID",
+        rejection_ordinal: 1,
+        corrections_used: 0,
+        rejected_draft_ref: { content_digest: sha256(rejected) },
+        issues: [
+          expect.objectContaining({
+            detail: `strategy ${collection}[1] duplicates projected ID of ${collection}[0]`,
+          }),
+        ],
+      });
+      expect(service.checkpointer.completionAdmission(runId)).toBeDefined();
+    }
+  );
+
   it("offers a new correction only after a same-run sealed product, not from old feedback", async () => {
     const client = new ScriptedPlanClient([
       orientationPass(),

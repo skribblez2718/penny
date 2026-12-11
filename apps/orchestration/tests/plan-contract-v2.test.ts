@@ -304,6 +304,27 @@ describe("StrategyDraft and Strategy specification composition", () => {
     ).toEqual(sealed.phases);
   });
 
+  it("R15 rejects phase projected-ID collisions after normalizing exact source-ID sets", () => {
+    const value = fixture();
+    const phase = value.draft.phases[0];
+    const sources = value.sourceItems.slice(0, 2).map((item) => item.source_item_id);
+    if (phase === undefined || sources.length !== 2) throw new Error("phase/source fixture absent");
+    const candidate = {
+      ...value.draft,
+      phases: [
+        { ...phase, addresses_source_item_ids: sources },
+        { ...phase, addresses_source_item_ids: [...sources].reverse() },
+      ],
+    };
+    expect(() =>
+      validateStrategyDraft(candidate, {
+        request: value.request,
+        specification: value.specification,
+        specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+      })
+    ).toThrow("strategy phases[1] duplicates projected ID of phases[0]");
+  });
+
   it("rejects product tampering, wrong source identity, and a stale specification binding", () => {
     const value = fixture();
     const wrongSource = structuredClone(value.strategy);
