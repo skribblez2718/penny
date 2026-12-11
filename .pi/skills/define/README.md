@@ -48,6 +48,25 @@ escaped and locators are displayed as text, not fetched or activated.
 - List desired outcomes at the outcome level you care about. Do not rely on their count to shape the plan's phases or sequence.
 - Supply candidate facts as provisional, attributed facts with their qualifications (for example a candidate version and its source), not as "defer to verification" instructions that hide the starting point. Distinguish proposals from binding choices.
 
+## Structured handoff content
+
+The Specification copies the request's declared handoff unchanged. It can include
+optional design decisions and reference points, plus required `category_applicability`.
+Decisions distinguish `proposed`, `caller_selected`, and `open` from the independent
+evidence statuses `none` and `source_reported`. Caller-selected choices need a selecting
+request source; every reference needs attribution. Decisions cannot override obligations.
+`admitted_evidence` decisions receive the typed `UNSUPPORTED_DECISION_EVIDENCE_STATUS`
+refusal before persistence; positive admitted decision support remains deferred.
+
+Required requirement categories are satisfied by requirements OR a substantive
+`not_applicable` rationale, never both. Run sources use `conduct_only` coverage with no
+product links; prior binding effects may be exact linked requirements, constraints or
+non-goals. The rendered view includes `D` decisions, `REF` references, applicability and
+separate conduct-only coverage as well as requirements and acceptance criteria.
+See [the contract reference](resources/reference.md#design-decisions-and-references)
+for fields, attribution and evidence limits. Contract tests do not establish live-model
+conduct compliance, benchmark fact retention or measured handoff quality.
+
 ## Activation boundary
 
 New starts accept only the closed `DefineInvocation` wrapper shown in the generated invocation: `{schema_version:2, request:<DefinitionRequestConstraints>, specification_assurance:"reviewed_definition"|"semantic_only"}`. Unwrapped constraints and omitted assurance are rejected. Create accepts no prior specification, so its durable assurance is `not_applicable`; revise requires one and strict review checks the completed Define producer and its immediate parent before a new run is created. The assurance record is provenance, not a new semantic specification. Unknown fields or versions refuse without a weaker retry.

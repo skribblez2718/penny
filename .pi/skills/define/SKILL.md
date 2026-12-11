@@ -21,6 +21,9 @@ Ordinary permitted work has no fixed wall-clock deadline. Productive execution m
 - Define software, business-process, research, or generic cross-domain work using one canonical schema and a registered semantic profile.
 
 See [Writing a good request](README.md#writing-a-good-request) before preparing the caller brief.
+The request declares conduct separately from product obligations and names its handoff
+consumer and fitness target. See the README for structured content and current decision
+evidence limitations.
 
 ## When Not to Use
 

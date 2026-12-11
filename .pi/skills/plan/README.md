@@ -52,6 +52,30 @@ escaped and locators are displayed as text, not fetched or activated.
 - List desired outcomes at the outcome level you care about. Do not rely on their count to shape the plan's phases or sequence.
 - Supply candidate facts as provisional, attributed facts with their qualifications (for example a candidate version and its source), not as "defer to verification" instructions that hide the starting point. Distinguish proposals from binding choices.
 
+## Structured strategy and Specification coverage
+
+The host copies the Plan request's handoff unchanged. Plan may narrow the Specification's
+target but must explicitly state any widening in its request. Reviews judge that target,
+not universal implementation readiness. Outcomes may outnumber desired outcomes (up to
+the existing 24-outcome bound): each links at least one desired outcome, and a ready
+strategy covers every desired outcome at least once. Blocked outcomes are linked or
+listed as blocked, never both.
+
+A ready strategy has phases covering every outcome, with acyclic dependencies,
+observable exit gates and risk retirement. Risks identify affected outcomes;
+contingencies pair triggers with responses and linked risks. Blocked strategies may
+phase unblocked outcomes; not-applicable strategies have no such structure. These are
+not executor tasks, assignees, file-level steps or durations.
+
+The exact Specification source index includes design decisions and references.
+`caller_selected` decisions require coverage; proposed/open decisions and references are
+optional, with honest dispositions when covered. Plan does not silently change statuses
+or treat `source_reported` as verified. Define currently refuses `admitted_evidence`
+decisions with a typed diagnostic; positive admitted decision support remains deferred.
+Run constraints have complete conduct request coverage, never product outcomes.
+See [the contract reference](resources/reference.md#exact-specification-source-index).
+Provider-free checks do not establish live-model compliance or measured handoff quality.
+
 ## Frozen boundaries
 
 New starts accept only the closed `PlanInvocation` wrapper shown in the generated invocation: `{schema_version:2, request:<PlanRequestConstraints>, specification_assurance:"reviewed_definition"|"semantic_only"}`. Strict review requires a completed, trace-bound Define producer and refuses before Plan run creation if its exact graph cannot be verified. Unwrapped constraints and omitted assurance are rejected. With no Specification input the durable assurance is `not_applicable`, regardless of the requested policy. Assurance is a separate provenance claim, not a replacement for Specification or any other Plan input. Unknown fields and versions refuse.

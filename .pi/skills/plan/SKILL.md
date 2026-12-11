@@ -21,6 +21,9 @@ Ordinary permitted work has no fixed wall-clock deadline at any layer. Productiv
 - Return an honest `ready`, `blocked`, or `not_applicable` planning disposition.
 
 See [Writing a good request](README.md#writing-a-good-request) before preparing the caller brief.
+The request declares conduct separately from product obligations and names its handoff
+consumer and fitness target. See the README for structured content and current decision
+evidence limitations.
 
 ## When Not to Use
 

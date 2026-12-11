@@ -34,6 +34,37 @@ and [Plan](../../../.pi/skills/plan/README.md#markdown-handoff) package guides d
 the local CLI and pure package entrypoint. Terminal results still select canonical JSON;
 no companion artifact is emitted. Rendering a partial product does not make it accepted.
 
+## Preparing a Define or Plan request
+
+Put run-only rules in `request.run_constraints` and product obligations in
+`request.hard_constraints`. Declare `request.handoff` with the intended `consumer`,
+`fitness_target` (`implementation_ready`, `planning_input`, `decision_support`, or
+`exploratory`), and `clarification_tolerance`. The product retains this declaration;
+reviews judge that target rather than demanding implementation readiness from every
+blocked or exploratory result. Plan must explicitly state any widening of the
+Specification's target. Supply provisional facts with sources and qualifications, not
+instructions to discard the starting point and defer everything to verification.
+
+Define keeps run sources as conduct-only coverage with no product links. Hard constraints
+and binding effects stay verbatim-protected even when they seem misclassified; authors
+flag the issue rather than silently weakening them. Specifications can record proposed,
+`caller_selected` or open design decisions and attributed references. Evidence status is
+separate: `none` or `source_reported` does not mean verified. Every reference needs a
+source; selected choices need a selecting request source. `admitted_evidence` decisions
+currently receive a typed refusal before persistence; positive admitted decision support
+is deferred, not silently accepted. Decisions never override requirements or constraints.
+Required requirement categories may instead have a substantive `category_applicability`
+not-applicable rationale, never both a requirement and an exemption for the same category.
+
+Plan preserves these choices and qualifications through its exact source index, requiring
+coverage of caller-selected decisions. Optional proposals and references need honest
+dispositions if covered. Strategy outcomes can outnumber the caller's desired outcomes.
+Ready strategies have phases covering every outcome, with acyclic dependencies,
+observable exit gates and risks retired; contingencies pair triggers with responses.
+Phases are strategy, not executor tasks, assignees or estimates. Run rules do not become
+outcomes. Provider-free checks establish contract behavior, not measured fact retention,
+live-model conduct compliance or comparative handoff quality.
+
 ## Artifact-first handoff
 
 Every cognitive stage gets exact owner-selected input artifacts and an output
