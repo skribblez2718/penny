@@ -320,6 +320,14 @@ Vera independently verifies validity. The host mints a validity receipt only for
 
 `complete/met:true` requires that exact latest graph and Carren APPROVE. Valid `ready`, `blocked`, and `not_applicable` assessments may complete. `blocked` means the planning assessment is complete; it does not mean the underlying execution is ready. Missing exact material is `incomplete` with a typed reason; Plan has no `await_user`, `awaiting_user`, challenge, or same-run `respond` path.
 
+## Output
+
+For the default Markdown handoff, use the [deterministic renderer](README.md#markdown-handoff)
+on the terminal's exact canonical `output_artifact_ref`, rather than exporting the
+prose report alone. The canonical JSON remains the composition input. No Markdown
+companion ref is emitted. A partial or rejected draft is not an accepted product;
+the renderer accepts canonical sealed products only and does not confer approval.
+
 ## Consequence Boundary
 
 No path introduces Decide as a required phase, Tabitha, executor tasks, task graphs, action state, approval state/directive/gate/product, external mutation, execution, OS/process sandbox or provider-extension-code-isolation claims, native registration, promotion, or enablement. Targeted Echo evidence retrieval does not authorize side effects, open-ended research, or any expansion of caller/task scope.

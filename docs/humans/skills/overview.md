@@ -26,6 +26,14 @@ Use `input_artifacts` for products that must satisfy a native input port. Use `c
 
 For exact phase names and result keys, follow **Worker contract names** in each linked reference. For naming and version conventions, see the [wire vocabulary](../../agents/skills/skill-md-format.md#canonical-wire-terms).
 
+## Readable Define and Plan output
+
+Use the complete deterministic Markdown view for a readable handoff, not the embedded
+Overview report alone. The [Define](../../../.pi/skills/define/README.md#markdown-handoff)
+and [Plan](../../../.pi/skills/plan/README.md#markdown-handoff) package guides document
+the local CLI and pure package entrypoint. Terminal results still select canonical JSON;
+no companion artifact is emitted. Rendering a partial product does not make it accepted.
+
 ## Artifact-first handoff
 
 Every cognitive stage gets exact owner-selected input artifacts and an output

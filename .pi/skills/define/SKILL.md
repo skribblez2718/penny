@@ -410,6 +410,14 @@ On new starts the host derives `DefinitionSourceManifest` before framing and ref
 
 Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Complete diagnostics use precise keyed paths. When every issue is `UNCOVERED_REQUIREMENT`, Rhea may return one closed `SpecificationDraftRepair` bound to the exact rejected draft ref/digest and diagnostic ref; the host applies only its acceptance-criterion operations, materializes a new immutable complete keyed draft revision, and revalidates it normally. Other defects require a complete replacement. An identical rejected digest or unchanged complete diagnostic set stalls before another correction is spent. Product and diagnostic refs use separate draft-addressed version-1 operations, not run-global attempt versions. Negative `seal_diagnostics` identifies the rejected draft separately from semantic `repair_diagnostics` or any accepted best partial. Vera verifies validity. Carren alone approves quality. The host mints trace-bound validity and quality ReviewReceipt in order, then V2 integrity evidence and an envelope. `complete/met:true` requires that exact graph, including re-read trace and support. A valid `blocked` specification may complete as an honest specification assessment but is not planning or execution readiness. On a negative result, feedback report IDs, when supplied, explain the outcome; they are not product IDs or accepted handoffs.
 
+## Output
+
+For the default Markdown handoff, use the [deterministic renderer](README.md#markdown-handoff)
+on the terminal's exact canonical `output_artifact_ref`, rather than exporting the
+prose report alone. The canonical JSON remains the composition input. No Markdown
+companion ref is emitted. A partial or rejected draft is not an accepted product;
+the renderer accepts canonical sealed products only and does not confer approval.
+
 ## Consequence Boundary
 
 No path plans, taskifies, approves action, mutates external state, executes the specified work, or grants tools through a profile. Profiles are static, versioned, digest-bound semantic overlays only. Targeted Echo evidence retrieval is read-only and never expands caller scope or decides caller intent.

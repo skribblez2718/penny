@@ -32,7 +32,7 @@ const MAX_SPECIFICATION_SUMMARY_LINE_BYTES = 256;
 const SpecificationReportSchema = Type.String({ minLength: 1 });
 const SPECIFICATION_CORE_PREFIX = "SPECIFICATION_CORE:";
 const SPECIFICATION_SUMMARY_PREFIX = "SUMMARY:";
-const _FORBIDDEN_FRAMING_TEXT = ["\ufeff", "\0", "\r", "```"];
+const _FORBIDDEN_FRAMING_TEXT = ["\ufeff", "\0", "\r"];
 type SpecificationDraftReadMode = "authoring" | "replay";
 
 const DefinitionModeSchema = Type.Union([Type.Literal("create"), Type.Literal("revise")]);
@@ -3303,7 +3303,7 @@ function parseKeyedCandidateFraming(
   if (_FORBIDDEN_FRAMING_TEXT.some((token) => text.includes(token))) {
     throw draftFailure(
       "FRAMING_INVALID",
-      "SpecificationDraft output contains forbidden framing text (BOM, NUL, CR, or code fence)"
+      "SpecificationDraft output contains forbidden framing text (BOM, NUL, or CR)"
     );
   }
   const framed = text.endsWith("\n") ? text.slice(0, -1) : text;
@@ -3315,6 +3315,8 @@ function parseKeyedCandidateFraming(
   if (
     coreLine === undefined ||
     summaryLine === undefined ||
+    lines.filter((line) => line.startsWith(SPECIFICATION_CORE_PREFIX)).length !== 1 ||
+    lines.filter((line) => line.startsWith(SPECIFICATION_SUMMARY_PREFIX)).length !== 1 ||
     summaryIndex !== lines.length - 1 ||
     coreIndex >= summaryIndex ||
     lines.slice(coreIndex + 1, summaryIndex).some((line) => line.length > 0)

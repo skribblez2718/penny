@@ -1,5 +1,12 @@
 # Plan contract reference
 
+## Readable output
+
+The [Markdown handoff](../README.md#markdown-handoff) is the complete deterministic
+view of the canonical product. Use the documented CLI or package renderer first for
+Markdown export; the embedded author report alone is only Overview. Terminal selection,
+canonical composition inputs, receipts and review truth remain unchanged.
+
 ## Request and exact composition
 
 New starts accept only `PlanInvocation`: `{schema_version:2, request:<PlanRequestConstraints>, specification_assurance:"reviewed_definition"|"semantic_only"}`. The host rejects unwrapped constraints and missing or invalid assurance. A request without a Specification input records `not_applicable`; strict mode with a supplied specification requires a completed Define producer and its exact review graph before a run is created. Assurance binds provenance to reviewers, integrity, the envelope, and final admission; it never changes the Specification semantic input.

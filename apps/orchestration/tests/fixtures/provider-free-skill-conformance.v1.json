@@ -178,8 +178,8 @@
           "check_id": "define-semantic-equivalence",
           "category": "semantic_equivalence",
           "tier": 1,
-          "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequest, DefinitionFrame, and Specification accepts meaning-preserving JSON key-order variation in the typed specification footer"
+          "test_file": "tests/render-markdown.test.ts",
+          "full_name": "deterministic readable product handoff renders deterministically without mutating products or depending on property insertion order"
         },
         {
           "check_id": "define-input-mutation",
@@ -300,8 +300,8 @@
           "check_id": "plan-semantic-equivalence",
           "category": "semantic_equivalence",
           "tier": 1,
-          "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequest, StrategyDraft, and Strategy accepts arbitrary JSON key order, legal whitespace, and reordered set arrays"
+          "test_file": "tests/render-markdown.test.ts",
+          "full_name": "deterministic readable product handoff matches representative Specification and Strategy goldens"
         },
         {
           "check_id": "plan-input-mutation",

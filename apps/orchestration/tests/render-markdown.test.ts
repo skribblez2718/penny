@@ -1,0 +1,357 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  canonicalJson,
+  parseSpecificationDraft,
+  sealSpecification,
+  definitionRequestSha256,
+} from "../dist/index.js";
+import {
+  renderSpecificationMarkdown,
+  renderStrategyMarkdown,
+} from "../dist/skill-contracts/render-markdown.js";
+import { markdownFixtures } from "./fixtures/render-markdown-fixtures.js";
+import {
+  DEFINE_REQUEST_ARTIFACT_ID,
+  DEFINE_DRAFT_ARTIFACT_ID,
+} from "./fixtures/define-fixtures.js";
+
+const cli = fileURLToPath(new URL("../dist/render-markdown-cli.js", import.meta.url));
+
+describe("deterministic readable product handoff", () => {
+  it("matches representative Specification and Strategy goldens", () => {
+    const { specification, strategy } = markdownFixtures();
+    expect(renderSpecificationMarkdown(specification)).toBe(
+      readFileSync(new URL("./fixtures/specification-markdown.golden.md", import.meta.url), "utf8")
+    );
+    expect(renderStrategyMarkdown(strategy, specification)).toBe(
+      readFileSync(new URL("./fixtures/strategy-markdown.golden.md", import.meta.url), "utf8")
+    );
+  });
+
+  it("renders deterministically without mutating products or depending on property insertion order", () => {
+    const { specification, strategy } = markdownFixtures();
+    const before = canonicalJson({ specification, strategy });
+    expect(renderSpecificationMarkdown(specification)).toBe(
+      renderSpecificationMarkdown(specification)
+    );
+    expect(renderStrategyMarkdown(strategy, specification)).toBe(
+      renderStrategyMarkdown(strategy, specification)
+    );
+    const reordered = {
+      ...specification,
+      handoff: {
+        fitness_target: specification.handoff.fitness_target,
+        consumer: specification.handoff.consumer,
+        clarification_tolerance: specification.handoff.clarification_tolerance,
+      },
+    };
+    expect(renderSpecificationMarkdown(reordered)).toBe(renderSpecificationMarkdown(specification));
+    expect(canonicalJson({ specification, strategy })).toBe(before);
+  });
+
+  it("includes every structured item and all detailed fields and resolves all display links", () => {
+    const { specification: spec, strategy } = markdownFixtures();
+    const rendered = renderSpecificationMarkdown(spec);
+    const strategyView = renderStrategyMarkdown(strategy, spec);
+    const escaped = (value: string) => value.replace(/[\\`*_{}[\]()#+|~]/gu, "\\$&");
+    for (const collection of [
+      spec.objectives,
+      spec.requirements,
+      spec.acceptance_criteria,
+      spec.constraints,
+      spec.non_goals,
+      spec.assumptions,
+      spec.risks,
+      spec.open_questions,
+      spec.standards_status,
+    ]) {
+      expect(collection.length).toBeGreaterThan(0);
+      for (const item of collection) {
+        for (const [key, value] of Object.entries(item)) {
+          if (typeof value === "string") expect(rendered, key).toContain(escaped(value));
+        }
+        expect(rendered).toContain(item.item_id);
+      }
+    }
+    for (const item of strategy.outcomes) {
+      expect(strategyView).toContain(escaped(item.statement));
+      expect(strategyView).toContain(escaped(item.success_signal));
+    }
+    for (const entry of strategy.source_item_coverage)
+      expect(strategyView).toContain(escaped(entry.rationale));
+    for (const entry of strategy.unsupported_strategy_elements) {
+      expect(strategyView).toContain(escaped(entry.statement));
+      expect(strategyView).toContain(escaped(entry.rationale));
+    }
+    expect(strategyView).toContain("→");
+    expect(rendered).toContain("### Conduct only (1)");
+    expect(rendered.indexOf("### Conduct only")).toBeGreaterThan(
+      rendered.indexOf("### unresolved")
+    );
+    for (const markdown of [rendered, strategyView]) {
+      const anchors = [...markdown.matchAll(/<a id="([^"]+)"><\/a>/gu)].map((match) => match[1]);
+      expect(new Set(anchors).size).toBe(anchors.length);
+      for (const match of markdown.matchAll(/\]\(#([^)]*)\)/gu))
+        expect(anchors).toContain(match[1]);
+    }
+  });
+
+  it("retains every source disposition, supersession and evidence detail", () => {
+    const { specification: spec } = markdownFixtures();
+    const first = spec.requirements[0];
+    if (first === undefined) throw new Error("Missing requirement");
+    const view = renderSpecificationMarkdown({
+      ...spec,
+      source_coverage: [
+        ...spec.source_coverage,
+        {
+          source_item_id: "excluded-source",
+          disposition: "excluded",
+          product_item_ids: [],
+          rationale: "Exclude an unrelated input fact.",
+        },
+        {
+          source_item_id: "unresolved-source",
+          disposition: "unresolved",
+          product_item_ids: [],
+          rationale: "Evidence is still unavailable.",
+        },
+      ],
+      supersession: [
+        {
+          prior_item_id: "prior-item",
+          replacement_item_id: first.item_id,
+          reason: "The boundary is now explicit.",
+        },
+      ],
+      supersedes_specification_ids: ["prior-specification"],
+      standards_status: spec.standards_status.map((item) => ({
+        ...item,
+        evidence_artifact_ids: ["art_evidence"],
+      })),
+    });
+    for (const expected of [
+      "### excluded (1)",
+      "### unresolved (1)",
+      "Exclude an unrelated input fact.",
+      "Evidence is still unavailable.",
+      "prior-item",
+      "prior-specification",
+      "The boundary is now explicit.",
+      "art\\_evidence",
+      "[R01](#r01)",
+    ])
+      expect(view).toContain(expected);
+  });
+
+  it("labels by canonical array order and uses supplied Specification labels without SO collisions", () => {
+    const { specification, strategy } = markdownFixtures();
+    const rendered = renderSpecificationMarkdown(specification);
+    const first = specification.requirements[0];
+    if (first === undefined) throw new Error("Missing fixture requirement");
+    expect(rendered).toContain(`- R01: ${first.item_id}`);
+    expect(rendered).toContain("[R01](#r01)");
+    const withSpec = renderStrategyMarkdown(strategy, specification);
+    expect(withSpec).toContain("[R01](#r01)");
+    expect(withSpec).toContain("### SO01");
+    const withoutSpec = renderStrategyMarkdown(strategy);
+    expect(withoutSpec).not.toContain("[R01](#r01)");
+    expect(withoutSpec).toContain(first.item_id);
+  });
+
+  it("keeps empty, blocked and not-applicable views honest and escapes structured Markdown/HTML", () => {
+    const { specification, strategy } = markdownFixtures();
+    expect(
+      renderSpecificationMarkdown({
+        ...specification,
+        assumptions: [],
+        risks: [],
+        open_questions: [],
+        standards_status: [],
+      })
+    ).toContain("## Risks\n\nNone.");
+    expect(
+      renderStrategyMarkdown({
+        ...strategy,
+        disposition: "blocked",
+        blockers: ["Await a caller decision."],
+      })
+    ).toContain("Await a caller decision.");
+    expect(
+      renderStrategyMarkdown({
+        ...strategy,
+        disposition: "not_applicable",
+        outcomes: [],
+        dependencies: [],
+      })
+    ).toContain("## Outcomes\n\nNone.");
+    const view = renderSpecificationMarkdown({
+      ...specification,
+      title: "<script> ![fetch](https://invalid.example)",
+      summary: "[click](javascript:alert(1))",
+    });
+    expect(view).not.toContain("<script>");
+    expect(view).not.toContain("![fetch](");
+    expect(view).toContain("&lt;script&gt;");
+    expect(view).toContain("\\[click\\]");
+  });
+
+  it("exercises the documented compiled package and CLI exposure and refuses malformed inputs before output", async () => {
+    const { specification, strategy } = markdownFixtures();
+    const manifest: unknown = JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8")
+    );
+    expect(manifest).toHaveProperty(
+      ["exports", "./skill-contracts/render-markdown", "default"],
+      "./dist/skill-contracts/render-markdown.js"
+    );
+    // Package self-reference exercises the exports map, not an internal source import.
+    const api = await import("@penny/orchestration/skill-contracts/render-markdown");
+    expect(api.renderSpecificationMarkdown(specification)).toBe(
+      renderSpecificationMarkdown(specification)
+    );
+    expect(api.renderStrategyMarkdown(strategy, specification)).toBe(
+      renderStrategyMarkdown(strategy, specification)
+    );
+    const directory = mkdtempSync(join(tmpdir(), "penny-markdown-"));
+    try {
+      const specPath = join(directory, "specification.json");
+      const strategyPath = join(directory, "strategy.json");
+      writeFileSync(specPath, canonicalJson(specification));
+      writeFileSync(strategyPath, canonicalJson(strategy));
+      expect(
+        execFileSync(
+          "bun",
+          ["run", "--cwd", "apps/orchestration", "render:markdown", "specification", specPath],
+          {
+            cwd: fileURLToPath(new URL("../../../", import.meta.url)),
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+          }
+        )
+      ).toBe(renderSpecificationMarkdown(specification));
+      expect(
+        execFileSync(process.execPath, [cli, "specification", specPath], { encoding: "utf8" })
+      ).toBe(renderSpecificationMarkdown(specification));
+      expect(
+        execFileSync(process.execPath, [cli, "strategy", strategyPath, specPath], {
+          encoding: "utf8",
+        })
+      ).toBe(renderStrategyMarkdown(strategy, specification));
+      expect(
+        execFileSync(process.execPath, [cli, "strategy", strategyPath], { encoding: "utf8" })
+      ).toBe(renderStrategyMarkdown(strategy));
+      expect(execFileSync(process.execPath, [cli, "--help"], { encoding: "utf8" })).toContain(
+        "Usage:"
+      );
+      for (const args of [
+        ["unknown", specPath],
+        ["specification", strategyPath],
+        ["specification", join(directory, "missing")],
+      ]) {
+        const result = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
+        expect(result.status).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).not.toContain(directory);
+      }
+      writeFileSync(
+        specPath,
+        canonicalJson({ ...specification, specification_id: "wrong-specification" })
+      );
+      const mismatch = spawnSync(process.execPath, [cli, "strategy", strategyPath, specPath], {
+        encoding: "utf8",
+      });
+      expect(mismatch.status).toBe(1);
+      expect(mismatch.stdout).toBe("");
+      writeFileSync(specPath, JSON.stringify(specification, null, 2));
+      const noncanonical = spawnSync(process.execPath, [cli, "specification", specPath], {
+        encoding: "utf8",
+      });
+      expect(noncanonical.status).toBe(1);
+      expect(noncanonical.stdout).toBe("");
+      writeFileSync(specPath, "{invalid-private-body");
+      const invalid = spawnSync(process.execPath, [cli, "specification", specPath], {
+        encoding: "utf8",
+      });
+      expect(invalid.status).toBe(1);
+      expect(invalid.stdout).toBe("");
+      expect(invalid.stderr).not.toContain("private-body");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Define report fence framing", () => {
+  it("seals a fenced tree while preserving exact Overview prose", () => {
+    const value = markdownFixtures();
+    const parsed = parseSpecificationDraft(value.draftBytes, {
+      request: value.request,
+      frame: value.frame,
+    });
+    expect(parsed.draft.specification_report).toContain("```text\nservice/");
+    const sealed = sealSpecification({
+      request: value.request,
+      frame: value.frame,
+      draft: parsed.draft,
+      draftBytes: value.draftBytes,
+      requestSha256: definitionRequestSha256(value.request),
+      sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+      sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+      exactInputArtifactIds: [],
+    });
+    expect(sealed).toEqual(value.specification);
+  });
+
+  it.each(["SPECIFICATION_CORE:", "SUMMARY:"])(
+    "rejects duplicate line-start %s even inside a fence",
+    (marker) => {
+      const value = markdownFixtures();
+      const report = value.draft.specification_report.replace("service/", `${marker}{}\nservice/`);
+      const bytes = Buffer.from(
+        Buffer.from(value.draftBytes)
+          .toString("utf8")
+          .replace(value.draft.specification_report, report)
+      );
+      expect(() =>
+        parseSpecificationDraft(bytes, { request: value.request, frame: value.frame })
+      ).toThrow(/FRAMING_INVALID/u);
+    }
+  );
+
+  it.each(["\ufeff", "\0", "\r"])(
+    "rejects forbidden framing byte %j anywhere, including fences",
+    (token) => {
+      const value = markdownFixtures();
+      const original = Buffer.from(value.draftBytes).toString("utf8");
+      for (const bytes of [
+        Buffer.from(token + original),
+        Buffer.from(original.replace("service/", `service/${token}`)),
+        Buffer.from(original + token),
+      ]) {
+        expect(() =>
+          parseSpecificationDraft(bytes, { request: value.request, frame: value.frame })
+        ).toThrow(/FRAMING_INVALID/u);
+      }
+    }
+  );
+
+  it("retains final marker order, strict UTF-8 and trailing-content refusal", () => {
+    const value = markdownFixtures();
+    const original = Buffer.from(value.draftBytes).toString("utf8");
+    for (const bytes of [
+      Buffer.from(original + "\ntrailing"),
+      Buffer.from(original.replace("SUMMARY:", " summary:")),
+      Buffer.concat([Buffer.from([0xff]), value.draftBytes]),
+    ]) {
+      expect(() =>
+        parseSpecificationDraft(bytes, { request: value.request, frame: value.frame })
+      ).toThrow(/FRAMING_INVALID/u);
+    }
+  });
+});

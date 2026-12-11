@@ -11,6 +11,38 @@ intake → orienting_strategy (Piper) → strategy_evidence_gate (host)
 
 Reviewer evidence and analysis gaps use engine-owned routes back through Piper orientation and the explicit evidence gate; product gaps return to Piper strategy authorship. Every revised product is resealed and re-verified before Carren. Exhausted or stalled work terminates as `incomplete` with the exact typed reason and without resetting the state counter; cancellation is `cancelled`. Typed engine faults remain out-of-band `error` results and are not Plan flow states.
 
+## Markdown handoff
+
+Use the deterministic rendered view as the default Markdown handoff, not the author's
+`strategy_report` alone. It includes Overview prose and the structured product,
+display labels, detail fields, traceability and a canonical-ID appendix.
+The terminal's `output_artifact_ref` still selects canonical JSON; there is no derived
+Markdown companion artifact. Check terminal success before treating it as accepted;
+rendering a sealed partial does not approve it or establish readiness.
+
+Save the complete exact canonical product bytes to a caller-selected JSON file. From
+`$PROJECT_ROOT`, after `bun run build:orchestration`, run:
+
+```bash
+bun run --cwd apps/orchestration render:markdown strategy "$PRODUCT_JSON"
+# Optionally supply the exact Specification JSON for its display labels:
+bun run --cwd apps/orchestration render:markdown strategy "$PRODUCT_JSON" "$SPECIFICATION_JSON"
+```
+
+The command writes complete Markdown to stdout; choose the output destination yourself.
+Invalid arguments or noncanonical/invalid product JSON exit nonzero without Markdown.
+A supplied Specification must match the Strategy source coverage and exact artifact digest.
+No artifact discovery, model call, receipt change or execution occurs.
+
+Package consumers can import `renderStrategyMarkdown` from
+`@penny/orchestration/skill-contracts/render-markdown` and pass a validated canonical
+`Strategy` and optional matching `Specification`. The pure renderer performs no I/O or mutation.
+Labels follow canonical array order and are presentation only; use canonical IDs for
+identity. Strategy outcomes use `SO` labels to avoid collisions with Specification `O`
+labels. The author’s Overview is preserved Markdown, not sanitized HTML; any viewer
+converting Markdown to HTML must sanitize that conversion. Structured data fields are
+escaped and locators are displayed as text, not fetched or activated.
+
 ## Writing a good request
 
 - Put run-only rules in `request.run_constraints`, not the goal or product constraints. They govern this run and never become product requirements, constraints, non-goals, or outcomes.

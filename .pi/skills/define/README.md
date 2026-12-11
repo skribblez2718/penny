@@ -11,6 +11,35 @@ intake → framing_definition (Piper) → definition_readiness_gate (host)
        → admitting_specification (host) → complete
 ```
 
+## Markdown handoff
+
+Use the deterministic rendered view as the default Markdown handoff, not the author's
+`specification_report` alone. It includes Overview prose and the structured product,
+display labels, detail fields, traceability and a canonical-ID appendix.
+The terminal's `output_artifact_ref` still selects canonical JSON; there is no derived
+Markdown companion artifact. Check terminal success before treating it as accepted;
+rendering a sealed partial does not approve it or establish readiness.
+
+Save the complete exact canonical product bytes to a caller-selected JSON file. From
+`$PROJECT_ROOT`, after `bun run build:orchestration`, run:
+
+```bash
+bun run --cwd apps/orchestration render:markdown specification "$PRODUCT_JSON"
+```
+
+The command writes complete Markdown to stdout; choose the output destination yourself.
+Invalid arguments or noncanonical/invalid product JSON exit nonzero without Markdown.
+No artifact discovery, model call, receipt change or execution occurs.
+
+Package consumers can import `renderSpecificationMarkdown` from
+`@penny/orchestration/skill-contracts/render-markdown` and pass a validated canonical
+`Specification`. The pure renderer performs no I/O or mutation.
+Labels follow canonical array order and are presentation only; use canonical IDs for
+identity. Strategy outcomes use `SO` labels to avoid collisions with Specification `O`
+labels. The author’s Overview is preserved Markdown, not sanitized HTML; any viewer
+converting Markdown to HTML must sanitize that conversion. Structured data fields are
+escaped and locators are displayed as text, not fetched or activated.
+
 ## Writing a good request
 
 - Put run-only rules in `request.run_constraints`, not the goal or product constraints. They govern this run and never become product requirements, constraints, non-goals, or outcomes.
