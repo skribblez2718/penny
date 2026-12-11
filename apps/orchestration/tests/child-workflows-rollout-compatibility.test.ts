@@ -24,16 +24,17 @@ import { initializePennyState } from "../dist/state/setup.js";
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const temporaryRoots: string[] = [];
 
-// Current registrations bind exact catalog source bytes, including the omission of `thinking:`.
+// Current registrations bind exact catalog, prompt, and canonical documentation bytes.
+// Writing pins include the contextual review examples; phase/authority policies remain pinned below.
 // Updating these pins does not qualify a provider or migrate historical state.
 const CURRENT_BOUND_REGISTRATION_DIGESTS = {
-  assess: "2b1ea918168ca2113fc3a92b0b0bdeed5741901936b5ed17a1e9462ed6cf4f42",
-  decide: "720f9f0bf1bca35854225705401e164149d5f8f1b3dd8891ecfd99d08f5419e2",
-  define: "e483a9b081c2f5c6d3310dc894450708178818c754e49e9f32c75be4bcf99a94",
-  diagnose: "6d1846d31c31b7602154c032b1bfd08594fb9fddcf45052b96f22235aca5acb0",
-  plan: "0446745b93bd77ac40f81e8db8017a067caeb0691aa60a186ccc36fcc734a70f",
-  produce: "30ba9f079c6eaafefa66c26fb8d3df3d1eb4a5844abda59e4459756ed6bba979",
-  research: "b761d87d25d6c0bc51d36d4bd4a78a3da2a0b6033b0ffadec193191abd5972ed",
+  assess: "3a4b6606188b2b56a89b3474ed98fd07d3c3ab16e7403e5b7fb756d01a8716e7",
+  decide: "f961d44571296487b64d3053cdad2b9426a6627601e42740dd0bd787427733a3",
+  define: "b1ff51d8a140b69b2799d675639ffac1572db61d6092c77bdb7dc8c48bc31324",
+  diagnose: "a812ac21175bcc166dad754a2df14cd32ed478356ee500b8ce872eb8a885be56",
+  plan: "87c894809f7e0b0f6bedd2c000994b05a93130daa0faf5f3fcf1fa539fcd292f",
+  produce: "4e664bf569660d9af99a5b2faf500168bd7e7f377caa0f8ef1b93d5c301d2772",
+  research: "35dd7b9ffc636be2c25b4c6f4c0953ccf7126756f69687e9d1fc349504ad489b",
 } as const;
 
 const SOURCE_SUMMARY_PHASES = {
@@ -49,11 +50,11 @@ const SOURCE_SUMMARY_PHASES = {
 const WRITING_DOCUMENT_SOURCES = [
   {
     path: "docs/agents/writing/standard.md",
-    sha256: "827e647cf29cb75d25fc3be5a63a6fe331896d6db051e91689c8dd569661b290",
+    sha256: "97b5ed44af9328b5a0b6380410cf13fa97a7cb14670889788f5b8fa03a131236",
   },
   {
     path: "docs/agents/writing/review.md",
-    sha256: "ba52f6b665dda157fe7aa633bd74c3ec1dcdc2a9ba64415392776bf716c8d582",
+    sha256: "338ecd6412754a903a9639615ce0905d73ac47b4c731120ef0aa10b79a619348",
   },
 ] as const;
 
@@ -568,6 +569,41 @@ describe("CW-01-T3 rollout and registration-digest freeze", () => {
           ? [...WRITING_DOCUMENT_SOURCES, RESEARCH_DOCUMENT_SOURCE]
           : [...WRITING_DOCUMENT_SOURCES];
       expect(bound.worker.documentation_sources, name).toEqual(expectedDocumentation);
+    }
+  );
+
+  it.each(Object.keys(CURRENT_BOUND_REGISTRATION_DIGESTS))(
+    "invalidates %s for each documentation or prompt source digest change",
+    (name) => {
+      const registration = resolvePlaybook(name);
+      if (registration === undefined) throw new Error(`missing registration '${name}'`);
+      const bound = bindGenericChildYamlAuthority(registration, PROJECT_ROOT);
+      for (const field of ["documentation_sources", "prompt_sources"] as const) {
+        const sources = bound.worker[field];
+        if (sources === undefined || sources.length === 0) {
+          throw new Error(`missing ${field} for '${name}'`);
+        }
+        for (const [index, source] of sources.entries()) {
+          const changed = {
+            ...bound,
+            worker: {
+              ...bound.worker,
+              [field]: sources.map((entry, position) =>
+                position === index ? { ...entry, sha256: "0".repeat(64) } : entry
+              ),
+            },
+          };
+          expect(source.sha256).not.toBe("0".repeat(64));
+          expect(runtimeRegistrationSha256(changed), `${name}:${source.path}`).not.toBe(
+            runtimeRegistrationSha256(bound)
+          );
+          expect(() => bindGenericChildYamlAuthority(changed, PROJECT_ROOT)).toThrow(
+            field === "documentation_sources"
+              ? /documentation source binding drifted/u
+              : /prompt source binding drifted/u
+          );
+        }
+      }
     }
   );
 
