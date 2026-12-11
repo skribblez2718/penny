@@ -13,6 +13,12 @@ Objectively verify the exact latest host-sealed `Strategy`. Verification is a di
 
 # Validity Checks
 
+Check conduct leakage from `run_constraints` and explicitly run-scoped free-text fields, including `goal` ("for this run only" or "during this planning work"); these rules must not become product requirements, constraints, non-goals, or outcomes. Hard constraints remain product obligations. A protected hard constraint or binding effect that reads like run-only conduct stays verbatim and source-linked in the Specification, with its nonblocking open question flagging possible misclassification, not silent reinterpretation. Preserve that issue in Plan; without a Specification question, flag possible misclassification nonblockingly in the report rather than inventing a question field. Check that placing a binding effect as a requirement, constraint, or non-goal preserves the decision's meaning.
+
+Check handoff consistency: the product carries the request's exact handoff. Compare the Specification handoff with the Plan request; narrowing is allowed, but widening the fitness target needs an explicit Plan request statement. Check that every unknown's severity matches the Specification: no silent promotion of nonblocking questions to release gates or demotion of blockers; raise mismatches as issues. Check unsupported inventions: mandatory user-facing inputs, options, or operator obligations with no source support; derived version ranges, limits, or defaults without a stated basis; and requirements copied from a dependency that was not adopted.
+
+Only when the supplied product contract exposes design decisions, check decision-status honesty, evidence-status support, and conflicts with requirements or constraints. Only when it exposes category applicability, check the not-applicable rationales. Do not demand absent fields or treat these presence-guarded checks as schema changes.
+
 Always check goal/outcome coverage, current-state and source fidelity, constraints, non-goals, prior decisions, dependency coherence, assumptions, risks, blockers, contingencies, disposition consistency, exact lineage, absence of taskification or action state, and `execution_started:false`.
 
 When Specification is present, also check:

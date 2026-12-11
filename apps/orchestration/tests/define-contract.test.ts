@@ -228,6 +228,73 @@ describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
     }
   });
 
+  it.each(["hard_constraint", "prior_decision"] as const)(
+    "AC02 seals suspected run-only %s verbatim with a nonblocking misclassification question",
+    (kind) => {
+      const base = genericDefinitionRequest();
+      const protectedText = "For this run only, use the supplied evidence.";
+      const request = canonicalizeDefinitionRequest({
+        goal: base.goal,
+        constraints: {
+          ...definitionRequestConstraints(base),
+          ...(kind === "hard_constraint"
+            ? { hard_constraints: [protectedText] }
+            : { prior_decisions: [{ statement: "Evidence rule", binding_effect: protectedText }] }),
+        },
+        exactInputArtifactIds: [],
+      });
+      const frame = genericDefinitionFrame(request);
+      const ordinal = definitionRequestSourceItems(request).find(
+        (source) => source.kind === kind
+      )?.ordinal;
+      if (ordinal === undefined) throw new Error("missing protected source ordinal");
+      const core = structuredClone(genericSpecificationFixture().draft);
+      if (kind === "hard_constraint") {
+        const constraint = core.constraints[0];
+        if (constraint === undefined) throw new Error("missing fixture constraint");
+        constraint.statement = protectedText;
+      } else core.constraints.push({ statement: protectedText, source_item_indexes: [ordinal] });
+      core.open_questions.push({
+        question:
+          "Was the protected evidence rule misclassified as a product obligation rather than run-only conduct?",
+        owner: "caller",
+        blocking: false,
+        source_item_indexes: [ordinal],
+      });
+      if (kind === "prior_decision")
+        core.source_coverage.push({
+          source_item_index: ordinal,
+          disposition: "incorporated",
+          rationale: "Preserved verbatim pending a nonblocking misclassification question.",
+        });
+      const draft = keyedSpecificationDraft(core, request);
+      const product = sealSpecification({
+        request,
+        frame,
+        draft,
+        draftBytes: serializeSpecificationDraft(draft),
+        requestSha256: definitionRequestSha256(request),
+        sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+        sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+        exactInputArtifactIds: [],
+      });
+      expect(product.disposition).toBe("ready");
+      expect(product.constraints).toEqual(
+        expect.arrayContaining([expect.objectContaining({ statement: protectedText })])
+      );
+      expect(product.open_questions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            question: core.open_questions[0]?.question,
+            owner: "caller",
+            blocking: false,
+          }),
+        ])
+      );
+      expect(() => validateSpecification(product)).not.toThrow();
+    }
+  );
+
   it.each(["requirements", "constraints", "non_goals"] as const)(
     "R03 preserves a binding effect verbatim in %s with its source link",
     (collection) => {

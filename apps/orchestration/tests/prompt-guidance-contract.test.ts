@@ -475,6 +475,9 @@ describe("closed prompt-guidance surfaces", () => {
       "utf8"
     );
     expect(critic).toContain("optional refinements remain nonblocking");
+    expect(critic).toContain(
+      "coverage without needless prescription where choices are genuinely open, with material decisions resolved or explicitly bounded for the declared handoff"
+    );
     expectTypedCritiqueFindingsGuidance(critic, "Define/Carren");
   });
 
@@ -701,5 +704,163 @@ describe("ordinary skill product vocabulary", () => {
       /\b[A-Z][A-Za-z]+V[1-9]\d*(?:Schema)?\b/u.test(readFileSync(file, "utf8"))
     );
     expect(offenders.map((file) => path.relative(PROJECT_ROOT, file))).toEqual([]);
+  });
+});
+
+describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () => {
+  it("guards every define/rhea-authoring_specification semantic clause", () => {
+    const prompt = readFileSync(
+      path.join(PROJECT_ROOT, ".pi/skills/define/assets/prompts/rhea-authoring_specification.md"),
+      "utf8"
+    );
+    const clauses = [
+      "Judge content against the request's `handoff.consumer`, `fitness_target`, and `clarification_tolerance`.",
+      "Write requirements a builder can act on. Acceptance criteria name domain-relevant concrete scenarios and negative cases with observable results, not a universal checklist.",
+      "Resolve material decisions, explicitly bound them as design decisions in the report where the current contract permits, or raise them as open questions. Supply no detailed design beyond what the declared handoff needs; do not invent structured fields.",
+      'Extract consequential, attributable input facts from the request and imported products: versions, revisions, URLs, observed behaviors, and documented caveats. Carry them into requirement detail, risks, assumptions, or references/design decisions when supported by the supplied contract, preserving attribution and qualifications. Record deliberate exclusions in a short "excluded input facts" list in the report. Use judgment about consequence for the declared handoff; exhaustive extraction is not required.',
+      "Do not invent mandatory user-facing inputs, options, or operator obligations unsupported by any source. If one is genuinely needed, present it as a design decision with rationale and, where possible, a default, not as an unexplained caller burden.",
+      "State the source basis for every derived value, including a version range, limit, or default. A dependency's own requirements do not become product requirements unless that dependency is adopted.",
+      'The readable report never refers to content it does not contain; do not promise a core "below" that is absent from that report.',
+      "Dedicated conduct rules arrive only through `run_constraints`; they bind this run, never product requirements, constraints, non-goals, or outcomes. In Define, cover each `run_constraint` as `conduct_only` with no product-item source link.",
+      'Explicitly run-scoped text in any other free-text field, including `goal` ("for this run only" or "during this planning work"), is conduct, not product content. Never convert it into a requirement, constraint, non-goal, or outcome; it may be recorded as deliberately excluded. This does not override protected hard constraints or binding effects.',
+      "Hard constraints are always product obligations. If a hard constraint or prior-decision binding effect reads like a run-only rule, preserve it verbatim with its source link and raise a nonblocking open question flagging possible misclassification. Do not silently reinterpret ambiguous text or weaken current conduct boundaries.",
+      "Preserve caller hard constraints as exact source-linked constraint statements, non-goals as exact linked non-goal statements, excluded scope in `scope.excluded` with linked non-goals, and binding prior-decision effects as exact linked requirement, constraint, or non-goal statements whose chosen kind preserves the decision's meaning. Add refinements separately; never exclude a mandatory source to make coverage pass. If obligations conflict, retain them and explain the blocker rather than silently override caller intent. The host refuses unrepresentable protected content at admission, before authoring; do not truncate or combine distinct statements.",
+    ];
+    for (const clause of clauses) expect(prompt).toContain(clause);
+    expect(prompt.indexOf("# Content for the Declared Handoff")).toBeLessThan(
+      prompt.indexOf("# Exact Artifact Handoff")
+    );
+  });
+  it("guards every define/vera-verifying_specification semantic clause", () => {
+    const prompt = readFileSync(
+      path.join(PROJECT_ROOT, ".pi/skills/define/assets/prompts/vera-verifying_specification.md"),
+      "utf8"
+    );
+    const clauses = [
+      'Check conduct leakage from `run_constraints` and explicitly run-scoped free-text fields, including `goal` ("for this run only" or "during this planning work"); these rules must not become product requirements, constraints, non-goals, or outcomes.',
+      "Hard constraints remain product obligations.",
+      "A protected hard constraint or binding effect that reads like run-only conduct stays verbatim and source-linked, with a nonblocking open question flagging possible misclassification, not silent reinterpretation.",
+      "Check that placing a binding effect as a requirement, constraint, or non-goal preserves the decision's meaning.",
+      "Check handoff consistency: the product carries the request's exact handoff.",
+      "Check unsupported inventions: mandatory user-facing inputs, options, or operator obligations with no source support; derived version ranges, limits, or defaults without a stated basis; and requirements copied from a dependency that was not adopted.",
+      "Only when the supplied product contract exposes design decisions, check decision-status honesty, evidence-status support, and conflicts with requirements or constraints.",
+      "Only when it exposes category applicability, check the not-applicable rationales.",
+      "Do not demand absent fields or treat these presence-guarded checks as schema changes.",
+    ];
+    for (const clause of clauses) expect(prompt).toContain(clause);
+  });
+  it("guards every define/carren-critiquing_specification semantic clause", () => {
+    const prompt = readFileSync(
+      path.join(
+        PROJECT_ROOT,
+        ".pi/skills/define/assets/prompts/carren-critiquing_specification.md"
+      ),
+      "utf8"
+    );
+    const clauses = [
+      'Check conduct leakage from `run_constraints` and explicitly run-scoped free-text fields, including `goal` ("for this run only" or "during this planning work"); these rules must not become product requirements, constraints, non-goals, or outcomes.',
+      "Hard constraints remain product obligations.",
+      "A protected hard constraint or binding effect that reads like run-only conduct stays verbatim and source-linked, with a nonblocking open question flagging possible misclassification, not silent reinterpretation.",
+      "Check that placing a binding effect as a requirement, constraint, or non-goal preserves the decision's meaning.",
+      "Judge handoff fitness against the declared `fitness_target`, consumer, and clarification tolerance.",
+      "For `implementation_ready`, can the consumer begin the first phase without inventing material decisions?",
+      "Do acceptance criteria name concrete scenarios and negative cases?",
+      'Were consequential input facts carried forward with their qualifications or justifiably excluded in the report\'s "excluded input facts" list?',
+      "For `planning_input`, `decision_support`, or `exploratory`, judge fitness for that target; do not impose implementation readiness on a valid blocked or exploratory product.",
+      "Preserve freedom where choices are genuinely open; resolve or explicitly bound material decisions required by the declared handoff.",
+    ];
+    for (const clause of clauses) expect(prompt).toContain(clause);
+    expect(prompt).not.toContain("implementation freedom");
+  });
+  it("guards every plan/piper-strategizing semantic clause", () => {
+    const prompt = readFileSync(
+      path.join(PROJECT_ROOT, ".pi/skills/plan/assets/prompts/piper-strategizing.md"),
+      "utf8"
+    );
+    const clauses = [
+      "Judge strategy content against the request's `handoff.consumer`, `fitness_target`, and `clarification_tolerance`.",
+      "Order work so the riskiest unknowns are retired first. Describe strategy-level phases with outcomes, dependencies, observable exit gates, and the risks they retire in the prose under the current contract; do not invent structured fields. Phases are not executor tasks: no assignees, file-level steps, or time estimates.",
+      "State contingencies as trigger → response pairs. Make the first actionable phase identifiable without inventing material decisions.",
+      'Extract consequential, attributable input facts from the request and imported products: versions, revisions, URLs, observed behaviors, and documented caveats. Carry them into phases, gates, risks, or contingencies with attribution and qualifications preserved, or record deliberate exclusions in a short "excluded input facts" list in the report. Use judgment about consequence for the declared handoff; exhaustive extraction is not required.',
+      "Match each unknown's severity to the Specification. Do not silently turn a nonblocking question into a release gate, or a blocking unknown into a nonblocking one. Raise any mismatch as an issue rather than quietly resolving it.",
+      "Do not introduce mandatory user-facing inputs, options, or operator obligations unsupported by any source. Explain genuinely needed proposals with rationale and, where possible, a default. State the source basis for every derived version range, limit, or default; a dependency's own requirements apply to the product only if that dependency is adopted.",
+      "The readable report never refers to content it does not contain.",
+      "Dedicated conduct rules arrive only through `run_constraints`; they bind this run, never product requirements, constraints, non-goals, or outcomes. Cover run constraints only in request conduct coverage, not as product outcomes.",
+      'Explicitly run-scoped text in any other free-text field, including `goal` ("for this run only" or "during this planning work"), is conduct, not product content. Never convert it into a requirement, constraint, non-goal, or outcome; it may be recorded as deliberately excluded. This does not override protected hard constraints or binding effects.',
+      "Hard constraints are always product obligations. If a hard constraint or prior-decision binding effect reads like a run-only rule, preserve the protected text and its source coverage without silently revising the Specification. Retain Define's nonblocking possible-misclassification question in the report; without a Specification question, flag the issue nonblockingly in prose, never by inventing a question field. Do not silently reinterpret ambiguous text or weaken current conduct boundaries.",
+      "Order work by dependency and risk retirement; do not decompose into executor tasks.",
+    ];
+    for (const clause of clauses) expect(prompt).toContain(clause);
+    expect(prompt.indexOf("# Content for the Declared Handoff")).toBeLessThan(
+      prompt.indexOf("# Exact Artifact Handoff")
+    );
+    expect(prompt).not.toContain("Do not manufacture executor sequence.");
+  });
+  it("guards every plan/vera-verifying_strategy semantic clause", () => {
+    const prompt = readFileSync(
+      path.join(PROJECT_ROOT, ".pi/skills/plan/assets/prompts/vera-verifying_strategy.md"),
+      "utf8"
+    );
+    const clauses = [
+      'Check conduct leakage from `run_constraints` and explicitly run-scoped free-text fields, including `goal` ("for this run only" or "during this planning work"); these rules must not become product requirements, constraints, non-goals, or outcomes.',
+      "Hard constraints remain product obligations.",
+      "A protected hard constraint or binding effect that reads like run-only conduct stays verbatim and source-linked in the Specification, with its nonblocking open question flagging possible misclassification, not silent reinterpretation. Preserve that issue in Plan; without a Specification question, flag possible misclassification nonblockingly in the report rather than inventing a question field.",
+      "Check that placing a binding effect as a requirement, constraint, or non-goal preserves the decision's meaning.",
+      "Check handoff consistency: the product carries the request's exact handoff.",
+      "Compare the Specification handoff with the Plan request; narrowing is allowed, but widening the fitness target needs an explicit Plan request statement.",
+      "Check that every unknown's severity matches the Specification: no silent promotion of nonblocking questions to release gates or demotion of blockers; raise mismatches as issues.",
+      "Check unsupported inventions: mandatory user-facing inputs, options, or operator obligations with no source support; derived version ranges, limits, or defaults without a stated basis; and requirements copied from a dependency that was not adopted.",
+      "Only when the supplied product contract exposes design decisions, check decision-status honesty, evidence-status support, and conflicts with requirements or constraints.",
+      "Only when it exposes category applicability, check the not-applicable rationales.",
+      "Do not demand absent fields or treat these presence-guarded checks as schema changes.",
+    ];
+    for (const clause of clauses) expect(prompt).toContain(clause);
+  });
+  it("guards every plan/carren-critiquing_strategy semantic clause", () => {
+    const prompt = readFileSync(
+      path.join(PROJECT_ROOT, ".pi/skills/plan/assets/prompts/carren-critiquing_strategy.md"),
+      "utf8"
+    );
+    const clauses = [
+      'Check conduct leakage from `run_constraints` and explicitly run-scoped free-text fields, including `goal` ("for this run only" or "during this planning work"); these rules must not become product requirements, constraints, non-goals, or outcomes.',
+      "Hard constraints remain product obligations.",
+      "A protected hard constraint or binding effect that reads like run-only conduct stays verbatim and source-linked in the Specification, with its nonblocking open question flagging possible misclassification, not silent reinterpretation. Preserve that issue in Plan; without a Specification question, flag possible misclassification nonblockingly in the report rather than inventing a question field.",
+      "Check that placing a binding effect as a requirement, constraint, or non-goal preserves the decision's meaning.",
+      "Judge handoff fitness against the declared `fitness_target`, consumer, and clarification tolerance.",
+      "For `implementation_ready`, can the consumer begin the first phase without inventing material decisions?",
+      "Do acceptance criteria name concrete scenarios and negative cases?",
+      'Were consequential input facts carried forward with their qualifications or justifiably excluded in the report\'s "excluded input facts" list?',
+      "For `planning_input`, `decision_support`, or `exploratory`, judge fitness for that target; do not impose implementation readiness on a valid blocked or exploratory product.",
+      "Preserve freedom where choices are genuinely open; resolve or explicitly bound material decisions required by the declared handoff.",
+      "Are the riskiest unknowns sequenced first, with observable phase exit gates and trigger → response contingencies at strategy rather than executor-task granularity?",
+    ];
+    for (const clause of clauses) expect(prompt).toContain(clause);
+    expect(prompt).not.toContain("implementation freedom");
+  });
+  it.each(["define", "plan"])("routes %s callers to complete generic request guidance", (skill) => {
+    const root = path.join(PROJECT_ROOT, ".pi/skills", skill);
+    const readme = readFileSync(path.join(root, "README.md"), "utf8");
+    const manifest = readFileSync(path.join(root, "SKILL.md"), "utf8");
+    const whenToUse = manifest.split("## When to Use")[1]?.split("## When Not to Use")[0];
+    expect(whenToUse).toContain("[Writing a good request](README.md#writing-a-good-request)");
+    for (const clause of [
+      "## Writing a good request",
+      "Put run-only rules in `request.run_constraints`, not the goal or product constraints",
+      "never become product requirements, constraints, non-goals, or outcomes",
+      "Use `request.hard_constraints` for product obligations",
+      "binding effects stay verbatim-protected",
+      "a possible misclassification is flagged as a nonblocking question",
+      "Declare `request.handoff`",
+      "`consumer`",
+      "`fitness_target` (`implementation_ready`, `planning_input`, `decision_support`, or `exploratory`)",
+      "`clarification_tolerance`",
+      "a useful blocked or exploratory assessment need not be implementation-ready",
+      "List desired outcomes at the outcome level you care about",
+      "Do not rely on their count to shape the plan's phases or sequence",
+      "candidate facts as provisional, attributed facts with their qualifications",
+      'not as "defer to verification" instructions',
+      "Distinguish proposals from binding choices",
+    ])
+      expect(readme).toContain(clause);
   });
 });

@@ -801,8 +801,13 @@ describe("ordinary live harness oracles (provider execution NOT RUN)", () => {
         "utf8"
       );
     const definition = prompt("define", "rhea-authoring_specification.md");
-    expect(definition).toContain("instructions for producing this specification");
-    expect(definition).toContain("Preserve any restriction the caller actually makes project-wide");
+    expect(definition).toContain("Dedicated conduct rules arrive only through `run_constraints`");
+    expect(definition).toContain("Explicitly run-scoped text in any other free-text field");
+    expect(definition).toContain("Hard constraints are always product obligations");
+    expect(definition).toContain("preserve it verbatim with its source link");
+    expect(definition).toContain(
+      "raise a nonblocking open question flagging possible misclassification"
+    );
     const definitionReview = prompt("define", "vera-verifying_specification.md");
     expect(definitionReview).toContain("Piper's complete framing report");
     expect(definitionReview).toContain("not a lossless replacement");
