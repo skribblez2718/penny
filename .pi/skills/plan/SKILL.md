@@ -20,6 +20,8 @@ Ordinary permitted work has no fixed wall-clock deadline at any layer. Productiv
 - Identify meaningful causal, temporal, resource, or informational dependencies.
 - Return an honest `ready`, `blocked`, or `not_applicable` planning disposition.
 
+See [Writing a good request](README.md#writing-a-good-request) before preparing the caller brief.
+
 ## When Not to Use
 
 - Decide among alternatives, create an executor task graph, request approval, mutate, or execute.

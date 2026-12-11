@@ -11,6 +11,14 @@ intake → orienting_strategy (Piper) → strategy_evidence_gate (host)
 
 Reviewer evidence and analysis gaps use engine-owned routes back through Piper orientation and the explicit evidence gate; product gaps return to Piper strategy authorship. Every revised product is resealed and re-verified before Carren. Exhausted or stalled work terminates as `incomplete` with the exact typed reason and without resetting the state counter; cancellation is `cancelled`. Typed engine faults remain out-of-band `error` results and are not Plan flow states.
 
+## Writing a good request
+
+- Put run-only rules in `request.run_constraints`, not the goal or product constraints. They govern this run and never become product requirements, constraints, non-goals, or outcomes.
+- Use `request.hard_constraints` for product obligations. Hard constraints and prior decisions' binding effects stay verbatim-protected even if they sound like run conduct; a possible misclassification is flagged as a nonblocking question rather than silently reinterpreted.
+- Declare `request.handoff`: name the `consumer`, choose `fitness_target` (`implementation_ready`, `planning_input`, `decision_support`, or `exploratory`), and state `clarification_tolerance`. Choose the target the consumer actually needs; a useful blocked or exploratory assessment need not be implementation-ready.
+- List desired outcomes at the outcome level you care about. Do not rely on their count to shape the plan's phases or sequence.
+- Supply candidate facts as provisional, attributed facts with their qualifications (for example a candidate version and its source), not as "defer to verification" instructions that hide the starting point. Distinguish proposals from binding choices.
+
 ## Frozen boundaries
 
 New starts accept only the closed `PlanInvocation` wrapper shown in the generated invocation: `{schema_version:2, request:<PlanRequestConstraints>, specification_assurance:"reviewed_definition"|"semantic_only"}`. Strict review requires a completed, trace-bound Define producer and refuses before Plan run creation if its exact graph cannot be verified. Unwrapped constraints and omitted assurance are rejected. With no Specification input the durable assurance is `not_applicable`, regardless of the requested policy. Assurance is a separate provenance claim, not a replacement for Specification or any other Plan input. Unknown fields and versions refuse.

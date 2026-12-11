@@ -11,6 +11,14 @@ intake → framing_definition (Piper) → definition_readiness_gate (host)
        → admitting_specification (host) → complete
 ```
 
+## Writing a good request
+
+- Put run-only rules in `request.run_constraints`, not the goal or product constraints. They govern this run and never become product requirements, constraints, non-goals, or outcomes.
+- Use `request.hard_constraints` for product obligations. Hard constraints and prior decisions' binding effects stay verbatim-protected even if they sound like run conduct; a possible misclassification is flagged as a nonblocking question rather than silently reinterpreted.
+- Declare `request.handoff`: name the `consumer`, choose `fitness_target` (`implementation_ready`, `planning_input`, `decision_support`, or `exploratory`), and state `clarification_tolerance`. Choose the target the consumer actually needs; a useful blocked or exploratory assessment need not be implementation-ready.
+- List desired outcomes at the outcome level you care about. Do not rely on their count to shape the plan's phases or sequence.
+- Supply candidate facts as provisional, attributed facts with their qualifications (for example a candidate version and its source), not as "defer to verification" instructions that hide the starting point. Distinguish proposals from binding choices.
+
 ## Activation boundary
 
 New starts accept only the closed `DefineInvocation` wrapper shown in the generated invocation: `{schema_version:2, request:<DefinitionRequestConstraints>, specification_assurance:"reviewed_definition"|"semantic_only"}`. Unwrapped constraints and omitted assurance are rejected. Create accepts no prior specification, so its durable assurance is `not_applicable`; revise requires one and strict review checks the completed Define producer and its immediate parent before a new run is created. The assurance record is provenance, not a new semantic specification. Unknown fields or versions refuse without a weaker retry.

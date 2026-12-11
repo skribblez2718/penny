@@ -20,6 +20,8 @@ Ordinary permitted work has no fixed wall-clock deadline. Productive execution m
 - Revise one exact prior Specification as a standalone full replacement with explicit supersession.
 - Define software, business-process, research, or generic cross-domain work using one canonical schema and a registered semantic profile.
 
+See [Writing a good request](README.md#writing-a-good-request) before preparing the caller brief.
+
 ## When Not to Use
 
 - Form a strategy, choose among supplied alternatives, create executor tasks, request approval, mutate, or execute.
