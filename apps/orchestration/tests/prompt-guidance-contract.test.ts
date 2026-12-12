@@ -986,6 +986,24 @@ describe("Define and Plan current documentation (R18 R19)", () => {
     expect(plan).not.toContain("open questions, and standards, sorted");
   });
 
+  it("qualifies Plan conduct coverage by disposition without lifting run rules", () => {
+    const readme = read(".pi/skills/plan/README.md").replace(/\s+/gu, " ");
+    expect(readme).toContain(
+      "For `ready` and `blocked`, run constraints have complete conduct request coverage, never product outcomes."
+    );
+    expect(readme).toContain(
+      "For `not_applicable`, all `request_coverage` arrays are empty, including run-constraint coverage; conduct rules still bind the run."
+    );
+    const reference = read(".pi/skills/plan/resources/reference.md").replace(/\s+/gu, " ");
+    expect(reference).toContain("`ready` and `blocked` both require exact `request_coverage`");
+    expect(reference).toContain(
+      "`not_applicable` has no outcomes, dependencies, phases, risks, contingencies, or blockers, and all `request_coverage` arrays are empty."
+    );
+    expect(reference).toContain(
+      "Run constraints reach every phase as conduct, never product obligations."
+    );
+  });
+
   it.each(["define", "plan"])(
     "retains %s self-contained author transport when optional trimming is skipped",
     (skill) => {

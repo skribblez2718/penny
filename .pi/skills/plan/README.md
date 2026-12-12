@@ -72,7 +72,9 @@ The exact Specification source index includes design decisions and references.
 optional, with honest dispositions when covered. Plan does not silently change statuses
 or treat `source_reported` as verified. Define currently refuses `admitted_evidence`
 decisions with a typed diagnostic; positive admitted decision support remains deferred.
-Run constraints have complete conduct request coverage, never product outcomes.
+For `ready` and `blocked`, run constraints have complete conduct request coverage,
+never product outcomes. For `not_applicable`, all `request_coverage` arrays are empty,
+including run-constraint coverage; conduct rules still bind the run.
 See [the contract reference](resources/reference.md#exact-specification-source-index).
 Provider-free checks do not establish live-model compliance or measured handoff quality.
 
