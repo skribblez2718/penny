@@ -183,12 +183,27 @@ async function invokeHandler(
   event: unknown,
   context: unknown
 ): Promise<void> {
-  const handler = requireDefined(
-    state.handlers.get(eventName)?.[0],
-    `${eventName} handler was not registered`
+  const handlers = requireDefined(
+    state.handlers.get(eventName),
+    `${eventName} handlers were not registered`
   );
-  await Promise.resolve(handler(event, context));
+  expect(handlers.length).toBeGreaterThan(0);
+  for (const handler of handlers) await Promise.resolve(handler(event, context));
 }
+
+it("dispatches every lifecycle handler sequentially in registration order", async () => {
+  const state = recorder();
+  const calls: string[] = [];
+  state.handlers.set("session_start", [
+    async () => {
+      await Promise.resolve();
+      calls.push("discovery");
+    },
+    () => calls.push("memory"),
+  ]);
+  await invokeHandler(state, "session_start", {}, {});
+  expect(calls).toEqual(["discovery", "memory"]);
+});
 
 async function start(
   state: ReturnType<typeof recorder>,

@@ -40,26 +40,39 @@ describe("production adapter source guard", () => {
     expect(on).not.toHaveBeenCalled();
   });
 
-  it("does not register unconditional startup search/taxonomy or universal diary guidelines", () => {
+  it("does not run startup recall or register universal diary guidelines", async () => {
     const tools: RegisteredMemoryTool[] = [];
-    const handlers: string[] = [];
+    const handlers = new Map<string, ((...args: unknown[]) => unknown)[]>();
+    const fetchSpy = vi.fn();
     const pi: MemoryExtensionApiFake = {
       registerTool(tool) {
         tools.push(tool);
       },
       registerCommand: vi.fn(),
-      on(event) {
-        handlers.push(event);
+      on(event, handler) {
+        handlers.set(event, [...(handlers.get(event) ?? []), handler]);
       },
     };
-    createMemoryExtension({ env: extensionEnv(), fetch: vi.fn() as typeof fetch })(
+    createMemoryExtension({ env: extensionEnv(), fetch: fetchSpy as typeof fetch })(
       asMemoryExtensionApi(pi)
     );
 
-    expect(handlers.filter((event) => event.startsWith("session_"))).toEqual([
-      "session_start",
-      "session_shutdown",
-    ]);
+    const startup = handlers.get("session_start");
+    if (startup === undefined) throw new Error("missing session initialization");
+    for (const handler of startup) {
+      await handler(
+        {},
+        {
+          sessionManager: {
+            getSessionId: () => "primary",
+            getBranch: () => [],
+            getLeafEntry: () => undefined,
+          },
+        }
+      );
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(handlers.has("session_shutdown")).toBe(true);
     for (const tool of tools) {
       expect(tool.promptGuidelines).toBeUndefined();
       expect(tool.promptSnippet).toBeUndefined();
