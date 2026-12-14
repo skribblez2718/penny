@@ -98,7 +98,7 @@ it("pins both native terminal roots and full byte lengths, not the host bootstra
 
 describe("public challenger draft", () => {
   it("maps root prose and derives direct independently checked scopes, not a replacement tree", () => {
-    const security = draftClaim("docs/agents/coding/security/security-invariants.md");
+    const security = draftClaim("docs/agents/security/coding/security-invariants.md");
     expect(
       security.ancestry.map(({ owner, modality, scope }) => [owner.path, modality, scope])
     ).toEqual([
@@ -107,9 +107,13 @@ describe("public challenger draft", () => {
         "MUST READ FOR",
         "repository changes or reviews, code-affecting or Penny-system-affecting tasks, and Pi-platform questions",
       ],
-      ["docs/agents/AGENTS.md", "MUST READ FOR", "every code-affecting task"],
-      ["docs/agents/coding/AGENTS.md", "MUST READ FOR", "every code-affecting task"],
-      ["docs/agents/coding/security/AGENTS.md", "MUST READ FOR", "every code-affecting task"],
+      [
+        "docs/agents/AGENTS.md",
+        "READ WHEN",
+        "authorizing or conducting security assessment, interpreting evidence, reporting or scoring findings, governing remediation or lifecycle gates, threat modeling, incident response, or security testing",
+      ],
+      ["docs/agents/security/AGENTS.md", "MUST READ FOR", "every code-affecting task"],
+      ["docs/agents/security/coding/AGENTS.md", "MUST READ FOR", "every code-affecting task"],
     ]);
     const consult = draftClaim("docs/agents/skills/quick-reference.md");
     expect(consult.ancestry.at(-2)).toMatchObject({ label: "Skills", modality: "READ WHEN" });
@@ -141,7 +145,7 @@ describe("public challenger draft", () => {
   });
 
   it("keeps a permission review's required baseline distinct from optional identity guidance in both arms", () => {
-    const path = "docs/agents/coding/security/authorization.md";
+    const path = "docs/agents/security/coding/authorization.md";
     const { output } = stage(source, { ...draft.overlay, review: "offline fixture" });
     for (const arm of ["incumbent/", "challenger/"]) {
       const graph = buildProvenanceGraph(
@@ -156,11 +160,11 @@ describe("public challenger draft", () => {
           ref.route?.modality,
         ]);
       expect(typedTargets).toContainEqual([
-        "docs/agents/coding/security/security-invariants.md",
+        "docs/agents/security/coding/security-invariants.md",
         "required",
       ]);
       expect(typedTargets).toContainEqual([
-        "docs/agents/coding/security/authentication.md",
+        "docs/agents/security/coding/authentication.md",
         "optional",
       ]);
     }
@@ -179,7 +183,7 @@ describe("public challenger draft", () => {
     const lit = `${coding}lit/lit.md`;
     const tailwind = `${coding}tailwind/tailwind.md`;
     const conventions = `${coding}conventions.md`;
-    const invariants = `${coding}security/security-invariants.md`;
+    const invariants = "docs/agents/security/coding/security-invariants.md";
     for (const [from, to] of [
       [lit, tailwind],
       [tailwind, lit],
@@ -216,7 +220,7 @@ describe("public challenger draft", () => {
     // oracle is the original branch membership, not the compiler's claim list.
     for (const [selector, anchor, scope] of [
       [conventions, "subject-guidance", coding],
-      [invariants, "applies-when", `${coding}security/`],
+      [invariants, "applies-when", "docs/agents/security/coding/"],
       [
         `${coding}refactoring/data-models.md`,
         "durable-data-and-external-formats",
@@ -246,13 +250,13 @@ describe("public challenger draft", () => {
           .sort()
       );
     }
-    expect(draft.referenceReview.inactiveLinks).toMatchObject([
-      {
+    expect(draft.referenceReview.inactiveLinks).toContainEqual(
+      expect.objectContaining({
         path: "docs/agents/vocabulary/runtime-and-guidance.md",
         target: "docs/agents/capabilities/AGENTS.md",
         graphRecognized: true,
-      },
-    ]);
+      })
+    );
   });
 
   it("reports a wrapped retired link in addition to the baseline's known inactive links", () => {

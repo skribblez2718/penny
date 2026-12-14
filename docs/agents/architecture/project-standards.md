@@ -81,7 +81,7 @@ All extensions follow Pi's reference implementations. Deviations require documen
 
 ### Task Completion Protocol
 
-Before claiming an implementation complete, verify the checks applicable to the changed contracts and task scope. Record why a check is inapplicable; a small change does not waive checks required by its owning contract. Review, diagnosis and planning assess available evidence and gaps without claiming unrun work passed. [Coding Conventions](../coding/conventions.md) owns code-quality obligations; [Security Invariants](../coding/security/security-invariants.md) owns affected-boundary evidence and exception approval.
+Before claiming an implementation complete, verify the checks applicable to the changed contracts and task scope. Record why a check is inapplicable; a small change does not waive checks required by its owning contract. Review, diagnosis and planning assess available evidence and gaps without claiming unrun work passed. [Coding Conventions](../coding/conventions.md) owns code-quality obligations; [Security Invariants](../security/coding/security-invariants.md) owns affected-boundary evidence and exception approval.
 
 | #   | Check               | Verification                                                                                                                                                        |
 | --- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -123,5 +123,5 @@ Lifecycle E2E must exercise the real affected engine/owner path, including appli
 | -------------------------------------------------------- | ------------------------------------------------------- |
 | `docs/agents/coding/python.md`                           | Python standards                                        |
 | `docs/agents/coding/typescript.md`                       | TypeScript standards                                    |
-| `docs/agents/coding/security/`                           | Invariant-first secure coding and evidence requirements |
+| `docs/agents/security/coding/`                           | Invariant-first secure coding and evidence requirements |
 | `docs/agents/extensions/extension-creation-procedure.md` | Extension creation                                      |

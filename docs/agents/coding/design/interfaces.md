@@ -18,7 +18,7 @@ Prefer construction and operations that establish invariants rather than half-va
 
 Document expected absence explicitly. An optional value, result variant or neutral object is appropriate only when it preserves the meaning callers need. A missing required account is not automatically an empty account. Distinguish programmer contract violations from expected domain failures and malformed external input; assertions do not replace boundary validation.
 
-Keep failure decisions at the level with sufficient context. Describe retry eligibility, uncertain outcomes, partial effects and cleanup when relevant. A timeout does not establish that an operation did not occur. Do not expose secrets or internal topology in public diagnostics; security requirements remain in [Secure Error Handling](../security/error-handling.md) when those boundaries are affected.
+Keep failure decisions at the level with sufficient context. Describe retry eligibility, uncertain outcomes, partial effects and cleanup when relevant. A timeout does not establish that an operation did not occur. Do not expose secrets or internal topology in public diagnostics; security requirements remain in [Secure Error Handling](../../security/coding/error-handling.md) when those boundaries are affected.
 
 ## Compatibility and consistency
 

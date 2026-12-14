@@ -10,7 +10,7 @@ Describe demand, service rate, concurrency, payload/result sizes, memory and imp
 
 Bound queues, buffers, shared-service admission and scarce resource pools according to their actual operating contract. Choose explicit full behavior: reject early, defer with a credible completion path, backpressure producers or degrade optional work. Do not accept indefinitely while falling behind. Limit wait duration as well as queue length where finite response matters.
 
-Reserve capacity or isolate workloads when necessary to preserve core functions. Shed lower-value work intentionally rather than letting best-effort work crowd out correctness-critical traffic. Governors can cap expensive or explosive behavior at admission, but arbitrary throttles can hide a bottleneck; connect limits to a concrete resource or failure. Read [Resource Limits](../security/resource-limits.md) when hostile input, shared capability or cost is involved, and preserve its distinction from productive operator-local model work.
+Reserve capacity or isolate workloads when necessary to preserve core functions. Shed lower-value work intentionally rather than letting best-effort work crowd out correctness-critical traffic. Governors can cap expensive or explosive behavior at admission, but arbitrary throttles can hide a bottleneck; connect limits to a concrete resource or failure. Read [Resource Limits](../../security/coding/resource-limits.md) when hostile input, shared capability or cost is involved, and preserve its distinction from productive operator-local model work.
 
 ## Pools, payloads and poison work
 

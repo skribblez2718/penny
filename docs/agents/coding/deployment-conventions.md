@@ -4,7 +4,7 @@
 
 Work on deployed services, infrastructure, ingress, release paths, operational
 configuration, health checks, migration/rollback behavior, or production operations.
-Local-only runtime settings use [Configuration Security](security/configuration.md);
+Local-only runtime settings use [Configuration Security](../security/coding/configuration.md);
 apply this guide when those settings affect a deployed service or release path.
 
 ## Security properties
@@ -118,7 +118,7 @@ service or its granted identity; it does not establish arbitrary host access eit
 A tier, container or separate host is not itself evidence of isolation. Identify which
 independent boundary prevents unintended file, credential, process and network access,
 while preserving the service's required function. Apply
-[egress](security/ssrf-egress.md) and [execution-surface](security/untrusted-execution.md)
+[egress](../security/coding/ssrf-egress.md) and [execution-surface](../security/coding/untrusted-execution.md)
 guidance to the actual capability; do not prescribe separate physical hosts or assume
 that low privilege and port restrictions prevent every escalation or lateral path.
 Host and module patch state, credentials and permitted services remain relevant even
@@ -129,10 +129,10 @@ do, and assign supported patch/advisory ownership. These are separate from one a
 a patched component can still expose an excessive administrative capability, and a
 removed public route does not repair a vulnerable component used internally. Include
 embedded servers, intermediaries and host support in that ownership. Follow
-[dependencies](security/dependencies.md#advisory-applicability-and-patch-ownership)
+[dependencies](../security/coding/dependencies.md#advisory-applicability-and-patch-ownership)
 for exact build, backport, supported-update and supplier response/fix-durability
 evidence, and
-[configuration](security/configuration.md) for defaults, diagnostics and management
+[configuration](../security/coding/configuration.md) for defaults, diagnostics and management
 surfaces. Verify effective runtime grants and drift rather than inheriting historical
 service-account defaults, vendor response rankings or blanket containment assurances.
 
@@ -192,7 +192,7 @@ still create a parser mismatch.
   distinguishes ordinary CONNECT relaying from its TLS interception and client CA trust;
   it is not a recommendation to install trust or a universal description of all proxies.
 - Historical investigative framing: Dafydd Stuttard and Marcus Pinto,
-  *The Web Application Hacker's Handbook*, second edition (2011). Its examples do not
+  _The Web Application Hacker's Handbook_, second edition (2011). Its examples do not
   establish current vendor defects, defaults or transport-specific bypasses.
 - Recheck platform-specific deployment and transport behavior against current primary
   documentation before implementation.

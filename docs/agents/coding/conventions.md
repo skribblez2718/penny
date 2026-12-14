@@ -40,7 +40,7 @@ lines of code.
    machine-checkable types and runtime validation. Narrow uncertainty at boundaries;
    do not use broad assertions or suppression comments to bypass a contract.
 4. Remove dead code and make meaningful constants named and documented.
-5. Read [Security Invariants](security/security-invariants.md) and every
+5. Read [Security Invariants](../security/coding/security-invariants.md) and every
    task-triggered security guide. Map affected invariants to evidence, an explicit
    blocker, or an approved exception; an agent cannot self-authorize an exception.
 6. When changing inputs to generated runtime code, rebuild the affected outputs before
@@ -90,6 +90,6 @@ merely because a guide or earlier model proposed it.
 ## Related guidance
 
 - [Accessibility](accessibility.md) is mandatory for user-facing UI changes.
-- [Security Invariants](security/security-invariants.md#applies-when): MUST READ FOR every code-affecting task — start with the baseline and use its Security routes to select every triggered specialist guide.
+- [Security Invariants](../security/coding/security-invariants.md#applies-when): MUST READ FOR every code-affecting task — start with the baseline and use its Security routes to select every triggered specialist guide.
 - [Library documentation](library-docs.md) governs current upstream API lookup.
 - [AI coding vocabulary](../vocabulary/coding-practice.md) distinguishes checks, reviews, coding assignments and supervision. These terms do not change the evidence or authorization requirements above.

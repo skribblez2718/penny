@@ -16,4 +16,4 @@
 - [FastAPI](fastapi/AGENTS.md): READ WHEN the caller-selected implementation uses FastAPI — live documentation lookup.
 - [Lit](lit/AGENTS.md): READ WHEN the caller-selected implementation uses Lit — live component guidance and security links.
 - [Tailwind CSS](tailwind/AGENTS.md): READ WHEN the caller-selected implementation uses Tailwind CSS — live utility and integration guidance.
-- [Security](security/AGENTS.md): MUST READ FOR every code-affecting task — invariant-first secure coding and triggered security guides.
+- [Security](security/AGENTS.md): MUST READ FOR every code-affecting task — secure implementation controls, coding invariants, and the compatibility route to canonical security guidance.
