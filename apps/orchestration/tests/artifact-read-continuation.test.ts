@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   artifactReadContinuationStatus,
   assertArtifactReadsComplete,
+  unassignedArtifactRead,
+  unassignedArtifactReadFeedback,
   type ArtifactRef,
 } from "../dist/index.js";
 
@@ -364,5 +366,85 @@ describe("requested artifact byte coverage", () => {
     expect(status(reopened).stalled).toBe(false);
     read(reopened, 4, 12, 12);
     expect(() => assertArtifactReadsComplete(reopened)).not.toThrow();
+  });
+});
+
+describe("unassigned artifact ID reads", () => {
+  // Reproduces the observed failure: one hex character of an assigned ID was mistyped
+  // (`…e5bba8f…` read as `…e5bfa8f…`), the store answered ARTIFACT_MISSING and the worker
+  // escalated a copying error as a missing input.
+  const assigned = "art_1c0d9e9bbfc77fe778e5bba8f5f1952c7d46b440fc56bd4564b1ea436feb20b2";
+  const typo = "art_1c0d9e9bbfc77fe778e5bfa8f5f1952c7d46b440fc56bd4564b1ea436feb20b2";
+  const other = `art_${"c".repeat(64)}`;
+  const missing = {
+    schema_version: 2,
+    ok: false,
+    type: "artifact_error",
+    error: {
+      code: "ARTIFACT_MISSING",
+      message: "Artifact is absent from the manifest",
+      retryable: false,
+    },
+  };
+  function opening(manager: SessionManager, ...ids: string[]) {
+    manager.appendMessage({
+      role: "user",
+      content: `TASK: read the request.\nINPUT ARTIFACTS:\n${ids.map((entry) => JSON.stringify({ artifact_id: entry })).join("\n")}`,
+      timestamp: Date.now(),
+    });
+  }
+  const detect = (manager: SessionManager) => unassignedArtifactRead(manager.getBranch());
+
+  it("detects a mistyped assigned ID and restates the assigned IDs closest first", () => {
+    const manager = SessionManager.inMemory();
+    opening(manager, other, assigned);
+    result(manager, call(manager, { artifact: typo }), missing, true);
+    const found = detect(manager);
+    expect(found).toEqual({ requested: typo, assigned: [assigned, other] });
+    if (found === undefined) throw new Error("mistyped read was not detected");
+    const text = unassignedArtifactReadFeedback(found);
+    expect(text).toContain(`ARTIFACT_ID_NOT_ASSIGNED: ${typo}`);
+    expect(text).toContain(`- ${assigned}`);
+  });
+
+  it("leaves a genuinely unavailable assigned ID to the worker's honest report", () => {
+    const manager = SessionManager.inMemory();
+    opening(manager, assigned);
+    result(manager, call(manager, { artifact: assigned }), missing, true);
+    expect(detect(manager)).toBeUndefined();
+  });
+
+  it("corrects at most once per session and not after the worker corrected itself", () => {
+    const corrected = SessionManager.inMemory();
+    opening(corrected, assigned);
+    result(corrected, call(corrected, { artifact: typo }), missing, true);
+    result(corrected, call(corrected, { artifact: assigned }), {
+      ...page(),
+      artifact_ref: { ...ref, artifact_id: assigned },
+    });
+    expect(detect(corrected)).toBeUndefined();
+
+    const repeated = SessionManager.inMemory();
+    opening(repeated, assigned);
+    result(repeated, call(repeated, { artifact: typo }), missing, true);
+    repeated.appendCustomMessageEntry(
+      "penny.artifact-read-unassigned-id.v1",
+      "host feedback",
+      false
+    );
+    result(repeated, call(repeated, { artifact: typo }), missing, true);
+    expect(detect(repeated)).toBeUndefined();
+  });
+
+  it("ignores non-missing errors and sessions without host-assigned IDs", () => {
+    const manager = SessionManager.inMemory();
+    result(manager, call(manager, { artifact: typo }), missing, true);
+    expect(detect(manager)).toBeUndefined();
+    opening(manager, assigned);
+    const invalid = { ...missing, error: { ...missing.error, code: "ARTIFACT_RANGE_INVALID" } };
+    const other2 = SessionManager.inMemory();
+    opening(other2, assigned);
+    result(other2, call(other2, { artifact: typo }), invalid, true);
+    expect(detect(other2)).toBeUndefined();
   });
 });
