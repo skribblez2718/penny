@@ -104,7 +104,7 @@ import {
   type ReviewSubjectV1,
   type ReviewSubjectV2,
 } from "../skill-contracts/review.js";
-import { specificationProfile } from "../skill-contracts/define-profiles.js";
+import { specificationProfile, specificationProfiles } from "../skill-contracts/define-profiles.js";
 import { validateDefinitionSupport } from "../skill-contracts/define-support.js";
 import {
   projectDefinitionTrace,
@@ -1405,6 +1405,8 @@ function taskForState(
       return [
         common,
         `MECHANICALLY_PROJECTED_SPECIFICATION_LINEAGE_CONTRACT:${specificationLineagePromptContract()}`,
+        `REGISTERED_SPECIFICATION_PROFILES:${canonicalJson(specificationProfiles())}`,
+        "REGISTERED_SPECIFICATION_PROFILES is the host's authoritative, digest-bound profile registry. Select the entry whose profile_id, profile_version and profile_sha256 match the frame and Specification binding, and check required categories against it. A binding that matches no entry is a FAIL, not missing input.",
         "Verify the exact latest sealed Specification against the exact DefinitionRequest, Definition frame, Rhea draft, optional admitted evidence, prior specification when revising, and every imported source ref. Check profile semantics, stable IDs, exact source coverage, requirement-to-criterion coverage, standards claims, planning handoff, full-replacement revision closure, explicit supersession, and false planning/taskification/execution flags. PASS only when valid.",
         "On FAIL emit exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/piper, or product_gap/rhea. On PASS use none/none. When verification capability or trustworthy verification evidence is unavailable, emit UNVERIFIABLE with verification_incomplete/none, not an author-repair gap. A valid blocked specification may PASS; unknown effects alone are not a defect. Never emit a target state.",
       ].join("\n\n");

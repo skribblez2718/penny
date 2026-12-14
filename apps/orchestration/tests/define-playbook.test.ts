@@ -42,6 +42,7 @@ import {
   type ModelClient,
   type PlaybookRegistration,
   type SpecificationDraft,
+  specificationProfiles,
 } from "../dist/index.js";
 import { sealOperationId } from "../dist/playbooks/seal-attempt.js";
 import { validateSkillSchema } from "../dist/skill-contracts/common.js";
@@ -1248,6 +1249,17 @@ describe("provider-free orchestrated Define workflow", () => {
       );
       expect(invocation.inputArtifacts).toContainEqual(frameRef);
     }
+    // Vera must check profile-required categories, so it receives the authoritative
+    // digest-bound registry rather than only the frame's id/version/digest binding.
+    const verifying = client.invocations.find(
+      (entry) => entry.stateId === "verifying_specification"
+    );
+    expect(verifying?.task).toContain(
+      `REGISTERED_SPECIFICATION_PROFILES:${canonicalJson(specificationProfiles())}`
+    );
+    expect(specificationProfiles().map((profile) => profile.profile_sha256)).toContain(
+      specification.profile.profile_sha256
+    );
     const context = service.checkpointer.loadRunById(runId);
     if (context === undefined) throw new Error("Define completed context is absent");
     const input = {
