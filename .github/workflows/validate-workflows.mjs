@@ -53,12 +53,9 @@ const REQUIRED_ROOT_COMMANDS = [
   "bun install --frozen-lockfile",
   "node scripts/setup/preflight.mjs node",
   "bun run format:check",
-  "bun run lint",
-  "bun run typecheck",
-  "bun run typescript:inventory",
-  "bun run typescript:architecture",
-  "bun run typescript:guard-tests",
-  "bun run test:typescript",
+  "bun run ci:typescript:static",
+  "bun run test:typescript:root",
+  "bun run ci:typescript:test-shard",
   "bun run test:skill-conformance",
   "bun run build:observability",
   "bun run security:secrets:provision",
@@ -140,14 +137,30 @@ if (!typescript.includes('node-version-file: ".nvmrc"')) {
   report(`${TYPESCRIPT_WORKFLOW}: Node must use the checked-in .nvmrc runtime`);
 }
 
-if (!/^on:\n {2}pull_request:\n {2}push:\n/mu.test(typescript)) {
-  report(`${TYPESCRIPT_WORKFLOW}: pull_request and push must both be unrestricted triggers`);
+if (
+  !/^on:\n {2}pull_request:\n {2}push:\n {4}branches:\n {6}- main\n\nconcurrency:/mu.test(
+    typescript
+  )
+) {
+  report(
+    `${TYPESCRIPT_WORKFLOW}: pull_request must be unrestricted and push must target only main`
+  );
 }
-if (/^\s+(?:branches|branches-ignore|paths|paths-ignore):/mu.test(typescript)) {
-  report(`${TYPESCRIPT_WORKFLOW}: trigger filters are prohibited`);
+if (/^\s+(?:branches-ignore|paths|paths-ignore):/mu.test(typescript)) {
+  report(`${TYPESCRIPT_WORKFLOW}: paths and exclusion trigger filters are prohibited`);
+}
+if ((typescript.match(/^ {4}branches:/gmu) ?? []).length !== 1) {
+  report(`${TYPESCRIPT_WORKFLOW}: push must have exactly one branches filter`);
 }
 if (/pull_request_target:/u.test(typescript)) {
   report(`${TYPESCRIPT_WORKFLOW}: pull_request_target is prohibited`);
+}
+if (
+  !/^concurrency:\n {2}group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}\n {2}cancel-in-progress: true$/mu.test(
+    typescript
+  )
+) {
+  report(`${TYPESCRIPT_WORKFLOW}: concurrency must cancel by workflow and PR number or push ref`);
 }
 if (!/^permissions:\n {2}contents: read\n\nenv:/mu.test(typescript)) {
   report(`${TYPESCRIPT_WORKFLOW}: top-level permissions must be exactly contents: read`);
@@ -196,6 +209,59 @@ for (const command of REQUIRED_ROOT_COMMANDS) {
   if (!typescript.includes(command)) {
     report(`${TYPESCRIPT_WORKFLOW}: missing required command: ${command}`);
   }
+}
+
+function jobSource(jobName) {
+  const lines = typescript.split(/\r?\n/u);
+  const start = lines.findIndex((line) => line === `  ${jobName}:`);
+  if (start === -1) {
+    report(`${TYPESCRIPT_WORKFLOW}: missing job ${jobName}`);
+    return "";
+  }
+  let end = lines.length;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^ {2}[a-z0-9-]+:$/u.test(lines[index] ?? "")) {
+      end = index;
+      break;
+    }
+  }
+  return lines.slice(start, end).join("\n");
+}
+
+const staticJob = jobSource("typescript-static");
+const testsJob = jobSource("typescript-tests");
+const aggregateJob = jobSource("repository-typescript");
+if (/^ {4}needs:/mu.test(staticJob) || /^ {4}needs:/mu.test(testsJob)) {
+  report(`${TYPESCRIPT_WORKFLOW}: static and test jobs must start independently`);
+}
+if (!/^ {6}fail-fast: false$/mu.test(testsJob)) {
+  report(`${TYPESCRIPT_WORKFLOW}: test matrix must disable fail-fast`);
+}
+if (!/^ {6}max-parallel: 2$/mu.test(testsJob)) {
+  report(`${TYPESCRIPT_WORKFLOW}: test matrix must cap max-parallel at 2`);
+}
+if (!/^ {8}shard: \[1, 2\]$/mu.test(testsJob)) {
+  report(`${TYPESCRIPT_WORKFLOW}: test matrix shards must be exactly [1, 2]`);
+}
+if (!testsJob.includes("--shard=${{ matrix.shard }}/2")) {
+  report(`${TYPESCRIPT_WORKFLOW}: test matrix must pass its deterministic two-shard identity`);
+}
+if (!/^ {4}name: Repository TypeScript$/mu.test(aggregateJob)) {
+  report(`${TYPESCRIPT_WORKFLOW}: final job name must be exactly Repository TypeScript`);
+}
+if (!/^ {4}if: \$\{\{ always\(\) \}\}$/mu.test(aggregateJob)) {
+  report(`${TYPESCRIPT_WORKFLOW}: final job must run with always()`);
+}
+if (!/^ {4}needs:\n {6}- typescript-static\n {6}- typescript-tests$/mu.test(aggregateJob)) {
+  report(`${TYPESCRIPT_WORKFLOW}: final job must need both TypeScript jobs`);
+}
+for (const assertion of ['test "$STATIC_RESULT" = success', 'test "$TEST_RESULT" = success']) {
+  if (!aggregateJob.includes(assertion)) {
+    report(`${TYPESCRIPT_WORKFLOW}: final job is missing fail-closed assertion: ${assertion}`);
+  }
+}
+if (/uses:|checkout|bun install|artifact/u.test(aggregateJob)) {
+  report(`${TYPESCRIPT_WORKFLOW}: final job must not checkout, install, or use artifacts`);
 }
 
 for (const validationCommand of [

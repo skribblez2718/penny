@@ -44,5 +44,5 @@ uses them.
 - [Lit documentation map](../lit/lit.md): READ WHEN the caller selects both Lit and Tailwind CSS — fetch the current Lit styles API before implementing this integration; do not rely on a frozen code sample.
 
 > **Security:** `unsafeCSS()` must only ever receive **trusted, compiled** CSS —
-> never user input. See [../security/configuration.md](../security/configuration.md)
-> (CSP / inline styles), [../security/browser-security.md](../security/browser-security.md), and [../security/xss.md](../security/xss.md).
+> never user input. See [../security/configuration.md](../../security/coding/configuration.md)
+> (CSP / inline styles), [../security/browser-security.md](../../security/coding/browser-security.md), and [../security/xss.md](../../security/coding/xss.md).

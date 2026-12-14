@@ -178,10 +178,13 @@ test("the Node updater's TypeScript gate builds orchestration before checking it
   );
   const commands = scripts["test:typescript"].split(/\s*&&\s*/u);
   const build = commands.indexOf("bun run build:orchestration");
+  const validation = commands.indexOf("bun run typescript:validate");
   assert.notEqual(build, -1, "the gate must build orchestration in a clean checkout");
-  for (const check of ["typescript:inventory", "typescript:architecture"]) {
-    assert(commands.indexOf(`bun run ${check}`) > build, `${check} needs the built declarations`);
-  }
+  assert(validation > build, "TypeScript validation needs the built declarations");
+  assert.equal(
+    scripts["typescript:validate"],
+    "bun run typescript:inventory && bun run typescript:architecture"
+  );
 });
 
 test("installs the exact target and publishes only .nvmrc after the real SQLite preflight and both suites", (t) => {

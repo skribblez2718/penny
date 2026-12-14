@@ -10,7 +10,7 @@ Assume a dependency can be slow, unavailable, malformed or wrong, not merely ret
 
 Choose budgets from the operation's latency needs and measured dependency behavior, not unexplained library defaults or a universal number. Propagate deadlines where appropriate and prevent a child call from outliving a caller that can no longer use it. A timeout does not prove the remote operation failed or that a write was rolled back.
 
-These are protections for dependency waits and shared services. They do not impose invented finite step, call, phase-cycle or repair limits on productive operator-local model work. Honor the actual operator policy, cancellation and progress/inactivity controls; finite untrusted-input, resource and containment boundaries remain independent. [Resource Limits](../security/resource-limits.md) owns those controls when affected.
+These are protections for dependency waits and shared services. They do not impose invented finite step, call, phase-cycle or repair limits on productive operator-local model work. Honor the actual operator policy, cancellation and progress/inactivity controls; finite untrusted-input, resource and containment boundaries remain independent. [Resource Limits](../../security/coding/resource-limits.md) owns those controls when affected.
 
 ## Retry only a defensible operation
 
@@ -28,7 +28,7 @@ Fail fast when continuing would hide an unrecoverable failure or hold scarce res
 
 ## Validate remote results
 
-Check relevant status, content type, shape, size and business meaning before a response affects state, caches or downstream work. Keep parsing failures distinct from domain rejection. Read the applicable [Input Validation](../security/input-validation.md), [SSRF and Egress](../security/ssrf-egress.md) and [Secure Error Handling](../security/error-handling.md) guides when those boundaries are involved; do not duplicate their controls here.
+Check relevant status, content type, shape, size and business meaning before a response affects state, caches or downstream work. Keep parsing failures distinct from domain rejection. Read the applicable [Input Validation](../../security/coding/input-validation.md), [SSRF and Egress](../../security/coding/ssrf-egress.md) and [Secure Error Handling](../../security/coding/error-handling.md) guides when those boundaries are involved; do not duplicate their controls here.
 
 ## Verification
 

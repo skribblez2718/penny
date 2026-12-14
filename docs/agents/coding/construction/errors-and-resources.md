@@ -14,7 +14,7 @@ An exception, typed result or established error convention can each be appropria
 
 Use optionality or a neutral object only when absence is valid and its meaning survives. Do not replace a missing required value with an empty object to make the happy path look cleaner. A precheck is safe only when it is authoritative for the subsequent operation; `exists()` followed by `open()` can race, so handle the actual operation's outcome too.
 
-For protected behavior, [Secure Error Handling](../security/error-handling.md) owns fail-closed recovery and disclosure. Read it when that boundary is affected. Removing an awkward error case must not remove security enforcement or conceal partial effects.
+For protected behavior, [Secure Error Handling](../../security/coding/error-handling.md) owns fail-closed recovery and disclosure. Read it when that boundary is affected. Removing an awkward error case must not remove security enforcement or conceal partial effects.
 
 ## Construction and behavior
 
@@ -28,7 +28,7 @@ Define who acquires, transfers and releases each file, lock, connection, allocat
 
 Check failure during acquisition and partial initialization. Preserve the primary failure while recording cleanup failure safely. Returning early, retrying, moving statements or converting a synchronous path to asynchronous work must not leak a resource or extend its lifetime unexpectedly. A borrowed resource must not be closed as though it were owned; a transferred resource must not be released twice.
 
-Closing a resource you own does not necessarily revoke copies held elsewhere. If the API promises to withdraw access, use [Resource handles and revocation](../security/resource-authority-lifecycle.md#specify-the-revocation-cutoff) to check what stops for existing holders as well as new callers.
+Closing a resource you own does not necessarily revoke copies held elsewhere. If the API promises to withdraw access, use [Resource handles and revocation](../../security/coding/resource-authority-lifecycle.md#specify-the-revocation-cutoff) to check what stops for existing holders as well as new callers.
 
 For partial state, identify the atomic commit, rollback, compensation or repair path. Cancellation does not automatically undo external effects, and a retry does not automatically resume safely. Follow [Data Consistency](../data-systems/consistency-and-coordination.md) when writes and side effects cross transaction boundaries and [Dependency Failures](../reliability/dependencies.md) when retrying remote operations.
 

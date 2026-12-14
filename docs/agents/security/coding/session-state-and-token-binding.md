@@ -1,0 +1,35 @@
+# Session State and Token Binding
+
+The [session security overview](session-security.md) owns shared properties, core requirements, failure modes, completion context, and navigation. This companion owns the detailed state and token binding, audience, scope, integrity, and context-validation rules.
+
+## Establish the state and identity boundary
+
+Distinguish initial identity proof, subsequent request continuity, application workflow state and authorization. Anonymous cart state is not proof of an authenticated subject; a valid session is not permission for every object or action. Strong login or MFA does not compensate for a stolen, misbound or incorrectly accepted session credential.
+
+Find what actually carries authority. Several cookies, headers, hidden fields or parameters may serve different components or jointly identify a session; a platform-looking cookie may be unused. Repeated authentication, an opaque server-side session handle and authenticated client-carried state have different validation and revocation designs. Length, opacity, frequent replacement or rejection of one replay does not establish which architecture is present.
+
+In an authorized fixture, establish a genuinely protected, identity-specific operation first. Compare issuance before and after login and controlled omission of suspected carriers, including relevant combinations. Loss of access may reflect routing, CSRF validation or workflow prerequisites rather than identity. Continued access may reflect another credential, automatic login or caching. Determine the accepted carriers as well as the ones the normal client sends; disable unintended URL, path-parameter or body fallbacks instead of assuming they are unavailable.
+
+## Token construction and whole-token acceptance
+
+Keep generation separate from handling. For opaque identifiers, use the maintained mechanism's cryptographically secure generator and sufficient unpredictable secret material. Character count, encoding length and the number of visibly changing positions are not entropy measurements. Samples across controlled identities, times and contexts can expose repetition, correlations or ignored material; statistical tests can reveal defects but cannot certify unpredictability. Inspect the actual generator, configuration and secret construction where available. Do not replace that evidence with a universal character-count rule or a home-made hash of timestamps, addresses and browser headers.
+
+Readable claims are not necessarily forgeable: authenticated structured tokens can legitimately expose non-confidential fields. Conversely, an opaque or encrypted value is not necessarily authentic. Verify the chosen format's integrity protection and any needed confidentiality separately, using established cryptographic mechanisms. Bind the identity, purpose, recipient, workflow or other context required by that design; authenticate expiry and freshness-related fields rather than trusting client assertions. Integrity alone does not make intact old state fresh or prevent its use in another context that the verifier fails to distinguish. For client-carried state, compare an intact earlier value at the intended and another authorized workflow stage against the documented replay policy, keeping the subject and prerequisite state known. Acceptance may reveal missing context or freshness checks; rejection may instead reflect a stale CSRF value or unmet prerequisite.
+
+Use controlled changes to profile data and isolated token components to compare hypotheses about meaning and acceptance. Verify the resulting subject and protected capability independently. An accepted change might affect ignored padding, equivalent encoding or an irrelevant field, or the request might have used a second credential. It is not automatically a forgery. Validate all security-relevant parts together, including relationships between multiple cookies; a public lookup identifier must not replace the secret proof. Whole-token validation does not mean every representation byte must be random or that a format cannot allow equivalent representations. Parsing, canonicalization, integrity checking and consumption must agree on the same authority-bearing value.
+
+Assess guessing resistance using the actual secret distribution, simultaneously valid targets, lifetime, rate controls and detection. Account-specific password verification and acceptance of any live session identifier have different target multiplicity. Neither short sequences nor token/password length comparisons justify a numeric success estimate without those assumptions. Generation policies for recovery, one-time, CSRF and persistent-login tokens need their own purpose-specific evidence.
+
+## Principal and context binding
+
+Follow the authenticated principal through unrelated workflows, not only through login. For example, in a two-account fixture, entering enrollment for account B while logged in as A must not overwrite the subject used by A's account operations while leaving an authenticated flag set. A changed name on a page is not sufficient evidence: compare the authoritative subject and actual protected account access. Keep enrollment/profile objects separate from the identity established by authentication, and update subject and assurance coherently at authorized identity transitions.
+
+Session and profile stores may contain earlier caller-supplied text. Trace the writer, lifetime, identity association and eventual consumer; server-side storage does not confer authorization or rendering safety. Persistent profile data and per-session state can also have different lifetimes.
+
+IP address, browser and device characteristics are risk signals, not identity proof. Shared networks and proxies can make different actors look alike; legitimate mobility can change an address, and headers can be copied. Cryptographic proof of possession is a different mechanism: verify the actual key binding and proof validation if used. Neither stable context nor proof binding establishes immunity to a compromised endpoint. Minimize monitoring data and account for its privacy cost.
+
+### Keep proposed state separate from approved state
+
+A session can hold both tentative input and the result of a prior decision. Give them distinct meanings and storage: a proposed account selection must not overwrite the approved account while validation is pending. Bind any approved selection to the actor, operation and workflow that earned it. Keep request-local checked values out of shared handler fields; authorize the target actually used at commitment. If a new selection fails, return that failure rather than quietly applying the requested action to the previous target.
+
+With one synthetic user and two concurrent workflows, hold a permitted selection in the first while the second proposes a different, forbidden target. Check both the immediate refusal and each workflow's next operation. The second must not read or act on the first workflow's approval, and its pending or rejected selection must not replace the first workflow's checked target. A pair of sequential successes would not distinguish those cases.

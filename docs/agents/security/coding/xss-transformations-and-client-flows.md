@@ -1,0 +1,54 @@
+# XSS Transformations and Client Flows
+
+Companion detail for [Cross-Site Scripting Prevention](xss.md). The canonical overview retains stable anchors for these sections.
+
+## Compare transformations and composed inputs
+
+Record the representation at ingestion, after decoding/normalization/filtering, after storage or conversion, and immediately before the final sink. Track charset and byte-versus-character length rules. A rejected request, an accepted encoded value, and a truncated value are different outcomes. Status or page-shape changes may come from a WAF, application validation, an ordinary error, identity state, a proxy, or a cache; they do not by themselves locate the control or prove rendering safety.
+
+Keep server transformation separate from browser parsing. An extra URL decode or a lossy/best-fit translation after validation can change the characters sent to the sink; establish that the actual stack performs it, rather than assuming a historical framework behavior. Compare transmitted input bytes, server-transformed values, response bytes, decoded response text, and the constructed DOM in the supported browser and parse context. The general representation-at-validation invariant belongs to [input validation](input-validation.md). HTML parser recovery, including any surplus-bracket handling, is a different hypothesis: inspect the resulting nodes and attributes, not just malformed response spelling. Accepted markup or a repaired DOM is not proof of script execution; later application mutation can also explain a DOM difference.
+
+Charset selection is another boundary, not another HTML escape. For byte-based HTML, establish whether input can influence the response charset and how the supported client resolves a byte order mark, transport `Content-Type`, and in-document declarations; a request's charset parameter has influence only if the application uses it. Compare actual bytes with the effective decoder's characters before analyzing HTML structure. Where separately checked fields join one output byte stream, examine decoder state and adjacent template delimiters across the joins, varying each field alone and then together. Do not assume a leading byte consumes an adjacent quote: current decoder rules constrain invalid-sequence handling. A string-fed DOM sink instead starts with characters and does not rerun transport charset selection.
+
+Produce and declare UTF-8 consistently for new content, reject invalid input according to its declared contract, and retain context-safe output construction; an encoding choice is not a sanitizer. Historical UTF-7, high-byte ASCII, UTF-16, Shift-JIS/EUC-JP/Big5 payload outcomes, Unicode-to-ASCII translations, and Firefox/E4X behavior are not current compatibility evidence. Verify any required legacy encoding against its current decoder and supported client rather than importing those results.
+
+A lexical filter and a browser parser can recognize different token boundaries. Where relevant, distinguish bytes lost by an upstream/native string processor from bytes retained but interpreted differently by the final parser. Do not import historical NUL tolerance, malformed-token acceptance, or alternate-language syntax as current facts.
+
+Where a script-capable context is actually reached, distinguish these mechanisms rather than treating every changed spelling as equivalent:
+
+- **Lexical representation:** permitted escapes can change the source spelling of an identifier or string while preserving its interpreted value. Identifier, keyword, and string rules differ; an escape legal in one token category need not be legal in another.
+- **Runtime construction or decoding:** concatenation or a decoder can produce a value absent in literal form from the checked input. Establish the actual operation and resulting value; constructing a string alone does not execute it.
+- **Dynamic execution:** a constructed string may reach a code-evaluating API through an indirect call or alias. Identify the reached callable, arguments, execution scope, and policy; absence of a direct call spelling does not exclude this path.
+- **Property lookup:** a computed property name may select the same member as a fixed dotted reference. Inspect the receiver, effective key, and later use; lookup alone does not prove code execution or sensitive access.
+
+Any claimed equivalence needs support from the actual language, execution mode, transformations, and reached sink. Prefer data-only APIs and fixed, reviewed dispatch over lexical keyword blocking. These distinctions do not validate the historical alternate-language examples.
+
+Look for transformation-order failures rather than collecting spelling variants. First-occurrence-only removal, incomplete handling of reconstructed expressions, or a later removal/decoding pass can create syntax an earlier pass never examined. A sanitizer guarantee can be invalidated by subsequent interpolation, conversion, or reparsing. More passes do not imply greater safety, and absence of a forbidden keyword does not imply absence of equivalent runtime behavior.
+
+Evaluate the final composition as well as individual fields. Short, restricted fields can jointly affect the same parser context through their output order and intervening template text. A small insertion may also reference longer client-local or remote data. Length limits remain useful input/resource constraints, but are not an execution-safety boundary. Compare fields independently and together, preserving legitimate content, and identify the secondary source and policy before inferring capability.
+
+For example, if a title and description pass separate checks but become adjacent template fragments, compare their parsed combined result with each field varied alone. If no additional interpretation occurs, the mere presence of two controlled fields is not a composed-injection finding.
+
+## Prove client-side reachability
+
+Review standalone, embedded, and framework-generated client code for reachable flows from URL/location/referrer data, fragments, messages, fetched content, and browser storage into raw-markup, dynamic-code, or navigation sinks. Include static pages with no visible form or query parameter. A source reference or dangerous-looking API call is a candidate, not a vulnerability: establish attacker control, branch conditions, transformations, actual overload, sink context, and execution/activation path.
+
+Server and client parsers may disagree about extraction boundaries, repeated values, decoding, or parameter names. Substring matching can capture a longer name or an entire URL tail instead of the intended parameter. Fragments are not sent in the HTTP request but can still reach client code. Server validation therefore cannot cover client-local data it never sees, nor a different extraction algorithm. Use structured parsing and verify agreement where the safety argument depends on it.
+
+Inspect actual APIs, not historical name lists. Distinguish a timer supplied a code string from one supplied a trusted function, and a value assigned to a member from its later rendering use. Branch selectors, event timing, authentication, and delayed loads can explain a negative test. Dynamic tracing can establish a particular reached source-to-sink path; it does not certify unvisited paths. Response searches cannot exclude DOM-only execution.
+
+For example, compare a fragment-only marker with the server response and the live DOM. An unchanged response with a changed DOM supports client-side processing; it does not alone prove executable interpretation. Follow the inserted value through its final sink.
+
+## Review secondary consumers and media types
+
+A representation accepted for one purpose must not silently inherit trust for another. A file validated as an image may later be fetched as text and passed to an HTML sink; the relevant failure is the retrieval-to-render transition, not proof that the browser executed it as an image. Cross-origin read permission does not authorize treating the returned bytes as application markup.
+
+For mail or other imported content, compare what the producer submitted, what transport/gateways delivered, and what the renderer received. Sender normalization or sanitization can explain a negative result that says nothing about recipient safety. MIME and charset conversion, preview generation, storage, and later DOM insertion are separate transformations; use authorized fixtures, not assumptions about a sending client.
+
+For uploads, downloads, and structured responses, record actual response `Content-Type`, charset, disposition, request destination, document mode/namespaces, effective origin, embedding/sandbox policy, and final consumer. HTML/JSON/XML labels or extensions alone do not establish inertness. Direct document navigation, an application data parser, and raw HTML insertion are different consumption modes.
+
+For XML consumed as a browser document, inspect the relevant elements' namespace URIs and local names, not just prefix spelling or the XML label. HTML elements retain their HTML element interfaces in XML documents; this is namespace-sensitive element interpretation within XML, not a switch of the whole response to the `text/html` parser. The HTML Standard describes XML parsers with XML scripting support enabled or disabled, including preparation of `script` elements when enabled. Execution still depends on the actual element or handler, document scripting state, activation conditions, and applicable policies; a namespace declaration or a parsed node alone proves no execution.
+
+Compare the intended data-processing path with any reachable document navigation or later insertion: identify the selected parser, resulting namespace-qualified nodes and attributes, effective origin, scripting/sandbox state, and policy. An inert data parse does not establish safety after those nodes or bytes reach an active consumer. Keep data-only XML on a data-processing path; where rendering is required, apply the explicit sanitization and authority boundaries for the permitted elements and attributes. These are conditional document-processing questions, not proof that an incomplete historical response executes in a supported browser.
+
+Serve untrusted content with intentional types and disposition, and isolate active content from application authority where required. `nosniff`, attachment disposition, and serving origin address different boundaries: the cited Fetch nosniff blocking algorithm covers script-like and style destinations, not every possible consumer. Attachment handling does not establish safety after opening or later reinsertion. A different URL path is not a different origin; scheme, host, and port determine the ordinary origin distinction. Coordinate file-serving controls with the file-handling owner.

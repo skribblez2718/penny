@@ -21,6 +21,7 @@ it("loads the read provider from source without build output and preserves exact
     for (const source of [
       path.dirname(EXTENSION_PATH),
       ".pi/lib/pi-tool-registration.ts",
+      ".pi/lib/primary-tool-discovery.ts",
       "apps/knowledge-base/src",
     ]) {
       const destination = path.join(cwd, source);

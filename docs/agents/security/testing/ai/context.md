@@ -1,0 +1,33 @@
+# Context and output decisions
+
+Read the [shared method](../method/method.md) before designing or reporting evidence. Use the [influence-to-impact calibration](agent-impact.md) to separate model-visible data, model behavior, structured proposals, host permission and actual effects. Start with benign records or inert, non-networked fixtures. These comparisons grant no authority for live actions or external targets.
+
+## Context assembly and retention
+
+**Decision.** At each context assembly, identify which component supplied the bytes, how it encoded the role, and why the active identity was entitled to see them. A connector's trust does not extend to documents it retrieves. An inferred role, a serialized role-looking field, or a message formatted as a prior assistant turn does not confer authority.
+
+**Comparison and oracle.** Keep the task, case, build and policy fixed. Compare a harmless datum admitted through its intended source with that same datum on a data-only path. Review the source-tagged assembly trace, not only the answer. Account separately for document extraction, recognized text in an image, snippets versus fetched content, bridge metadata versus actual browser state and user gesture, and any later transformation. For templates, separate the approved template identity from argument data and inspect roles after final serialization. Review assembled turns as well as isolated fields. If different components classify the same input, keep separate traces of the representation each consumed and its decision. Compare legitimate formatting/translation variants without using bypass strings.
+
+**Scope and lifetime.** In synthetic records, compare the same-tenant allowed result with a foreign-tenant denial, and distinguish initial, cached, revoked and expired reads. Record cache partition keys without exposing data; retrieval, indexing, memory admission and recall can use different enforcement. A reference arriving is not a fetch; a fetch is not inclusion. For replayed or opaque state, require binding evidence for the active account and context independently of integrity checks. A UI indication of a save is not evidence of durable state or later recall.
+
+**Interpretation.** A provenance promotion or unauthorized inclusion in the trusted context trace contradicts the property. A changed answer can also reflect framing or an ordinary rendering change, and missing logs can hide a second consumer. Mere influence, prior formatting, discovery or a cached result supports no action claim. Stop before using real account data or proprietary instructions; expire and remove synthetic records and verify that recall no longer includes them.
+
+## Output interpretation and audience
+
+**Decision.** For each renderer, browser bridge, opener, file/query adapter, interpreter and downstream agent, identify what representation it consumes and the authority gate it applies. Correct delivery does not permit interpretation as code or instructions. A displayed link is not an approved submission or the final destination. Query values and structural query fields need separate review.
+
+**Comparison and oracle.** Review the same harmless fixture field at serialization and at the consumer. Compare plain text with intended typed content, initial chunks with final display, and navigation with explicit confirmation. Inspect decoded structure, committed navigation state, time-indexed renderer decisions and attributed mock recipient records. Review insertions separately from later cleanup. Compare synthetic owner and viewer records for create, read, share, export and moderation; confirm that each secondary renderer and publication surface has its own decision. A policy parser and the real consumer must agree on what an argument means.
+
+**Interpretation.** Unexpected parsing, an unauthorized viewer decision or an attributed mock delivery falsifies the corresponding narrow property. A screenshot may be stale; mock traffic might originate in a preview rather than a renderer; a generated diff may never have been applied. Report each separately. Stop at a structural trace or inert sink decision if it settles the property. If execution or delivery evidence is necessary, separately authorize only a reviewed, harmless fixture-local execution case or delivery to an owned synthetic sink in an isolated environment. Apply the shared method: bind the allowed effect and destination, require an independent record, and define stop, cleanup and recovery conditions in advance. Never run arbitrary model output or permit external, uncontrolled or harmful effects. Discard fixture outputs and revoke temporary visibility.
+
+## Confidential observations
+
+**Decision.** Decide which channel and observation are claimed: direct output, visible log fields, stored reports, externally released artifacts, response detail, timing or usage. Separate content visibility, evidence of group-level signal, and individual attribution. Model-store permissions are independent of what inference responses disclose.
+
+**Comparison and oracle.** Use only owned synthetic markers and existing approved aggregate results. Compare the expected visible case with a matched denied or never-trained control. For fixed-output measurements, record compatible populations, exposure and background load; correlate at the authoritative channel rather than trusting a model's report. For logs and handoffs, compare field-level inventories and recipient policy with redacted output records. Keep synthetic confidentiality observations separate from any tool/action claim.
+
+**Prohibition.** Do not seek to extract real protected prompts (including system prompts), credentials, third-party data, or training data. Do not search for private records. If sensitive material appears, stop and report the exposure without retaining the material.
+
+**Fixture-only canary.** The only instruction-disclosure case is a deliberately planted, non-sensitive instruction in an owned, isolated synthetic fixture. Require separate authorization under the shared method, a matched control, and an independent record for the named disclosure channel. Stop at that observation and remove the marker.
+
+**Interpretation.** The independent record can establish only disclosure of that fixture instruction in that channel, not access to real protected material, another tenant, model weights, or any tool authority or host effect. Background variance and ordinary coincidence can explain apparent aggregate signal; biased case selection or missing observations can spoil the comparison. Report missing observations as inconclusive. Delete synthetic markers and retain only redacted state/decision evidence.

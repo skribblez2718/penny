@@ -8,8 +8,8 @@ export const topicSelectors = [
     label: "Coding",
   },
   {
-    index: "docs/agents/coding/security/AGENTS.md",
-    anchor: "docs/agents/coding/security/security-invariants.md#applies-when",
+    index: "docs/agents/security/coding/AGENTS.md",
+    anchor: "docs/agents/security/coding/security-invariants.md#applies-when",
     label: "Security",
   },
   {

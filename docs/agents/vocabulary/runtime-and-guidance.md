@@ -116,7 +116,7 @@ The tree of files and directories exposed to the running process. A working tree
 
 ### Sandbox
 
-An independently enforced execution boundary intended to limit what a workload can reach or consume. **Sandboxing** is applying those controls. A container or VM label is not proof of confinement, and a tool allowlist, permission prompt or fresh session does not provide it. See [Untrusted Execution](../coding/security/untrusted-execution.md#requirements) for Penny's requirements when applicable.
+An independently enforced execution boundary intended to limit what a workload can reach or consume. **Sandboxing** is applying those controls. A container or VM label is not proof of confinement, and a tool allowlist, permission prompt or fresh session does not provide it. See [Untrusted Execution](../security/coding/untrusted-execution.md#requirements) for Penny's requirements when applicable.
 
 ### Extension lookup
 

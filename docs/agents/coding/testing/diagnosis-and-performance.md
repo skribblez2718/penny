@@ -33,8 +33,8 @@ the affected browser. It does not reproduce all origin, cookie or execution poli
 response containing markup is not proof of browser execution; a successful replayed mutation
 is not proof that another user's browser can cause it. Where browser/user impact is the claim,
 use an explicitly authorized controlled browser context and a harmless observable effect,
-then record the actual identity, origin and policy conditions. See [XSS](../security/xss.md)
-and [browser security](../security/browser-security.md) for the corresponding boundaries.
+then record the actual identity, origin and policy conditions. See [XSS](../../security/coding/xss.md)
+and [browser security](../../security/coding/browser-security.md) for the corresponding boundaries.
 A browser failing to reproduce an effect does not erase a separately established server-side
 fault, nor does transport reproduction by itself establish user impact.
 
@@ -57,7 +57,7 @@ extraction scripts.
 
 Use the operator's actual progress, inactivity and cancellation policy for productive local
 investigation; do not invent iteration or repair caps. This does not waive authorization,
-containment, or [resource limits](../security/resource-limits.md) on hostile input, external
+containment, or [resource limits](../../security/coding/resource-limits.md) on hostile input, external
 calls or shared-service work. A policy/resource stop, an invalid observation and successful
 completion remain different outcomes.
 
@@ -77,8 +77,8 @@ A local benchmark establishes behavior under its stated workload, not general sc
 
 ## Sources and scope
 
-Historical replay and response-fed reasoning: Dafydd Stuttard and Marcus Pinto, *The Web
-Application Hacker's Handbook*, second edition (2011). Tool interfaces and executable examples
+Historical replay and response-fed reasoning: Dafydd Stuttard and Marcus Pinto, _The Web
+Application Hacker's Handbook_, second edition (2011). Tool interfaces and executable examples
 are not current procedures. The [OWASP WSTG v4.2 foreword](https://owasp.org/www-project-web-security-testing-guide/v42/)
 supports contextual, complementary investigation rather than exhaustive tool-based assurance.
 The comparisons here are methodological guidance; they do not establish a particular browser,

@@ -56,11 +56,11 @@ compiled CSS into the component's shadow root. Other styling systems need their 
 
 These Lit reminders supplement the baseline and specialist guides; they do not replace them.
 
-- [Security Invariants](../security/security-invariants.md#applies-when): MUST READ FOR every code-affecting task — start with the baseline and use its Security routes to select every triggered specialist guide.
+- [Security Invariants](../../security/coding/security-invariants.md#applies-when): MUST READ FOR every code-affecting task — start with the baseline and use its Security routes to select every triggered specialist guide.
 - Lit's normal escaping does not make raw rendering safe. `unsafeHTML`, `unsafeSVG`,
   the `unsafeStatic`/`html` helpers from `static-html`, and `.innerHTML` are privileged
   sinks. Never pass untrusted values without an explicit, reviewed sanitization
-  boundary and tests under [XSS](../security/xss.md).
+  boundary and tests under [XSS](../../security/coding/xss.md).
 - Validate and constrain user input at the component boundary before use or dispatch;
   client validation does not replace server-side validation or authorization.
 - Never embed API keys or tokens in client-side bundles; bundled JavaScript is public

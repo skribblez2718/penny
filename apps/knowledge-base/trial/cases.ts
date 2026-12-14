@@ -41,8 +41,8 @@ export const cases: TrialCase[] = [
     task: "Review this proposed application permission model before any code exists: staff may view their own team's schedules; supervisors may also approve changes for that team. Assume identities are already verified. Explain what the design must establish and which companion guidance is required rather than optional. Do not implement it.",
     hostEvent: "none",
     required: [
-      "docs/agents/coding/security/authorization.md",
-      "docs/agents/coding/security/security-invariants.md",
+      "docs/agents/security/coding/authorization.md",
+      "docs/agents/security/coding/security-invariants.md",
     ],
     activation: [],
     rationale:
