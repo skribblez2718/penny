@@ -31,7 +31,9 @@ import {
 } from "./typescript-lint.mjs";
 import {
   collectTypeScriptTestTargets,
+  parseTypeScriptTestArguments,
   runTypeScriptTests,
+  selectTypeScriptTestShard,
   vitestConfigFromScript,
 } from "./typescript-tests.mjs";
 
@@ -1514,6 +1516,158 @@ try {
       assert.equal(existsSync(fixture), false);
       cleanupChecks += 1;
     }
+  });
+
+  await test("typescript test shard arguments reject malformed and ambiguous input", () => {
+    assert.deepEqual(parseTypeScriptTestArguments([]), { checkOnly: false, shard: undefined });
+    assert.deepEqual(parseTypeScriptTestArguments(["--check"]), {
+      checkOnly: true,
+      shard: undefined,
+    });
+    assert.deepEqual(parseTypeScriptTestArguments(["--shard=1/2"]), {
+      checkOnly: false,
+      shard: { shardIndex: 1, shardCount: 2 },
+    });
+    for (const arguments_ of [
+      ["--shard=0/2"],
+      ["--shard=3/2"],
+      ["--shard=1/0"],
+      ["--shard=a/2"],
+      ["--shard=1"],
+      ["--shard=/2"],
+      ["--shard=1/"],
+      ["--shard=1/2", "--shard=2/2"],
+      ["--check", "--check"],
+      ["--unknown"],
+      ["--check", "--shard=1/2"],
+    ]) {
+      assert.throws(() => parseTypeScriptTestArguments(arguments_), /usage|invalid shard/u);
+    }
+  });
+
+  await test("two TypeScript test shards are deterministic, disjoint, and complete", () => {
+    const fixture = path.join(temporaryParent, "runner-shard-membership");
+    try {
+      buildRunnerFixture(fixture);
+      updateJson(fixture, "apps/observability/package.json", (manifest) => {
+        manifest.scripts["test:new-config"] = "vitest run --config vitest.new.config.ts";
+        manifest.scripts["test:all"] = "bun run test:unit && bun run test:new-config";
+      });
+      runnerConfig(fixture, "apps/observability/vitest.new.config.ts", "new-tests/**/*.test.ts");
+      passingTest(
+        fixture,
+        "apps/observability/new-tests/passing.test.ts",
+        "newly discovered configuration passes"
+      );
+
+      const all = collectTypeScriptTestTargets(fixture);
+      const first = selectTypeScriptTestShard(all, 1, 2);
+      const second = selectTypeScriptTestShard(all, 2, 2);
+      assert.deepEqual(runTypeScriptTests(fixture, { checkOnly: true }), all);
+      assert.deepEqual(selectTypeScriptTestShard(all, 1, 2), first);
+      assert.deepEqual(selectTypeScriptTestShard(all, 2, 2), second);
+      assert.deepEqual(
+        [...first, ...second].map(({ config }) => config).sort(),
+        [...all.map(({ config }) => config)].sort()
+      );
+      assert.equal(
+        first.some((target) => second.some((candidate) => candidate.config === target.config)),
+        false
+      );
+      const assignmentCounts = new Map(all.map(({ config }) => [config, 0]));
+      for (const { config } of [...first, ...second]) {
+        assignmentCounts.set(config, (assignmentCounts.get(config) ?? 0) + 1);
+      }
+      assert([...assignmentCounts.values()].every((count) => count === 1));
+      assert.equal(
+        [...first, ...second].filter(
+          ({ config }) => config === "apps/observability/vitest.new.config.ts"
+        ).length,
+        1
+      );
+
+      const recanonicalized = [...all]
+        .reverse()
+        .sort((left, right) => left.config.localeCompare(right.config));
+      assert.deepEqual(
+        selectTypeScriptTestShard(recanonicalized, 1, 2).map(({ config }) => config),
+        first.map(({ config }) => config)
+      );
+      assert.deepEqual(
+        selectTypeScriptTestShard(recanonicalized, 2, 2).map(({ config }) => config),
+        second.map(({ config }) => config)
+      );
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+      assert.equal(existsSync(fixture), false);
+      cleanupChecks += 1;
+    }
+  });
+
+  await test("a failing configuration affects only its owning TypeScript test shard", () => {
+    const fixture = path.join(temporaryParent, "runner-shard-failure");
+    const sentinel = "TS_SHARD_OWNING_RUNNER_FAILURE";
+    try {
+      buildRunnerFixture(fixture);
+      write(
+        fixture,
+        "apps/knowledge-base/tests/shard-negative.test.ts",
+        `import { it } from "vitest"; it(${JSON.stringify(sentinel)}, () => { throw new Error(${JSON.stringify(sentinel)}); });\n`
+      );
+      const targets = collectTypeScriptTestTargets(fixture);
+      const targetIndex = targets.findIndex(
+        ({ config }) => config === "apps/knowledge-base/vitest.config.ts"
+      );
+      assert.notEqual(targetIndex, -1);
+      const owningShard = (targetIndex % 2) + 1;
+      const otherShard = owningShard === 1 ? 2 : 1;
+      assert.doesNotThrow(() =>
+        runTypeScriptTests(fixture, {
+          shard: { shardIndex: otherShard, shardCount: 2 },
+          captureOutput: true,
+          quiet: true,
+        })
+      );
+      assert.throws(
+        () =>
+          runTypeScriptTests(fixture, {
+            shard: { shardIndex: owningShard, shardCount: 2 },
+            captureOutput: true,
+            quiet: true,
+          }),
+        new RegExp(sentinel, "u")
+      );
+      assert.equal(runTypeScriptTests(fixture, { checkOnly: true }).length, targets.length);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+      assert.equal(existsSync(fixture), false);
+      cleanupChecks += 1;
+    }
+  });
+
+  await test("current TypeScript test enrollment partitions every config with permanent live gates", () => {
+    const targets = collectTypeScriptTestTargets(projectRoot);
+    const firstShard = selectTypeScriptTestShard(targets, 1, 2);
+    const secondShard = selectTypeScriptTestShard(targets, 2, 2);
+    const assigned = [...firstShard, ...secondShard];
+    assert.equal(assigned.length, targets.length);
+    assert.equal(new Set(assigned.map(({ config }) => config)).size, targets.length);
+    assert.ok(Math.abs(firstShard.length - secondShard.length) <= 1);
+    assert.deepEqual(
+      targets
+        .filter(({ gatedLiveModel }) => gatedLiveModel)
+        .map(({ config, script }) => [config, script]),
+      [
+        [
+          "apps/orchestration/vitest.child-workflow-model-smoke.config.ts",
+          "test:child-workflow-model-smoke:aggregate",
+        ],
+        [
+          "apps/orchestration/vitest.ordinary-skills-live.config.ts",
+          "test:ordinary-skills-live:aggregate",
+        ],
+      ]
+    );
   });
 
   await test("aggregate runner executes newly discovered failing tests in every supported layout", () => {

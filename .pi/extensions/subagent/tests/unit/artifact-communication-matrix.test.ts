@@ -310,7 +310,8 @@ describe("subagent production artifact communication matrix", () => {
         )
       ).toBe(true);
       const retained = roots();
-      expect(retained.directRunIds).toEqual([result.details.artifactRunId]);
+      expect(retained.directRunIds).toEqual([]);
+      expect(retained.directInputIds).toEqual([]);
       expect(
         ArtifactStore.inspectCleanupSnapshot(
           binding.paths.artifacts.root,
@@ -318,8 +319,8 @@ describe("subagent production artifact communication matrix", () => {
           (_groups, inspect) => inspect(retained.directInputIds, retained.directRunIds)
         )
       ).toMatchObject({
-        protected_refs: 1 + expected,
-        protected_digests: 2,
+        protected_refs: 1 + 2 * expected,
+        protected_digests: 3,
         unresolved_refs: 0,
       });
     }

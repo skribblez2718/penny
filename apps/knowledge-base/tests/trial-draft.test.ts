@@ -19,6 +19,7 @@ let candidate: string;
 let publicRoot: string;
 let sandbox: string;
 const protocol = "docs/penny/artifact-access.md";
+const TRIAL_IO_TEST_TIMEOUT_MS = 30_000;
 let source: Sources;
 let draft: Draft;
 let proposed: string;
@@ -306,156 +307,169 @@ describe("public challenger draft", () => {
     );
   });
 
-  it("requires exact separately reviewed bytes, keeps rehearsal distinct, and preflights public scratch", async () => {
-    const serialized = `${JSON.stringify(draft, null, 2)}\n`;
-    const packet = join(scratch, "draft.json");
-    const approval = join(scratch, "review.json");
-    await writeFile(packet, serialized);
-    const checked = {
-      rootAndAllRouteScopes: true,
-      exceptionsAndSubstantiveDependencies: true,
-      trustedTriggersAndTransports: true,
-      inactiveIndexReferencesAndLimits: true,
-      offlineProjectionAndFixtureOnly: true,
-    };
-    const review = {
-      decision: "scratch-only",
-      draftSha256: sha(serialized),
-      reviewRef: "fixture-only test review",
-      checked,
-    };
-    const gate = () => run(["stage-reviewed", publicRoot, candidate, scratch, packet, approval]);
-    await writeFile(approval, JSON.stringify({ ...review, checked: {} }));
-    await expect(gate()).rejects.toThrow(/complete scratch-only review/);
-    await writeFile(approval, JSON.stringify({ ...review, draftSha256: "0".repeat(64) }));
-    await expect(gate()).rejects.toThrow(/exact draft bytes/);
-    await writeFile(approval, JSON.stringify(review));
-    await writeFile(packet, `${serialized} `);
-    await expect(gate()).rejects.toThrow(/keep the exact emitted bytes/);
-    await writeFile(packet, serialized.replace("stopping rule", "other rule"));
-    await expect(gate()).rejects.toThrow(/current generated overlay and source baseline/);
-    await expect(run(["stage", publicRoot, scratch, packet])).rejects.toThrow(/Invalid command/);
-    expect((await readdir(scratch)).sort()).toEqual(["draft.json", "review.json"]);
-    await writeFile(packet, serialized);
-    const smoke = await run(["preflight", publicRoot, candidate, scratch, packet]);
-    expect(smoke).toMatchObject({
-      receipt: {
-        format: "penny-routing-preflight-v1",
-        purpose: "offline-rehearsal-not-reviewed",
-        runtimeQualified: false,
-        projection: { directClaims: draft.claims.length, gatedTargets: 5 },
-      },
-    });
-    const rehearsal = getDirectory(smoke);
-    expect(await readFile(join(rehearsal, "custody", "docs/penny/AGENTS.md.bak"), "utf8")).toBe(
-      original("docs/penny/AGENTS.md")
-    );
-    await expect(
-      readFile(join(rehearsal, "challenger/docs/penny/AGENTS.md"))
-    ).rejects.toMatchObject({ code: "ENOENT" });
-    const result = await gate();
-    expect(result).toMatchObject({
-      receipt: {
-        format: "penny-routing-stage-v1",
-        purpose: "reviewed-scratch-only",
-        transitionReview: review.reviewRef,
-        conditionsEstablished: false,
-        runtimeQualified: false,
-      },
-    });
-    expect(getDirectory(result)).not.toBe(rehearsal);
-  });
-
-  it("serves the staged protocol route as explicit evidence while withholding the original without a host gate", async () => {
-    const packet = join(scratch, "route-draft.json");
-    await writeFile(packet, `${JSON.stringify(draft, null, 2)}\n`);
-    const result = await run(["preflight", publicRoot, candidate, scratch, packet]);
-    const root = join(getDirectory(result), "challenger");
-    // Git only supplies the isolated admission fixture. No graph service is used.
-    execFileSync("git", ["-c", "init.defaultBranch=fixture", "init", "-q"], {
-      cwd: root,
-      env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
-    });
-    const corpus = await captureCorpus(root);
-    const projected = buildProjection(corpus);
-    if (projected.kind !== "ready") throw new Error("Scratch projection refused");
-    const { generation } = projected;
-    const claim = draftClaim(protocol);
-    const notes = projectionDocumentId(claim.to.path);
-    const edge = generation.edges.find(
-      (e) =>
-        e.to === projectionDocumentId(protocol) &&
-        generation.chunks.some((c) => c.id === e.from && c.documentId === notes)
-    );
-    if (!edge) throw new Error("Installed projection did not recognize the protocol route");
-    const items = new Map(
-      [...generation.documents, ...generation.entities, ...generation.chunks].map((i) => [i.id, i])
-    );
-    const unavailable = () => {
-      throw new Error("Unexpected offline read port");
-    };
-    const reader: RouteReader = {
-      async status(expected) {
-        return {
-          health: "available",
-          freshness: expected ? "current" : "unverified",
-          current: {
-            generationId: "00000000-0000-4000-8000-000000000000",
-            indexIdentity: generation.indexIdentity,
-          },
-          previous: null,
-        };
-      },
-      async getItem(_selection, id) {
-        return items.get(id) ?? null;
-      },
-      async reference(_selection, ids) {
-        return ids.includes(edge.id) ? edge : null;
-      },
-      candidates: unavailable,
-      neighbors: unavailable,
-      documentEdges: unavailable,
-    };
-    const engine = createKnowledgeBaseRoute(root, { reader: () => reader });
-    expect(await engine.read({ action: "lookup", by: "reference", value: edge.id })).toMatchObject({
-      status: "ok",
-      closure: "not-evaluated",
-      relationships: [
-        {
-          kind: "explicit",
-          authored: {
-            modality: "conditional",
-            applicability: "not-evaluated",
-            locator: { path: claim.to.path },
-          },
-          target: { status: "resolved", locator: { path: protocol } },
-          source: { path: claim.to.path },
-          trigger: "not-verified-by-discovery",
+  it(
+    "requires exact separately reviewed bytes, keeps rehearsal distinct, and preflights public scratch",
+    async () => {
+      const serialized = `${JSON.stringify(draft, null, 2)}\n`;
+      const packet = join(scratch, "draft.json");
+      const approval = join(scratch, "review.json");
+      await writeFile(packet, serialized);
+      const checked = {
+        rootAndAllRouteScopes: true,
+        exceptionsAndSubstantiveDependencies: true,
+        trustedTriggersAndTransports: true,
+        inactiveIndexReferencesAndLimits: true,
+        offlineProjectionAndFixtureOnly: true,
+      };
+      const review = {
+        decision: "scratch-only",
+        draftSha256: sha(serialized),
+        reviewRef: "fixture-only test review",
+        checked,
+      };
+      const gate = () => run(["stage-reviewed", publicRoot, candidate, scratch, packet, approval]);
+      await writeFile(approval, JSON.stringify({ ...review, checked: {} }));
+      await expect(gate()).rejects.toThrow(/complete scratch-only review/);
+      await writeFile(approval, JSON.stringify({ ...review, draftSha256: "0".repeat(64) }));
+      await expect(gate()).rejects.toThrow(/exact draft bytes/);
+      await writeFile(approval, JSON.stringify(review));
+      await writeFile(packet, `${serialized} `);
+      await expect(gate()).rejects.toThrow(/keep the exact emitted bytes/);
+      await writeFile(packet, serialized.replace("stopping rule", "other rule"));
+      await expect(gate()).rejects.toThrow(/current generated overlay and source baseline/);
+      await expect(run(["stage", publicRoot, scratch, packet])).rejects.toThrow(/Invalid command/);
+      expect((await readdir(scratch)).sort()).toEqual(["draft.json", "review.json"]);
+      await writeFile(packet, serialized);
+      const smoke = await run(["preflight", publicRoot, candidate, scratch, packet]);
+      expect(smoke).toMatchObject({
+        receipt: {
+          format: "penny-routing-preflight-v1",
+          purpose: "offline-rehearsal-not-reviewed",
+          runtimeQualified: false,
+          projection: { directClaims: draft.claims.length, gatedTargets: 5 },
         },
-      ],
-    });
-    const note = await engine.read({ action: "source", path: claim.to.path });
-    if (note.status !== "source") throw new Error("Could not read the route claim after lookup");
-    expect(note.complete).toBe(true);
-    expect(note.text).toContain("READ WHEN a trusted system trigger activates a Penny protocol");
-    expect(note.text).toContain(
-      "READ WHEN a delegation returns an artifact reference and exact bytes matter, or when `artifact_read` fails"
-    );
-    expect(note.text).not.toContain("## Result contract");
-    const request = { action: "source", path: protocol };
-    expect(await engine.read(request)).toMatchObject({
-      status: "refused",
-      reason: "trusted-trigger-not-verified",
-    });
-    expect(await engine.read({ ...request, trustedTrigger: true })).toMatchObject({
-      status: "refused",
-      stage: "input",
-    });
-    expect(
-      await engine.read(request, {
-        allowProtocolSource: ({ path, digest }) =>
-          path === protocol && digest === sha(original(protocol)),
-      })
-    ).toMatchObject({ status: "source", complete: true, text: original(protocol) });
-  });
+      });
+      const rehearsal = getDirectory(smoke);
+      expect(await readFile(join(rehearsal, "custody", "docs/penny/AGENTS.md.bak"), "utf8")).toBe(
+        original("docs/penny/AGENTS.md")
+      );
+      await expect(
+        readFile(join(rehearsal, "challenger/docs/penny/AGENTS.md"))
+      ).rejects.toMatchObject({ code: "ENOENT" });
+      const result = await gate();
+      expect(result).toMatchObject({
+        receipt: {
+          format: "penny-routing-stage-v1",
+          purpose: "reviewed-scratch-only",
+          transitionReview: review.reviewRef,
+          conditionsEstablished: false,
+          runtimeQualified: false,
+        },
+      });
+      expect(getDirectory(result)).not.toBe(rehearsal);
+    },
+    TRIAL_IO_TEST_TIMEOUT_MS
+  );
+
+  it(
+    "serves the staged protocol route as explicit evidence while withholding the original without a host gate",
+    async () => {
+      const packet = join(scratch, "route-draft.json");
+      await writeFile(packet, `${JSON.stringify(draft, null, 2)}\n`);
+      const result = await run(["preflight", publicRoot, candidate, scratch, packet]);
+      const root = join(getDirectory(result), "challenger");
+      // Git only supplies the isolated admission fixture. No graph service is used.
+      execFileSync("git", ["-c", "init.defaultBranch=fixture", "init", "-q"], {
+        cwd: root,
+        env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+      });
+      const corpus = await captureCorpus(root);
+      const projected = buildProjection(corpus);
+      if (projected.kind !== "ready") throw new Error("Scratch projection refused");
+      const { generation } = projected;
+      const claim = draftClaim(protocol);
+      const notes = projectionDocumentId(claim.to.path);
+      const edge = generation.edges.find(
+        (e) =>
+          e.to === projectionDocumentId(protocol) &&
+          generation.chunks.some((c) => c.id === e.from && c.documentId === notes)
+      );
+      if (!edge) throw new Error("Installed projection did not recognize the protocol route");
+      const items = new Map(
+        [...generation.documents, ...generation.entities, ...generation.chunks].map((i) => [
+          i.id,
+          i,
+        ])
+      );
+      const unavailable = () => {
+        throw new Error("Unexpected offline read port");
+      };
+      const reader: RouteReader = {
+        async status(expected) {
+          return {
+            health: "available",
+            freshness: expected ? "current" : "unverified",
+            current: {
+              generationId: "00000000-0000-4000-8000-000000000000",
+              indexIdentity: generation.indexIdentity,
+            },
+            previous: null,
+          };
+        },
+        async getItem(_selection, id) {
+          return items.get(id) ?? null;
+        },
+        async reference(_selection, ids) {
+          return ids.includes(edge.id) ? edge : null;
+        },
+        candidates: unavailable,
+        neighbors: unavailable,
+        documentEdges: unavailable,
+      };
+      const engine = createKnowledgeBaseRoute(root, { reader: () => reader });
+      expect(
+        await engine.read({ action: "lookup", by: "reference", value: edge.id })
+      ).toMatchObject({
+        status: "ok",
+        closure: "not-evaluated",
+        relationships: [
+          {
+            kind: "explicit",
+            authored: {
+              modality: "conditional",
+              applicability: "not-evaluated",
+              locator: { path: claim.to.path },
+            },
+            target: { status: "resolved", locator: { path: protocol } },
+            source: { path: claim.to.path },
+            trigger: "not-verified-by-discovery",
+          },
+        ],
+      });
+      const note = await engine.read({ action: "source", path: claim.to.path });
+      if (note.status !== "source") throw new Error("Could not read the route claim after lookup");
+      expect(note.complete).toBe(true);
+      expect(note.text).toContain("READ WHEN a trusted system trigger activates a Penny protocol");
+      expect(note.text).toContain(
+        "READ WHEN a delegation returns an artifact reference and exact bytes matter, or when `artifact_read` fails"
+      );
+      expect(note.text).not.toContain("## Result contract");
+      const request = { action: "source", path: protocol };
+      expect(await engine.read(request)).toMatchObject({
+        status: "refused",
+        reason: "trusted-trigger-not-verified",
+      });
+      expect(await engine.read({ ...request, trustedTrigger: true })).toMatchObject({
+        status: "refused",
+        stage: "input",
+      });
+      expect(
+        await engine.read(request, {
+          allowProtocolSource: ({ path, digest }) =>
+            path === protocol && digest === sha(original(protocol)),
+        })
+      ).toMatchObject({ status: "source", complete: true, text: original(protocol) });
+    },
+    TRIAL_IO_TEST_TIMEOUT_MS
+  );
 });

@@ -25,6 +25,12 @@ A new file must be discovered automatically and acquire the same coverage.
 | `bun run format:check:markdown`   | Reports Markdown formatting differences. This check is advisory in CI. Use `bun run format:markdown` to apply Prettier to Markdown explicitly.                                                           |
 | `make verify-publication`         | Runs frozen Bun/uv installs; format, lint, strict checks, guards, mapped TypeScript and root tests, builds, Make checks, and staged secret scan—without staging, remote access, or live-model execution. |
 
+CI may compose the equivalent Penny-owned primitives through `ci:typescript:static`,
+`test:typescript:root`, and `ci:typescript:test-shard` to avoid repeating inventory, architecture,
+setup, or support-test work across jobs. Local development and publication-oriented callers continue
+to use `bun run lint`, `bun run typecheck`, and `bun run test:typescript`; the CI compositions do not
+weaken or replace those public root contracts.
+
 `bun run lint` does not launch one repository-wide type-aware ESLint process. After the two guards,
 `scripts/system/checks/typescript-lint.mjs` assigns each live TypeScript file to exactly one configured
 tsconfig partition and runs those partitions **sequentially** with `--max-warnings=0` and
@@ -196,7 +202,11 @@ and live YouTube transcript checks are also explicitly external: set
 Chromium/network dependencies are deliberately authorized.
 
 Use `node scripts/system/checks/typescript-tests.mjs --check` to inspect enrollment without
-launching the full aggregate.
+launching the full aggregate. CI may run a deterministic one-based partition with
+`node scripts/system/checks/typescript-tests.mjs --shard=N/M`. Sharding changes only where a
+configuration executes: every shard performs complete repository discovery, preserves permanent
+live-model gate mappings, and derives membership from the same sorted full enrollment. Configurations
+within a shard run sequentially.
 
 ## Delivery checklist
 
