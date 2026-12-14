@@ -129,64 +129,46 @@ Run conduct is not product content.
 
 **Specification:** specification-f68d3e40ccd2336cf086a4845ed041f9697a717184a77a86c8d1316d8c26614e
 
+**Covered Specification artifacts:** art\_a375fbd404c26e7356d8cc0b9347eb776d36279c4a502400736e85a5bf8c8b64
+
+Coverage: addressed 11, blocked 0, deferred 0, not\_applicable 0. Each Specification item is listed once by its label with a short excerpt; the Specification holds the full text.
+
 - <a id="o01"></a>**O01**: A bounded transition is ready for planning.
 
-- <a id="r01"></a>**R01**: The transition must not be executed during definition.
-- <a id="r02"></a>**R02**: The specification must be objectively reviewable.
-- <a id="r03"></a>**R03**: The transition specification must define the target outcome.
+- <a id="r01"></a>**R01**: The transition must not be executed during definition. — addressed → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- <a id="r02"></a>**R02**: The specification must be objectively reviewable. — addressed → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- <a id="r03"></a>**R03**: The transition specification must define the target outcome. — addressed → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
 
 - <a id="ac01"></a>**AC01**: Every requirement has an observable acceptance condition.
 - <a id="ac02"></a>**AC02**: No transition execution is authorized.
 - <a id="ac03"></a>**AC03**: The target outcome is stated and linked to its objective.
 
-- <a id="c01"></a>**C01**: Do not execute the transition.
-
-- <a id="ng01"></a>**NG01**: Do not redesign unrelated services.
-
-- <a id="a01"></a>**A01**: A reviewer is available.
-
-- <a id="k01"></a>**K01**: Readiness evidence can become stale.
-
-- <a id="q01"></a>**Q01**: Which optional review format is preferred?
-
-- <a id="s01"></a>**S01**: Synthetic review guide
-
-- <a id="d01"></a>**D01**: Propose the reference guide as the review starting point.
-
-- <a id="ref01"></a>**REF01**: Synthetic reference guide
-
-**Covered Specification artifacts:** art\_a375fbd404c26e7356d8cc0b9347eb776d36279c4a502400736e85a5bf8c8b64
-
-### addressed (11)
-
-- [A01](#a01) (assumption) → [SO02](#so02)
-  *Rationale:* Preserve this source in the readiness outcome.
-- [C01](#c01) (constraint) → [SO02](#so02)
-  *Rationale:* Preserve this source in the readiness outcome.
-- [D01](#d01) (design\_decision) → [SO02](#so02)
-  *Rationale:* Preserve this source in the readiness outcome.
-- [NG01](#ng01) (non\_goal) → [SO02](#so02)
-  *Rationale:* Preserve this source in the readiness outcome.
-- [Q01](#q01) (open\_question) → [SO02](#so02)
-  *Rationale:* Preserve this source in the readiness outcome.
-- [REF01](#ref01) (reference) → [SO02](#so02)
-  *Rationale:* Preserve this source in the readiness outcome.
-- [R01](#r01) (requirement) → [SO02](#so02)
-  *Rationale:* Preserve this source in the readiness outcome.
-- [R02](#r02) (requirement) → [SO02](#so02)
-  *Rationale:* Preserve this source in the readiness outcome.
-- [R03](#r03) (requirement) → [SO02](#so02)
-  *Rationale:* Preserve this source in the readiness outcome.
-- [K01](#k01) (risk) → [SO02](#so02)
-  *Rationale:* Preserve this source in the readiness outcome.
-- [S01](#s01) (standard) → [SO02](#so02)
+- <a id="c01"></a>**C01**: Do not execute the transition. — addressed → [SO02](#so02)
   *Rationale:* Preserve this source in the readiness outcome.
 
-### blocked (0)
+- <a id="ng01"></a>**NG01**: Do not redesign unrelated services. — addressed → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
 
-### deferred (0)
+- <a id="a01"></a>**A01**: A reviewer is available. — addressed → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
 
-### not_applicable (0)
+- <a id="k01"></a>**K01**: Readiness evidence can become stale. — addressed → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+
+- <a id="q01"></a>**Q01**: Which optional review format is preferred? — addressed → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+
+- <a id="s01"></a>**S01**: Synthetic review guide — addressed → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+
+- <a id="d01"></a>**D01**: Propose the reference guide as the review starting point. — addressed → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+
+- <a id="ref01"></a>**REF01**: Synthetic reference guide — addressed → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
 
 ## Derived strategy needs
 

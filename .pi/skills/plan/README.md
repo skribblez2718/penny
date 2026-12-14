@@ -43,8 +43,10 @@ Package consumers can import `renderStrategyMarkdown` from
 `Strategy` and optional matching `Specification`. The pure renderer performs no I/O or mutation.
 Labels follow canonical array order, except that Strategy phases appear in dependency order,
 and are presentation only; use canonical IDs for identity. Request sources use `SRC` labels
-by manifest ordinal, with a short excerpt in Source coverage; the full request stays in
-Provenance. Strategy outcomes use `SO` labels to avoid collisions with Specification `O`
+by manifest ordinal; Source coverage shows each request source once, in full, and Provenance
+keeps the remaining request fields. Strategy Specification traceability lists each
+Specification item once by label with a short excerpt. Report headings are nested under
+Overview; a Strategy report's leading H1 becomes the document title. Strategy outcomes use `SO` labels to avoid collisions with Specification `O`
 labels. Phases use `P` labels and include outcomes, dependencies, observable exit gates and retired risks; strategy risks use `SK` and contingencies use `CT`. These are strategy-level structures, not executor tasks.
 The author’s Overview is preserved Markdown, not sanitized HTML; any viewer
 converting Markdown to HTML must sanitize that conversion. Structured data fields are

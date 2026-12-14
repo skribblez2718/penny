@@ -45,22 +45,51 @@ function specificationLabels(spec: Specification, includeSources = true): Map<st
 }
 
 const EXCERPT_CODE_POINTS = 160;
+const PRIMARY_SOURCE_KEYS = ["statement", "question", "decision"] as const;
 
-/** Short deterministic reminder of a source's meaning; Provenance keeps the full request. */
-function sourceExcerpt(value: unknown): string {
-  const raw =
-    typeof value === "string"
-      ? value
-      : typeof value === "object" && value !== null && "question" in value
-        ? String((value as { question: unknown }).question)
-        : typeof value === "object" && value !== null && "decision" in value
-          ? String((value as { decision: unknown }).decision)
-          : canonicalJson(value);
-  const flat = raw.replace(/\s+/gu, " ").trim();
+/** Entries of a plain request object, or undefined for strings, arrays and other values. */
+function recordEntries(value: unknown): [string, unknown][] | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.entries(value)
+    : undefined;
+}
+
+function primaryEntry(entries: readonly [string, unknown][]): [string, unknown] | undefined {
+  for (const key of PRIMARY_SOURCE_KEYS) {
+    const found = entries.find(([name]) => name === key);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/** Main text of a request value: a string, or an object's statement/question/decision. */
+function sourceText(value: unknown): string {
+  if (typeof value === "string") return value;
+  const primary = primaryEntry(recordEntries(value) ?? []);
+  return primary === undefined ? canonicalJson(value) : String(primary[1]);
+}
+
+/** Short deterministic reminder of a source's meaning for cross-document traceability. */
+function sourceExcerpt(value: unknown, codePoints = EXCERPT_CODE_POINTS): string {
+  const flat = sourceText(value).replace(/\s+/gu, " ").trim();
   const points = [...flat];
-  return points.length <= EXCERPT_CODE_POINTS
-    ? flat
-    : `${points.slice(0, EXCERPT_CODE_POINTS).join("").trimEnd()}…`;
+  return points.length <= codePoints ? flat : `${points.slice(0, codePoints).join("").trimEnd()}…`;
+}
+
+/** Complete escaped request value: main text plus any other fields, in sorted key order. */
+function sourceFull(value: unknown): string {
+  const main = text(sourceText(value));
+  const entries = recordEntries(value);
+  const primary = entries === undefined ? undefined : primaryEntry(entries);
+  if (entries === undefined || primary === undefined) return main;
+  const extra = entries
+    .filter(([key]) => key !== primary[0])
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(
+      ([key, entry]) =>
+        `${text(key.replace(/_/gu, " "))}: ${text(typeof entry === "string" ? entry : canonicalJson(entry))}`
+    );
+  return extra.length === 0 ? main : `${main} (${extra.join("; ")})`;
 }
 
 /** Escape data fields, including raw HTML and Markdown links/images; Overview stays prose. */
@@ -144,6 +173,68 @@ function itemHeading(display: string): string {
   return `<a id="${display.toLowerCase()}"></a>\n\n### ${display}\n\n`;
 }
 
+/** Heading line outside fences: level and remaining text. */
+const HEADING = /^(#{1,6})([ \t].*)?$/u;
+const FENCE = /^ {0,3}(`{3,}|~{3,})/u;
+
+/**
+ * Nest the author's report under "Overview": a leading H1 becomes `title` (or is dropped when it
+ * repeats the document title) and remaining headings shift below level 2. Fenced lines are
+ * untouched; the canonical report bytes are unchanged.
+ */
+function overview(
+  report: string,
+  documentTitle: string | undefined
+): { title?: string; body: string } {
+  const lines = report.split("\n");
+  const firstContent = lines.findIndex((line) => line.trim() !== "");
+  let title: string | undefined;
+  let fence: string | undefined;
+  const body: string[] = [];
+  lines.forEach((line, index) => {
+    const opener = FENCE.exec(line)?.[1];
+    if (fence !== undefined) {
+      if (opener !== undefined && opener[0] === fence[0] && opener.length >= fence.length)
+        fence = undefined;
+      body.push(line);
+      return;
+    }
+    if (opener !== undefined) {
+      fence = opener;
+      body.push(line);
+      return;
+    }
+    const heading = HEADING.exec(line);
+    if (heading === null) {
+      body.push(line);
+      return;
+    }
+    const hashes = heading[1] ?? "#";
+    const rest = (heading[2] ?? "").trim();
+    if (index === firstContent && hashes.length === 1) {
+      if (documentTitle === undefined) {
+        title = rest;
+        return;
+      }
+      if (rest === documentTitle) return;
+    }
+    body.push(`${"#".repeat(Math.min(6, Math.max(3, hashes.length + 1)))} ${rest}`);
+  });
+  const text = body.join("\n").replace(/^\n+/u, "");
+  return title === undefined || title === "" ? { body: text } : { title, body: text };
+}
+
+/** Short status and link fields share one line; empty optional link lists are omitted. */
+function metaLine(entries: readonly (readonly [string, string | undefined])[]): string {
+  const present = entries.filter(
+    (entry): entry is readonly [string, string] =>
+      entry[1] !== undefined && (entry[0] === "Sources" || entry[1] !== "None.")
+  );
+  return present.length === 0
+    ? ""
+    : present.map(([name, value]) => `${name}: ${value}`).join(" · ") + "\n\n";
+}
+
 function appendix(labels: Labels): string {
   return (
     "## Canonical-ID appendix\n\nLabels are presentation only; canonical IDs remain the identity for lineage and coverage.\n\n" +
@@ -159,7 +250,7 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   out += field("Disposition", text(spec.disposition));
   out += field("Confidence", spec.confidence);
   out += "## Handoff\n\n" + details(spec.handoff, labels) + "\n\n";
-  out += `## Overview\n\n${spec.specification_report}\n\n`;
+  out += `## Overview\n\n${overview(spec.specification_report, spec.title).body}\n\n`;
   out += "## Context\n\n" + field("Summary", text(spec.summary));
   out += field("Applicability reason", text(spec.applicability_reason));
   out += field("Audiences", details(spec.audiences, labels));
@@ -171,39 +262,51 @@ export function renderSpecificationMarkdown(spec: Specification): string {
     (spec[collection] ?? []).forEach((item: SpecificationItem, index) => {
       out += itemHeading(label(prefix, index));
       if ("statement" in item) out += text(item.statement) + "\n\n";
-      if ("decision_status" in item) out += field("Decision status", text(item.decision_status));
-      if ("evidence_status" in item) out += field("Evidence status", text(item.evidence_status));
-      if ("basis" in item) out += field("Basis", text(item.basis));
-      if ("change_trigger" in item) out += field("Change trigger", text(item.change_trigger));
-      if ("reference_ids" in item)
-        out += field("References", references(item.reference_ids, labels));
-      if ("label" in item) out += field("Label", text(item.label));
+      if ("question" in item) out += text(item.question) + "\n\n";
+      if ("standard" in item) out += text(item.standard) + "\n\n";
+      if ("label" in item) out += text(item.label) + "\n\n";
       if ("locator" in item) out += field("Locator", text(item.locator));
       if ("note" in item && item.note !== undefined) out += field("Note", text(item.note));
-      if ("category" in item) out += field("Category", text(item.category));
-      if ("priority" in item) out += field("Priority", item.priority);
-      if ("objective_ids" in item)
-        out += field("Objectives", references(item.objective_ids, labels));
       if ("observation" in item) out += field("Observation", text(item.observation));
-      if ("requirement_ids" in item)
-        out += field("Requirements", references(item.requirement_ids, labels));
+      if ("basis" in item) out += field("Basis", text(item.basis));
+      if ("change_trigger" in item) out += field("Change trigger", text(item.change_trigger));
       if ("impact" in item) out += field("Impact", text(item.impact));
       if ("mitigation" in item) out += field("Mitigation", text(item.mitigation));
-      if ("question" in item) out += field("Question", text(item.question));
-      if ("owner" in item) out += field("Owner", item.owner);
-      if ("blocking" in item) out += field("Blocking", String(item.blocking));
-      if ("standard" in item) out += field("Standard", text(item.standard));
-      if ("status" in item) out += field("Status", text(item.status));
       if ("rationale" in item) out += field("Rationale", text(item.rationale));
-      if ("evidence_artifact_ids" in item)
-        out += field("Evidence artifacts", references(item.evidence_artifact_ids, labels));
-      out += field("Source items", references(item.source_item_ids, labels));
+      out += metaLine([
+        ["Category", "category" in item ? text(item.category) : undefined],
+        ["Priority", "priority" in item ? item.priority : undefined],
+        ["Decision", "decision_status" in item ? text(item.decision_status) : undefined],
+        ["Evidence", "evidence_status" in item ? text(item.evidence_status) : undefined],
+        ["Status", "status" in item ? text(item.status) : undefined],
+        ["Owner", "owner" in item ? item.owner : undefined],
+        ["Blocking", "blocking" in item ? String(item.blocking) : undefined],
+        [
+          "Objectives",
+          "objective_ids" in item ? references(item.objective_ids, labels) : undefined,
+        ],
+        [
+          "Requirements",
+          "requirement_ids" in item ? references(item.requirement_ids, labels) : undefined,
+        ],
+        [
+          "References",
+          "reference_ids" in item ? references(item.reference_ids, labels) : undefined,
+        ],
+        [
+          "Evidence artifacts",
+          "evidence_artifact_ids" in item
+            ? references(item.evidence_artifact_ids, labels)
+            : undefined,
+        ],
+        ["Sources", references(item.source_item_ids, labels)],
+      ]);
     });
   }
   out += "## Category applicability\n\n" + details(spec.category_applicability, labels) + "\n\n";
   out += "## Source coverage\n\n";
   out +=
-    "Each request source has an SRC label by manifest ordinal, its kind, a short excerpt, the product items it supports and the author's rationale. Provenance holds the full request; the appendix maps labels to canonical IDs.\n\n";
+    "Each request source appears once, in full, with an SRC label by manifest ordinal, its kind and the product items it supports. Rationale is shown where a source is not incorporated. The appendix maps labels to canonical IDs.\n\n";
   const values = definitionRequestSourceValues(spec.request);
   const sources = new Map(spec.source_items.map((source) => [source.source_item_id, source]));
   const sourceLine = (entry: Specification["source_coverage"][number]): string => {
@@ -212,10 +315,12 @@ export function renderSpecificationMarkdown(spec: Specification): string {
     let line =
       source === undefined
         ? `- ${text(entry.source_item_id)}`
-        : `- ${anchor(label("SRC", source.ordinal))}**${label("SRC", source.ordinal)}** (${text(source.kind)}): ${text(sourceExcerpt(values[source.ordinal]))}`;
+        : `- ${anchor(label("SRC", source.ordinal))}**${label("SRC", source.ordinal)}** (${text(source.kind)}): ${sourceFull(values[source.ordinal])}`;
     if (entry.product_item_ids.length > 0)
       line += ` → ${references(entry.product_item_ids, labels)}`;
-    return `${line}\n  *Rationale:* ${text(entry.rationale)}\n`;
+    return entry.disposition === "incorporated"
+      ? `${line}\n`
+      : `${line}\n  *Rationale:* ${text(entry.rationale)}\n`;
   };
   const byOrdinal = (
     left: Specification["source_coverage"][number],
@@ -246,7 +351,13 @@ export function renderSpecificationMarkdown(spec: Specification): string {
     details(
       {
         specification_id: spec.specification_id,
-        request: spec.request,
+        // Every request source is shown in full under Source coverage; keep the remainder here.
+        request: {
+          mode: spec.request.mode,
+          request_id: spec.request.request_id,
+          requested_profile_id: spec.request.requested_profile_id,
+          schema_version: spec.request.schema_version,
+        },
         request_sha256: spec.request_sha256,
         source_lineage: spec.source_lineage,
         planning_started: spec.planning_started,
@@ -270,11 +381,13 @@ export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification)
   strategy.contingencies.forEach((item, index) =>
     labels.set(item.contingency_id, label("CT", index))
   );
-  let out = "# Strategy\n\n";
+  // Strategies carry no title field; a leading report H1 names the document instead.
+  const view = overview(strategy.strategy_report, undefined);
+  let out = `# ${view.title === undefined ? "Strategy" : text(view.title)}\n\n`;
   out += field("Disposition", text(strategy.disposition));
   out += field("Confidence", strategy.confidence);
   out += "## Handoff\n\n" + details(strategy.handoff, labels) + "\n\n";
-  out += `## Overview\n\n${strategy.strategy_report}\n\n`;
+  out += `## Overview\n\n${view.body}\n\n`;
   out += field("Applicability reason", text(strategy.applicability_reason));
   out += "## Outcomes\n\n";
   if (strategy.outcomes.length === 0) out += "None.\n\n";
@@ -331,46 +444,69 @@ export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification)
     details(strategy.request_coverage.run_constraint_ids, labels) +
     "\n\n";
   out += "## Specification traceability\n\n";
-  if (spec === undefined)
+  const coverageArtifacts = [
+    ...new Set(strategy.source_item_coverage.map((entry) => entry.source_artifact_id)),
+  ];
+  const coverageLine = (entry: Strategy["source_item_coverage"][number]): string => {
+    let line = `${text(entry.disposition)}`;
+    if (entry.strategy_outcome_ids.length > 0)
+      line += ` → ${references(entry.strategy_outcome_ids, labels)}`;
+    if (coverageArtifacts.length > 1) line += ` in ${text(entry.source_artifact_id)}`;
+    return `${line}\n  *Rationale:* ${text(entry.rationale)}`;
+  };
+  const dispositions = ["addressed", "blocked", "deferred", "not_applicable"] as const;
+  const counts = dispositions
+    .map(
+      (disposition) =>
+        `${text(disposition)} ${strategy.source_item_coverage.filter((entry) => entry.disposition === disposition).length}`
+    )
+    .join(", ");
+  if (spec === undefined) {
     out += "No Specification supplied; source identities are shown without display labels.\n\n";
-  else {
+    out += `Coverage: ${counts}.\n\n`;
+    for (const entry of strategy.source_item_coverage)
+      out += `- ${text(entry.source_item_id)} (${text(entry.source_item_type)}): ${coverageLine(entry)}\n`;
+    if (strategy.source_item_coverage.length > 0) out += "\n";
+  } else {
     out += field("Specification", text(spec.specification_id));
-    // Supply real anchor targets and source meaning, not dead cross-document links.
+    if (coverageArtifacts.length > 0)
+      out += field("Covered Specification artifacts", coverageArtifacts.map(text).join(", "));
+    out += `Coverage: ${counts}. Each Specification item is listed once by its label with a short excerpt; the Specification holds the full text.\n\n`;
+    const covered = new Map<string, Strategy["source_item_coverage"][number][]>();
+    for (const entry of strategy.source_item_coverage)
+      covered.set(entry.source_item_id, [...(covered.get(entry.source_item_id) ?? []), entry]);
+    const listed = new Set<string>();
     for (const [collection, prefix] of specificationCollections) {
       const items = spec[collection] ?? [];
       items.forEach((item: SpecificationItem, index) => {
         const display = label(prefix, index);
-        out += `- ${anchor(display)}**${display}**: ${text(
+        listed.add(item.item_id);
+        const excerpt = sourceExcerpt(
           "statement" in item
             ? item.statement
             : "question" in item
               ? item.question
               : "standard" in item
                 ? item.standard
-                : item.label
-        )}\n`;
+                : item.label,
+          120
+        );
+        const entries = covered.get(item.item_id) ?? [];
+        // Supply real anchor targets and source meaning, not dead cross-document links.
+        out += `- ${anchor(display)}**${display}**: ${text(excerpt)}`;
+        out +=
+          entries.length === 0
+            ? "\n"
+            : entries.map((entry) => ` — ${coverageLine(entry)}`).join("\n") + "\n";
       });
       if (items.length > 0) out += "\n";
     }
-  }
-  const coverageArtifacts = [
-    ...new Set(strategy.source_item_coverage.map((entry) => entry.source_artifact_id)),
-  ];
-  if (coverageArtifacts.length > 0)
-    out += field("Covered Specification artifacts", coverageArtifacts.map(text).join(", "));
-  for (const disposition of ["addressed", "blocked", "deferred", "not_applicable"] as const) {
-    const entries = strategy.source_item_coverage.filter(
-      (entry) => entry.disposition === disposition
+    const unlisted = strategy.source_item_coverage.filter(
+      (entry) => !listed.has(entry.source_item_id)
     );
-    out += `### ${disposition} (${entries.length})\n\n`;
-    for (const entry of entries) {
-      let line = `- ${reference(entry.source_item_id, labels)} (${text(entry.source_item_type)})`;
-      if (entry.strategy_outcome_ids.length > 0)
-        line += ` → ${references(entry.strategy_outcome_ids, labels)}`;
-      if (coverageArtifacts.length > 1) line += ` in ${text(entry.source_artifact_id)}`;
-      out += `${line}\n  *Rationale:* ${text(entry.rationale)}\n`;
-    }
-    if (entries.length > 0) out += "\n";
+    for (const entry of unlisted)
+      out += `- ${text(entry.source_item_id)} (${text(entry.source_item_type)}): ${coverageLine(entry)}\n`;
+    if (unlisted.length > 0) out += "\n";
   }
   out +=
     "## Derived strategy needs\n\n" +

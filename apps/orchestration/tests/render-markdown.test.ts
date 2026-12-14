@@ -180,6 +180,37 @@ describe("deterministic readable product handoff", () => {
       expect(view).toContain(expected);
   });
 
+  it("nests report headings under Overview without touching fences and shows each source once in full", () => {
+    const { specification, strategy } = markdownFixtures();
+    const report = `# ${specification.title}\n\nLead.\n\n## Scope\n\n\`\`\`text\n# not a heading\n\`\`\`\n\n# Late title`;
+    const view = renderSpecificationMarkdown({ ...specification, specification_report: report });
+    const overview = view.slice(view.indexOf("## Overview"), view.indexOf("## Context"));
+    expect(overview).not.toContain(`# ${specification.title}`);
+    expect(overview).toContain("### Scope");
+    expect(overview).toContain("```text\n# not a heading\n```");
+    expect(overview).toContain("### Late title");
+    expect(view.split("\n").filter((line) => /^## /u.test(line))).toContain("## Overview");
+    const other = renderSpecificationMarkdown({
+      ...specification,
+      specification_report: "# Different heading\n\nLead.",
+    });
+    expect(other).toContain("### Different heading");
+    const titled = renderStrategyMarkdown(
+      { ...strategy, strategy_report: "# Named strategy\n\n## Phases\n\nBody." },
+      specification
+    );
+    expect(titled.startsWith("# Named strategy\n")).toBe(true);
+    expect(titled).toContain("### Phases");
+    expect(renderStrategyMarkdown(strategy, specification).startsWith("# Strategy\n")).toBe(true);
+    // Each request source is shown once, in full; Provenance no longer repeats request sources.
+    const full = renderSpecificationMarkdown(specification);
+    const goal = specification.request.goal.replace(/[\\`*_{}[\]()#+|~]/gu, "\\$&");
+    expect(full.split(goal)).toHaveLength(2);
+    const provenance = full.slice(full.indexOf("## Provenance"));
+    expect(provenance).not.toContain(goal);
+    expect(provenance).toContain("request\\_id");
+  });
+
   it("labels by canonical array order and uses supplied Specification labels without SO collisions", () => {
     const { specification, strategy } = markdownFixtures();
     const rendered = renderSpecificationMarkdown(specification);

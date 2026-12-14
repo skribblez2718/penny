@@ -48,7 +48,7 @@ service/
 
 A bounded transition is ready for planning.
 
-**Source items:** [SRC01](#src01), [SRC02](#src02), [SRC03](#src03), [SRC04](#src04)
+Sources: [SRC01](#src01), [SRC02](#src02), [SRC03](#src03), [SRC04](#src04)
 
 ## Requirements
 
@@ -58,13 +58,7 @@ A bounded transition is ready for planning.
 
 The transition must not be executed during definition.
 
-**Category:** constraint
-
-**Priority:** must
-
-**Objectives:** [O01](#o01)
-
-**Source items:** [SRC05](#src05)
+Category: constraint · Priority: must · Objectives: [O01](#o01) · Sources: [SRC05](#src05)
 
 <a id="r02"></a>
 
@@ -72,13 +66,7 @@ The transition must not be executed during definition.
 
 The specification must be objectively reviewable.
 
-**Category:** quality
-
-**Priority:** must
-
-**Objectives:** [O01](#o01)
-
-**Source items:** [SRC01](#src01)
+Category: quality · Priority: must · Objectives: [O01](#o01) · Sources: [SRC01](#src01)
 
 <a id="r03"></a>
 
@@ -86,13 +74,7 @@ The specification must be objectively reviewable.
 
 The transition specification must define the target outcome.
 
-**Category:** outcome
-
-**Priority:** must
-
-**Objectives:** [O01](#o01)
-
-**Source items:** [SRC02](#src02)
+Category: outcome · Priority: must · Objectives: [O01](#o01) · Sources: [SRC02](#src02)
 
 ## Acceptance criteria
 
@@ -104,9 +86,7 @@ Every requirement has an observable acceptance condition.
 
 **Observation:** Each requirement ID appears in at least one acceptance criterion.
 
-**Requirements:** [R02](#r02)
-
-**Source items:** [SRC01](#src01)
+Requirements: [R02](#r02) · Sources: [SRC01](#src01)
 
 <a id="ac02"></a>
 
@@ -116,9 +96,7 @@ No transition execution is authorized.
 
 **Observation:** Planning, taskification, and execution flags are false.
 
-**Requirements:** [R01](#r01)
-
-**Source items:** [SRC05](#src05)
+Requirements: [R01](#r01) · Sources: [SRC05](#src05)
 
 <a id="ac03"></a>
 
@@ -128,9 +106,7 @@ The target outcome is stated and linked to its objective.
 
 **Observation:** The sealed specification contains the outcome requirement and objective link.
 
-**Requirements:** [R03](#r03)
-
-**Source items:** [SRC02](#src02)
+Requirements: [R03](#r03) · Sources: [SRC02](#src02)
 
 ## Constraints
 
@@ -140,7 +116,7 @@ The target outcome is stated and linked to its objective.
 
 Do not execute the transition.
 
-**Source items:** [SRC05](#src05)
+Sources: [SRC05](#src05)
 
 ## Non-goals
 
@@ -150,7 +126,7 @@ Do not execute the transition.
 
 Do not redesign unrelated services.
 
-**Source items:** [SRC06](#src06)
+Sources: [SRC06](#src06)
 
 ## Assumptions
 
@@ -160,7 +136,7 @@ Do not redesign unrelated services.
 
 A reviewer is available.
 
-**Source items:** [SRC01](#src01)
+Sources: [SRC01](#src01)
 
 ## Risks
 
@@ -174,7 +150,7 @@ Readiness evidence can become stale.
 
 **Mitigation:** Recheck evidence before planning.
 
-**Source items:** [SRC01](#src01)
+Sources: [SRC01](#src01)
 
 ## Open questions
 
@@ -182,13 +158,9 @@ Readiness evidence can become stale.
 
 ### Q01
 
-**Question:** Which optional review format is preferred?
+Which optional review format is preferred?
 
-**Owner:** caller
-
-**Blocking:** false
-
-**Source items:** [SRC01](#src01)
+Owner: caller · Blocking: false · Sources: [SRC01](#src01)
 
 ## Standards
 
@@ -196,17 +168,11 @@ Readiness evidence can become stale.
 
 ### S01
 
-**Category:** review
-
-**Standard:** Synthetic review guide
-
-**Status:** not\_applicable
+Synthetic review guide
 
 **Rationale:** No external certification is claimed.
 
-**Evidence artifacts:** None.
-
-**Source items:** [SRC01](#src01)
+Category: review · Status: not\_applicable · Sources: [SRC01](#src01)
 
 ## Design decisions
 
@@ -216,19 +182,11 @@ Readiness evidence can become stale.
 
 Propose the reference guide as the review starting point.
 
-**Decision status:** proposed
-
-**Evidence status:** source\_reported
-
 **Basis:** The request reports this qualified starting point.
 
 **Change trigger:** Replace if the guide becomes unsuitable.
 
-**References:** [REF01](#ref01)
-
-**Requirements:** [R03](#r03)
-
-**Source items:** None.
+Decision: proposed · Evidence: source\_reported · Requirements: [R03](#r03) · References: [REF01](#ref01) · Sources: None.
 
 ## References
 
@@ -236,13 +194,13 @@ Propose the reference guide as the review starting point.
 
 ### REF01
 
-**Label:** Synthetic reference guide
+Synthetic reference guide
 
 **Locator:** guide revision 4 section 2
 
 **Note:** Candidate starting point, not verified.
 
-**Source items:** [SRC01](#src01)
+Sources: [SRC01](#src01)
 
 ## Category applicability
 
@@ -254,22 +212,16 @@ Propose the reference guide as the review starting point.
 
 ## Source coverage
 
-Each request source has an SRC label by manifest ordinal, its kind, a short excerpt, the product items it supports and the author's rationale. Provenance holds the full request; the appendix maps labels to canonical IDs.
+Each request source appears once, in full, with an SRC label by manifest ordinal, its kind and the product items it supports. Rationale is shown where a source is not incorporated. The appendix maps labels to canonical IDs.
 
 ### incorporated (6)
 
 - <a id="src01"></a>**SRC01** (goal): Define a safe service transition. The caller reports guide revision 4 section 2 as a candidate review starting point, not independently verified. → [O01](#o01), [R02](#r02), [AC01](#ac01), [A01](#a01), [K01](#k01), [Q01](#q01), [S01](#s01), [REF01](#ref01)
-  *Rationale:* The goal establishes the objective and reviewability boundary.
 - <a id="src02"></a>**SRC02** (desired\_outcome): A bounded transition specification is ready for planning. → [O01](#o01), [R03](#r03), [AC03](#ac03)
-  *Rationale:* The desired outcome is represented directly.
 - <a id="src03"></a>**SRC03** (audience): Transition planners → [O01](#o01)
-  *Rationale:* The audience is preserved in the audience field and objective context.
 - <a id="src04"></a>**SRC04** (in\_scope): Transition readiness → [O01](#o01)
-  *Rationale:* The in-scope statement is preserved in the scope field and objective context.
 - <a id="src05"></a>**SRC05** (hard\_constraint): Do not execute the transition. → [R01](#r01), [AC02](#ac02), [C01](#c01)
-  *Rationale:* The no-execution boundary is a mandatory requirement and constraint.
 - <a id="src06"></a>**SRC06** (non\_goal): Do not redesign unrelated services. → [NG01](#ng01)
-  *Rationale:* The explicit non-goal is preserved.
 
 ### excluded (0)
 
@@ -322,33 +274,10 @@ Run conduct is not product content.
 - **execution\_started:** false
 - **planning\_started:** false
 - **request:**
-  - **audiences:**
-    - Transition planners
-  - **desired\_outcomes:**
-    - A bounded transition specification is ready for planning.
-  - **goal:** Define a safe service transition. The caller reports guide revision 4 section 2 as a candidate review starting point, not independently verified.
-  - **handoff:**
-    - **clarification\_tolerance:** Clarifying questions are acceptable.
-    - **consumer:** Planning consumers
-    - **fitness\_target:** planning\_input
-  - **hard\_constraints:**
-    - Do not execute the transition.
-  - **in\_scope:**
-    - Transition readiness
-  - **input\_artifact\_ids:** None.
-  - **known\_assumptions:** None.
-  - **known\_uncertainties:** None.
   - **mode:** create
-  - **non\_goals:**
-    - Do not redesign unrelated services.
-  - **out\_of\_scope:** None.
-  - **prior\_decisions:** None.
   - **request\_id:** definition-request-4a3284fbf7527c5f1f750293a149c3ca01b2dbdaac1c557e885d2a001d4a246d
   - **requested\_profile\_id:** generic
-  - **run\_constraints:**
-    - Use only supplied inputs during this run.
   - **schema\_version:** 1
-  - **standard\_hints:** None.
 - **request\_sha256:** 4cbc8f85d212c8b0d7133713d8d2ca0a01f873c6447231fcf827a94ee0ff1b14
 - **source\_lineage:**
   - **draft\_artifact\_id:** art\_2222222222222222222222222222222222222222222222222222222222222222
