@@ -26,6 +26,12 @@ consumer, not the product's audiences. Reviews judge fitness for that declared t
 `implementation_ready` needs concrete starting decisions and scenarios, while a valid
 blocked or exploratory product is not required to be implementation-ready.
 
+A blocked Specification still yields a useful strategy: unblocked outcomes are phased so a
+first phase can start, and each blocker gates only the phases that depend on it. A
+mechanism that a stated Specification requirement needs is not an invented obligation.
+The readable report describes the strategy, not its revision or review history or the
+run's conduct.
+
 Run constraints reach every phase as conduct, never product obligations. Explicitly
 run-scoped free text, including the goal, must not leak into product items either.
 Protected hard constraints and binding effects are not silently reclassified: preserve

@@ -118,7 +118,8 @@ export function markdownFixtures() {
     sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
     exactInputArtifactIds: [],
   });
-  const specificationArtifactId = `art_${sha256(canonicalJson(specification))}`;
+  // Store artifact IDs derive from run identity, never from product bytes.
+  const specificationArtifactId = `art_${sha256(canonicalJson({ fixture: "specification-artifact-identity" }))}`;
   const planRequest = canonicalizePlanRequest({
     goal: "Plan the defined transition.",
     constraints: {

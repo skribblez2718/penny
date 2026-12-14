@@ -2193,9 +2193,14 @@ export function validateDefinitionSourceManifest(
   return manifest;
 }
 
-export function definitionRequestSourceItems(value: unknown): readonly DefinitionSourceItem[] {
-  const request = validateDefinitionRequest(value);
-  const seeds: { kind: Static<typeof SourceItemKindSchema>; value: unknown }[] = [
+type DefinitionSourceSeed = {
+  readonly kind: Static<typeof SourceItemKindSchema>;
+  readonly value: unknown;
+};
+
+/** Ordered source values in manifest ordinal order; the single source of numbering. */
+function definitionRequestSourceSeeds(request: DefinitionRequest): DefinitionSourceSeed[] {
+  return [
     { kind: "goal", value: request.goal },
     ...request.desired_outcomes.map((entry) => ({
       kind: "desired_outcome" as const,
@@ -2219,7 +2224,16 @@ export function definitionRequestSourceItems(value: unknown): readonly Definitio
       value: entry,
     })),
   ];
-  return seeds.map((seed, ordinal) => {
+}
+
+/** Request values for each source ordinal, for presentation of an already validated request. */
+export function definitionRequestSourceValues(value: unknown): readonly unknown[] {
+  return definitionRequestSourceSeeds(validateDefinitionRequest(value)).map((seed) => seed.value);
+}
+
+export function definitionRequestSourceItems(value: unknown): readonly DefinitionSourceItem[] {
+  const request = validateDefinitionRequest(value);
+  return definitionRequestSourceSeeds(request).map((seed, ordinal) => {
     const canonicalValueSha256 = sha256(canonicalJson(seed.value));
     return validateSkillSchema(
       DefinitionSourceItemSchema,

@@ -48,7 +48,7 @@ service/
 
 A bounded transition is ready for planning.
 
-**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259, definition-source-55a2d245e77f619752f50838db7ca6797312e69a9eb6ae9af28e48544b0e8219, definition-source-6764f049c738dcf0179d765b1b768fe8f0472a9e4bb7dbd2eb84d28d1a774289, definition-source-9a39c3663ab5c124344b9abc6ff2024f4d11eab2df1e7bdeaf979d423d1c4851
+**Source items:** [SRC01](#src01), [SRC02](#src02), [SRC03](#src03), [SRC04](#src04)
 
 ## Requirements
 
@@ -64,7 +64,7 @@ The transition must not be executed during definition.
 
 **Objectives:** [O01](#o01)
 
-**Source items:** definition-source-bbe2e02d84e7eae036175943e2f991593058bdc110c4e2835aaae66fbcbe77fa
+**Source items:** [SRC05](#src05)
 
 <a id="r02"></a>
 
@@ -78,7 +78,7 @@ The specification must be objectively reviewable.
 
 **Objectives:** [O01](#o01)
 
-**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
+**Source items:** [SRC01](#src01)
 
 <a id="r03"></a>
 
@@ -92,7 +92,7 @@ The transition specification must define the target outcome.
 
 **Objectives:** [O01](#o01)
 
-**Source items:** definition-source-6764f049c738dcf0179d765b1b768fe8f0472a9e4bb7dbd2eb84d28d1a774289
+**Source items:** [SRC02](#src02)
 
 ## Acceptance criteria
 
@@ -106,7 +106,7 @@ Every requirement has an observable acceptance condition.
 
 **Requirements:** [R02](#r02)
 
-**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
+**Source items:** [SRC01](#src01)
 
 <a id="ac02"></a>
 
@@ -118,7 +118,7 @@ No transition execution is authorized.
 
 **Requirements:** [R01](#r01)
 
-**Source items:** definition-source-bbe2e02d84e7eae036175943e2f991593058bdc110c4e2835aaae66fbcbe77fa
+**Source items:** [SRC05](#src05)
 
 <a id="ac03"></a>
 
@@ -130,7 +130,7 @@ The target outcome is stated and linked to its objective.
 
 **Requirements:** [R03](#r03)
 
-**Source items:** definition-source-6764f049c738dcf0179d765b1b768fe8f0472a9e4bb7dbd2eb84d28d1a774289
+**Source items:** [SRC02](#src02)
 
 ## Constraints
 
@@ -140,7 +140,7 @@ The target outcome is stated and linked to its objective.
 
 Do not execute the transition.
 
-**Source items:** definition-source-bbe2e02d84e7eae036175943e2f991593058bdc110c4e2835aaae66fbcbe77fa
+**Source items:** [SRC05](#src05)
 
 ## Non-goals
 
@@ -150,7 +150,7 @@ Do not execute the transition.
 
 Do not redesign unrelated services.
 
-**Source items:** definition-source-481c1a083da3f7ed63750a04755c7c880b84edbc46014ee16328a047a3065299
+**Source items:** [SRC06](#src06)
 
 ## Assumptions
 
@@ -160,7 +160,7 @@ Do not redesign unrelated services.
 
 A reviewer is available.
 
-**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
+**Source items:** [SRC01](#src01)
 
 ## Risks
 
@@ -174,7 +174,7 @@ Readiness evidence can become stale.
 
 **Mitigation:** Recheck evidence before planning.
 
-**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
+**Source items:** [SRC01](#src01)
 
 ## Open questions
 
@@ -188,7 +188,7 @@ Readiness evidence can become stale.
 
 **Blocking:** false
 
-**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
+**Source items:** [SRC01](#src01)
 
 ## Standards
 
@@ -206,7 +206,7 @@ Readiness evidence can become stale.
 
 **Evidence artifacts:** None.
 
-**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
+**Source items:** [SRC01](#src01)
 
 ## Design decisions
 
@@ -242,7 +242,7 @@ Propose the reference guide as the review starting point.
 
 **Note:** Candidate starting point, not verified.
 
-**Source items:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
+**Source items:** [SRC01](#src01)
 
 ## Category applicability
 
@@ -254,60 +254,22 @@ Propose the reference guide as the review starting point.
 
 ## Source coverage
 
+Each request source has an SRC label by manifest ordinal, its kind, a short excerpt, the product items it supports and the author's rationale. Provenance holds the full request; the appendix maps labels to canonical IDs.
+
 ### incorporated (6)
 
-**definition-source-481c1a083da3f7ed63750a04755c7c880b84edbc46014ee16328a047a3065299:**
-- **disposition:** incorporated
-- **product\_item\_ids:**
-  - [NG01](#ng01)
-- **rationale:** The explicit non-goal is preserved.
-- **source\_item\_id:** definition-source-481c1a083da3f7ed63750a04755c7c880b84edbc46014ee16328a047a3065299
-
-**definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259:**
-- **disposition:** incorporated
-- **product\_item\_ids:**
-  - [AC01](#ac01)
-  - [A01](#a01)
-  - [O01](#o01)
-  - [Q01](#q01)
-  - [REF01](#ref01)
-  - [R02](#r02)
-  - [K01](#k01)
-  - [S01](#s01)
-- **rationale:** The goal establishes the objective and reviewability boundary.
-- **source\_item\_id:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
-
-**definition-source-55a2d245e77f619752f50838db7ca6797312e69a9eb6ae9af28e48544b0e8219:**
-- **disposition:** incorporated
-- **product\_item\_ids:**
-  - [O01](#o01)
-- **rationale:** The audience is preserved in the audience field and objective context.
-- **source\_item\_id:** definition-source-55a2d245e77f619752f50838db7ca6797312e69a9eb6ae9af28e48544b0e8219
-
-**definition-source-6764f049c738dcf0179d765b1b768fe8f0472a9e4bb7dbd2eb84d28d1a774289:**
-- **disposition:** incorporated
-- **product\_item\_ids:**
-  - [AC03](#ac03)
-  - [O01](#o01)
-  - [R03](#r03)
-- **rationale:** The desired outcome is represented directly.
-- **source\_item\_id:** definition-source-6764f049c738dcf0179d765b1b768fe8f0472a9e4bb7dbd2eb84d28d1a774289
-
-**definition-source-9a39c3663ab5c124344b9abc6ff2024f4d11eab2df1e7bdeaf979d423d1c4851:**
-- **disposition:** incorporated
-- **product\_item\_ids:**
-  - [O01](#o01)
-- **rationale:** The in-scope statement is preserved in the scope field and objective context.
-- **source\_item\_id:** definition-source-9a39c3663ab5c124344b9abc6ff2024f4d11eab2df1e7bdeaf979d423d1c4851
-
-**definition-source-bbe2e02d84e7eae036175943e2f991593058bdc110c4e2835aaae66fbcbe77fa:**
-- **disposition:** incorporated
-- **product\_item\_ids:**
-  - [AC02](#ac02)
-  - [C01](#c01)
-  - [R01](#r01)
-- **rationale:** The no-execution boundary is a mandatory requirement and constraint.
-- **source\_item\_id:** definition-source-bbe2e02d84e7eae036175943e2f991593058bdc110c4e2835aaae66fbcbe77fa
+- <a id="src01"></a>**SRC01** (goal): Define a safe service transition. The caller reports guide revision 4 section 2 as a candidate review starting point, not independently verified. → [O01](#o01), [R02](#r02), [AC01](#ac01), [A01](#a01), [K01](#k01), [Q01](#q01), [S01](#s01), [REF01](#ref01)
+  *Rationale:* The goal establishes the objective and reviewability boundary.
+- <a id="src02"></a>**SRC02** (desired\_outcome): A bounded transition specification is ready for planning. → [O01](#o01), [R03](#r03), [AC03](#ac03)
+  *Rationale:* The desired outcome is represented directly.
+- <a id="src03"></a>**SRC03** (audience): Transition planners → [O01](#o01)
+  *Rationale:* The audience is preserved in the audience field and objective context.
+- <a id="src04"></a>**SRC04** (in\_scope): Transition readiness → [O01](#o01)
+  *Rationale:* The in-scope statement is preserved in the scope field and objective context.
+- <a id="src05"></a>**SRC05** (hard\_constraint): Do not execute the transition. → [R01](#r01), [AC02](#ac02), [C01](#c01)
+  *Rationale:* The no-execution boundary is a mandatory requirement and constraint.
+- <a id="src06"></a>**SRC06** (non\_goal): Do not redesign unrelated services. → [NG01](#ng01)
+  *Rationale:* The explicit non-goal is preserved.
 
 ### excluded (0)
 
@@ -317,50 +279,8 @@ Propose the reference guide as the review starting point.
 
 Run conduct is not product content.
 
-**definition-source-1b1644d53bda86e57cd58c21e7d19ea27973331126ccc9c5b0346d24a8cc1404:**
-- **disposition:** conduct\_only
-- **product\_item\_ids:** None.
-- **rationale:** The rule governs this run only.
-- **source\_item\_id:** definition-source-1b1644d53bda86e57cd58c21e7d19ea27973331126ccc9c5b0346d24a8cc1404
-
-### Source inventory
-
-
--
-  - **canonical\_value\_sha256:** db739ad089ef6ee265a58844b556c376e18eb865defe4037032514833e632e8c
-  - **kind:** goal
-  - **ordinal:** 0
-  - **source\_item\_id:** definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
--
-  - **canonical\_value\_sha256:** c8b761222a7cef96a9a3cb9eee4297cac8340b2f5e2a34be420f5b1da4a296b4
-  - **kind:** desired\_outcome
-  - **ordinal:** 1
-  - **source\_item\_id:** definition-source-6764f049c738dcf0179d765b1b768fe8f0472a9e4bb7dbd2eb84d28d1a774289
--
-  - **canonical\_value\_sha256:** 0e6c960164ccd28e2827da1f7435b16708619b967d9476a68dd1589bf23bc495
-  - **kind:** audience
-  - **ordinal:** 2
-  - **source\_item\_id:** definition-source-55a2d245e77f619752f50838db7ca6797312e69a9eb6ae9af28e48544b0e8219
--
-  - **canonical\_value\_sha256:** cdabbac6b8cc945ee07d0034896bba5cbf5228c7b9cae46e96f02ff1a0f594c0
-  - **kind:** in\_scope
-  - **ordinal:** 3
-  - **source\_item\_id:** definition-source-9a39c3663ab5c124344b9abc6ff2024f4d11eab2df1e7bdeaf979d423d1c4851
--
-  - **canonical\_value\_sha256:** 49bc3297b08e358885989bec83be367dbf49e4c843d5cb09ac87294802c768c3
-  - **kind:** hard\_constraint
-  - **ordinal:** 4
-  - **source\_item\_id:** definition-source-bbe2e02d84e7eae036175943e2f991593058bdc110c4e2835aaae66fbcbe77fa
--
-  - **canonical\_value\_sha256:** 8f0c0802a41fa7ebc7478cf56093f35defc5a16abaafa00c6ba6790999a1075a
-  - **kind:** non\_goal
-  - **ordinal:** 5
-  - **source\_item\_id:** definition-source-481c1a083da3f7ed63750a04755c7c880b84edbc46014ee16328a047a3065299
--
-  - **canonical\_value\_sha256:** 890803e3112ffc7f626b8bca6e41d06c87546e424afa91dbf51db6d69bda54e2
-  - **kind:** run\_constraint
-  - **ordinal:** 6
-  - **source\_item\_id:** definition-source-1b1644d53bda86e57cd58c21e7d19ea27973331126ccc9c5b0346d24a8cc1404
+- <a id="src07"></a>**SRC07** (run\_constraint): Use only supplied inputs during this run.
+  *Rationale:* The rule governs this run only.
 
 ## Planning handoff
 
@@ -460,3 +380,10 @@ Labels are presentation only; canonical IDs remain the identity for lineage and 
 - S01: spec-standard-18405cdf02a2ba756b5527455462f0d54f48232992081b104c0a06ebcad01cdf
 - D01: spec-design-decision-ea69709f7321201de54fd62f60ebde5a38359a32f794359157af7ca4479056f5
 - REF01: spec-reference-13bc5bea908c2918fe1f92ee159f68c42955cf1f663b802d04745a62e8d7c4b9
+- SRC01: definition-source-4ed6392aa7cf0647af28df2d2a6b778f4c53e25693ceb786930113f169211259
+- SRC02: definition-source-6764f049c738dcf0179d765b1b768fe8f0472a9e4bb7dbd2eb84d28d1a774289
+- SRC03: definition-source-55a2d245e77f619752f50838db7ca6797312e69a9eb6ae9af28e48544b0e8219
+- SRC04: definition-source-9a39c3663ab5c124344b9abc6ff2024f4d11eab2df1e7bdeaf979d423d1c4851
+- SRC05: definition-source-bbe2e02d84e7eae036175943e2f991593058bdc110c4e2835aaae66fbcbe77fa
+- SRC06: definition-source-481c1a083da3f7ed63750a04755c7c880b84edbc46014ee16328a047a3065299
+- SRC07: definition-source-1b1644d53bda86e57cd58c21e7d19ea27973331126ccc9c5b0346d24a8cc1404

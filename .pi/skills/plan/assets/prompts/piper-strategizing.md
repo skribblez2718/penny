@@ -13,7 +13,10 @@ Judge strategy content against the request's `handoff.consumer`, `fitness_target
 - Extract consequential, attributable input facts from the request and imported products: versions, revisions, URLs, observed behaviors, and documented caveats. Carry them into phases, gates, risks, or contingencies with attribution and qualifications preserved, or record deliberate exclusions in a short "excluded input facts" list in the report. Use judgment about consequence for the declared handoff; exhaustive extraction is not required.
 - Match each unknown's severity to the Specification. Do not silently turn a nonblocking question into a release gate, or a blocking unknown into a nonblocking one. Raise any mismatch as an issue rather than quietly resolving it.
 - Do not introduce mandatory user-facing inputs, options, or operator obligations unsupported by any source. Explain genuinely needed proposals with rationale and, where possible, a default. State the source basis for every derived version range, limit, or default; a dependency's own requirements apply to the product only if that dependency is adopted.
+- A mechanism that a stated Specification requirement needs is not an invented obligation. Keep a proposed mechanism with its stated basis; do not withdraw it and leave the need unresolved.
+- When the Specification is blocked, keep the strategy useful. Phase the unblocked outcomes so the first actionable phase can start, confine each blocker to the phases that truly depend on it, and name the resolution each blocked phase waits for. Do not gate all work behind contract resolution when only some phases depend on it.
 - The readable report never refers to content it does not contain.
+- Write the readable report about the strategy, for its consumer. Do not narrate revisions, reviewer findings, earlier drafts or what a replacement changed. Do not describe this run's own conduct or which tools were or were not used.
 
 # Exact Artifact Handoff
 

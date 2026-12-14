@@ -34,8 +34,10 @@ No artifact discovery, model call, receipt change or execution occurs.
 Package consumers can import `renderSpecificationMarkdown` from
 `@penny/orchestration/skill-contracts/render-markdown` and pass a validated canonical
 `Specification`. The pure renderer performs no I/O or mutation.
-Labels follow canonical array order and are presentation only; use canonical IDs for
-identity. Strategy outcomes use `SO` labels to avoid collisions with Specification `O`
+Labels follow canonical array order, except that Strategy phases appear in dependency order,
+and are presentation only; use canonical IDs for identity. Request sources use `SRC` labels
+by manifest ordinal, with a short excerpt in Source coverage; the full request stays in
+Provenance. Strategy outcomes use `SO` labels to avoid collisions with Specification `O`
 labels. The author’s Overview is preserved Markdown, not sanitized HTML; any viewer
 converting Markdown to HTML must sanitize that conversion. Structured data fields are
 escaped and locators are displayed as text, not fetched or activated.

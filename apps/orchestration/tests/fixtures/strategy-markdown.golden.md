@@ -41,23 +41,11 @@ Readiness is established.
 
 ## Phases
 
+Phases are listed in dependency order.
+
 <a id="p01"></a>
 
 ### P01
-
-Review the bounded strategy.
-
-**Outcomes:** [SO01](#so01)
-
-**Depends on phases:** [P02](#p02)
-
-**Exit gate:** The full strategy is independently reviewable.
-
-**Retires risks:** None.
-
-<a id="p02"></a>
-
-### P02
 
 Retire readiness uncertainty.
 
@@ -70,6 +58,20 @@ Retire readiness uncertainty.
 **Retires risks:** [SK01](#sk01)
 
 **Addresses Specification items:** [R01](#r01)
+
+<a id="p02"></a>
+
+### P02
+
+Review the bounded strategy.
+
+**Outcomes:** [SO01](#so01)
+
+**Depends on phases:** [P01](#p01)
+
+**Exit gate:** The full strategy is independently reviewable.
+
+**Retires risks:** None.
 
 ## Strategy risks
 
@@ -110,7 +112,7 @@ None.
 - **hard\_constraint\_ids:**
   - hard-constraint-49bc3297b08e358885989bec83be367dbf49e4c843d5cb09ac87294802c768c3
 - **input\_artifact\_ids:**
-  - art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
+  - art\_a375fbd404c26e7356d8cc0b9347eb776d36279c4a502400736e85a5bf8c8b64
 - **non\_goal\_ids:**
   - non-goal-8f0c0802a41fa7ebc7478cf56093f35defc5a16abaafa00c6ba6790999a1075a
 - **prior\_decision\_ids:** None.
@@ -127,196 +129,58 @@ Run conduct is not product content.
 
 **Specification:** specification-f68d3e40ccd2336cf086a4845ed041f9697a717184a77a86c8d1316d8c26614e
 
-<a id="o01"></a>
+- <a id="o01"></a>**O01**: A bounded transition is ready for planning.
 
-### O01
+- <a id="r01"></a>**R01**: The transition must not be executed during definition.
+- <a id="r02"></a>**R02**: The specification must be objectively reviewable.
+- <a id="r03"></a>**R03**: The transition specification must define the target outcome.
 
-A bounded transition is ready for planning.
+- <a id="ac01"></a>**AC01**: Every requirement has an observable acceptance condition.
+- <a id="ac02"></a>**AC02**: No transition execution is authorized.
+- <a id="ac03"></a>**AC03**: The target outcome is stated and linked to its objective.
 
-<a id="r01"></a>
+- <a id="c01"></a>**C01**: Do not execute the transition.
 
-### R01
+- <a id="ng01"></a>**NG01**: Do not redesign unrelated services.
 
-The transition must not be executed during definition.
+- <a id="a01"></a>**A01**: A reviewer is available.
 
-<a id="r02"></a>
+- <a id="k01"></a>**K01**: Readiness evidence can become stale.
 
-### R02
+- <a id="q01"></a>**Q01**: Which optional review format is preferred?
 
-The specification must be objectively reviewable.
+- <a id="s01"></a>**S01**: Synthetic review guide
 
-<a id="r03"></a>
+- <a id="d01"></a>**D01**: Propose the reference guide as the review starting point.
 
-### R03
+- <a id="ref01"></a>**REF01**: Synthetic reference guide
 
-The transition specification must define the target outcome.
-
-<a id="ac01"></a>
-
-### AC01
-
-Every requirement has an observable acceptance condition.
-
-<a id="ac02"></a>
-
-### AC02
-
-No transition execution is authorized.
-
-<a id="ac03"></a>
-
-### AC03
-
-The target outcome is stated and linked to its objective.
-
-<a id="c01"></a>
-
-### C01
-
-Do not execute the transition.
-
-<a id="ng01"></a>
-
-### NG01
-
-Do not redesign unrelated services.
-
-<a id="a01"></a>
-
-### A01
-
-A reviewer is available.
-
-<a id="k01"></a>
-
-### K01
-
-Readiness evidence can become stale.
-
-<a id="q01"></a>
-
-### Q01
-
-Which optional review format is preferred?
-
-<a id="s01"></a>
-
-### S01
-
-Synthetic review guide
-
-<a id="d01"></a>
-
-### D01
-
-Propose the reference guide as the review starting point.
-
-<a id="ref01"></a>
-
-### REF01
-
-Synthetic reference guide
+**Covered Specification artifacts:** art\_a375fbd404c26e7356d8cc0b9347eb776d36279c4a502400736e85a5bf8c8b64
 
 ### addressed (11)
 
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [A01](#a01)
-- **source\_item\_type:** assumption
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
-
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [C01](#c01)
-- **source\_item\_type:** constraint
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
-
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [D01](#d01)
-- **source\_item\_type:** design\_decision
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
-
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [NG01](#ng01)
-- **source\_item\_type:** non\_goal
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
-
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [Q01](#q01)
-- **source\_item\_type:** open\_question
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
-
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [REF01](#ref01)
-- **source\_item\_type:** reference
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
-
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [R01](#r01)
-- **source\_item\_type:** requirement
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
-
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [R02](#r02)
-- **source\_item\_type:** requirement
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
-
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [R03](#r03)
-- **source\_item\_type:** requirement
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
-
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [K01](#k01)
-- **source\_item\_type:** risk
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
-
-
-- **disposition:** addressed
-- **rationale:** Preserve this source in the readiness outcome.
-- **source\_artifact\_id:** art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-- **source\_item\_id:** [S01](#s01)
-- **source\_item\_type:** standard
-- **strategy\_outcome\_ids:**
-  - [SO02](#so02)
+- [A01](#a01) (assumption) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- [C01](#c01) (constraint) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- [D01](#d01) (design\_decision) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- [NG01](#ng01) (non\_goal) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- [Q01](#q01) (open\_question) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- [REF01](#ref01) (reference) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- [R01](#r01) (requirement) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- [R02](#r02) (requirement) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- [R03](#r03) (requirement) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- [K01](#k01) (risk) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
+- [S01](#s01) (standard) → [SO02](#so02)
+  *Rationale:* Preserve this source in the readiness outcome.
 
 ### blocked (0)
 
@@ -352,24 +216,24 @@ Synthetic reference guide
   - **hard\_constraints:**
     - Do not execute the transition.
   - **input\_artifact\_ids:**
-    - art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
+    - art\_a375fbd404c26e7356d8cc0b9347eb776d36279c4a502400736e85a5bf8c8b64
   - **known\_uncertainties:** None.
   - **non\_goals:**
     - Do not redesign unrelated services.
   - **prior\_decisions:** None.
-  - **request\_id:** plan-request-d983e28df42ead3bd5604d73008ae82e708ba469f1c04d7fe206fb91caca86a7
+  - **request\_id:** plan-request-bf2b5736cb53f60196470bc2ca03e9746535acb36386e84bcf4574398ba8f79a
   - **run\_constraints:**
     - Use only supplied inputs during this run.
   - **schema\_version:** 1
-- **request\_sha256:** fce649210fc9505df3db69ea04810a41c93749386b5db17b469ad14b940ecbdc
+- **request\_sha256:** 15f6d0bbea3cc4712fb7acb61c4abcb6c8b6409bf9da3b7056efe2f947879a52
 - **source\_lineage:**
   - **draft\_artifact\_id:** art\_5555555555555555555555555555555555555555555555555555555555555555
   - **draft\_sha256:** 1b9eaea866cda1dcbebd6b92ea39e90740dac1bf355834bba3bd27d666c4c091
   - **input\_artifact\_ids:**
-    - art\_9e2d4044b0bf270fbb80102dbc31bec12106d59f390d6fd7f44a4e21d201a8cb
-  - **lineage\_sha256:** fa9aedaa7d4d686929488d8e65f3a7b5389c452b2ae7bef04574c12d4d28f571
+    - art\_a375fbd404c26e7356d8cc0b9347eb776d36279c4a502400736e85a5bf8c8b64
+  - **lineage\_sha256:** 1c784bd945db349bee59b311c67d9978846cfa176805505a24861ff04c0193ba
   - **request\_artifact\_id:** art\_4444444444444444444444444444444444444444444444444444444444444444
-- **strategy\_id:** strategy-v2-89c49319438c2650512d2a637537b8fc12d258c5f5ab5618c30f3eca5913e509
+- **strategy\_id:** strategy-v2-be15158c16346bfe0aec8797dc8af6db917251a7443da87b8562796cbe40fe77
 
 ## Canonical-ID appendix
 
@@ -392,7 +256,7 @@ Labels are presentation only; canonical IDs remain the identity for lineage and 
 - REF01: spec-reference-13bc5bea908c2918fe1f92ee159f68c42955cf1f663b802d04745a62e8d7c4b9
 - SO01: strategy-outcome-a9a2f88a5662774b23764ba666f5f9fe1b3c1660f8e0a05f2091e52f0283820b
 - SO02: strategy-outcome-cd82109b42563f3d45f9df50d5fc3f99acb3861fc8546a32e9ea154af896999f
-- P01: strategy-phase-882391c49cb5a0fbb8afc26c92492415a5184d7e8786f67c7baf4675a267a030
-- P02: strategy-phase-ffcfc563bb77e5866c91884d50c8cbccb1e13d42453165ca5387e006e0b4f485
+- P01: strategy-phase-ffcfc563bb77e5866c91884d50c8cbccb1e13d42453165ca5387e006e0b4f485
+- P02: strategy-phase-882391c49cb5a0fbb8afc26c92492415a5184d7e8786f67c7baf4675a267a030
 - SK01: strategy-risk-a92db84ab85b04215bee633ebbe57c6b911da0ba89093148dab2eae641a26e01
 - CT01: strategy-contingency-f990aa65507cb72c8882c04ab21262c78f5b902aae7fff274551e93c66cb7a59

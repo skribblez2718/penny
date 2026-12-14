@@ -27,18 +27,24 @@ Save the complete exact canonical product bytes to a caller-selected JSON file. 
 bun run --cwd apps/orchestration render:markdown strategy "$PRODUCT_JSON"
 # Optionally supply the exact Specification JSON for its display labels:
 bun run --cwd apps/orchestration render:markdown strategy "$PRODUCT_JSON" "$SPECIFICATION_JSON"
+# If the Strategy binds more than one artifact, name the Specification's exact artifact ID:
+bun run --cwd apps/orchestration render:markdown strategy "$PRODUCT_JSON" "$SPECIFICATION_JSON" "$SPECIFICATION_ARTIFACT_ID"
 ```
 
 The command writes complete Markdown to stdout; choose the output destination yourself.
 Invalid arguments or noncanonical/invalid product JSON exit nonzero without Markdown.
-A supplied Specification must match the Strategy source coverage and exact artifact digest.
+A supplied Specification must match the Strategy source coverage. Artifact IDs come from run
+identity, not product bytes, so the renderer uses the one Specification artifact the Strategy
+binds unless you name it.
 No artifact discovery, model call, receipt change or execution occurs.
 
 Package consumers can import `renderStrategyMarkdown` from
 `@penny/orchestration/skill-contracts/render-markdown` and pass a validated canonical
 `Strategy` and optional matching `Specification`. The pure renderer performs no I/O or mutation.
-Labels follow canonical array order and are presentation only; use canonical IDs for
-identity. Strategy outcomes use `SO` labels to avoid collisions with Specification `O`
+Labels follow canonical array order, except that Strategy phases appear in dependency order,
+and are presentation only; use canonical IDs for identity. Request sources use `SRC` labels
+by manifest ordinal, with a short excerpt in Source coverage; the full request stays in
+Provenance. Strategy outcomes use `SO` labels to avoid collisions with Specification `O`
 labels. Phases use `P` labels and include outcomes, dependencies, observable exit gates and retired risks; strategy risks use `SK` and contingencies use `CT`. These are strategy-level structures, not executor tasks.
 The author’s Overview is preserved Markdown, not sanitized HTML; any viewer
 converting Markdown to HTML must sanitize that conversion. Structured data fields are

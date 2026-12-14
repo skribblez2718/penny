@@ -28,6 +28,16 @@ consumer, not the product's audiences. Reviews judge fitness for that declared t
 `implementation_ready` needs concrete starting decisions and scenarios, while a valid
 blocked or exploratory product is not required to be implementation-ready.
 
+Blocking is calibrated to the handoff. A material choice with a defensible default that
+satisfies every binding source becomes a proposed design decision with a basis and a
+change trigger, not a blocker. Safety, containment and durability choices take the
+conservative reading and name the conditions they exclude. Blocking is reserved for
+binding conflicts, choices no default can satisfy, and unresolved material frame
+questions, so framing asks only caller questions that have no such default. A mechanism
+that a stated requirement needs is proposed with that basis; it is not an invented
+obligation. The readable report describes the product, not its revision or review history
+or the run's conduct.
+
 Run constraints reach every phase as conduct, never product obligations. Explicitly
 run-scoped free text, including the goal, must not leak into product items either.
 Protected hard constraints and binding effects are not silently reclassified: preserve

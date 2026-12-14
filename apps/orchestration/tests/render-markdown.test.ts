@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   canonicalJson,
+  sha256,
   parseSpecificationDraft,
   sealSpecification,
   definitionRequestSha256,
@@ -109,6 +110,16 @@ describe("deterministic readable product handoff", () => {
       expect(rendered).toContain(escaped(entry.rationale));
     }
     expect(strategyView).toContain("→");
+    // Request sources are labelled, excerpted and anchored instead of repeating long IDs inline.
+    for (const source of spec.source_items) {
+      const display = `SRC${String(source.ordinal + 1).padStart(2, "0")}`;
+      expect(rendered).toContain(`<a id="${display.toLowerCase()}"></a>**${display}**`);
+      expect(rendered.split(source.source_item_id)).toHaveLength(2);
+    }
+    // Phases render in dependency order even when canonical array order differs.
+    const phaseOrder = [...strategyView.matchAll(/^### (P\d+)\n\n(.+)$/gmu)].map((m) => m[2]);
+    expect(phaseOrder).toEqual(["Retire readiness uncertainty.", "Review the bounded strategy."]);
+    expect(strategy.phases.map((phase) => phase.statement)).not.toEqual(phaseOrder);
     expect(rendered).toContain("### Conduct only (1)");
     expect(rendered.indexOf("### Conduct only")).toBeGreaterThan(
       rendered.indexOf("### unresolved")
@@ -266,6 +277,24 @@ describe("deterministic readable product handoff", () => {
       expect(
         execFileSync(process.execPath, [cli, "strategy", strategyPath], { encoding: "utf8" })
       ).toBe(renderStrategyMarkdown(strategy));
+      // Store IDs are identity-derived: the CLI must not recompute one from Specification bytes.
+      const [boundId] = strategy.request.input_artifact_ids;
+      if (boundId === undefined) throw new Error("Missing bound Specification artifact");
+      expect(boundId).not.toBe(`art_${sha256(canonicalJson(specification))}`);
+      expect(
+        execFileSync(process.execPath, [cli, "strategy", strategyPath, specPath, boundId], {
+          encoding: "utf8",
+        })
+      ).toBe(renderStrategyMarkdown(strategy, specification));
+      for (const wrongId of [`art_${"0".repeat(64)}`, "not-an-artifact-id"]) {
+        const wrong = spawnSync(
+          process.execPath,
+          [cli, "strategy", strategyPath, specPath, wrongId],
+          { encoding: "utf8" }
+        );
+        expect(wrong.status).toBe(1);
+        expect(wrong.stdout).toBe("");
+      }
       expect(execFileSync(process.execPath, [cli, "--help"], { encoding: "utf8" })).toContain(
         "Usage:"
       );
