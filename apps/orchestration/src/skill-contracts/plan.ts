@@ -210,7 +210,8 @@ const StrategyRiskCoreSchema = Type.Object(
 );
 const StrategyPhaseCoreSchema = Type.Object(
   {
-    statement: TextSchema({ minBytes: 1, maxBytes: 1_024, multiline: true }),
+    // Phase statements carry the strategy's substance in the handoff view, not only a title.
+    statement: TextSchema({ minBytes: 1, maxBytes: 2_048, multiline: true }),
     outcome_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
       minItems: 1,
       maxItems: 24,

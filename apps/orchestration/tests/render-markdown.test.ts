@@ -12,7 +12,9 @@ import {
   definitionRequestSha256,
 } from "../dist/index.js";
 import {
+  renderSpecificationAuditMarkdown,
   renderSpecificationMarkdown,
+  renderStrategyAuditMarkdown,
   renderStrategyMarkdown,
 } from "../dist/skill-contracts/render-markdown.js";
 import { markdownFixtures } from "./fixtures/render-markdown-fixtures.js";
@@ -31,6 +33,15 @@ describe("deterministic readable product handoff", () => {
     );
     expect(renderStrategyMarkdown(strategy, specification)).toBe(
       readFileSync(new URL("./fixtures/strategy-markdown.golden.md", import.meta.url), "utf8")
+    );
+    expect(renderSpecificationAuditMarkdown(specification)).toBe(
+      readFileSync(
+        new URL("./fixtures/specification-audit-markdown.golden.md", import.meta.url),
+        "utf8"
+      )
+    );
+    expect(renderStrategyAuditMarkdown(strategy, specification)).toBe(
+      readFileSync(new URL("./fixtures/strategy-audit-markdown.golden.md", import.meta.url), "utf8")
     );
   });
 
@@ -58,7 +69,9 @@ describe("deterministic readable product handoff", () => {
   it("includes every structured item and all detailed fields and resolves all display links", () => {
     const { specification: spec, strategy } = markdownFixtures();
     const rendered = renderSpecificationMarkdown(spec);
+    const audit = renderSpecificationAuditMarkdown(spec);
     const strategyView = renderStrategyMarkdown(strategy, spec);
+    const strategyAudit = renderStrategyAuditMarkdown(strategy, spec);
     const escaped = (value: string) => value.replace(/[\\`*_{}[\]()#+|~]/gu, "\\$&");
     for (const collection of [
       spec.objectives,
@@ -76,9 +89,12 @@ describe("deterministic readable product handoff", () => {
       expect(collection.length).toBeGreaterThan(0);
       for (const item of collection) {
         for (const [key, value] of Object.entries(item)) {
-          if (typeof value === "string") expect(rendered, key).toContain(escaped(value));
+          if (typeof value === "string" && key !== "item_id")
+            expect(rendered, key).toContain(escaped(value));
         }
-        expect(rendered).toContain(item.item_id);
+        // The handoff carries content; identities live in the audit appendix only.
+        expect(rendered).not.toContain(item.item_id);
+        expect(audit).toContain(item.item_id);
       }
     }
     for (const item of strategy.outcomes) {
@@ -95,10 +111,10 @@ describe("deterministic readable product handoff", () => {
       expect(strategyView).toContain(escaped(contingency.response));
     }
     for (const entry of strategy.source_item_coverage)
-      expect(strategyView).toContain(escaped(entry.rationale));
+      expect(strategyAudit).toContain(escaped(entry.rationale));
     for (const entry of strategy.unsupported_strategy_elements) {
-      expect(strategyView).toContain(escaped(entry.statement));
-      expect(strategyView).toContain(escaped(entry.rationale));
+      expect(strategyAudit).toContain(escaped(entry.statement));
+      expect(strategyAudit).toContain(escaped(entry.rationale));
     }
     expect(rendered).toContain("### D01");
     expect(rendered).toContain("### REF01");
@@ -109,22 +125,21 @@ describe("deterministic readable product handoff", () => {
       expect(rendered).toContain(escaped(entry.status));
       expect(rendered).toContain(escaped(entry.rationale));
     }
-    expect(strategyView).toContain("→");
-    // Request sources are labelled, excerpted and anchored instead of repeating long IDs inline.
+    expect(strategyAudit).toContain("→");
+    // Request sources are labelled and anchored in the audit view, never in the handoff.
     for (const source of spec.source_items) {
       const display = `SRC${String(source.ordinal + 1).padStart(2, "0")}`;
-      expect(rendered).toContain(`<a id="${display.toLowerCase()}"></a>**${display}**`);
-      expect(rendered.split(source.source_item_id)).toHaveLength(2);
+      expect(audit).toContain(`<a id="${display.toLowerCase()}"></a>**${display}**`);
+      expect(audit.split(source.source_item_id)).toHaveLength(2);
+      expect(rendered).not.toContain(display);
     }
     // Phases render in dependency order even when canonical array order differs.
     const phaseOrder = [...strategyView.matchAll(/^### (P\d+)\n\n(.+)$/gmu)].map((m) => m[2]);
     expect(phaseOrder).toEqual(["Retire readiness uncertainty.", "Review the bounded strategy."]);
     expect(strategy.phases.map((phase) => phase.statement)).not.toEqual(phaseOrder);
-    expect(rendered).toContain("### Conduct only (1)");
-    expect(rendered.indexOf("### Conduct only")).toBeGreaterThan(
-      rendered.indexOf("### unresolved")
-    );
-    for (const markdown of [rendered, strategyView]) {
+    expect(audit).toContain("### Conduct only (1)");
+    expect(audit.indexOf("### Conduct only")).toBeGreaterThan(audit.indexOf("### unresolved"));
+    for (const markdown of [rendered, audit, strategyView, strategyAudit]) {
       const anchors = [...markdown.matchAll(/<a id="([^"]+)"><\/a>/gu)].map((match) => match[1]);
       expect(new Set(anchors).size).toBe(anchors.length);
       for (const match of markdown.matchAll(/\]\(#([^)]*)\)/gu))
@@ -136,19 +151,19 @@ describe("deterministic readable product handoff", () => {
     const { specification: spec } = markdownFixtures();
     const first = spec.requirements[0];
     if (first === undefined) throw new Error("Missing requirement");
-    const view = renderSpecificationMarkdown({
+    const changed = {
       ...spec,
       source_coverage: [
         ...spec.source_coverage,
         {
           source_item_id: "excluded-source",
-          disposition: "excluded",
+          disposition: "excluded" as const,
           product_item_ids: [],
           rationale: "Exclude an unrelated input fact.",
         },
         {
           source_item_id: "unresolved-source",
-          disposition: "unresolved",
+          disposition: "unresolved" as const,
           product_item_ids: [],
           rationale: "Evidence is still unavailable.",
         },
@@ -165,7 +180,8 @@ describe("deterministic readable product handoff", () => {
         ...item,
         evidence_artifact_ids: ["art_evidence"],
       })),
-    });
+    };
+    const view = renderSpecificationMarkdown(changed) + renderSpecificationAuditMarkdown(changed);
     for (const expected of [
       "### excluded (1)",
       "### unresolved (1)",
@@ -203,7 +219,7 @@ describe("deterministic readable product handoff", () => {
     expect(titled).toContain("### Phases");
     expect(renderStrategyMarkdown(strategy, specification).startsWith("# Strategy\n")).toBe(true);
     // Each request source is shown once, in full; Provenance no longer repeats request sources.
-    const full = renderSpecificationMarkdown(specification);
+    const full = renderSpecificationAuditMarkdown(specification);
     const goal = specification.request.goal.replace(/[\\`*_{}[\]()#+|~]/gu, "\\$&");
     expect(full.split(goal)).toHaveLength(2);
     const provenance = full.slice(full.indexOf("## Provenance"));
@@ -216,13 +232,13 @@ describe("deterministic readable product handoff", () => {
     const rendered = renderSpecificationMarkdown(specification);
     const first = specification.requirements[0];
     if (first === undefined) throw new Error("Missing fixture requirement");
-    expect(rendered).toContain(`- R01: ${first.item_id}`);
+    expect(renderSpecificationAuditMarkdown(specification)).toContain(`- R01: ${first.item_id}`);
     expect(rendered).toContain("[R01](#r01)");
-    const withSpec = renderStrategyMarkdown(strategy, specification);
-    expect(withSpec).toContain("[R01](#r01)");
-    expect(withSpec).toContain("### SO01");
-    const withoutSpec = renderStrategyMarkdown(strategy);
-    expect(withoutSpec).not.toContain("[R01](#r01)");
+    const withSpec = renderStrategyAuditMarkdown(strategy, specification);
+    expect(withSpec).toContain('<a id="r01"></a>**R01**');
+    expect(renderStrategyMarkdown(strategy, specification)).toContain("### SO01");
+    const withoutSpec = renderStrategyAuditMarkdown(strategy);
+    expect(withoutSpec).not.toContain('<a id="r01"></a>');
     expect(withoutSpec).toContain(first.item_id);
   });
 
@@ -308,6 +324,14 @@ describe("deterministic readable product handoff", () => {
       expect(
         execFileSync(process.execPath, [cli, "strategy", strategyPath], { encoding: "utf8" })
       ).toBe(renderStrategyMarkdown(strategy));
+      expect(
+        execFileSync(process.execPath, [cli, "specification-audit", specPath], { encoding: "utf8" })
+      ).toBe(renderSpecificationAuditMarkdown(specification));
+      expect(
+        execFileSync(process.execPath, [cli, "strategy-audit", strategyPath, specPath], {
+          encoding: "utf8",
+        })
+      ).toBe(renderStrategyAuditMarkdown(strategy, specification));
       // Store IDs are identity-derived: the CLI must not recompute one from Specification bytes.
       const [boundId] = strategy.request.input_artifact_ids;
       if (boundId === undefined) throw new Error("Missing bound Specification artifact");

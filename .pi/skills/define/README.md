@@ -14,8 +14,10 @@ intake → framing_definition (Piper) → definition_readiness_gate (host)
 ## Markdown handoff
 
 Use the deterministic rendered view as the default Markdown handoff, not the author's
-`specification_report` alone. It includes Overview prose and the structured product,
-display labels, detail fields, traceability and a canonical-ID appendix.
+`specification_report` alone. The handoff view shows the author's short orientation and then
+every structured item once, with display labels and detail fields. A companion audit view
+holds source coverage, item sources, planning-handoff detail, provenance and the canonical-ID
+appendix; implementers do not need it, reviewers and auditors do.
 The terminal's `output_artifact_ref` still selects canonical JSON; there is no derived
 Markdown companion artifact. Check terminal success before treating it as accepted;
 rendering a sealed partial does not approve it or establish readiness.
@@ -25,22 +27,21 @@ Save the complete exact canonical product bytes to a caller-selected JSON file. 
 
 ```bash
 bun run --cwd apps/orchestration render:markdown specification "$PRODUCT_JSON"
+bun run --cwd apps/orchestration render:markdown specification-audit "$PRODUCT_JSON"
 ```
 
 The command writes complete Markdown to stdout; choose the output destination yourself.
 Invalid arguments or noncanonical/invalid product JSON exit nonzero without Markdown.
 No artifact discovery, model call, receipt change or execution occurs.
 
-Package consumers can import `renderSpecificationMarkdown` from
-`@penny/orchestration/skill-contracts/render-markdown` and pass a validated canonical
-`Specification`. The pure renderer performs no I/O or mutation.
-Labels follow canonical array order, except that Strategy phases appear in dependency order,
-and are presentation only; use canonical IDs for identity. Request sources use `SRC` labels
-by manifest ordinal; Source coverage shows each request source once, in full, and Provenance
-keeps the remaining request fields. Strategy Specification traceability lists each
-Specification item once by label with a short excerpt. Report headings are nested under
-Overview; a Strategy report's leading H1 becomes the document title. Strategy outcomes use `SO` labels to avoid collisions with Specification `O`
-labels. The author’s Overview is preserved Markdown, not sanitized HTML; any viewer
+Package consumers can import `renderSpecificationMarkdown` and
+`renderSpecificationAuditMarkdown` from `@penny/orchestration/skill-contracts/render-markdown`
+and pass a validated canonical `Specification`. The pure renderers perform no I/O or mutation.
+Labels follow canonical array order and are presentation only; use canonical IDs for identity.
+Report headings are nested under Overview. In the audit view, request sources use `SRC`
+labels by manifest ordinal and each appears once, in full; Provenance keeps the remaining
+request fields.
+The author’s Overview is preserved Markdown, not sanitized HTML; any viewer
 converting Markdown to HTML must sanitize that conversion. Structured data fields are
 escaped and locators are displayed as text, not fetched or activated.
 

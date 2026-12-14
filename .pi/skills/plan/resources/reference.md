@@ -2,9 +2,11 @@
 
 ## Readable output
 
-The [Markdown handoff](../README.md#markdown-handoff) is the complete deterministic
-view of the canonical product. Use the documented CLI or package renderer first for
-Markdown export; the embedded author report alone is only Overview. Terminal selection,
+The [Markdown handoff](../README.md#markdown-handoff) is the deterministic implementation
+view of the canonical product: a short author orientation and every structured item. Its
+companion audit view holds traceability, provenance and canonical IDs. Use the documented CLI
+or package renderer first for Markdown export; the embedded author report alone is only the
+orientation. Terminal selection,
 canonical composition inputs, receipts and review truth remain unchanged.
 
 ## Request and exact composition
@@ -85,12 +87,13 @@ are required, even when empty under their disposition rules:
 | `risks` | `statement`, `affected_outcome_indexes` | `risk_id`, `statement`, `affected_outcome_ids` |
 | `contingencies` | `trigger`, `response`, `risk_indexes` | `contingency_id`, `trigger`, `response`, `risk_ids` |
 
-Each phase needs at least one outcome. Phase/risk/contingency text fields are at most
-1 KiB each. Indexes must be in range and unique within each set-valued field; phase
+Each phase needs at least one outcome. Phase statements are at most 2 KiB, so a phase can
+carry its approach and key facts; other phase/risk/contingency text fields are at most 1 KiB
+each. Indexes must be in range and unique within each set-valued field; phase
 dependencies are acyclic. Exact or normalized projected-ID collisions are diagnosed
-before sealing rather than merged. The renderer shows `SO` outcomes, `P` phases, `SK`
-risks and `CT` contingencies, including gates and canonical-ID mappings; supplying the
-exact Specification adds its display labels without changing identity.
+before sealing rather than merged. The handoff renderer shows `SO` outcomes, `P` phases, `SK`
+risks and `CT` contingencies with gates; the audit renderer adds traceability and canonical-ID
+mappings. Supplying the exact Specification adds its display labels without changing identity.
 
 ## Stable host projection and lineage
 

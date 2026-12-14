@@ -10,13 +10,15 @@ Judge strategy content against the request's `handoff.consumer`, `fitness_target
 
 - Order work so the riskiest unknowns are retired first. Populate `phases[]` with `statement`, `outcome_indexes`, `depends_on_phase_indexes`, `exit_gate`, `retires_risk_indexes`, and optional `addresses_source_item_ids` copied from the exact Specification source index. Populate `risks[]` with `statement` and `affected_outcome_indexes`, and `contingencies[]` with `trigger`, `response`, and `risk_indexes`. Phase dependencies must be acyclic and all indexes in range. A ready strategy needs at least one phase and every outcome covered by a phase; blocked strategies may phase their unblocked outcomes; not-applicable strategies have no phases, risks, or contingencies. Phases are not executor tasks: no assignees, file-level steps, or time estimates.
 - State contingencies as trigger → response pairs. Make the first actionable phase identifiable without inventing material decisions.
+- The handoff view renders your report first and then the outcomes, phases with exit gates, risks and contingencies, with labels. The structured core is the strategy. Write each phase statement, up to 2,048 bytes, so a builder can act on it from that view alone: what the phase establishes, the approach and the key attributed facts it uses, and what may proceed alongside it. Write the report as a short orientation, about 300 to 600 words: the overall approach, why the order retires risk, what can start immediately, and the main trade-offs. Do not restate phases, risks or contingencies in prose, and refer to outcomes and phases by subject, never by number or index; the host reorders the arrays and the renderer assigns labels.
+- Prefer the simplest strategy that retires the real risks. Do not add phases, gates or mechanisms that neither the Specification nor a named risk needs.
 - Extract consequential, attributable input facts from the request and imported products: versions, revisions, URLs, observed behaviors, and documented caveats. Carry them into phases, gates, risks, or contingencies with attribution and qualifications preserved, or record deliberate exclusions in a short "excluded input facts" list in the report. Use judgment about consequence for the declared handoff; exhaustive extraction is not required.
 - Match each unknown's severity to the Specification. Do not silently turn a nonblocking question into a release gate, or a blocking unknown into a nonblocking one. Raise any mismatch as an issue rather than quietly resolving it.
 - Do not introduce mandatory user-facing inputs, options, or operator obligations unsupported by any source. Explain genuinely needed proposals with rationale and, where possible, a default. State the source basis for every derived version range, limit, or default; a dependency's own requirements apply to the product only if that dependency is adopted.
 - A mechanism that a stated Specification requirement needs is not an invented obligation. Keep a proposed mechanism with its stated basis; do not withdraw it and leave the need unresolved.
 - When the Specification is blocked, keep the strategy useful. Phase the unblocked outcomes so the first actionable phase can start, confine each blocker to the phases that truly depend on it, and name the resolution each blocked phase waits for. Do not gate all work behind contract resolution when only some phases depend on it.
-- The readable report never refers to content it does not contain.
-- Write the readable report about the strategy, for its consumer. Do not narrate revisions, reviewer findings, earlier drafts or what a replacement changed. Do not describe this run's own conduct or which tools were or were not used.
+- The readable report never refers to content that neither it nor the structured core contains.
+- Write the readable report about the strategy, for its consumer. Do not narrate revisions, reviewer findings, earlier drafts or what a replacement changed. Do not describe this run's own conduct or which tools were or were not used. Never mention the host runtime, time or liveness limits, or the review process in any product text.
 
 # Exact Artifact Handoff
 
@@ -50,7 +52,7 @@ When a Specification is present, apply these separate source-item traceability r
 - give `blocked`, `deferred`, and `not_applicable` items no outcome claims and an exact rationale;
 - give every strategy outcome exactly one traceability basis: either one or more addressed source items map to it, or exactly one `unsupported_strategy_elements` entry supplies its derived-need rationale—never both; and list any outcome index at most once in `unsupported_strategy_elements`;
 - preserve mandatory requirements, acceptance conditions, constraints, non-goals, binding standards, assumptions, and risks without silently revising the specification; and
-- include a concise specification traceability section in the prose.
+- leave traceability to the rendered core; the prose needs no traceability section.
 
 Without a specification, both source-traceability arrays are empty. Never fabricate a source item.
 
@@ -60,7 +62,7 @@ Start no execution, task, purchase, booking, deployment, communication, mutation
 
 # Complete Output
 
-Emit bounded ordinary strategy prose. Then emit exactly one single-line `STRATEGY_CORE:<json>` footer containing only the closed core supplied by the invocation. End with exactly one `SUMMARY` line. The footer and summary are the final two nonempty lines, confidence values match, and no content follows.
+Emit the short orientation report. Then emit exactly one single-line `STRATEGY_CORE:<json>` footer containing only the closed core supplied by the invocation. End with exactly one `SUMMARY` line. The footer and summary are the final two nonempty lines, confidence values match, and no content follows.
 
 SUMMARY:{"confidence":"PROBABLE","complete":true}
 

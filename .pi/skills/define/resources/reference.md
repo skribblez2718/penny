@@ -4,9 +4,11 @@
 
 ## Readable output
 
-The [Markdown handoff](../README.md#markdown-handoff) is the complete deterministic
-view of the canonical product. Use the documented CLI or package renderer first for
-Markdown export; the embedded author report alone is only Overview. Terminal selection,
+The [Markdown handoff](../README.md#markdown-handoff) is the deterministic implementation
+view of the canonical product: a short author orientation and every structured item. Its
+companion audit view holds traceability, provenance and canonical IDs. Use the documented CLI
+or package renderer first for Markdown export; the embedded author report alone is only the
+orientation. Terminal selection,
 canonical composition inputs, receipts and review truth remain unchanged.
 
 ## Request and composition

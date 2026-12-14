@@ -14,8 +14,8 @@ Reviewer evidence and analysis gaps use engine-owned routes back through Piper o
 ## Markdown handoff
 
 Use the deterministic rendered view as the default Markdown handoff, not the author's
-`strategy_report` alone. It includes Overview prose and the structured product,
-display labels, detail fields, traceability and a canonical-ID appendix.
+`strategy_report` alone. The handoff view shows the author's short orientation and the
+structured strategy; a companion audit view holds traceability and provenance.
 The terminal's `output_artifact_ref` still selects canonical JSON; there is no derived
 Markdown companion artifact. Check terminal success before treating it as accepted;
 rendering a sealed partial does not approve it or establish readiness.
@@ -29,6 +29,8 @@ bun run --cwd apps/orchestration render:markdown strategy "$PRODUCT_JSON"
 bun run --cwd apps/orchestration render:markdown strategy "$PRODUCT_JSON" "$SPECIFICATION_JSON"
 # If the Strategy binds more than one artifact, name the Specification's exact artifact ID:
 bun run --cwd apps/orchestration render:markdown strategy "$PRODUCT_JSON" "$SPECIFICATION_JSON" "$SPECIFICATION_ARTIFACT_ID"
+# The companion audit view takes the same arguments:
+bun run --cwd apps/orchestration render:markdown strategy-audit "$PRODUCT_JSON" "$SPECIFICATION_JSON"
 ```
 
 The command writes complete Markdown to stdout; choose the output destination yourself.
@@ -38,16 +40,16 @@ identity, not product bytes, so the renderer uses the one Specification artifact
 binds unless you name it.
 No artifact discovery, model call, receipt change or execution occurs.
 
-Package consumers can import `renderStrategyMarkdown` from
+Package consumers can import `renderStrategyMarkdown` and `renderStrategyAuditMarkdown` from
 `@penny/orchestration/skill-contracts/render-markdown` and pass a validated canonical
-`Strategy` and optional matching `Specification`. The pure renderer performs no I/O or mutation.
-Labels follow canonical array order, except that Strategy phases appear in dependency order,
-and are presentation only; use canonical IDs for identity. Request sources use `SRC` labels
-by manifest ordinal; Source coverage shows each request source once, in full, and Provenance
-keeps the remaining request fields. Strategy Specification traceability lists each
-Specification item once by label with a short excerpt. Report headings are nested under
-Overview; a Strategy report's leading H1 becomes the document title. Strategy outcomes use `SO` labels to avoid collisions with Specification `O`
-labels. Phases use `P` labels and include outcomes, dependencies, observable exit gates and retired risks; strategy risks use `SK` and contingencies use `CT`. These are strategy-level structures, not executor tasks.
+`Strategy` and optional matching `Specification`. The pure renderers perform no I/O or mutation.
+The handoff view shows the author's short orientation, then `SO` outcomes, `P` phases with
+exit gates and dependencies, `SK` risks and `CT` contingencies; these are strategy-level
+structures, not executor tasks. Canonical arrays are sorted by content-derived ID, so the
+renderer orders phases by dependency and outcomes, risks and contingencies by first mention.
+Specification items appear by their handoff labels. The audit view holds Specification
+traceability, request coverage, provenance and the canonical-ID appendix. A Strategy
+report's leading H1 becomes the document title.
 The author’s Overview is preserved Markdown, not sanitized HTML; any viewer
 converting Markdown to HTML must sanitize that conversion. Structured data fields are
 escaped and locators are displayed as text, not fetched or activated.

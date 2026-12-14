@@ -19,10 +19,12 @@ allowed-use isolation unchanged. Decisions cannot override requirements or const
 Required requirement categories use requirements XOR a substantive
 `category_applicability` not-applicable rationale, avoiding filler obligations.
 
-The default readable Define/Plan handoff is the complete deterministic Markdown renderer
-through the documented local CLI or package entrypoint. Terminal refs and composition
+The default readable Define/Plan handoff is the deterministic Markdown handoff renderer
+through the documented local CLI or package entrypoint: a short author orientation plus every
+structured item once. A companion audit renderer holds traceability, provenance and canonical
+IDs. Terminal refs and composition
 still select canonical JSON, not an emitted companion Markdown artifact. Overview prose
-alone is not the complete handoff; display labels are presentation, not canonical IDs.
+alone is not the handoff; display labels are presentation, not canonical IDs.
 Contract fixtures verify mechanics and guidance presence, not live compliance, measured
 fact retention or comparative handoff quality.
 

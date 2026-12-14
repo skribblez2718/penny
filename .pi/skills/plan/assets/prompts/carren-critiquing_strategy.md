@@ -19,6 +19,8 @@ Judge handoff fitness against the declared `fitness_target`, consumer, and clari
 
 When the Specification is blocked, check that unblocked outcomes are still phased so a first phase can start. Check that each blocker gates only the phases that depend on it. Report as a reader-visible defect any review-history narrative, revision commentary or run-conduct description in the readable report. Are the riskiest unknowns sequenced first, with observable phase exit gates and trigger → response contingencies at strategy rather than executor-task granularity?
 
+Judge the handoff against what a strong planner would write from the same inputs. These are `product_gap` findings, major when they would leave a builder unable to start or would add unneeded work: a phase statement too thin to act on without the report; phases, gates or mechanisms that neither the Specification nor a named risk needs; a report that restates the phases instead of orienting the reader; or prose that refers to outcomes or phases by number.
+
 Assess strategic coherence; clarity; useful granularity; freedom for genuinely open choices with material decisions resolved or explicitly bounded for the declared handoff; dependency quality; risk, assumption, contingency, and trade-off treatment; calibration of blockers and readiness; specification traceability usability when Specification is present; honest distinction between source-derived and derived-need scope; and non-misleading framing. Minor nonblocking findings may coexist with APPROVE. Any major or critical finding requires NEEDS_REVISION.
 
 For NEEDS_REVISION classify exactly one root gap:
