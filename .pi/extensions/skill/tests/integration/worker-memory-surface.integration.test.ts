@@ -97,13 +97,15 @@ async function expectReadOnlyOwners(loader: Awaited<ReturnType<typeof load>>): P
   );
   if (owner === undefined) throw new Error("scoped memory owner missing");
   expect([...owner.tools.keys()].sort()).toEqual([...read].sort());
-  // The same discovery/error middleware is installed for a nonmemory provider.
-  // Exact keys AND counts exclude primary memory input/settled/shutdown hooks and
-  // an extra primary memory session_start handler hidden behind the shared key.
+  // Worker recall uses strict registration, not primary discovery. Its only
+  // middleware classifies tool results; the nonmemory control still exercises
+  // discovery's deny-only worker path below.
+  expect([...owner.handlers.keys()]).toEqual(["tool_result"]);
+  expect(owner.handlers.get("tool_result")).toHaveLength(1);
   const sentinel = loaded.extensions.find((extension) => extension.tools.has("nonmemory_sentinel"));
   if (sentinel === undefined) throw new Error("nonmemory middleware control missing");
   const sharedHooks = ["session_start", "tool_call", "tool_result"];
-  for (const extension of [owner, sentinel]) {
+  for (const extension of [sentinel]) {
     expect([...extension.handlers.keys()]).toEqual(sharedHooks);
     for (const name of sharedHooks) expect(extension.handlers.get(name)).toHaveLength(1);
     const before = [...extension.tools.entries()];
@@ -138,6 +140,10 @@ async function expectReadOnlyOwners(loader: Awaited<ReturnType<typeof load>>): P
         ).toBeUndefined();
       }
     }
+  }
+  for (const tool of owner.tools.values()) {
+    expect(tool.definition.exposure).not.toBe("deferred");
+    expect(tool.definition.defaultActive).not.toBe(false);
   }
   expect(owner.commands.size).toBe(0);
   const registered = loaded.extensions.flatMap((extension) => [...extension.tools.keys()]);
