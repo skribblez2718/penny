@@ -31,11 +31,14 @@ describe("target-only observability extension", () => {
   const events = new Map<string, UnknownFunction[]>();
   const tools = new Map<string, RegisteredTool>();
   let priorAutoStart: string | undefined;
+  const activeTools = ["tool_search", "observability_query_logs", "observability_query_history"];
 
   beforeAll(() => {
     priorAutoStart = process.env.PI_OBSERVABILITY_AUTO_START;
     process.env.PI_OBSERVABILITY_AUTO_START = "false";
     const pi = createTestExtensionApi({
+      getActiveTools: () => [...activeTools],
+      onSetActiveTools: (names) => activeTools.splice(0, activeTools.length, ...names),
       onEvent(event, handler) {
         const registeredHandler = requireFunction(handler, `invalid ${event} handler`);
         events.set(event, [...(events.get(event) ?? []), registeredHandler]);
@@ -59,6 +62,7 @@ describe("target-only observability extension", () => {
       "agent_start",
       "agent_end",
       "session_compact",
+      "tool_call",
       "tool_result",
     ]);
     expect(events.has("message_end")).toBe(false);
@@ -66,6 +70,33 @@ describe("target-only observability extension", () => {
     // The shared Pi tool-failure boundary observes final results only to repair
     // machine error classification; it does not ingest transcript content.
     expect(events.get("tool_result")).toHaveLength(1);
+  });
+
+  it("preserves discovery's nested-call permission boundary without ingesting messages", async () => {
+    const starts = requireDefined(events.get("session_start"), "missing session_start");
+    // The lifecycle logger precedes discovery; dispatch the discovery callback
+    // with a trusted, empty primary branch without contacting the log service.
+    const discovery = requireArrayElement(starts, 1, "missing discovery initializer");
+    await discovery(
+      {},
+      { mode: "tui", isProjectTrusted: () => true, sessionManager: { getBranch: () => [] } }
+    );
+    expect(activeTools).toEqual(["tool_search"]);
+    const gate = requireArrayElement(
+      requireDefined(events.get("tool_call"), "missing permission gate"),
+      0,
+      "missing permission callback"
+    );
+    expect(
+      await gate({ toolName: "observability_query_logs", parentToolCallId: "parent" })
+    ).toMatchObject({ block: true });
+    expect(await gate({ toolName: "observability_query_logs" })).toBeUndefined();
+    activeTools.push("observability_query_logs");
+    expect(
+      await gate({ toolName: "observability_query_logs", parentToolCallId: "parent" })
+    ).toBeUndefined();
+    expect(events.has("message_end")).toBe(false);
+    expect(events.has("tool_execution_start")).toBe(false);
   });
 
   it("registers structured-log and direct-history tools", () => {

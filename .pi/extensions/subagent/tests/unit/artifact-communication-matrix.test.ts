@@ -309,8 +309,51 @@ describe("subagent production artifact communication matrix", () => {
           ({ run_id }) => run_id === result.details.artifactRunId
         )
       ).toBe(true);
+      const refs = outputRefs(result.details, expected);
       const retained = roots();
-      expect(retained.directRunIds).toEqual([result.details.artifactRunId]);
+      expect(retained.directRunIds).toEqual([]);
+      expect(retained.directInputIds).toEqual([]);
+      // Read the durable manifest independently of cleanup's counters. Every
+      // returned output has one owner-written hold; its lineage covers the seed.
+      const sqlite = process.getBuiltinModule("node:sqlite");
+      if (sqlite === undefined) throw new Error("SQLite unavailable");
+      using manifest = new sqlite.DatabaseSync(
+        path.join(binding.paths.artifacts.root, "manifest.db"),
+        { readOnly: true }
+      );
+      const holds = manifest
+        .prepare(
+          "SELECT artifact_id, operation_id FROM artifacts WHERE run_id = ? ORDER BY operation_id"
+        )
+        .all("state:pi-recovery-holds");
+      expect(holds.map((row) => row.operation_id).sort()).toEqual(
+        refs.map((ref) => ref.artifact_id).sort()
+      );
+      for (const row of holds) {
+        if (typeof row.artifact_id !== "string") throw new Error("invalid recovery hold ID");
+        const read = await readArtifactById({
+          artifactId: row.artifact_id,
+          projectRoot,
+          env: process.env,
+        });
+        expect(artifactMetadata(read.ref).upstream_refs.map((ref) => ref.artifact_id)).toEqual([
+          row.operation_id,
+        ]);
+      }
+      for (const [index, ref] of refs.entries()) {
+        const prior = refs[index - 1];
+        const expectedInputs =
+          mode === "chain" && prior !== undefined
+            ? [prior.artifact_id, seed.artifact_id]
+            : [seed.artifact_id];
+        expect(
+          artifactMetadata(ref)
+            .upstream_refs.map((upstream) => upstream.artifact_id)
+            .sort()
+        ).toEqual(expectedInputs.sort());
+        await expectExact(ref, "same output bytes");
+      }
+      await expectExact(seed, "source bytes");
       expect(
         ArtifactStore.inspectCleanupSnapshot(
           binding.paths.artifacts.root,
@@ -318,12 +361,91 @@ describe("subagent production artifact communication matrix", () => {
           (_groups, inspect) => inspect(retained.directInputIds, retained.directRunIds)
         )
       ).toMatchObject({
-        protected_refs: 1 + expected,
-        protected_digests: 2,
+        protected_refs: 1 + 2 * expected,
+        protected_digests: 3,
         unresolved_refs: 0,
+        coverage_limited: false,
       });
     }
   );
+  it.each(["retain", "finish"] as const)(
+    "keeps invocation custody across a failed %s settlement and a store reopen",
+    async (failure) => {
+      const seed = await persist({ runId: "source", operationId: "seed", content: "source bytes" });
+      workerBehavior = async () => "surviving output";
+      const failed =
+        failure === "retain"
+          ? vi.spyOn(ArtifactStore.prototype, "retainForPiRecovery").mockImplementation(() => {
+              throw new Error("injected retain failure");
+            })
+          : vi
+              .spyOn(Checkpointer.prototype, "finishDirectArtifactHandoff")
+              .mockImplementation(() => {
+                throw new Error("injected finish failure");
+              });
+      let result;
+      try {
+        result = await subagentTool().execute(
+          "failed-settlement",
+          { agent: "echo", task: "produce", input_artifacts: [seed.artifact_id] },
+          undefined,
+          undefined,
+          context()
+        );
+      } finally {
+        failed.mockRestore();
+      }
+      const [ref] = outputRefs(result.details, 1);
+      if (ref === undefined) throw new Error("missing output");
+      const binding = resolvePennyRuntimeState(projectRoot, { env: process.env });
+      const retained = Checkpointer.inspectArtifactCleanupRuns(
+        binding.paths.orchestration.database,
+        binding.projectId,
+        (_lookup, protection) => {
+          if (protection === null) throw new Error("missing protection schema");
+          return protection();
+        }
+      );
+      expect(retained.directRunIds).toEqual([result.details.artifactRunId]);
+      expect(retained.directInputIds).toEqual([seed.artifact_id]);
+      expect(
+        ArtifactStore.inspectCleanupSnapshot(
+          binding.paths.artifacts.root,
+          { projectId: binding.projectId },
+          (_groups, inspect) => inspect(retained.directInputIds, retained.directRunIds)
+        )
+      ).toMatchObject({ unresolved_refs: 0, coverage_limited: false });
+      await expectExact(ref, "surviving output");
+      await expectExact(seed, "source bytes");
+      // Complete the deferred transfer on reopened owners, then drop all direct
+      // roots. The durable hold and input lineage still protect the exact bytes.
+      {
+        using store = ArtifactStore.openExisting(binding.paths.artifacts.root, {
+          projectId: binding.projectId,
+        });
+        store.retainForPiRecovery([{ artifact_id: ref.artifact_id, digest: ref.content_digest }]);
+        using control = Checkpointer.openExisting(binding.paths.orchestration.database, undefined, {
+          projectId: binding.projectId,
+        });
+        control.finishDirectArtifactHandoff(ref.run_id, "complete");
+      }
+      expect(
+        ArtifactStore.inspectCleanupSnapshot(
+          binding.paths.artifacts.root,
+          { projectId: binding.projectId },
+          (_groups, inspect) => inspect([], [])
+        )
+      ).toMatchObject({
+        protected_refs: 3,
+        protected_digests: 3,
+        unresolved_refs: 0,
+        coverage_limited: false,
+      });
+      await expectExact(ref, "surviving output");
+      await expectExact(seed, "source bytes");
+    }
+  );
+
   it.each(["single", "parallel", "chain"] as const)(
     "%s preserves pre-spawn cancellation without synthesizing an output artifact",
     async (mode) => {
