@@ -183,11 +183,11 @@ async function invokeHandler(
   event: unknown,
   context: unknown
 ): Promise<void> {
-  const handler = requireDefined(
-    state.handlers.get(eventName)?.[0],
+  const handlers = requireDefined(
+    state.handlers.get(eventName),
     `${eventName} handler was not registered`
   );
-  await Promise.resolve(handler(event, context));
+  for (const handler of handlers) await Promise.resolve(handler(event, context));
 }
 
 async function start(

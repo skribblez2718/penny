@@ -58,6 +58,7 @@ describe("production adapter source guard", () => {
 
     expect(handlers.filter((event) => event.startsWith("session_"))).toEqual([
       "session_start",
+      "session_start",
       "session_shutdown",
     ]);
     for (const tool of tools) {
