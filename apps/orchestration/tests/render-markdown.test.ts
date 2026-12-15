@@ -89,8 +89,13 @@ describe("deterministic readable product handoff", () => {
       expect(collection.length).toBeGreaterThan(0);
       for (const item of collection) {
         for (const [key, value] of Object.entries(item)) {
-          if (typeof value === "string" && key !== "item_id")
-            expect(rendered, key).toContain(escaped(value));
+          if (typeof value !== "string" || key === "item_id") continue;
+          // Requirement categories are group headings ("failure_behavior" → "Failure behavior").
+          const shown =
+            key === "category" && "priority" in item
+              ? `### ${value.charAt(0).toUpperCase()}${value.slice(1).replace(/_/gu, " ")}`
+              : escaped(value);
+          expect(rendered, key).toContain(shown);
         }
         // The handoff carries content; identities live in the audit appendix only.
         expect(rendered).not.toContain(item.item_id);
@@ -227,10 +232,101 @@ describe("deterministic readable product handoff", () => {
     expect(provenance).toContain("request\\_id");
   });
 
-  it("labels by canonical array order and uses supplied Specification labels without SO collisions", () => {
+  it("orders Specification items for reading and keeps labels identical across views", () => {
+    const { specification, strategy } = markdownFixtures();
+    const [requirement] = specification.requirements;
+    const [criterion] = specification.acceptance_criteria;
+    const sources = [...specification.source_items].sort((a, b) => a.ordinal - b.ordinal);
+    const early = sources[0]?.source_item_id;
+    const late = sources[sources.length - 1]?.source_item_id;
+    if (
+      requirement === undefined ||
+      criterion === undefined ||
+      early === undefined ||
+      late === undefined
+    )
+      throw new Error("Missing fixture items");
+    // Canonical order is by content hash; give the arrays an order a reader would not choose.
+    const make = (id: string, category: string, source: string, statement: string) => ({
+      ...requirement,
+      item_id: `spec-requirement-${id}`,
+      category,
+      source_item_ids: [source],
+      statement,
+    });
+    const requirements = [
+      make("a1", "zz_custom", early, "Custom-category requirement."),
+      make("a2", "failure_behavior", early, "Failure requirement."),
+      make("a3", "behavior", late, "Later behavior requirement."),
+      make("a4", "behavior", early, "Earlier behavior requirement."),
+    ];
+    const criteria = requirements.map((item, index) => ({
+      ...criterion,
+      item_id: `spec-acceptance-c${index}`,
+      requirement_ids: [item.item_id],
+      statement: `Criterion for ${item.statement}`,
+    }));
+    const spec = {
+      ...specification,
+      profile: { ...specification.profile, profile_id: "software" as const },
+      requirements,
+      acceptance_criteria: criteria,
+      design_decisions: [],
+    };
+    const view = renderSpecificationMarkdown(spec);
+    const order = (needle: string) => view.indexOf(needle);
+    // Profile category order (behavior before failure_behavior), unknown categories last;
+    // request order within a category.
+    expect(order("Earlier behavior requirement.")).toBeLessThan(
+      order("Later behavior requirement.")
+    );
+    expect(order("Later behavior requirement.")).toBeLessThan(order("Failure requirement."));
+    expect(order("Failure requirement.")).toBeLessThan(order("Custom-category requirement."));
+    expect(view).toContain(
+      '### Behavior\n\n<a id="r01"></a>\n\n#### R01\n\nEarlier behavior requirement.'
+    );
+    expect(view).toContain("### Failure behavior");
+    const requirementSection = view.slice(
+      view.indexOf("## Requirements"),
+      view.indexOf("## Acceptance")
+    );
+    expect(requirementSection).not.toMatch(/Category: /u);
+    // Acceptance criteria follow their first requirement, so AC numbers track R numbers.
+    expect(view).toContain("### AC01\n\nCriterion for Earlier behavior requirement.");
+    expect(view).toContain("### AC04\n\nCriterion for Custom-category requirement.");
+    const audit = renderSpecificationAuditMarkdown(spec);
+    expect(audit).toContain("- R01: spec-requirement-a4");
+    expect(audit).toContain("- AC01: spec-acceptance-c3");
+    expect(renderStrategyAuditMarkdown(strategy, spec)).toContain(
+      '<a id="r01"></a>**R01**: Earlier behavior requirement.'
+    );
+  });
+
+  it("joins caller phrases without doubled periods and keeps the report title's Markdown", () => {
+    const { specification, strategy } = markdownFixtures();
+    const handoff = { ...specification.handoff, consumer: "autonomous agents." };
+    expect(renderSpecificationMarkdown({ ...specification, handoff })).toContain(
+      "for autonomous agents. Clarification:"
+    );
+    const plan = renderStrategyMarkdown(
+      {
+        ...strategy,
+        handoff: { ...strategy.handoff, consumer: "agents." },
+        strategy_report: "# Strategy: `tool`\n\nBody.",
+      },
+      specification
+    );
+    expect(plan.startsWith("# Strategy: `tool`\n")).toBe(true);
+    expect(plan).toContain("for agents. Clarification:");
+  });
+
+  it("uses supplied Specification labels without SO collisions", () => {
     const { specification, strategy } = markdownFixtures();
     const rendered = renderSpecificationMarkdown(specification);
-    const first = specification.requirements[0];
+    const r01 = rendered
+      .slice(rendered.indexOf("#### R01\n\n") + "#### R01\n\n".length)
+      .split("\n")[0];
+    const first = specification.requirements.find((item) => item.statement === r01);
     if (first === undefined) throw new Error("Missing fixture requirement");
     expect(renderSpecificationAuditMarkdown(specification)).toContain(`- R01: ${first.item_id}`);
     expect(rendered).toContain("[R01](#r01)");

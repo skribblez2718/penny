@@ -4,6 +4,7 @@
  */
 import { canonicalJson } from "../canonical-json.js";
 import { definitionRequestSourceValues, type Specification } from "./define.js";
+import { SPECIFICATION_PROFILE_IDS, specificationProfile } from "./define-profiles.js";
 import type { Strategy } from "./plan.js";
 
 const specificationCollections = [
@@ -30,13 +31,90 @@ function label(prefix: string, index: number): string {
   return `${prefix}${String(index + 1).padStart(2, "0")}`;
 }
 
+type SpecificationCollection = (typeof specificationCollections)[number][0];
+type SpecificationView = Readonly<Record<SpecificationCollection, readonly SpecificationItem[]>>;
+
+/** Sort by rank, then canonical position; unranked items go last. */
+function byRank<T>(items: readonly T[], rank: (item: T) => number): T[] {
+  return items
+    .map((item, index) => ({ item, index, rank: rank(item) }))
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map(({ item }) => item);
+}
+
+function profileCategories(spec: Specification): readonly string[] {
+  const id = SPECIFICATION_PROFILE_IDS.find((entry) => entry === spec.profile.profile_id);
+  return id === undefined ? [] : specificationProfile(id).required_requirement_categories;
+}
+
+/**
+ * Canonical item arrays are sorted by content-derived ID, which means nothing to readers.
+ * Items follow the caller's request order (their earliest source); requirements are grouped by
+ * category in profile order; acceptance criteria and design decisions follow their first
+ * requirement; references follow their first citing decision.
+ */
+function specificationReadingOrder(spec: Specification): SpecificationView {
+  const ordinals = new Map(
+    spec.source_items.map((source) => [source.source_item_id, source.ordinal])
+  );
+  const requestOrder = (item: SpecificationItem): number =>
+    Math.min(
+      Number.MAX_SAFE_INTEGER,
+      ...item.source_item_ids.map((id) => ordinals.get(id) ?? Number.MAX_SAFE_INTEGER)
+    );
+  const inRequestOrder = <T extends SpecificationItem>(items: readonly T[] | undefined): T[] =>
+    byRank(items ?? [], requestOrder);
+  const profileOrder = profileCategories(spec);
+  const extraCategories = [
+    ...new Set(
+      spec.requirements
+        .map((item) => item.category)
+        .filter((category) => !profileOrder.includes(category))
+    ),
+  ].sort();
+  const categoryOrder = [...profileOrder, ...extraCategories];
+  const requirements = byRank(inRequestOrder(spec.requirements), (item) =>
+    categoryOrder.indexOf(item.category)
+  );
+  const requirementRank = new Map(requirements.map((item, index) => [item.item_id, index]));
+  const firstRequirement = (ids: readonly string[]): number =>
+    Math.min(
+      Number.MAX_SAFE_INTEGER,
+      ...ids.map((id) => requirementRank.get(id) ?? Number.MAX_SAFE_INTEGER)
+    );
+  const designDecisions = byRank(inRequestOrder(spec.design_decisions), (item) =>
+    firstRequirement(item.requirement_ids)
+  );
+  const referenceRank = new Map<string, number>();
+  designDecisions.forEach((item, index) => {
+    for (const id of item.reference_ids) if (!referenceRank.has(id)) referenceRank.set(id, index);
+  });
+  return {
+    objectives: inRequestOrder(spec.objectives),
+    requirements,
+    acceptance_criteria: byRank(inRequestOrder(spec.acceptance_criteria), (item) =>
+      firstRequirement(item.requirement_ids)
+    ),
+    constraints: inRequestOrder(spec.constraints),
+    non_goals: inRequestOrder(spec.non_goals),
+    assumptions: inRequestOrder(spec.assumptions),
+    risks: inRequestOrder(spec.risks),
+    open_questions: inRequestOrder(spec.open_questions),
+    standards_status: inRequestOrder(spec.standards_status),
+    design_decisions: designDecisions,
+    references: byRank(
+      inRequestOrder(spec.references),
+      (item) => referenceRank.get(item.item_id) ?? Number.MAX_SAFE_INTEGER
+    ),
+  };
+}
+
 /** Request sources are labelled SRC by manifest ordinal, so long source IDs never repeat inline. */
 function specificationLabels(spec: Specification, includeSources = true): Map<string, string> {
   const labels = new Map<string, string>();
+  const view = specificationReadingOrder(spec);
   for (const [collection, prefix] of specificationCollections) {
-    (spec[collection] ?? []).forEach((item: SpecificationItem, index) =>
-      labels.set(item.item_id, label(prefix, index))
-    );
+    view[collection].forEach((item, index) => labels.set(item.item_id, label(prefix, index)));
   }
   if (includeSources)
     for (const source of spec.source_items)
@@ -169,8 +247,17 @@ function phasesInReadingOrder(strategy: Strategy): Strategy["phases"][number][] 
   return ordered;
 }
 
-function itemHeading(display: string): string {
-  return `<a id="${display.toLowerCase()}"></a>\n\n### ${display}\n\n`;
+function itemHeading(display: string, level = 3): string {
+  return `<a id="${display.toLowerCase()}"></a>\n\n${"#".repeat(level)} ${display}\n\n`;
+}
+
+function sentenceCase(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+/** Caller phrases often end with a period; drop it where the template supplies one. */
+function withoutFinalPeriod(value: string): string {
+  return value.replace(/\.+\s*$/u, "");
 }
 
 /** Heading line outside fences: level and remaining text. */
@@ -286,20 +373,28 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   const labels = specificationLabels(spec, false);
   let out = `# ${text(spec.title)}\n\n`;
   out += `**Disposition:** ${text(spec.disposition)} · **Confidence:** ${spec.confidence}\n\n`;
-  out += `**Handoff:** ${text(spec.handoff.fitness_target)} for ${text(spec.handoff.consumer)}. Clarification: ${text(spec.handoff.clarification_tolerance)}\n\n`;
+  out += `**Handoff:** ${text(spec.handoff.fitness_target)} for ${text(withoutFinalPeriod(spec.handoff.consumer))}. Clarification: ${text(spec.handoff.clarification_tolerance)}\n\n`;
   out += `## Overview\n\n${overview(spec.specification_report, spec.title).body}\n\n`;
   out += "## Context\n\n" + field("Summary", text(spec.summary));
   out += field("Audiences", details(spec.audiences, labels));
   out += field("Scope", details(spec.scope, labels));
+  const view = specificationReadingOrder(spec);
+  let category: string | undefined;
   for (const [collection, prefix, heading] of specificationCollections) {
-    const items = spec[collection] ?? [];
+    const items = view[collection];
     // Optional collections are omitted when empty; required ones say None honestly.
     if (items.length === 0 && (collection === "design_decisions" || collection === "references"))
       continue;
     out += `## ${heading}\n\n`;
     if (items.length === 0) out += "None.\n\n";
     items.forEach((item: SpecificationItem, index) => {
-      out += itemHeading(label(prefix, index));
+      // Requirements are grouped by category, so each group gets a heading instead of a field.
+      const grouped = collection === "requirements" && "category" in item;
+      if (grouped && item.category !== category) {
+        category = item.category;
+        out += `### ${text(sentenceCase(item.category.replace(/_/gu, " ")))}\n\n`;
+      }
+      out += itemHeading(label(prefix, index), grouped ? 4 : 3);
       out += text(itemMainText(item)) + "\n\n";
       if ("locator" in item) out += field("Locator", text(item.locator));
       if ("note" in item && item.note !== undefined) out += field("Note", text(item.note));
@@ -310,7 +405,10 @@ export function renderSpecificationMarkdown(spec: Specification): string {
       if ("mitigation" in item) out += field("Mitigation", text(item.mitigation));
       if ("rationale" in item) out += field("Rationale", text(item.rationale));
       out += metaLine([
-        ["Category", "category" in item ? text(item.category) : undefined],
+        [
+          "Category",
+          "category" in item && collection !== "requirements" ? text(item.category) : undefined,
+        ],
         ["Priority", "priority" in item ? item.priority : undefined],
         ["Decision", "decision_status" in item ? text(item.decision_status) : undefined],
         ["Evidence", "evidence_status" in item ? text(item.evidence_status) : undefined],
@@ -388,8 +486,9 @@ export function renderSpecificationAuditMarkdown(spec: Specification): string {
     out += entries.map(sourceLine).join("") + (entries.length > 0 ? "\n" : "");
   }
   out += "## Item sources\n\n";
+  const view = specificationReadingOrder(spec);
   for (const [collection, prefix] of specificationCollections)
-    (spec[collection] ?? []).forEach((item: SpecificationItem, index) => {
+    view[collection].forEach((item, index) => {
       out += `- ${label(prefix, index)} ← ${references(item.source_item_ids, labels)}\n`;
     });
   out += "\n## Planning handoff\n\n" + details(spec.planning_handoff, labels) + "\n\n";
@@ -500,9 +599,10 @@ export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification)
   const labels = strategyLabels(view, spec);
   // Strategies carry no title field; a leading report H1 names the document instead.
   const report = overview(strategy.strategy_report, undefined);
-  let out = `# ${report.title === undefined ? "Strategy" : text(report.title)}\n\n`;
+  // The H1 comes from the author's Markdown report, which Overview preserves unescaped.
+  let out = `# ${report.title === undefined ? "Strategy" : report.title}\n\n`;
   out += `**Disposition:** ${text(strategy.disposition)} · **Confidence:** ${strategy.confidence}\n\n`;
-  out += `**Handoff:** ${text(strategy.handoff.fitness_target)} for ${text(strategy.handoff.consumer)}. Clarification: ${text(strategy.handoff.clarification_tolerance)}\n\n`;
+  out += `**Handoff:** ${text(strategy.handoff.fitness_target)} for ${text(withoutFinalPeriod(strategy.handoff.consumer))}. Clarification: ${text(strategy.handoff.clarification_tolerance)}\n\n`;
   out += `## Overview\n\n${report.body}\n\n`;
   if (strategy.blockers.length > 0 || strategy.disposition !== "ready")
     out += "## Blockers\n\n" + details(strategy.blockers, labels) + "\n\n";
@@ -600,9 +700,10 @@ export function renderStrategyAuditMarkdown(strategy: Strategy, spec?: Specifica
     for (const entry of strategy.source_item_coverage)
       covered.set(entry.source_item_id, [...(covered.get(entry.source_item_id) ?? []), entry]);
     const listed = new Set<string>();
+    const specView = specificationReadingOrder(spec);
     for (const [collection, prefix] of specificationCollections) {
-      const items = spec[collection] ?? [];
-      items.forEach((item: SpecificationItem, index) => {
+      const items = specView[collection];
+      items.forEach((item, index) => {
         const display = label(prefix, index);
         listed.add(item.item_id);
         const entries = covered.get(item.item_id) ?? [];

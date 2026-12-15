@@ -38,7 +38,7 @@ Retire readiness uncertainty.
 
 **Exit gate:** Readiness observations match the required criteria.
 
-Depends on: nothing; can start immediately · Outcomes: [SO01](#so01) · Retires risks: [SK01](#sk01) · Specification items: R01
+Depends on: nothing; can start immediately · Outcomes: [SO01](#so01) · Retires risks: [SK01](#sk01) · Specification items: R02
 
 <a id="p02"></a>
 

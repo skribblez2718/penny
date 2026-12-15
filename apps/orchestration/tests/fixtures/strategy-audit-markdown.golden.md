@@ -14,16 +14,16 @@ Coverage: addressed 11, blocked 0, deferred 0, not\_applicable 0. Each Specifica
 
 - <a id="o01"></a>**O01**: A bounded transition is ready for planning.
 
-- <a id="r01"></a>**R01**: The transition must not be executed during definition. — addressed → SO01
+- <a id="r01"></a>**R01**: The transition specification must define the target outcome. — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
-- <a id="r02"></a>**R02**: The specification must be objectively reviewable. — addressed → SO01
+- <a id="r02"></a>**R02**: The transition must not be executed during definition. — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
-- <a id="r03"></a>**R03**: The transition specification must define the target outcome. — addressed → SO01
+- <a id="r03"></a>**R03**: The specification must be objectively reviewable. — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
 
-- <a id="ac01"></a>**AC01**: Every requirement has an observable acceptance condition.
+- <a id="ac01"></a>**AC01**: The target outcome is stated and linked to its objective.
 - <a id="ac02"></a>**AC02**: No transition execution is authorized.
-- <a id="ac03"></a>**AC03**: The target outcome is stated and linked to its objective.
+- <a id="ac03"></a>**AC03**: Every requirement has an observable acceptance condition.
 
 - <a id="c01"></a>**C01**: Do not execute the transition. — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
@@ -128,12 +128,12 @@ Run conduct is not product content.
 Labels are presentation only; canonical IDs remain the identity for lineage and coverage.
 
 - O01: spec-objective-a591530f8db2c3fb2b9fb93cf57a4c163cae56e0cb7da60cc001d611d42b2545
-- R01: spec-requirement-04f1c781008542570255fa59c553d7281d5f282c94f4b8aeaefc8dd6365b60f5
-- R02: spec-requirement-43beafe4667da0c6c71e5627d470ab15e8ed9cea421db9a1d4cbd42ad562478b
-- R03: spec-requirement-d328403b322b36339693dabdbf3e082bf43a7da2c9941f3092ab90c5e35fcc68
-- AC01: spec-acceptance-3652cb4ac6d3f567af74265350a24642d5ba0e840753fcd026ba4cb498ad429b
+- R01: spec-requirement-d328403b322b36339693dabdbf3e082bf43a7da2c9941f3092ab90c5e35fcc68
+- R02: spec-requirement-04f1c781008542570255fa59c553d7281d5f282c94f4b8aeaefc8dd6365b60f5
+- R03: spec-requirement-43beafe4667da0c6c71e5627d470ab15e8ed9cea421db9a1d4cbd42ad562478b
+- AC01: spec-acceptance-fd623a75ca8fe7cff4c09bec49f3d432f69d21c380c7af37e6ffb31beb8612f2
 - AC02: spec-acceptance-cc544925fd2583acbc92d85ab12a5f6411634a269d36e78fa2a449f9403ed418
-- AC03: spec-acceptance-fd623a75ca8fe7cff4c09bec49f3d432f69d21c380c7af37e6ffb31beb8612f2
+- AC03: spec-acceptance-3652cb4ac6d3f567af74265350a24642d5ba0e840753fcd026ba4cb498ad429b
 - C01: spec-constraint-700b47e4c8046ef51e501cf112f2e5ac134d9b01d11e91e8cb5ce769cb7fd0d8
 - NG01: spec-non-goal-f6193966296aa9710ac4cc5d883a027954a6cda286931a1557f40cd36e215202
 - A01: spec-assumption-3b9376986464fd3b45a27db84dc295150a77bbd11300ce8cb083a6ab19602495

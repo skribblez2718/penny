@@ -37,7 +37,7 @@ No artifact discovery, model call, receipt change or execution occurs.
 Package consumers can import `renderSpecificationMarkdown` and
 `renderSpecificationAuditMarkdown` from `@penny/orchestration/skill-contracts/render-markdown`
 and pass a validated canonical `Specification`. The pure renderers perform no I/O or mutation.
-Labels follow canonical array order and are presentation only; use canonical IDs for identity.
+Labels follow reading order and are presentation only; use canonical IDs for identity. Items follow the request order of their earliest source; requirements are grouped under category headings in profile order; acceptance criteria and design decisions follow their first requirement.
 Report headings are nested under Overview. In the audit view, request sources use `SRC`
 labels by manifest ordinal and each appears once, in full; Provenance keeps the remaining
 request fields.

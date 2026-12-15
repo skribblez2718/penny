@@ -125,7 +125,9 @@ Each draft decision has `draft_key`, `statement`, `decision_status`, `evidence_s
 
 The deterministic view includes `D` decision labels with both statuses, `REF` reference
 labels, linked requirements/references, category applicability and separate conduct-only
-coverage. Labels follow canonical array order; the appendix maps them to canonical IDs.
+coverage. Labels follow reading order (request order; requirements grouped by category
+in profile order; acceptance criteria and design decisions after their first requirement);
+the appendix maps them to canonical IDs.
 
 ## Reviews and completion
 

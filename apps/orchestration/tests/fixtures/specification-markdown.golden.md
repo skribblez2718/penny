@@ -36,29 +36,35 @@ A bounded transition is ready for planning.
 
 ## Requirements
 
+### Outcome
+
 <a id="r01"></a>
 
-### R01
-
-The transition must not be executed during definition.
-
-Category: constraint · Priority: must · Objectives: [O01](#o01)
-
-<a id="r02"></a>
-
-### R02
-
-The specification must be objectively reviewable.
-
-Category: quality · Priority: must · Objectives: [O01](#o01)
-
-<a id="r03"></a>
-
-### R03
+#### R01
 
 The transition specification must define the target outcome.
 
-Category: outcome · Priority: must · Objectives: [O01](#o01)
+Priority: must · Objectives: [O01](#o01)
+
+### Constraint
+
+<a id="r02"></a>
+
+#### R02
+
+The transition must not be executed during definition.
+
+Priority: must · Objectives: [O01](#o01)
+
+### Quality
+
+<a id="r03"></a>
+
+#### R03
+
+The specification must be objectively reviewable.
+
+Priority: must · Objectives: [O01](#o01)
 
 ## Acceptance criteria
 
@@ -66,11 +72,11 @@ Category: outcome · Priority: must · Objectives: [O01](#o01)
 
 ### AC01
 
-Every requirement has an observable acceptance condition.
+The target outcome is stated and linked to its objective.
 
-**Observation:** Each requirement ID appears in at least one acceptance criterion.
+**Observation:** The sealed specification contains the outcome requirement and objective link.
 
-Requirements: [R02](#r02)
+Requirements: [R01](#r01)
 
 <a id="ac02"></a>
 
@@ -80,15 +86,15 @@ No transition execution is authorized.
 
 **Observation:** Planning, taskification, and execution flags are false.
 
-Requirements: [R01](#r01)
+Requirements: [R02](#r02)
 
 <a id="ac03"></a>
 
 ### AC03
 
-The target outcome is stated and linked to its objective.
+Every requirement has an observable acceptance condition.
 
-**Observation:** The sealed specification contains the outcome requirement and objective link.
+**Observation:** Each requirement ID appears in at least one acceptance criterion.
 
 Requirements: [R03](#r03)
 
@@ -162,7 +168,7 @@ Propose the reference guide as the review starting point.
 
 **Change trigger:** Replace if the guide becomes unsuitable.
 
-Decision: proposed · Evidence: source\_reported · Requirements: [R03](#r03) · References: [REF01](#ref01)
+Decision: proposed · Evidence: source\_reported · Requirements: [R01](#r01) · References: [REF01](#ref01)
 
 ## References
 

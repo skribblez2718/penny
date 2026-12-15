@@ -15,15 +15,15 @@ Each request source appears once, in full, with an SRC label by manifest ordinal
 
 ### incorporated (6)
 
-- <a id="src01"></a>**SRC01** (goal): Define a safe service transition. The caller reports guide revision 4 section 2 as a candidate review starting point, not independently verified. → O01, R02, AC01, A01, K01, Q01, S01, REF01
+- <a id="src01"></a>**SRC01** (goal): Define a safe service transition. The caller reports guide revision 4 section 2 as a candidate review starting point, not independently verified. → O01, R03, AC03, A01, K01, Q01, S01, REF01
   *Rationale:* The goal establishes the objective and reviewability boundary.
-- <a id="src02"></a>**SRC02** (desired\_outcome): A bounded transition specification is ready for planning. → O01, R03, AC03
+- <a id="src02"></a>**SRC02** (desired\_outcome): A bounded transition specification is ready for planning. → O01, R01, AC01
   *Rationale:* The desired outcome is represented directly.
 - <a id="src03"></a>**SRC03** (audience): Transition planners → O01
   *Rationale:* The audience is preserved in the audience field and objective context.
 - <a id="src04"></a>**SRC04** (in\_scope): Transition readiness → O01
   *Rationale:* The in-scope statement is preserved in the scope field and objective context.
-- <a id="src05"></a>**SRC05** (hard\_constraint): Do not execute the transition. → R01, AC02, C01
+- <a id="src05"></a>**SRC05** (hard\_constraint): Do not execute the transition. → R02, AC02, C01
   *Rationale:* The no-execution boundary is a mandatory requirement and constraint.
 - <a id="src06"></a>**SRC06** (non\_goal): Do not redesign unrelated services. → NG01
   *Rationale:* The explicit non-goal is preserved.
@@ -42,12 +42,12 @@ Run conduct is not product content.
 ## Item sources
 
 - O01 ← [SRC01](#src01), [SRC02](#src02), [SRC03](#src03), [SRC04](#src04)
-- R01 ← [SRC05](#src05)
-- R02 ← [SRC01](#src01)
-- R03 ← [SRC02](#src02)
-- AC01 ← [SRC01](#src01)
+- R01 ← [SRC02](#src02)
+- R02 ← [SRC05](#src05)
+- R03 ← [SRC01](#src01)
+- AC01 ← [SRC02](#src02)
 - AC02 ← [SRC05](#src05)
-- AC03 ← [SRC02](#src02)
+- AC03 ← [SRC01](#src01)
 - C01 ← [SRC05](#src05)
 - NG01 ← [SRC06](#src06)
 - A01 ← [SRC01](#src01)
@@ -61,9 +61,9 @@ Run conduct is not product content.
 
 
 - **acceptance\_criterion\_ids:**
-  - AC01
-  - AC02
   - AC03
+  - AC02
+  - AC01
 - **assumption\_ids:**
   - A01
 - **blocking\_question\_ids:** None.
@@ -76,9 +76,9 @@ Run conduct is not product content.
 - **planning\_readiness\_reason:** Objectives, mandatory requirements, and acceptance conditions are complete.
 - **planning\_ready:** true
 - **requirement\_ids:**
-  - R01
   - R02
   - R03
+  - R01
 - **risk\_ids:**
   - K01
 - **schema\_version:** 1
@@ -118,12 +118,12 @@ Run conduct is not product content.
 Labels are presentation only; canonical IDs remain the identity for lineage and coverage.
 
 - O01: spec-objective-a591530f8db2c3fb2b9fb93cf57a4c163cae56e0cb7da60cc001d611d42b2545
-- R01: spec-requirement-04f1c781008542570255fa59c553d7281d5f282c94f4b8aeaefc8dd6365b60f5
-- R02: spec-requirement-43beafe4667da0c6c71e5627d470ab15e8ed9cea421db9a1d4cbd42ad562478b
-- R03: spec-requirement-d328403b322b36339693dabdbf3e082bf43a7da2c9941f3092ab90c5e35fcc68
-- AC01: spec-acceptance-3652cb4ac6d3f567af74265350a24642d5ba0e840753fcd026ba4cb498ad429b
+- R01: spec-requirement-d328403b322b36339693dabdbf3e082bf43a7da2c9941f3092ab90c5e35fcc68
+- R02: spec-requirement-04f1c781008542570255fa59c553d7281d5f282c94f4b8aeaefc8dd6365b60f5
+- R03: spec-requirement-43beafe4667da0c6c71e5627d470ab15e8ed9cea421db9a1d4cbd42ad562478b
+- AC01: spec-acceptance-fd623a75ca8fe7cff4c09bec49f3d432f69d21c380c7af37e6ffb31beb8612f2
 - AC02: spec-acceptance-cc544925fd2583acbc92d85ab12a5f6411634a269d36e78fa2a449f9403ed418
-- AC03: spec-acceptance-fd623a75ca8fe7cff4c09bec49f3d432f69d21c380c7af37e6ffb31beb8612f2
+- AC03: spec-acceptance-3652cb4ac6d3f567af74265350a24642d5ba0e840753fcd026ba4cb498ad429b
 - C01: spec-constraint-700b47e4c8046ef51e501cf112f2e5ac134d9b01d11e91e8cb5ce769cb7fd0d8
 - NG01: spec-non-goal-f6193966296aa9710ac4cc5d883a027954a6cda286931a1557f40cd36e215202
 - A01: spec-assumption-3b9376986464fd3b45a27db84dc295150a77bbd11300ce8cb083a6ab19602495
