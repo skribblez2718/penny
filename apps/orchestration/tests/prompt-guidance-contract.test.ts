@@ -742,6 +742,7 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "define/assets/prompts/piper-framing_definition.md": [
         "A question is a material caller question only when its answer would change caller intent, authority or scope and no conservative default satisfies every binding source.",
         "A declined material question blocks the product, so ask only the questions whose answers the product genuinely cannot proceed without.",
+        "A request uncertainty marked nonmaterial is never an evidence target;",
       ],
       "define/assets/prompts/rhea-authoring_specification.md": [
         "Distinguish an invented obligation from a mechanism a stated requirement needs.",
