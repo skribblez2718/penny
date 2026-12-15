@@ -47,7 +47,7 @@ The handoff view shows the author's short orientation, then `SO` outcomes, `P` p
 exit gates and dependencies, `SK` risks and `CT` contingencies; these are strategy-level
 structures, not executor tasks. Canonical arrays are sorted by content-derived ID, so the
 renderer orders phases by dependency and outcomes, risks and contingencies by first mention.
-Specification items appear by their handoff labels. The audit view holds Specification
+Following spec-driven development, the Specification is the single source of truth for what is built: each phase cites the Specification items it implements through `addresses_source_item_ids`, shown by their handoff labels, and states only what the strategy adds (order, approach, gates). The audit view holds Specification
 traceability, request coverage, provenance and the canonical-ID appendix. A Strategy
 report's leading H1 becomes the document title.
 The author’s Overview is preserved Markdown, not sanitized HTML; any viewer

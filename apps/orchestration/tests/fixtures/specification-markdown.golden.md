@@ -28,13 +28,19 @@ service/
 
 ## Objectives
 
-<a id="o01"></a>
+- <a id="o01"></a>**O01** A bounded transition is ready for planning.
 
-### O01
+## Constraints
 
-A bounded transition is ready for planning.
+- <a id="c01"></a>**C01** Do not execute the transition.
+
+## Non-goals
+
+- <a id="ng01"></a>**NG01** Do not redesign unrelated services.
 
 ## Requirements
+
+Each requirement is followed by its acceptance criteria and the design decisions it governs.
 
 ### Outcome
 
@@ -46,6 +52,26 @@ The transition specification must define the target outcome.
 
 Priority: must · Objectives: [O01](#o01)
 
+<a id="ac01"></a>
+
+##### Acceptance AC01
+
+The target outcome is stated and linked to its objective.
+
+**Observation:** The sealed specification contains the outcome requirement and objective link.
+
+<a id="d01"></a>
+
+##### Decision D01
+
+Propose the reference guide as the review starting point.
+
+**Basis:** The request reports this qualified starting point.
+
+**Change trigger:** Replace if the guide becomes unsuitable.
+
+Decision: proposed · Evidence: source\_reported · References: [REF01](#ref01)
+
 ### Constraint
 
 <a id="r02"></a>
@@ -55,6 +81,14 @@ Priority: must · Objectives: [O01](#o01)
 The transition must not be executed during definition.
 
 Priority: must · Objectives: [O01](#o01)
+
+<a id="ac02"></a>
+
+##### Acceptance AC02
+
+No transition execution is authorized.
+
+**Observation:** Planning, taskification, and execution flags are false.
 
 ### Quality
 
@@ -66,61 +100,17 @@ The specification must be objectively reviewable.
 
 Priority: must · Objectives: [O01](#o01)
 
-## Acceptance criteria
-
-<a id="ac01"></a>
-
-### AC01
-
-The target outcome is stated and linked to its objective.
-
-**Observation:** The sealed specification contains the outcome requirement and objective link.
-
-Requirements: [R01](#r01)
-
-<a id="ac02"></a>
-
-### AC02
-
-No transition execution is authorized.
-
-**Observation:** Planning, taskification, and execution flags are false.
-
-Requirements: [R02](#r02)
-
 <a id="ac03"></a>
 
-### AC03
+##### Acceptance AC03
 
 Every requirement has an observable acceptance condition.
 
 **Observation:** Each requirement ID appears in at least one acceptance criterion.
 
-Requirements: [R03](#r03)
-
-## Constraints
-
-<a id="c01"></a>
-
-### C01
-
-Do not execute the transition.
-
-## Non-goals
-
-<a id="ng01"></a>
-
-### NG01
-
-Do not redesign unrelated services.
-
 ## Assumptions
 
-<a id="a01"></a>
-
-### A01
-
-A reviewer is available.
+- <a id="a01"></a>**A01** A reviewer is available.
 
 ## Risks
 
@@ -155,20 +145,6 @@ Synthetic review guide
 **Rationale:** No external certification is claimed.
 
 Category: review · Status: not\_applicable
-
-## Design decisions
-
-<a id="d01"></a>
-
-### D01
-
-Propose the reference guide as the review starting point.
-
-**Basis:** The request reports this qualified starting point.
-
-**Change trigger:** Replace if the guide becomes unsuitable.
-
-Decision: proposed · Evidence: source\_reported · Requirements: [R01](#r01) · References: [REF01](#ref01)
 
 ## References
 

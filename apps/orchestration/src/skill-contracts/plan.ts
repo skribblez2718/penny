@@ -1764,9 +1764,15 @@ function phaseSourceIssues(
       ? []
       : specificationStrategySourceItems(specification).map((item) => item.source_item_id)
   );
-  return phases.some((phase) => phase.addresses_source_item_ids?.some((id) => !sourceIds.has(id)))
-    ? ["phase addresses_source_item_ids contains an unknown Specification source item"]
-    : [];
+  // Name the phase and the first unknown ID so a correction can fix it without guessing.
+  return phases.flatMap((phase, index) => {
+    const unknown = phase.addresses_source_item_ids?.find((id) => !sourceIds.has(id));
+    return unknown === undefined
+      ? []
+      : [
+          `phases[${index}].addresses_source_item_ids contains an unknown Specification source item: ${unknown.slice(0, 160)}`,
+        ];
+  });
 }
 
 function strategyDraftSourceIssues(input: {

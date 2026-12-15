@@ -15,7 +15,10 @@ intake → framing_definition (Piper) → definition_readiness_gate (host)
 
 Use the deterministic rendered view as the default Markdown handoff, not the author's
 `specification_report` alone. The handoff view shows the author's short orientation and then
-every structured item once, with display labels and detail fields. A companion audit view
+every structured item once, with display labels and detail fields. It reads by topic: constraints
+and non-goals come first, and each requirement is followed by its acceptance criteria and the
+design decisions it governs (an item linked to several requirements appears under the first and
+is linked from the rest). Statement-only items render as compact anchored lists. A companion audit view
 holds source coverage, item sources, planning-handoff detail, provenance and the canonical-ID
 appendix; implementers do not need it, reviewers and auditors do.
 The terminal's `output_artifact_ref` still selects canonical JSON; there is no derived

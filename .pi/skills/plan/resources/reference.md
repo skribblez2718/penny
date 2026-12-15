@@ -70,7 +70,7 @@ The active V2 model core contains disposition, applicability reason, indexed out
 - `ready` links every desired outcome to a strategy outcome, with no blockers and an empty blocked list.
 - `blocked` requires at least one blocker and at least one blocked desired outcome; each desired outcome is linked to one or more strategy outcomes or listed as blocked, never both.
 - `not_applicable` has no outcomes, dependencies, phases, risks, contingencies, or blockers, and all `request_coverage` arrays are empty. The request partition does not apply.
-- `ready` needs at least one phase, with every outcome in at least one phase. `blocked` may phase its unblocked outcomes. Each phase names its outcomes, dependencies, observable exit gate and retired risks; the phase dependency graph is acyclic. Risk and contingency indexes must be in range. Optional `addresses_source_item_ids` must belong to the exact Specification source index; without a Specification no source IDs may be claimed.
+- `ready` needs at least one phase, with every outcome in at least one phase. `blocked` may phase its unblocked outcomes. Each phase names its outcomes, dependencies, observable exit gate and retired risks; the phase dependency graph is acyclic. Risk and contingency indexes must be in range. Optional `addresses_source_item_ids` must belong to the exact Specification source index (Piper is asked to cite them on every phase when a Specification is supplied, and to refer to those items instead of restating them); without a Specification no source IDs may be claimed.
 - Phases are strategy-level, with no assignees, durations or file-level steps. No edge or executor task is manufactured merely to create a sequence.
 - Specification `source_item_coverage` is separate from `request_coverage`. With Specification, every mandatory requirement, hard constraint, non-goal, blocking question, binding named standard, and caller-selected design decision is covered exactly once as `addressed`, `blocked`, `deferred`, or `not_applicable`; `addressed` entries map to outcomes.
 - Every specification-informed strategy outcome maps backward to source items or carries an explicit derived-need rationale. If the Specification has `planning_handoff.planning_ready: false`, the strategy must be `blocked`.
@@ -81,11 +81,11 @@ The active V2 model core contains disposition, applicability reason, indexed out
 The draft uses relationship indexes; the host assigns canonical IDs. All new collections
 are required, even when empty under their disposition rules:
 
-| Collection | Draft row fields | Canonical projection |
-| --- | --- | --- |
-| `phases` | `statement`, `outcome_indexes`, `depends_on_phase_indexes`, `exit_gate`, `retires_risk_indexes`, optional `addresses_source_item_ids` | `phase_id`, `statement`, `outcome_ids`, `depends_on_phase_ids`, `exit_gate`, `retires_risk_ids`, same optional source IDs |
-| `risks` | `statement`, `affected_outcome_indexes` | `risk_id`, `statement`, `affected_outcome_ids` |
-| `contingencies` | `trigger`, `response`, `risk_indexes` | `contingency_id`, `trigger`, `response`, `risk_ids` |
+| Collection      | Draft row fields                                                                                                                      | Canonical projection                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `phases`        | `statement`, `outcome_indexes`, `depends_on_phase_indexes`, `exit_gate`, `retires_risk_indexes`, optional `addresses_source_item_ids` | `phase_id`, `statement`, `outcome_ids`, `depends_on_phase_ids`, `exit_gate`, `retires_risk_ids`, same optional source IDs |
+| `risks`         | `statement`, `affected_outcome_indexes`                                                                                               | `risk_id`, `statement`, `affected_outcome_ids`                                                                            |
+| `contingencies` | `trigger`, `response`, `risk_indexes`                                                                                                 | `contingency_id`, `trigger`, `response`, `risk_ids`                                                                       |
 
 Each phase needs at least one outcome. Phase statements are at most 2 KiB, so a phase can
 carry its approach and key facts; other phase/risk/contingency text fields are at most 1 KiB

@@ -121,10 +121,12 @@ describe("deterministic readable product handoff", () => {
       expect(strategyAudit).toContain(escaped(entry.statement));
       expect(strategyAudit).toContain(escaped(entry.rationale));
     }
-    expect(rendered).toContain("### D01");
+    // Decisions and criteria render under the requirement they govern, so a link to that
+    // parent is implied by position; every other cross-reference is a resolving link.
+    expect(rendered).toContain("##### Decision D01");
     expect(rendered).toContain("### REF01");
     expect(rendered).toContain("[REF01](#ref01)");
-    expect(rendered).toContain("[R01](#r01)");
+    expect(rendered).toContain('<a id="r01"></a>');
     for (const entry of spec.category_applicability) {
       expect(rendered).toContain(escaped(entry.category));
       expect(rendered).toContain(escaped(entry.status));
@@ -196,7 +198,7 @@ describe("deterministic readable product handoff", () => {
       "prior-specification",
       "The boundary is now explicit.",
       "art\\_evidence",
-      "[R01](#r01)",
+      '<a id="r01"></a>',
     ])
       expect(view).toContain(expected);
   });
@@ -292,14 +294,70 @@ describe("deterministic readable product handoff", () => {
     );
     expect(requirementSection).not.toMatch(/Category: /u);
     // Acceptance criteria follow their first requirement, so AC numbers track R numbers.
-    expect(view).toContain("### AC01\n\nCriterion for Earlier behavior requirement.");
-    expect(view).toContain("### AC04\n\nCriterion for Custom-category requirement.");
+    expect(view).toContain("##### Acceptance AC01\n\nCriterion for Earlier behavior requirement.");
+    expect(view).toContain("##### Acceptance AC04\n\nCriterion for Custom-category requirement.");
+    // Each criterion sits under its requirement, in reading order.
+    expect(order("Criterion for Earlier behavior requirement.")).toBeLessThan(
+      order("Later behavior requirement.")
+    );
     const audit = renderSpecificationAuditMarkdown(spec);
     expect(audit).toContain("- R01: spec-requirement-a4");
     expect(audit).toContain("- AC01: spec-acceptance-c3");
     expect(renderStrategyAuditMarkdown(strategy, spec)).toContain(
       '<a id="r01"></a>**R01**: Earlier behavior requirement.'
     );
+  });
+
+  it("renders shared criteria and decisions once, under their first requirement, and links the rest", () => {
+    const { specification } = markdownFixtures();
+    const [requirement] = specification.requirements;
+    const [criterion] = specification.acceptance_criteria;
+    const [decision] = specification.design_decisions ?? [];
+    if (requirement === undefined || criterion === undefined || decision === undefined)
+      throw new Error("Missing fixture items");
+    const first = {
+      ...requirement,
+      item_id: "spec-requirement-first",
+      statement: "First requirement.",
+    };
+    const second = {
+      ...requirement,
+      item_id: "spec-requirement-second",
+      statement: "Second requirement.",
+    };
+    const spec = {
+      ...specification,
+      requirements: [first, second],
+      acceptance_criteria: [
+        {
+          ...criterion,
+          requirement_ids: [second.item_id, first.item_id],
+          statement: "Shared check.",
+        },
+        {
+          ...criterion,
+          item_id: "spec-acceptance-own",
+          requirement_ids: [second.item_id],
+          statement: "Own check.",
+        },
+      ],
+      design_decisions: [{ ...decision, requirement_ids: [], statement: "Unlinked decision." }],
+    };
+    const view = renderSpecificationMarkdown(spec);
+    expect(view.split("Shared check.")).toHaveLength(2);
+    const firstBlock = view.slice(
+      view.indexOf("First requirement."),
+      view.indexOf("Second requirement.")
+    );
+    expect(firstBlock).toContain("Shared check.");
+    expect(firstBlock).toContain("Also requirements: [R02](#r02)");
+    const secondBlock = view.slice(view.indexOf("Second requirement."));
+    expect(secondBlock).toMatch(/Also verified by: \[AC0\d\]\(#ac0\d\)/u);
+    expect(secondBlock.indexOf("Own check.")).toBeLessThan(
+      secondBlock.indexOf("## Other design decisions")
+    );
+    expect(view).toContain("## Other design decisions");
+    expect(view.indexOf("Unlinked decision.")).toBeGreaterThan(view.indexOf("Own check."));
   });
 
   it("lists excluded scope once, under Non-goals, and keeps the full scope in the audit view", () => {
@@ -351,7 +409,7 @@ describe("deterministic readable product handoff", () => {
     const first = specification.requirements.find((item) => item.statement === r01);
     if (first === undefined) throw new Error("Missing fixture requirement");
     expect(renderSpecificationAuditMarkdown(specification)).toContain(`- R01: ${first.item_id}`);
-    expect(rendered).toContain("[R01](#r01)");
+    expect(rendered).toContain('<a id="r01"></a>');
     const withSpec = renderStrategyAuditMarkdown(strategy, specification);
     expect(withSpec).toContain('<a id="r01"></a>**R01**');
     expect(renderStrategyMarkdown(strategy, specification)).toContain("### SO01");

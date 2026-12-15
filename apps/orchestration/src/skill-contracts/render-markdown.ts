@@ -32,7 +32,9 @@ function label(prefix: string, index: number): string {
 }
 
 type SpecificationCollection = (typeof specificationCollections)[number][0];
-type SpecificationView = Readonly<Record<SpecificationCollection, readonly SpecificationItem[]>>;
+type SpecificationView = {
+  readonly [K in SpecificationCollection]: readonly NonNullable<Specification[K]>[number][];
+};
 
 /** Sort by rank, then canonical position; unranked items go last. */
 function byRank<T>(items: readonly T[], rank: (item: T) => number): T[] {
@@ -247,8 +249,9 @@ function phasesInReadingOrder(strategy: Strategy): Strategy["phases"][number][] 
   return ordered;
 }
 
-function itemHeading(display: string, level = 3): string {
-  return `<a id="${display.toLowerCase()}"></a>\n\n${"#".repeat(level)} ${display}\n\n`;
+function itemHeading(display: string, level = 3, kind?: string): string {
+  const title = kind === undefined ? display : `${kind} ${display}`;
+  return `<a id="${display.toLowerCase()}"></a>\n\n${"#".repeat(level)} ${title}\n\n`;
 }
 
 function sentenceCase(value: string): string {
@@ -378,12 +381,61 @@ function scopeFields(spec: Specification): string {
   return out;
 }
 
+/** Main text, detail fields and the short meta line of one Specification item. */
+function itemBody(
+  item: SpecificationItem,
+  collection: SpecificationCollection,
+  labels: Labels,
+  parentRequirementId?: string
+): string {
+  let out = text(itemMainText(item)) + "\n\n";
+  if ("locator" in item) out += field("Locator", text(item.locator));
+  if ("note" in item && item.note !== undefined) out += field("Note", text(item.note));
+  if ("observation" in item) out += field("Observation", text(item.observation));
+  if ("basis" in item) out += field("Basis", text(item.basis));
+  if ("change_trigger" in item) out += field("Change trigger", text(item.change_trigger));
+  if ("impact" in item) out += field("Impact", text(item.impact));
+  if ("mitigation" in item) out += field("Mitigation", text(item.mitigation));
+  if ("rationale" in item) out += field("Rationale", text(item.rationale));
+  const linkedRequirements =
+    "requirement_ids" in item
+      ? item.requirement_ids.filter((id) => id !== parentRequirementId)
+      : undefined;
+  out += metaLine([
+    [
+      "Category",
+      "category" in item && collection !== "requirements" ? text(item.category) : undefined,
+    ],
+    ["Priority", "priority" in item ? item.priority : undefined],
+    ["Decision", "decision_status" in item ? text(item.decision_status) : undefined],
+    ["Evidence", "evidence_status" in item ? text(item.evidence_status) : undefined],
+    ["Status", "status" in item ? text(item.status) : undefined],
+    ["Owner", "owner" in item ? item.owner : undefined],
+    ["Blocking", "blocking" in item ? String(item.blocking) : undefined],
+    ["Objectives", "objective_ids" in item ? references(item.objective_ids, labels) : undefined],
+    [
+      parentRequirementId === undefined ? "Requirements" : "Also requirements",
+      linkedRequirements === undefined ? undefined : references(linkedRequirements, labels),
+    ],
+    ["References", "reference_ids" in item ? references(item.reference_ids, labels) : undefined],
+    [
+      "Evidence artifacts",
+      "evidence_artifact_ids" in item ? references(item.evidence_artifact_ids, labels) : undefined,
+    ],
+  ]);
+  return out;
+}
+
+const STATEMENT_ONLY_KEYS = new Set(["item_id", "source_item_ids", "statement"]);
+
 const AUDIT_NOTE =
   "Source coverage, request provenance and canonical IDs are in the companion audit view.";
 
 /**
- * Implementation handoff: the author's orientation, then every structured item once. Request
- * sources, provenance and canonical IDs belong to `renderSpecificationAuditMarkdown`.
+ * Implementation handoff: the author's orientation, then every structured item once, by topic:
+ * constraints and non-goals first, then each requirement with its acceptance criteria and the
+ * design decisions it governs. Request sources, provenance and canonical IDs belong to
+ * `renderSpecificationAuditMarkdown`.
  */
 export function renderSpecificationMarkdown(spec: Specification): string {
   const labels = specificationLabels(spec, false);
@@ -395,63 +447,102 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   out += field("Audiences", details(spec.audiences, labels));
   out += scopeFields(spec);
   const view = specificationReadingOrder(spec);
-  let category: string | undefined;
-  for (const [collection, prefix, heading] of specificationCollections) {
+  const collectionInfo = new Map(
+    specificationCollections.map(([collection, prefix, heading]) => [
+      collection,
+      { prefix, heading },
+    ])
+  );
+  const labelOf = (collection: SpecificationCollection, index: number): string =>
+    label(collectionInfo.get(collection)?.prefix ?? "", index);
+  const section = (collection: SpecificationCollection, heading?: string): string => {
     const items = view[collection];
-    // Optional collections are omitted when empty; required ones say None honestly.
-    if (items.length === 0 && (collection === "design_decisions" || collection === "references"))
-      continue;
-    out += `## ${heading}\n\n`;
-    if (items.length === 0) out += "None.\n\n";
+    let block = `## ${heading ?? collectionInfo.get(collection)?.heading ?? collection}\n\n`;
+    if (items.length === 0) return block + "None.\n\n";
+    // Items that are a single statement read better as an anchored list than as headings.
+    const compact = items.every((item) =>
+      Object.keys(item).every((key) => STATEMENT_ONLY_KEYS.has(key))
+    );
     items.forEach((item: SpecificationItem, index) => {
-      // Requirements are grouped by category, so each group gets a heading instead of a field.
-      const grouped = collection === "requirements" && "category" in item;
-      if (grouped && item.category !== category) {
-        category = item.category;
-        out += `### ${text(sentenceCase(item.category.replace(/_/gu, " ")))}\n\n`;
-      }
-      out += itemHeading(label(prefix, index), grouped ? 4 : 3);
-      out += text(itemMainText(item)) + "\n\n";
-      if ("locator" in item) out += field("Locator", text(item.locator));
-      if ("note" in item && item.note !== undefined) out += field("Note", text(item.note));
-      if ("observation" in item) out += field("Observation", text(item.observation));
-      if ("basis" in item) out += field("Basis", text(item.basis));
-      if ("change_trigger" in item) out += field("Change trigger", text(item.change_trigger));
-      if ("impact" in item) out += field("Impact", text(item.impact));
-      if ("mitigation" in item) out += field("Mitigation", text(item.mitigation));
-      if ("rationale" in item) out += field("Rationale", text(item.rationale));
-      out += metaLine([
-        [
-          "Category",
-          "category" in item && collection !== "requirements" ? text(item.category) : undefined,
-        ],
-        ["Priority", "priority" in item ? item.priority : undefined],
-        ["Decision", "decision_status" in item ? text(item.decision_status) : undefined],
-        ["Evidence", "evidence_status" in item ? text(item.evidence_status) : undefined],
-        ["Status", "status" in item ? text(item.status) : undefined],
-        ["Owner", "owner" in item ? item.owner : undefined],
-        ["Blocking", "blocking" in item ? String(item.blocking) : undefined],
-        [
-          "Objectives",
-          "objective_ids" in item ? references(item.objective_ids, labels) : undefined,
-        ],
-        [
-          "Requirements",
-          "requirement_ids" in item ? references(item.requirement_ids, labels) : undefined,
-        ],
-        [
-          "References",
-          "reference_ids" in item ? references(item.reference_ids, labels) : undefined,
-        ],
-        [
-          "Evidence artifacts",
-          "evidence_artifact_ids" in item
-            ? references(item.evidence_artifact_ids, labels)
-            : undefined,
-        ],
-      ]);
+      const display = labelOf(collection, index);
+      block += compact
+        ? `- ${anchor(display)}**${display}** ${text(itemMainText(item))}\n`
+        : itemHeading(display, 3) + itemBody(item, collection, labels);
     });
+    return compact ? block + "\n" : block;
+  };
+  // A requirement owns the criteria and decisions whose first linked requirement it is; items
+  // linked to several requirements render once, under the first, and the others link to them.
+  const requirementIndex = new Map(view.requirements.map((item, index) => [item.item_id, index]));
+  const owner = (ids: readonly string[]): number | undefined =>
+    ids
+      .map((id) => requirementIndex.get(id))
+      .filter((index): index is number => index !== undefined)
+      .sort((a, b) => a - b)[0];
+  const owned = <T extends SpecificationItem & { readonly requirement_ids: readonly string[] }>(
+    collection: "acceptance_criteria" | "design_decisions",
+    items: readonly T[]
+  ) => {
+    const byRequirement = new Map<number, { item: T; index: number }[]>();
+    const unowned: { item: T; index: number }[] = [];
+    items.forEach((item, index) => {
+      const first = owner(item.requirement_ids);
+      if (first === undefined) unowned.push({ item, index });
+      else byRequirement.set(first, [...(byRequirement.get(first) ?? []), { item, index }]);
+    });
+    return { collection, byRequirement, unowned };
+  };
+  const criteria = owned("acceptance_criteria", view.acceptance_criteria);
+  const decisions = owned("design_decisions", view.design_decisions);
+  out += section("objectives");
+  out += section("constraints");
+  out += section("non_goals");
+  out += "## Requirements\n\n";
+  out +=
+    "Each requirement is followed by its acceptance criteria and the design decisions it governs.\n\n";
+  if (view.requirements.length === 0) out += "None.\n\n";
+  let category: string | undefined;
+  view.requirements.forEach((item, index) => {
+    if ("category" in item && item.category !== category) {
+      category = item.category;
+      out += `### ${text(sentenceCase(item.category.replace(/_/gu, " ")))}\n\n`;
+    }
+    const nested = (group: ReturnType<typeof owned>) => group.byRequirement.get(index) ?? [];
+    const elsewhere = (group: ReturnType<typeof owned>): string[] =>
+      [...group.byRequirement.entries()]
+        .filter(([at]) => at !== index)
+        .flatMap(([, entries]) => entries)
+        .filter(({ item: other }) => other.requirement_ids.includes(item.item_id))
+        .map(({ item: other }) => other.item_id);
+    out += itemHeading(label("R", index), 4) + itemBody(item, "requirements", labels);
+    out += metaLine([
+      ["Also verified by", references(elsewhere(criteria), labels)],
+      ["Also governed by", references(elsewhere(decisions), labels)],
+    ]);
+    for (const group of [criteria, decisions])
+      for (const entry of nested(group)) {
+        const kind = group.collection === "acceptance_criteria" ? "Acceptance" : "Decision";
+        out += itemHeading(`${labelOf(group.collection, entry.index)}`, 5, kind);
+        out += itemBody(entry.item, group.collection, labels, item.item_id);
+      }
+  });
+  for (const group of [criteria, decisions]) {
+    if (group.unowned.length === 0) continue;
+    const heading =
+      group.collection === "acceptance_criteria"
+        ? "Other acceptance criteria"
+        : "Other design decisions";
+    out += `## ${heading}\n\n`;
+    for (const entry of group.unowned)
+      out +=
+        itemHeading(labelOf(group.collection, entry.index), 3) +
+        itemBody(entry.item, group.collection, labels);
   }
+  out += section("assumptions");
+  out += section("risks");
+  out += section("open_questions");
+  out += section("standards_status", "Standards");
+  if (view.references.length > 0) out += section("references");
   if (spec.category_applicability.length > 0) {
     out += "## Not-applicable categories\n\n";
     for (const entry of spec.category_applicability)
