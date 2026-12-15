@@ -601,7 +601,8 @@ function collectIssue(issues: string[], action: () => void): void {
   try {
     action();
   } catch (error) {
-    if (error instanceof SkillSchemaValidationError) issues.push(...error.issues);
+    // Keep the field label so a seal diagnostic names what to fix.
+    if (error instanceof SkillSchemaValidationError) issues.push(error.message);
     else if (error instanceof Error) issues.push(error.message);
     else issues.push("validation failed");
   }
@@ -841,14 +842,15 @@ function validateGraphShape(core: StrategyOutcomeGraph): void {
       )
     );
   }
-  for (const phase of core.phases) {
+  core.phases.forEach((phase, index) => {
+    // Must match StrategyPhaseCoreSchema: phase statements carry the handoff's substance.
     collectIssue(issues, () =>
-      validateBoundedText(phase.statement, "StrategyCore phase statement", 1_024, 1)
+      validateBoundedText(phase.statement, `StrategyCore phases[${index}].statement`, 2_048, 1)
     );
     collectIssue(issues, () =>
-      validateBoundedText(phase.exit_gate, "StrategyCore phase exit gate", 1_024, 1)
+      validateBoundedText(phase.exit_gate, `StrategyCore phases[${index}].exit_gate`, 1_024, 1)
     );
-  }
+  });
   for (const risk of core.risks)
     collectIssue(issues, () => validateBoundedText(risk.statement, "StrategyCore risk", 1_024, 1));
   for (const contingency of core.contingencies) {

@@ -313,10 +313,16 @@ describe("PlanRequest, StrategyDraft, and Strategy", () => {
       { ...phased, phases: phased.phases.map((phase) => ({ ...phase, assignee: "executor" })) },
       {
         ...phased,
-        phases: phased.phases.map((phase) => ({ ...phase, statement: "é".repeat(513) })),
+        // Phase statements allow 2,048 UTF-8 bytes; "é" is two bytes.
+        phases: phased.phases.map((phase) => ({ ...phase, statement: "é".repeat(1_025) })),
       },
       { ...notApplicableCore(), phases: phased.phases },
     ];
+    const longest = {
+      ...phased,
+      phases: phased.phases.map((phase) => ({ ...phase, statement: "é".repeat(1_024) })),
+    };
+    expect(() => validateStrategyDraft(draft(longest), { request: request() })).not.toThrow();
     for (const candidate of variants)
       expect(() => validateStrategyDraft(draft(candidate), { request: request() })).toThrow(
         StrategyDraftValidationError
