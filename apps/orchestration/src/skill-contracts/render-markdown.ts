@@ -362,6 +362,22 @@ function itemMainText(item: SpecificationItem): string {
         : item.label;
 }
 
+function bulletList(values: readonly string[]): string {
+  return values.length === 0 ? "None." : values.map((value) => `\n- ${text(value)}`).join("");
+}
+
+/**
+ * In-scope list, plus only the excluded entries that no non-goal states verbatim; the rest
+ * appear once, under Non-goals. The audit view keeps the complete scope record.
+ */
+function scopeFields(spec: Specification): string {
+  const nonGoals = new Set(spec.non_goals.map((item) => item.statement));
+  const excluded = spec.scope.excluded.filter((value) => !nonGoals.has(value));
+  let out = field("In scope", bulletList(spec.scope.included));
+  if (excluded.length > 0) out += field("Out of scope", bulletList(excluded));
+  return out;
+}
+
 const AUDIT_NOTE =
   "Source coverage, request provenance and canonical IDs are in the companion audit view.";
 
@@ -377,7 +393,7 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   out += `## Overview\n\n${overview(spec.specification_report, spec.title).body}\n\n`;
   out += "## Context\n\n" + field("Summary", text(spec.summary));
   out += field("Audiences", details(spec.audiences, labels));
-  out += field("Scope", details(spec.scope, labels));
+  out += scopeFields(spec);
   const view = specificationReadingOrder(spec);
   let category: string | undefined;
   for (const [collection, prefix, heading] of specificationCollections) {
@@ -453,6 +469,7 @@ export function renderSpecificationAuditMarkdown(spec: Specification): string {
   out += field("Specification", text(spec.specification_id));
   out += field("Applicability reason", text(spec.applicability_reason));
   out += field("Profile", details(spec.profile, labels));
+  out += field("Scope", details(spec.scope, labels));
   out += "## Source coverage\n\n";
   out +=
     "Each request source appears once, in full, with an SRC label by manifest ordinal, its kind, the Specification items it supports and the author's rationale. Item labels match the handoff view.\n\n";

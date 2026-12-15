@@ -20,11 +20,11 @@ service/
 **Audiences:**
 - Transition planners
 
-**Scope:**
-- **excluded:**
-  - Unrelated service redesign
-- **included:**
-  - Transition readiness
+**In scope:**
+- Transition readiness
+
+**Out of scope:**
+- Unrelated service redesign
 
 ## Objectives
 

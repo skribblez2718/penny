@@ -9,6 +9,12 @@
 - **profile\_sha256:** 542e6db5150cfeb777ba835b795d0cdd9f422e646d2601cf3541db3aa69d6f6d
 - **profile\_version:** 1
 
+**Scope:**
+- **excluded:**
+  - Unrelated service redesign
+- **included:**
+  - Transition readiness
+
 ## Source coverage
 
 Each request source appears once, in full, with an SRC label by manifest ordinal, its kind, the Specification items it supports and the author's rationale. Item labels match the handoff view.

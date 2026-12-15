@@ -755,6 +755,9 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
         "propose it as a design decision with its caveats instead of leaving it as an implementation choice.",
         "Write the report as a short orientation, about 300 to 700 words",
         "Write each statement once, plainly.",
+        "it does not mean dropping a mitigation that the inputs recommend for a named risk.",
+        "make at least one acceptance criterion a worked end-to-end example",
+        "Do not add a decision that only affirms contracts the requirements already state.",
         "Never mention the host runtime, time or liveness limits, or the review process in any product text.",
       ],
       "define/assets/prompts/vera-verifying_specification.md": [
@@ -774,6 +777,7 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
         "Write each phase statement, up to 2,048 bytes, so a builder can act on it from that view alone",
         "refer to outcomes and phases by subject, never by number or index",
         "Prefer the simplest strategy that retires the real risks.",
+        "Every exit gate must be checkable when its phase ends.",
         "Do not narrate revisions, reviewer findings, earlier drafts or what a replacement changed.",
       ],
       "plan/assets/prompts/vera-verifying_strategy.md": [

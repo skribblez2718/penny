@@ -302,6 +302,28 @@ describe("deterministic readable product handoff", () => {
     );
   });
 
+  it("lists excluded scope once, under Non-goals, and keeps the full scope in the audit view", () => {
+    const { specification } = markdownFixtures();
+    const [nonGoal] = specification.non_goals;
+    if (nonGoal === undefined) throw new Error("Missing fixture non-goal");
+    const spec = {
+      ...specification,
+      scope: { ...specification.scope, excluded: [nonGoal.statement, "Unmatched exclusion."] },
+    };
+    const view = renderSpecificationMarkdown(spec);
+    const context = view.slice(view.indexOf("## Context"), view.indexOf("## Objectives"));
+    expect(context).toContain("**In scope:**");
+    expect(context).toContain("**Out of scope:**\n- Unmatched exclusion.");
+    expect(context).not.toContain(nonGoal.statement);
+    const audit = renderSpecificationAuditMarkdown(spec);
+    expect(audit).toContain("Unmatched exclusion.");
+    const matched = renderSpecificationMarkdown({
+      ...specification,
+      scope: { ...specification.scope, excluded: [nonGoal.statement] },
+    });
+    expect(matched).not.toContain("**Out of scope:**");
+  });
+
   it("joins caller phrases without doubled periods and keeps the report title's Markdown", () => {
     const { specification, strategy } = markdownFixtures();
     const handoff = { ...specification.handoff, consumer: "autonomous agents." };
