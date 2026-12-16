@@ -154,7 +154,7 @@ export function markdownFixtures() {
     ],
     dependencies: [{ from_outcome_index: 0, to_outcome_index: 1, kind: "informational" }],
     phases: [
-      { statement: "Retire readiness uncertainty.", outcome_indexes: [0], depends_on_phase_indexes: [], exit_gate: "Readiness observations match the required criteria.", retires_risk_indexes: [0], addresses_source_item_ids: [specification.requirements[0]?.item_id ?? "missing"] },
+      { title: "Readiness probe", statement: "Retire readiness uncertainty.", outcome_indexes: [0], depends_on_phase_indexes: [], exit_gate: "Readiness observations match the required criteria.", retires_risk_indexes: [0], addresses_source_item_ids: [specification.requirements[0]?.item_id ?? "missing"] },
       { statement: "Review the bounded strategy.", outcome_indexes: [1], depends_on_phase_indexes: [0], exit_gate: "The full strategy is independently reviewable.", retires_risk_indexes: [] },
     ],
     risks: [{ statement: "Readiness evidence may be incomplete.", affected_outcome_indexes: [0, 1] }],

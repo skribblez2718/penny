@@ -755,7 +755,9 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
         "propose it as a design decision with its caveats instead of leaving it as an implementation choice.",
         "Write the report as a short orientation, about 300 to 700 words",
         "Write each statement once, plainly.",
-        "it does not mean dropping a mitigation that the inputs recommend for a named risk.",
+        "it does not mean dropping a mitigation that the inputs recommend for a named risk to an obligation the request contains.",
+        "Keep scope to the request. Every requirement traces to the goal, an in-scope item, a hard constraint or a prior decision, or is something one of those cannot work without. Research and imported products inform how to meet those obligations; they do not add new ones.",
+        "When the choice bounds a safety, containment or durability obligation that the request contains, take the conservative reading",
         "make at least one acceptance criterion a worked end-to-end example",
         "Write exact literals as Markdown code so readers see them as written",
         "Give every requirement a `title`: a short noun phrase naming its subject",
@@ -811,7 +813,7 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "Judge content against the request's `handoff.consumer`, `fitness_target`, and `clarification_tolerance`.",
       "Write requirements a builder can act on. Acceptance criteria name domain-relevant concrete scenarios and negative cases with observable results, not a universal checklist.",
       "Resolve material decisions, explicitly bound them in `design_decisions`, or raise them as open questions. Supply no detailed design beyond what the declared handoff needs; do not invent structured fields.",
-      'Extract consequential, attributable input facts from the request and imported products: versions, revisions, URLs, observed behaviors, and documented caveats. Carry them into requirement detail, risks, assumptions, or `references`/`design_decisions`, preserving attribution and qualifications. Record deliberate exclusions in a short "excluded input facts" list in the report. Use judgment about consequence for the declared handoff; exhaustive extraction is not required.',
+      'Extract consequential, attributable input facts from the request and imported products: versions, revisions, URLs, observed behaviors, and documented caveats. Carry them into requirement detail, risks, assumptions, or `references`/`design_decisions`, preserving attribution and qualifications. Record deliberate exclusions in a short "excluded input facts" list in the report. A caveat about behavior the request does not require belongs in a risk, an assumption or a documented limitation, not in a new requirement. Use judgment about consequence for the declared handoff; exhaustive extraction is not required.',
       "Do not invent mandatory user-facing inputs, options, or operator obligations unsupported by any source. If one is genuinely needed, present it as a design decision with rationale and, where possible, a default, not as an unexplained caller burden.",
       "State the source basis for every derived value, including a version range, limit, or default. A dependency's own requirements do not become product requirements unless that dependency is adopted.",
       "The report never refers to content that neither it nor the structured items contain.",
@@ -862,6 +864,8 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       'Were consequential input facts carried forward with their qualifications or justifiably excluded in the report\'s "excluded input facts" list?',
       "For `planning_input`, `decision_support`, or `exploratory`, judge fitness for that target; do not impose implementation readiness on a valid blocked or exploratory product.",
       "Preserve freedom where choices are genuinely open; resolve or explicitly bound material decisions required by the declared handoff.",
+      "Check scope fidelity. Flag a requirement, design decision or acceptance criterion that adds a capability or obligation the request does not ask for and its goal does not need",
+      "When an obligation lacks an implementable approach, first ask whether the request requires it. If it does not, recommend narrowing it to a documented limitation, not designing a mechanism for it.",
     ];
     for (const clause of clauses) expect(prompt).toContain(clause);
     expect(prompt).not.toContain("implementation freedom");
@@ -873,7 +877,7 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
     );
     const clauses = [
       "Judge strategy content against the request's `handoff.consumer`, `fitness_target`, and `clarification_tolerance`.",
-      "Order work so the riskiest unknowns are retired first. Populate `phases[]` with `statement`, `outcome_indexes`, `depends_on_phase_indexes`, `exit_gate`, `retires_risk_indexes`, and optional `addresses_source_item_ids` copied from the exact Specification source index. Populate `risks[]` with `statement` and `affected_outcome_indexes`, and `contingencies[]` with `trigger`, `response`, and `risk_indexes`. Phase dependencies must be acyclic and all indexes in range. A ready strategy needs at least one phase and every outcome covered by a phase; blocked strategies may phase their unblocked outcomes; not-applicable strategies have no phases, risks, or contingencies. Phases are not executor tasks: no assignees, file-level steps, or time estimates.",
+      "Order work so the riskiest unknowns are retired first. Populate `phases[]` with a `title` (a short name on one line, up to 96 bytes), `statement`, `outcome_indexes`, `depends_on_phase_indexes`, `exit_gate`, `retires_risk_indexes`, and optional `addresses_source_item_ids` copied from the exact Specification source index. Populate `risks[]` with `statement` and `affected_outcome_indexes`, and `contingencies[]` with `trigger`, `response`, and `risk_indexes`. Phase dependencies must be acyclic and all indexes in range. A ready strategy needs at least one phase and every outcome covered by a phase; blocked strategies may phase their unblocked outcomes; not-applicable strategies have no phases, risks, or contingencies. Phases are not executor tasks: no assignees, file-level steps, or time estimates.",
       "State contingencies as trigger → response pairs. Make the first actionable phase identifiable without inventing material decisions.",
       'Extract consequential, attributable input facts from the request and imported products: versions, revisions, URLs, observed behaviors, and documented caveats. Carry facts the Specification does not already state into phases, gates, risks, or contingencies with attribution and qualifications preserved, or record deliberate exclusions in a short "excluded input facts" list in the report. Use judgment about consequence for the declared handoff; exhaustive extraction is not required.',
       "Match each unknown's severity to the Specification. Do not silently turn a nonblocking question into a release gate, or a blocking unknown into a nonblocking one. Raise any mismatch as an issue rather than quietly resolving it.",
@@ -883,6 +887,9 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       'Explicitly run-scoped text in any other free-text field, including `goal` ("for this run only" or "during this planning work"), is conduct, not product content. Never convert it into a requirement, constraint, non-goal, or outcome; it may be recorded as deliberately excluded. This does not override protected hard constraints or binding effects.',
       "Hard constraints are always product obligations. If a hard constraint or prior-decision binding effect reads like a run-only rule, preserve the protected text and its source coverage without silently revising the Specification. Retain Define's nonblocking possible-misclassification question in the report; without a Specification question, flag the issue nonblockingly in prose, never by inventing a question field. Do not silently reinterpret ambiguous text or weaken current conduct boundaries.",
       "Order work by dependency and risk retirement; do not decompose into executor tasks.",
+      "End with its concrete deliverables: the modules, commands, fixtures, tests and documents it produces.",
+      "Under each phase the handoff lists the acceptance criteria bound to the requirements it cites; the exit gate names the checks that prove them.",
+      "When the product does not exist yet, the first phase sets up the project: package layout, toolchain, CI and the test harness later gates use.",
     ];
     for (const clause of clauses) expect(prompt).toContain(clause);
     expect(prompt.indexOf("# Content for the Declared Handoff")).toBeLessThan(

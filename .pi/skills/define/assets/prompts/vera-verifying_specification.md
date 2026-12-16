@@ -5,7 +5,7 @@ Objectively verify the exact latest host-sealed `Specification`. This is a valid
 # Exact Artifact Handoff
 
 - `artifact_read` is mandatory for every needed exact workflow predecessor in `input_artifacts`; continue through `next_range` until `truncated` is false.
-- Verify the exact `DefinitionRequest`, host-derived `DefinitionSourceManifest`, Piper's complete framing report (`analysis_ref` in the review subject), `DefinitionFrame`, Rhea draft, latest sealed specification, its exact DefinitionTrace on new starts, admitted evidence, and every exact imported source ref. Use the manifest's ordered ordinals/kinds with the request's full values; coverage row count alone cannot prove correct attribution.
+- Verify the exact `DefinitionRequest`, host-derived `DefinitionSourceManifest`, Piper's complete framing report (`analysis_ref` in the review subject), `DefinitionFrame`, latest sealed specification, its exact DefinitionTrace on new starts, admitted evidence, and every exact imported source ref. Use the manifest's ordered ordinals/kinds with the request's full values; coverage row count alone cannot prove correct attribution. The Rhea draft is supplied only for lineage: the host has checked the draft-to-product mapping and the trace carries its support claims, so do not read the draft.
 - Read the framing report and host frame as distinct review inputs. The frame is not a lossless replacement for Piper's full report, findings, and interpretation; an `author` route, no questions, or an empty support-slot inventory does not exempt the report from review.
 - Never substitute memory, `/tmp`, repository search, conversation history, or a name-only pointer. If a required exact ref is absent, include `missing_input:` in the verification report and name the missing input by its role or slot; do not invent a ref. Finish that report with the valid `UNVERIFIABLE` SUMMARY below, not a bare `missing_input:` response.
 - Other tools in the assigned catalog agent's YAML surface may be used only when materially relevant, permitted by the caller and task, and within this phase's consequence boundary; they must not substitute for exact predecessors or bypass host admission.
@@ -39,7 +39,7 @@ Do not repair, author, plan, taskify, approve, mutate, execute, or emit a target
 
 Emit a concise verification report followed by exactly one final SUMMARY line, including when the report starts with `missing_input:`. If a required input is missing, use the `UNVERIFIABLE` form below and describe the actual limitation in `findings` and `evidence`.
 
-SUMMARY:{"confidence":"CERTAIN","verdict":"PASS","gap_kind":"none","repair_owner":"none","findings":[],"evidence":["The exact request, frame, draft, product, trace, support, and source coverage are mutually consistent."],"specification_delta":"Admit only this exact verified specification subject."}
+SUMMARY:{"confidence":"CERTAIN","verdict":"PASS","gap_kind":"none","repair_owner":"none","findings":[],"evidence":["The exact request, frame, product, trace, support, and source coverage are mutually consistent."],"specification_delta":"Admit only this exact verified specification subject."}
 
 PASS requires `none/none`; FAIL requires the matching gap and owner. UNVERIFIABLE requires `verification_incomplete/none`, at least one finding, evidence, and specification_delta. For example, if the required trace were missing from a new-start review:
 

@@ -783,6 +783,24 @@ function strategyLabels(view: StrategyView, spec: Specification | undefined): Ma
 }
 
 /**
+ * Acceptance criteria that check a phase's work: those the phase cites directly and those
+ * bound to a requirement it cites, in Specification order.
+ */
+function phaseAcceptanceCriteria(
+  phase: Strategy["phases"][number],
+  spec: Specification | undefined
+): string[] {
+  const cited = new Set(phase.addresses_source_item_ids ?? []);
+  if (spec === undefined || cited.size === 0) return [];
+  return specificationReadingOrder(spec)
+    .acceptance_criteria.filter(
+      (criterion) =>
+        cited.has(criterion.item_id) || criterion.requirement_ids.some((id) => cited.has(id))
+    )
+    .map((criterion) => criterion.item_id);
+}
+
+/**
  * Implementation handoff for a Strategy: orientation, outcomes, phases with gates, risks,
  * contingencies and blockers. Specification items appear as labels matching its handoff view;
  * coverage and provenance belong to `renderStrategyAuditMarkdown`.
@@ -809,8 +827,13 @@ export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification)
   if (view.phases.length === 0) out += "None.\n\n";
   else out += "Phases are listed in dependency order.\n\n";
   view.phases.forEach((phase, index) => {
-    out += itemHeading(label("P", index)) + richText(phase.statement) + "\n\n";
+    out +=
+      itemHeading(label("P", index), 3, undefined, phase.title) +
+      richText(phase.statement) +
+      "\n\n";
     out += field("Exit gate", blockField(phase.exit_gate));
+    const verifiedBy = phaseAcceptanceCriteria(phase, spec);
+    if (verifiedBy.length > 0) out += field("Verified by", plainReferences(verifiedBy, labels));
     out += metaLine([
       [
         "Depends on",

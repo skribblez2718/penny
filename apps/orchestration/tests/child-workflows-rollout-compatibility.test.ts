@@ -28,13 +28,13 @@ const temporaryRoots: string[] = [];
 // Writing pins include the contextual review examples; phase/authority policies remain pinned below.
 // Updating these pins does not qualify a provider or migrate historical state.
 const CURRENT_BOUND_REGISTRATION_DIGESTS = {
-  assess: "3a4b6606188b2b56a89b3474ed98fd07d3c3ab16e7403e5b7fb756d01a8716e7",
-  decide: "f961d44571296487b64d3053cdad2b9426a6627601e42740dd0bd787427733a3",
-  define: "055ddb455177131b9d30505dd41bd7ca77d865249478b7d1ae263c5962837ec9",
-  diagnose: "a812ac21175bcc166dad754a2df14cd32ed478356ee500b8ce872eb8a885be56",
-  plan: "0ec8e96539c3e4a772fd21280765701cba5ea28900b12f7c8889b728e6db426f",
-  produce: "4e664bf569660d9af99a5b2faf500168bd7e7f377caa0f8ef1b93d5c301d2772",
-  research: "35dd7b9ffc636be2c25b4c6f4c0953ccf7126756f69687e9d1fc349504ad489b",
+  assess: "ea52c3f485c672bf6e91a86803fef1772ab2bdce115c3614fbd7dcb5a2be77bd",
+  decide: "ffdf2ae712a40e330cbdd7f543bc15ee1f32b94ac93ea25e810088d62b470d8d",
+  define: "83377a998e8779f63049f72400bdc025cf41f7c8584bcb3c6b54fcfc076632d0",
+  diagnose: "2f9f33ad2ff8ac5b651e1ee7856cf750b6a073be3d1f46486e99e572a8b31b15",
+  plan: "0ede84cf3675e8060d6e61d162f18453bd83c57b7359480c7a2b1ce85c6078d9",
+  produce: "d3f10c0b683420d01ddf405897e51df4b795011bc8d7e208a20c150455298403",
+  research: "0fa582357b1e118bc7af83aed776bacf2a5cc323a759858df40bb6df97a876ef",
 } as const;
 
 const SOURCE_SUMMARY_PHASES = {

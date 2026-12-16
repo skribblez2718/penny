@@ -141,7 +141,10 @@ describe("deterministic readable product handoff", () => {
       expect(rendered).not.toContain(display);
     }
     // Phases render in dependency order even when canonical array order differs.
-    const phaseOrder = [...strategyView.matchAll(/^### (P\d+)\n\n(.+)$/gmu)].map((m) => m[2]);
+    const phaseOrder = [...strategyView.matchAll(/^### (P\d+)(?: · .+)?\n\n(.+)$/gmu)].map(
+      (m) => m[2]
+    );
+    expect(strategyView).toContain("### P01 · Readiness probe");
     expect(phaseOrder).toEqual(["Retire readiness uncertainty.", "Review the bounded strategy."]);
     expect(strategy.phases.map((phase) => phase.statement)).not.toEqual(phaseOrder);
     expect(audit).toContain("### Conduct only (1)");

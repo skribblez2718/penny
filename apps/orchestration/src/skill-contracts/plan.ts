@@ -208,9 +208,16 @@ const StrategyRiskCoreSchema = Type.Object(
   },
   { additionalProperties: false }
 );
+/** Presentation-only phase title: excluded from the stable phase ID. */
+const STRATEGY_PHASE_TITLE_MAX_BYTES = 96;
+const StrategyPhaseTitleSchema = TextSchema({
+  minBytes: 1,
+  maxBytes: STRATEGY_PHASE_TITLE_MAX_BYTES,
+});
 const StrategyPhaseCoreSchema = Type.Object(
   {
     // Phase statements carry the strategy's substance in the handoff view, not only a title.
+    title: Type.Optional(StrategyPhaseTitleSchema),
     statement: TextSchema({ minBytes: 1, maxBytes: 2_048, multiline: true }),
     outcome_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
       minItems: 1,
@@ -405,6 +412,7 @@ const StrategyRiskSchema = Type.Object(
 const StrategyPhaseSchema = Type.Object(
   {
     phase_id: OpaqueIdSchema,
+    title: StrategyPhaseCoreSchema.properties.title,
     statement: StrategyPhaseCoreSchema.properties.statement,
     outcome_ids: Type.Array(OpaqueIdSchema, { minItems: 1, maxItems: 24, uniqueItems: true }),
     depends_on_phase_ids: Type.Array(OpaqueIdSchema, { maxItems: 24, uniqueItems: true }),
@@ -614,6 +622,16 @@ function validateBoundedText(value: string, label: string, maxBytes: number, min
     maxBytes,
     multiline: true,
     ...(minBytes > 0 ? { trimmedNonEmpty: true } : {}),
+  });
+}
+
+function validatePhaseTitle(title: string | undefined, label: string): void {
+  if (title === undefined) return;
+  assertText(title, `${label}.title`, {
+    minBytes: 1,
+    maxBytes: STRATEGY_PHASE_TITLE_MAX_BYTES,
+    multiline: false,
+    trimmedNonEmpty: true,
   });
 }
 
@@ -850,6 +868,7 @@ function validateGraphShape(core: StrategyOutcomeGraph): void {
     collectIssue(issues, () =>
       validateBoundedText(phase.exit_gate, `StrategyCore phases[${index}].exit_gate`, 1_024, 1)
     );
+    collectIssue(issues, () => validatePhaseTitle(phase.title, `StrategyCore phases[${index}]`));
   });
   for (const risk of core.risks)
     collectIssue(issues, () => validateBoundedText(risk.statement, "StrategyCore risk", 1_024, 1));
@@ -1172,7 +1191,12 @@ function projectStrategyStructure(draft: StrategyOutcomeGraph, outcomeIds: reado
         ? {}
         : { addresses_source_item_ids: sortedStrings(phase.addresses_source_item_ids) }),
     };
-    const projected = { phase_id: stablePlanId("strategy-phase", seed), ...seed };
+    // The title is presentation only, so it never changes the stable phase ID.
+    const projected = {
+      phase_id: stablePlanId("strategy-phase", seed),
+      ...(phase.title === undefined ? {} : { title: phase.title }),
+      ...seed,
+    };
     phases.set(index, projected);
     return projected;
   };
@@ -1393,6 +1417,7 @@ function coreFromStrategy(strategy: Strategy, request: PlanRequest): StrategyOut
       return { from_outcome_index: from, to_outcome_index: to, kind: dependency.kind };
     }),
     phases: strategy.phases.map((phase) => ({
+      ...(phase.title === undefined ? {} : { title: phase.title }),
       statement: phase.statement,
       outcome_indexes: indexValues(
         phase.outcome_ids,
@@ -2201,6 +2226,9 @@ export function validateStrategy(
     throw new SkillSchemaValidationError("Strategy", ["handoff must match its request unchanged"]);
   }
   validateStrategyLineageAndGraph(strategy);
+  strategy.phases.forEach((phase, index) =>
+    validatePhaseTitle(phase.title, `Strategy phases[${index}]`)
+  );
   const specification =
     options.specification === undefined
       ? undefined
@@ -2414,7 +2442,7 @@ export function strategyDraftPromptContract(): string {
     desired_outcome_indexing:
       "Each outcome links at least one desired outcome; repeated links across outcomes are allowed. Ready covers every desired outcome at least once, with no blockers or blocked indexes. Blocked covers all desired outcomes through the union of linked and blocked indexes; those sets are disjoint, and the blocked list and blockers are nonempty. Both require exact coverage of every other request/input index. For not_applicable, emit no outcomes, dependencies, phases, risks, contingencies, or blockers and leave every request_coverage array empty.",
     structure:
-      "Emit phases with statement, outcome_indexes, depends_on_phase_indexes, exit_gate, retires_risk_indexes, and optional addresses_source_item_ids from the exact Specification source index. Emit risks with statement and affected_outcome_indexes; contingencies with trigger, response and risk_indexes. All indexes are unique within each field and in range. Phase dependencies are acyclic. Ready needs at least one phase and every outcome in a phase; blocked may have phases for unblocked outcomes. Phases are strategy-level, never executor tasks, assignees, durations or file-level steps.",
+      "Emit phases with a short title, statement, outcome_indexes, depends_on_phase_indexes, exit_gate, retires_risk_indexes, and optional addresses_source_item_ids from the exact Specification source index. Emit risks with statement and affected_outcome_indexes; contingencies with trigger, response and risk_indexes. All indexes are unique within each field and in range. Phase dependencies are acyclic. Ready needs at least one phase and every outcome in a phase; blocked may have phases for unblocked outcomes. Phases are strategy-level, never executor tasks, assignees, durations or file-level steps.",
     source_item_indexing:
       "when Specification is supplied, fully read the exact PlanSpecificationSourceIndex artifact in input_artifacts slot plan-specification-source-index; its entries are the only indexed source-item namespace: requirements, constraints, non_goals, assumptions, risks, open_questions, standards_status, design_decisions, and references ordered by source_item_id then source_item_type; objectives and acceptance_criteria are authoritative semantics but are not source_item_coverage entries; standalone source_item_coverage is empty. This coverage is separate from request_coverage. If the Specification has planning_handoff.planning_ready: false, the strategy must be blocked.",
     traceability:

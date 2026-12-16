@@ -32,11 +32,13 @@ Phases are listed in dependency order.
 
 <a id="p01"></a>
 
-### P01
+### P01 · Readiness probe
 
 Retire readiness uncertainty.
 
 **Exit gate:** Readiness observations match the required criteria.
+
+**Verified by:** AC02
 
 Depends on: nothing; can start immediately · Outcomes: [SO01](#so01) · Retires risks: [SK01](#sk01) · Specification items: R02
 

@@ -304,6 +304,57 @@ describe("StrategyDraft and Strategy specification composition", () => {
     ).toEqual(sealed.phases);
   });
 
+  it("keeps a presentation-only phase title out of the stable phase ID and rejects multi-line titles", () => {
+    const value = fixture();
+    const phase = value.draft.phases[0];
+    if (phase === undefined) throw new Error("missing phase fixture");
+    const options = {
+      request: value.request,
+      specification: value.specification,
+      specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+    };
+    const seal = (draft: typeof value.draft) =>
+      sealStrategy({
+        request: value.request,
+        draft,
+        draftBytes: Buffer.from(
+          `${draft.strategy_report}\nSTRATEGY_CORE:${canonicalJson(Object.fromEntries(Object.entries(draft).filter(([key]) => key !== "strategy_report")))}\nSUMMARY:{"confidence":"CERTAIN","complete":true}`
+        ),
+        requestSha256: planRequestSha256(value.request),
+        sourceRequestArtifactId: PLAN_REQUEST_ARTIFACT_ID,
+        sourceDraftArtifactId: PLAN_DRAFT_ARTIFACT_ID,
+        exactInputArtifactIds: [SPECIFICATION_ARTIFACT_ID],
+        specification: value.specification,
+        specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+      });
+    const { title: _omitted, ...untitledPhase } = { ...phase, title: undefined };
+    const untitled = { ...value.draft, phases: [untitledPhase] };
+    const titled = { ...value.draft, phases: [{ ...phase, title: "Probe readiness" }] };
+    const plain = seal(untitled);
+    const named = seal(titled);
+    expect(named.phases[0]?.title).toBe("Probe readiness");
+    expect(named.phases[0]?.phase_id).toBe(plain.phases[0]?.phase_id);
+    expect(
+      validateCanonicalStrategyBytes(Buffer.from(canonicalJson(named)), undefined, {
+        specification: value.specification,
+        specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+        strictSourceValidation: true,
+      }).phases[0]?.title
+    ).toBe("Probe readiness");
+    expect(() =>
+      validateStrategyDraft(
+        { ...value.draft, phases: [{ ...phase, title: "Two\nlines" }] },
+        options
+      )
+    ).toThrow(/title/u);
+    expect(() =>
+      validateStrategyDraft(
+        { ...value.draft, phases: [{ ...phase, title: "x".repeat(97) }] },
+        options
+      )
+    ).toThrow(/title/u);
+  });
+
   it("R15 rejects phase projected-ID collisions after normalizing exact source-ID sets", () => {
     const value = fixture();
     const phase = value.draft.phases[0];

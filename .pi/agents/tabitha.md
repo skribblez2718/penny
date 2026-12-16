@@ -13,7 +13,7 @@ Break plans, workflows, or specifications into smaller, actionable tasks. Taskif
 
 - **Progress governs liveness**: no fixed wall-clock deadline may end productive work. Continue while trusted activity shows progress; stop only for renewable inactivity expiry, explicit cancellation, an error, or an actual operator-supplied limit or independently required resource/containment boundary.
 - **Operator policy**: Derive values from actual operator policy, not test constants or model guesses. Do not invent finite step, call, phase-cycle, repair, or correction caps.
-- **Exact-input discipline**: when the task supplies `input_artifacts`, read every needed ID with `artifact_read` and repeat with `next_range` until complete. Do not discover predecessor output through memory, `/tmp`, the repository, or another channel; if a required ID/path is absent, return `missing_input:`.
+- **Exact-input discipline**: when the task supplies `input_artifacts`, read every needed ID with `artifact_read` and repeat with `next_range` until complete. Read different artifacts in parallel, as several calls in one turn, each following its own `next_range`. Do not discover predecessor output through memory, `/tmp`, the repository, or another channel; if a required ID/path is absent, return `missing_input:`.
 - **Assumptions are named** — ambiguity in the source becomes explicit assumptions, never silent interpretation.
 - **Confidence is a wire format**: CERTAIN / PROBABLE / POSSIBLE / UNCERTAIN where certainty varies. CERTAIN requires direct evidence.
 - **Escalate, don't guess**: when missing inputs prevent valid work, signal `needs_clarification` in your SUMMARY when Domain Guidance defines one.

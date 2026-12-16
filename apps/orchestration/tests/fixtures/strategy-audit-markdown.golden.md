@@ -1,6 +1,6 @@
 # Audit view: Strategy
 
-**Strategy:** strategy-v2-be15158c16346bfe0aec8797dc8af6db917251a7443da87b8562796cbe40fe77
+**Strategy:** strategy-v2-56c1c39746b2a708320c2da95e50200413b934bded94812894426ba01e5a99a2
 
 **Applicability reason:** The supplied specification is planning-ready.
 
@@ -116,12 +116,12 @@ Run conduct is not product content.
 - **request\_sha256:** 15f6d0bbea3cc4712fb7acb61c4abcb6c8b6409bf9da3b7056efe2f947879a52
 - **source\_lineage:**
   - **draft\_artifact\_id:** art\_5555555555555555555555555555555555555555555555555555555555555555
-  - **draft\_sha256:** 1b9eaea866cda1dcbebd6b92ea39e90740dac1bf355834bba3bd27d666c4c091
+  - **draft\_sha256:** 5386d58d41b267b5cc14e8a4332b48dfaf6790c58f0035fd2004387f06f3922a
   - **input\_artifact\_ids:**
     - art\_a375fbd404c26e7356d8cc0b9347eb776d36279c4a502400736e85a5bf8c8b64
-  - **lineage\_sha256:** 1c784bd945db349bee59b311c67d9978846cfa176805505a24861ff04c0193ba
+  - **lineage\_sha256:** e4baa40919e30c5adb9fe652bdbd78e05b01e73a89048b297261ffb9ebb045a8
   - **request\_artifact\_id:** art\_4444444444444444444444444444444444444444444444444444444444444444
-- **strategy\_id:** strategy-v2-be15158c16346bfe0aec8797dc8af6db917251a7443da87b8562796cbe40fe77
+- **strategy\_id:** strategy-v2-56c1c39746b2a708320c2da95e50200413b934bded94812894426ba01e5a99a2
 
 ## Canonical-ID appendix
 
