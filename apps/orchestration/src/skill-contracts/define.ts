@@ -783,9 +783,16 @@ const DraftStatementItemSchema = Type.Object(
   { additionalProperties: false }
 );
 const DraftObjectiveSchema = DraftStatementItemSchema;
+/** Presentation-only requirement fields: excluded from stable item IDs. */
+const REQUIREMENT_TITLE_MAX_BYTES = 96;
+const REQUIREMENT_TOPIC_MAX_BYTES = 64;
+const RequirementTitleSchema = TextSchema({ minBytes: 1, maxBytes: REQUIREMENT_TITLE_MAX_BYTES });
+const RequirementTopicSchema = TextSchema({ minBytes: 1, maxBytes: REQUIREMENT_TOPIC_MAX_BYTES });
 const DraftRequirementSchema = Type.Object(
   {
     draft_key: DraftKeySchema,
+    title: Type.Optional(RequirementTitleSchema),
+    topic: Type.Optional(RequirementTopicSchema),
     statement: DraftStatementSchema,
     category: OpaqueIdSchema,
     priority: RequirementPrioritySchema,
@@ -1494,6 +1501,8 @@ const SpecificationStatementItemSchema = Type.Object(
 const SpecificationRequirementSchema = Type.Object(
   {
     item_id: OpaqueIdSchema,
+    title: Type.Optional(RequirementTitleSchema),
+    topic: Type.Optional(RequirementTopicSchema),
     statement: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
     category: OpaqueIdSchema,
     priority: Type.Union([Type.Literal("must"), Type.Literal("should"), Type.Literal("may")]),
@@ -1919,9 +1928,28 @@ function collectIssue(issues: string[], action: () => void): void {
   try {
     action();
   } catch (error) {
-    if (error instanceof SkillSchemaValidationError) issues.push(...error.issues);
+    // Keep the field label so a seal diagnostic names what to fix.
+    if (error instanceof SkillSchemaValidationError) issues.push(error.message);
     else if (error instanceof Error) issues.push(error.message);
     else issues.push("validation failed");
+  }
+}
+
+function validateRequirementPresentation(
+  requirement: { readonly title?: string; readonly topic?: string },
+  label: string
+): void {
+  for (const [value, name, maxBytes] of [
+    [requirement.title, "requirement title", REQUIREMENT_TITLE_MAX_BYTES],
+    [requirement.topic, "requirement topic", REQUIREMENT_TOPIC_MAX_BYTES],
+  ] as const) {
+    if (value === undefined) continue;
+    assertText(value, `${label} ${name}`, {
+      minBytes: 1,
+      maxBytes,
+      multiline: false,
+      trimmedNonEmpty: true,
+    });
   }
 }
 
@@ -2315,6 +2343,8 @@ function validateDraftCore(core: DraftCore): void {
   }
   collectIssue(issues, () => assertProfileBinding(core.profile));
   collectIssue(issues, () => validateDecisionReferenceText(core));
+  for (const requirement of core.requirements)
+    collectIssue(issues, () => validateRequirementPresentation(requirement, "Specification draft"));
   for (const [kind, items] of Object.entries(draftCollections(core))) {
     // Draft identity does not make otherwise duplicate authored rows distinct.
     collectIssue(issues, () =>
@@ -2742,8 +2772,11 @@ function projectValidatedSpecificationDraft(
       priority: entry.priority,
       objective_ids,
     };
+    // Title and topic are presentation only, so they never change the stable item ID.
     return {
       item_id: itemId("requirement", seed),
+      ...(entry.title === undefined ? {} : { title: entry.title }),
+      ...(entry.topic === undefined ? {} : { topic: entry.topic }),
       ...seed,
       source_item_ids: mapSources(entry.source_item_indexes),
     };
@@ -3077,6 +3110,7 @@ function validateSpecificationSemantics(
   const objectiveIds = new Set(specification.objectives.map((entry) => entry.item_id));
   const requirementIds = new Set(specification.requirements.map((entry) => entry.item_id));
   for (const requirement of specification.requirements) {
+    validateRequirementPresentation(requirement, "Specification");
     assertSorted(requirement.objective_ids, "Specification requirement objective IDs");
     if (requirement.objective_ids.some((id) => !objectiveIds.has(id))) {
       throw new Error("Specification requirement references an unknown objective");

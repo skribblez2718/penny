@@ -62,6 +62,45 @@ function validateIndexedDraft(
 }
 
 describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
+  it("carries presentation-only requirement titles and topics without changing stable IDs", () => {
+    const fixture = genericSpecificationFixture();
+    const seal = (draft: SpecificationDraft) =>
+      sealSpecification({
+        request: fixture.request,
+        frame: fixture.frame,
+        draft,
+        draftBytes: serializeSpecificationDraft(draft),
+        requestSha256: definitionRequestSha256(fixture.request),
+        sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+        sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+        exactInputArtifactIds: [],
+      });
+    const titled = (title: string, topic = "Transition readiness"): SpecificationDraft => ({
+      ...fixture.keyedDraft,
+      specification: {
+        ...fixture.keyedDraft.specification,
+        requirements: fixture.keyedDraft.specification.requirements.map((entry, index) => ({
+          ...entry,
+          title: `${title} ${index + 1}`,
+          topic,
+        })),
+      },
+    });
+    const sealed = seal(titled("Readiness check"));
+    expect(sealed.requirements.map((entry) => entry.item_id)).toEqual(
+      fixture.specification.requirements.map((entry) => entry.item_id)
+    );
+    // Canonical order is by stable ID, so check every row rather than a position.
+    for (const entry of sealed.requirements) {
+      expect(entry.title).toMatch(/^Readiness check \d+$/u);
+      expect(entry.topic).toBe("Transition readiness");
+    }
+    expect(validateSpecification(sealed)).toEqual(sealed);
+    expect(() => seal(titled("Two\nlines"))).toThrow(/requirement title failed validation/u);
+    expect(() => seal(titled("x".repeat(97)))).toThrow(/requirements\/0\/title/u);
+    expect(() => seal(titled("Fine", " "))).toThrow(/requirement topic failed validation/u);
+  });
+
   it("R04 keeps new item IDs across revisions and requires explicit decision/reference supersession", () => {
     const fixture = markdownFixtures();
     const prior = fixture.specification;

@@ -144,7 +144,7 @@ Synthetic review guide
 
 **Rationale:** No external certification is claimed.
 
-Category: review · Status: not\_applicable
+Category: Review · Status: not\_applicable
 
 ## References
 

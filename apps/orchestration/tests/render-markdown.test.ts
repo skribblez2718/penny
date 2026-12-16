@@ -455,6 +455,48 @@ describe("deterministic readable product handoff", () => {
     expect(view).toContain("\\[click\\]");
   });
 
+  it("keeps author code spans and fenced blocks verbatim while escaping the rest", () => {
+    const { specification } = markdownFixtures();
+    const [first, ...rest] = specification.requirements;
+    if (first === undefined) throw new Error("missing requirement");
+    const statement = [
+      'Report `{"a":[1],"b":"<x>"}` exactly; keep *stars* and a stray ` tick.',
+      "```json",
+      '{"reportVersion":1,"files":[]}',
+      "```",
+      "~~~",
+      "unclosed fence <b>",
+    ].join("\n");
+    const view = renderSpecificationMarkdown({
+      ...specification,
+      requirements: [{ ...first, statement }, ...rest],
+    });
+    expect(view).toContain(
+      'Report `{"a":[1],"b":"<x>"}` exactly; keep \\*stars\\* and a stray \\` tick.'
+    );
+    expect(view).toContain('\n\n```json\n{"reportVersion":1,"files":[]}\n```\n\n');
+    // An unclosed fence stays escaped prose, so it cannot swallow the rest of the document.
+    expect(view).toContain("\\~\\~\\~\nunclosed fence &lt;b&gt;");
+    expect(view).not.toContain("<b>");
+  });
+
+  it("groups requirements by author topic and shows titles in headings", () => {
+    const { specification } = markdownFixtures();
+    const requirements = specification.requirements.map((entry, index) => ({
+      ...entry,
+      title: `Subject ${index + 1}`,
+      ...(index === 1 ? {} : { topic: index === 0 ? "Beta topic" : "Alpha topic" }),
+    }));
+    const view = renderSpecificationMarkdown({ ...specification, requirements });
+    expect(view).toMatch(/<a id="r01"><\/a>\n\n#### R01 · Subject \d/u);
+    expect(view).toContain("### Beta topic");
+    expect(view).toContain("### Alpha topic");
+    // Without topics, the category stays the grouping heading; with topics it moves to the meta line.
+    expect(view).toMatch(/Category: [A-Z]/u);
+    const headings = [...view.matchAll(/^### (.+)$/gmu)].map((match) => match[1]);
+    expect(new Set(headings).size).toBe(headings.length);
+  });
+
   it("exercises the documented compiled package and CLI exposure and refuses malformed inputs before output", async () => {
     const { specification, strategy } = markdownFixtures();
     const manifest: unknown = JSON.parse(

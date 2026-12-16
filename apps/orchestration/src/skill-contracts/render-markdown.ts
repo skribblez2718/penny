@@ -44,6 +44,11 @@ function byRank<T>(items: readonly T[], rank: (item: T) => number): T[] {
     .map(({ item }) => item);
 }
 
+/** Heading under which a requirement is grouped: its topic, else its category. */
+function requirementGroup(item: Specification["requirements"][number]): string {
+  return item.topic ?? sentenceCase(item.category.replace(/_/gu, " "));
+}
+
 function profileCategories(spec: Specification): readonly string[] {
   const id = SPECIFICATION_PROFILE_IDS.find((entry) => entry === spec.profile.profile_id);
   return id === undefined ? [] : specificationProfile(id).required_requirement_categories;
@@ -75,9 +80,17 @@ function specificationReadingOrder(spec: Specification): SpecificationView {
     ),
   ].sort();
   const categoryOrder = [...profileOrder, ...extraCategories];
-  const requirements = byRank(inRequestOrder(spec.requirements), (item) =>
+  const byCategory = byRank(inRequestOrder(spec.requirements), (item) =>
     categoryOrder.indexOf(item.category)
   );
+  // Author topics, when present, group requirements by subject; a topic sits where its first
+  // requirement would. Requirements without a topic group under their category.
+  const groupRank = new Map<string, number>();
+  byCategory.forEach((item, index) => {
+    const group = requirementGroup(item);
+    if (!groupRank.has(group)) groupRank.set(group, index);
+  });
+  const requirements = byRank(byCategory, (item) => groupRank.get(requirementGroup(item)) ?? 0);
   const requirementRank = new Map(requirements.map((item, index) => [item.item_id, index]));
   const firstRequirement = (ids: readonly string[]): number =>
     Math.min(
@@ -181,6 +194,63 @@ function text(value: string): string {
     .replace(/[\\`*_{}[\]()#+|~]/gu, "\\$&");
 }
 
+const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})[^`]*$/u;
+
+/** Escape prose but keep inline code spans verbatim; unmatched backticks are escaped. */
+function proseWithCode(value: string): string {
+  let out = "";
+  let rest = value;
+  for (;;) {
+    const open = /`+/u.exec(rest);
+    if (open === null) return out + text(rest);
+    const ticks = open[0];
+    const after = rest.slice(open.index + ticks.length);
+    // A code span closes at the next backtick run of exactly the same length (CommonMark).
+    const close = new RegExp(`(?<!\`)${ticks}(?!\`)`, "u").exec(after);
+    if (close === null) return out + text(rest);
+    out += text(rest.slice(0, open.index)) + ticks + after.slice(0, close.index) + ticks;
+    rest = after.slice(close.index + ticks.length);
+  }
+}
+
+/**
+ * Item text: authors write exact literals as code spans or fenced blocks, which render verbatim
+ * (Markdown never interprets HTML inside code). Everything else is escaped like `text`. An
+ * unclosed fence is treated as prose.
+ */
+function richText(value: string): string {
+  const lines = value.split("\n");
+  const blocks: string[] = [];
+  let prose: string[] = [];
+  const flush = (): void => {
+    if (prose.length > 0) blocks.push(proseWithCode(prose.join("\n")));
+    prose = [];
+  };
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    const fence = FENCE_LINE.exec(line)?.[1];
+    const closing =
+      fence === undefined
+        ? -1
+        : lines.findIndex(
+            (candidate, at) =>
+              at > index &&
+              new RegExp(`^ {0,3}${fence[0] === "`" ? "`" : "~"}{${fence.length},}\\s*$`, "u").test(
+                candidate
+              )
+          );
+    if (fence === undefined || closing === -1) {
+      prose.push(line);
+      continue;
+    }
+    flush();
+    blocks.push(lines.slice(index, closing + 1).join("\n"));
+    index = closing;
+  }
+  flush();
+  return blocks.join("\n\n");
+}
+
 function reference(id: string, labels: Labels): string {
   const display = labels.get(id);
   return display === undefined ? text(id) : `[${display}](#${display.toLowerCase()})`;
@@ -249,8 +319,9 @@ function phasesInReadingOrder(strategy: Strategy): Strategy["phases"][number][] 
   return ordered;
 }
 
-function itemHeading(display: string, level = 3, kind?: string): string {
-  const title = kind === undefined ? display : `${kind} ${display}`;
+function itemHeading(display: string, level = 3, kind?: string, subject?: string): string {
+  const labelled = kind === undefined ? display : `${kind} ${display}`;
+  const title = subject === undefined ? labelled : `${labelled} · ${text(subject)}`;
   return `<a id="${display.toLowerCase()}"></a>\n\n${"#".repeat(level)} ${title}\n\n`;
 }
 
@@ -386,17 +457,18 @@ function itemBody(
   item: SpecificationItem,
   collection: SpecificationCollection,
   labels: Labels,
-  parentRequirementId?: string
+  parentRequirementId?: string,
+  showCategory = false
 ): string {
-  let out = text(itemMainText(item)) + "\n\n";
+  let out = richText(itemMainText(item)) + "\n\n";
   if ("locator" in item) out += field("Locator", text(item.locator));
-  if ("note" in item && item.note !== undefined) out += field("Note", text(item.note));
-  if ("observation" in item) out += field("Observation", text(item.observation));
-  if ("basis" in item) out += field("Basis", text(item.basis));
-  if ("change_trigger" in item) out += field("Change trigger", text(item.change_trigger));
-  if ("impact" in item) out += field("Impact", text(item.impact));
-  if ("mitigation" in item) out += field("Mitigation", text(item.mitigation));
-  if ("rationale" in item) out += field("Rationale", text(item.rationale));
+  if ("note" in item && item.note !== undefined) out += field("Note", richText(item.note));
+  if ("observation" in item) out += field("Observation", blockField(item.observation));
+  if ("basis" in item) out += field("Basis", blockField(item.basis));
+  if ("change_trigger" in item) out += field("Change trigger", blockField(item.change_trigger));
+  if ("impact" in item) out += field("Impact", blockField(item.impact));
+  if ("mitigation" in item) out += field("Mitigation", blockField(item.mitigation));
+  if ("rationale" in item) out += field("Rationale", blockField(item.rationale));
   const linkedRequirements =
     "requirement_ids" in item
       ? item.requirement_ids.filter((id) => id !== parentRequirementId)
@@ -404,7 +476,9 @@ function itemBody(
   out += metaLine([
     [
       "Category",
-      "category" in item && collection !== "requirements" ? text(item.category) : undefined,
+      "category" in item && (collection !== "requirements" || showCategory)
+        ? text(sentenceCase(item.category.replace(/_/gu, " ")))
+        : undefined,
     ],
     ["Priority", "priority" in item ? item.priority : undefined],
     ["Decision", "decision_status" in item ? text(item.decision_status) : undefined],
@@ -424,6 +498,14 @@ function itemBody(
     ],
   ]);
   return out;
+}
+
+/** A labelled field whose text holds a fenced block starts the block on its own line. */
+function blockField(value: string): string {
+  const rendered = richText(value);
+  return /^ {0,3}(`{3,}|~{3,})/mu.test(rendered) && rendered.includes("\n")
+    ? `\n\n${rendered}`
+    : rendered;
 }
 
 const STATEMENT_ONLY_KEYS = new Set(["item_id", "source_item_ids", "statement"]);
@@ -466,7 +548,7 @@ export function renderSpecificationMarkdown(spec: Specification): string {
     items.forEach((item: SpecificationItem, index) => {
       const display = labelOf(collection, index);
       block += compact
-        ? `- ${anchor(display)}**${display}** ${text(itemMainText(item))}\n`
+        ? `- ${anchor(display)}**${display}** ${proseWithCode(itemMainText(item))}\n`
         : itemHeading(display, 3) + itemBody(item, collection, labels);
     });
     return compact ? block + "\n" : block;
@@ -501,11 +583,12 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   out +=
     "Each requirement is followed by its acceptance criteria and the design decisions it governs.\n\n";
   if (view.requirements.length === 0) out += "None.\n\n";
-  let category: string | undefined;
+  let group: string | undefined;
+  const topical = view.requirements.some((item) => item.topic !== undefined);
   view.requirements.forEach((item, index) => {
-    if ("category" in item && item.category !== category) {
-      category = item.category;
-      out += `### ${text(sentenceCase(item.category.replace(/_/gu, " ")))}\n\n`;
+    if (requirementGroup(item) !== group) {
+      group = requirementGroup(item);
+      out += `### ${text(group)}\n\n`;
     }
     const nested = (group: ReturnType<typeof owned>) => group.byRequirement.get(index) ?? [];
     const elsewhere = (group: ReturnType<typeof owned>): string[] =>
@@ -514,7 +597,9 @@ export function renderSpecificationMarkdown(spec: Specification): string {
         .flatMap(([, entries]) => entries)
         .filter(({ item: other }) => other.requirement_ids.includes(item.item_id))
         .map(({ item: other }) => other.item_id);
-    out += itemHeading(label("R", index), 4) + itemBody(item, "requirements", labels);
+    out +=
+      itemHeading(label("R", index), 4, undefined, item.title) +
+      itemBody(item, "requirements", labels, undefined, topical);
     out += metaLine([
       ["Also verified by", references(elsewhere(criteria), labels)],
       ["Also governed by", references(elsewhere(decisions), labels)],
@@ -717,15 +802,15 @@ export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification)
   out += "## Outcomes\n\n";
   if (view.outcomes.length === 0) out += "None.\n\n";
   view.outcomes.forEach((item, index) => {
-    out += itemHeading(label("SO", index)) + text(item.statement) + "\n\n";
-    out += field("Success signal", text(item.success_signal));
+    out += itemHeading(label("SO", index)) + richText(item.statement) + "\n\n";
+    out += field("Success signal", blockField(item.success_signal));
   });
   out += "## Phases\n\n";
   if (view.phases.length === 0) out += "None.\n\n";
   else out += "Phases are listed in dependency order.\n\n";
   view.phases.forEach((phase, index) => {
-    out += itemHeading(label("P", index)) + text(phase.statement) + "\n\n";
-    out += field("Exit gate", text(phase.exit_gate));
+    out += itemHeading(label("P", index)) + richText(phase.statement) + "\n\n";
+    out += field("Exit gate", blockField(phase.exit_gate));
     out += metaLine([
       [
         "Depends on",
@@ -746,15 +831,15 @@ export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification)
   out += "## Risks\n\n";
   if (view.risks.length === 0) out += "None.\n\n";
   view.risks.forEach((risk, index) => {
-    out += itemHeading(label("SK", index)) + text(risk.statement) + "\n\n";
+    out += itemHeading(label("SK", index)) + richText(risk.statement) + "\n\n";
     out += metaLine([["Affects", references(risk.affected_outcome_ids, labels)]]);
   });
   out += "## Contingencies\n\n";
   if (view.contingencies.length === 0) out += "None.\n\n";
   view.contingencies.forEach((contingency, index) => {
     out += itemHeading(label("CT", index));
-    out += field("Trigger", text(contingency.trigger));
-    out += field("Response", text(contingency.response));
+    out += field("Trigger", blockField(contingency.trigger));
+    out += field("Response", blockField(contingency.response));
     out += metaLine([["Risks", references(contingency.risk_ids, labels)]]);
   });
   out += "## Outcome dependencies\n\n";
