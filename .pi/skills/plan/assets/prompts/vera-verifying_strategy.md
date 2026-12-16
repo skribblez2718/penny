@@ -62,7 +62,7 @@ For a JSON source, an alternative to `excerpt` is `locator:{"kind":"json_pointer
 
 # Complete Output
 
-Emit a concise verification report followed by exactly one final `SUMMARY:` line with a single JSON object. Include `confidence`, `verdict`, `gap_kind`, `repair_owner`, `findings` (strings), `evidence`, and `strategy_delta`. Include `blocker` only for FAIL. PASS uses `none/none`; UNVERIFIABLE uses `verification_incomplete/none` and describes the verification limits in nonempty `findings` and `evidence`.
+Emit a concise verification report followed by exactly one final `SUMMARY:` line with a single JSON object. Include `confidence`, `verdict`, `gap_kind`, `repair_owner`, `findings` (strings), `evidence`, and `strategy_delta`. Include `blocker` only for FAIL. `strategy_delta` is never empty: on PASS it states what to admit. Name a phase in findings, evidence and `strategy_delta` by its `title` and `phase_id`, never by its array position or a guessed number. The stored `phases` array is ordered by ID, not by dependency, so `/phases/4` is not the fifth phase in the handoff. A `json_pointer` locator still uses the array index; confirm it by reading that element's `phase_id`. PASS uses `none/none`; UNVERIFIABLE uses `verification_incomplete/none` and describes the verification limits in nonempty `findings` and `evidence`.
 
 **Illustrative fixture only — `latest-strategy`:** Assume the exact mapped artifact contains this sentence once, and the PlanRequest requires verifying the replacement copy before retiring the old archive.
 
@@ -72,6 +72,12 @@ For that fixture, the final line would be:
 
 ```text
 SUMMARY:{"confidence":"CERTAIN","verdict":"FAIL","gap_kind":"product_gap","repair_owner":"piper","findings":["The strategy reverses the required order of copy verification and archive retirement."],"evidence":["The exact PlanRequest requires verification before retirement; the sealed Strategy puts retirement first."],"strategy_delta":"Make verified replacement a prerequisite for retiring the old archive.","blocker":{"check":"constraints","defect":"conflict","finding_index":0,"source_slot":"latest-strategy","excerpt":"The strategy retires the old archive before verifying the replacement copy.","material_impact":"The strategy could leave no verified copy available, in conflict with the request's continuity constraint."}}
+```
+
+A PASS with no findings ends with a line like this:
+
+```text
+SUMMARY:{"confidence":"CERTAIN","verdict":"PASS","gap_kind":"none","repair_owner":"none","findings":[],"evidence":["The exact request, Specification, orientation and sealed Strategy are mutually consistent."],"strategy_delta":"Admit only this exact verified Strategy."}
 ```
 
 The complete original SUMMARY is the structured source judgment. Routing-only correction must preserve every field, ordered array, and confidence exactly. Never invent a missing judgment. Repeating a source-bound blocker on the same measured candidate and admitted evidence ends incomplete. Rephrasing review feedback does not count as progress.

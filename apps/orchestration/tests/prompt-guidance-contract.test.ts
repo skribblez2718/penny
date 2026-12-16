@@ -903,6 +903,9 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "utf8"
     );
     const clauses = [
+      "`strategy_delta` is never empty: on PASS it states what to admit.",
+      "Name a phase in findings, evidence and `strategy_delta` by its `title` and `phase_id`, never by its array position or a guessed number.",
+      "The stored `phases` array is ordered by ID, not by dependency, so `/phases/4` is not the fifth phase in the handoff.",
       'Check conduct leakage from `run_constraints` and explicitly run-scoped free-text fields, including `goal` ("for this run only" or "during this planning work"); these rules must not become product requirements, constraints, non-goals, or outcomes.',
       "Hard constraints remain product obligations.",
       "A protected hard constraint or binding effect that reads like run-only conduct stays verbatim and source-linked in the Specification, with its nonblocking open question flagging possible misclassification, not silent reinterpretation. Preserve that issue in Plan; without a Specification question, flag possible misclassification nonblockingly in the report rather than inventing a question field.",
@@ -923,6 +926,9 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "utf8"
     );
     const clauses = [
+      "`strategy_delta` is never empty: on APPROVE it states what to preserve.",
+      "Name a phase in findings, evidence and `strategy_delta` by its `title` and `phase_id`, never by its array position or a guessed number.",
+      "The stored `phases` array is ordered by ID, not by dependency, so `/phases/4` is not the fifth phase in the handoff.",
       'Check conduct leakage from `run_constraints` and explicitly run-scoped free-text fields, including `goal` ("for this run only" or "during this planning work"); these rules must not become product requirements, constraints, non-goals, or outcomes.',
       "Hard constraints remain product obligations.",
       "A protected hard constraint or binding effect that reads like run-only conduct stays verbatim and source-linked in the Specification, with its nonblocking open question flagging possible misclassification, not silent reinterpretation. Preserve that issue in Plan; without a Specification question, flag possible misclassification nonblockingly in the report rather than inventing a question field.",

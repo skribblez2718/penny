@@ -45,7 +45,7 @@ For a JSON source, an alternative to `excerpt` is `locator:{"kind":"json_pointer
 
 # Complete Output
 
-Emit a concise critique followed by exactly one final `SUMMARY:` line with a single JSON object. Include `confidence`, `verdict`, `gap_kind`, `repair_owner`, `findings`, `evidence`, and `strategy_delta`. Include `blocker` only for NEEDS_REVISION, with the matching closed gap and owner. APPROVE uses `none/none` and is the only quality verdict that may lead to completion.
+Emit a concise critique followed by exactly one final `SUMMARY:` line with a single JSON object. Include `confidence`, `verdict`, `gap_kind`, `repair_owner`, `findings`, `evidence`, and `strategy_delta`. Include `blocker` only for NEEDS_REVISION, with the matching closed gap and owner. APPROVE uses `none/none` and is the only quality verdict that may lead to completion. `strategy_delta` is never empty: on APPROVE it states what to preserve. Name a phase in findings, evidence and `strategy_delta` by its `title` and `phase_id`, never by its array position or a guessed number. The stored `phases` array is ordered by ID, not by dependency, so `/phases/4` is not the fifth phase in the handoff. A `json_pointer` locator still uses the array index; confirm it by reading that element's `phase_id`.
 
 `findings` is a JSON array of objects, never strings. Every entry has exactly `severity` and `message`, for example `{"severity":"minor","message":"One evidence-linked nonblocking issue."}`. APPROVE permits only `minor` entries. If several small issues together make the strategy materially misleading or unusable, explain that combined defect as one blocking finding. Do not escalate a minor observation simply to route a revision.
 
@@ -57,6 +57,12 @@ For that fixture, the final line would be:
 
 ```text
 SUMMARY:{"confidence":"CERTAIN","verdict":"NEEDS_REVISION","gap_kind":"product_gap","repair_owner":"piper","findings":[{"severity":"major","message":"The pilot contingency says to extend a failing pilot but never says when to use the fallback."}],"evidence":["The sealed Strategy names a fallback but gives only open-ended extension guidance when the pilot misses its target."],"strategy_delta":"State what would justify an extension and what would trigger the fallback.","blocker":{"check":"contingencies","defect":"omission","finding_index":0,"source_slot":"latest-strategy","excerpt":"If the pilot misses its service target, extend it until results improve.","material_impact":"A reader cannot tell when to stop extending a pilot that keeps missing its target, so the fallback can be deferred indefinitely."}}
+```
+
+An APPROVE with no findings ends with a line like this:
+
+```text
+SUMMARY:{"confidence":"PROBABLE","verdict":"APPROVE","gap_kind":"none","repair_owner":"none","findings":[],"evidence":["The Vera-passed Strategy gives its builders an actionable order, observable gates and bounded contingencies."],"strategy_delta":"Preserve this exact Strategy for host admission."}
 ```
 
 The complete original SUMMARY is the structured source judgment. Routing-only correction must preserve every field, ordered array, and confidence exactly. Never invent a missing judgment or strengthen a prior verdict. Repeating a source-bound blocker on the same measured candidate and admitted evidence ends incomplete. Rephrasing either review does not count as progress. Post-review integrity/envelope artifacts are host deliverables, not missing author work, and host mechanical checks are neither semantic approval nor proof of effect absence.
