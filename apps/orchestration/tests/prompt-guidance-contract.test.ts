@@ -810,6 +810,13 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "utf8"
     );
     const clauses = [
+      "A loosely related source, such as an audience or a general output format, is not a basis.",
+      "never write a requirement to fill a category.",
+      "never invent a project-specific standard to fill one.",
+      "Moving a category to `not_applicable` because its requirements had no basis is honest coverage, not a dropped category.",
+      "add detection or refusal behavior only when the obligation cannot be met without it.",
+      "delete the obligation and its criteria, decisions and references instead of specifying it further.",
+      "A removed item is simply gone: do not add statements that the product does not need, require or provide it,",
       "Judge content against the request's `handoff.consumer`, `fitness_target`, and `clarification_tolerance`.",
       "Write requirements a builder can act on. Acceptance criteria name domain-relevant concrete scenarios and negative cases with observable results, not a universal checklist.",
       "Resolve material decisions, explicitly bound them in `design_decisions`, or raise them as open questions. Supply no detailed design beyond what the declared handoff needs; do not invent structured fields.",
@@ -833,6 +840,10 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "utf8"
     );
     const clauses = [
+      "Check each obligation's basis before its completeness or consistency.",
+      "A required profile category is not a basis by itself; nor is a loosely related source such as an audience.",
+      "Report an unsupported obligation as a `product_gap` whose fix is removal, and do not raise completeness or consistency findings that would only make it larger.",
+      "Statements that the product does not need, require or provide something no source raised are unsupported content too.",
       'Check conduct leakage from `run_constraints` and explicitly run-scoped free-text fields, including `goal` ("for this run only" or "during this planning work"); these rules must not become product requirements, constraints, non-goals, or outcomes.',
       "Hard constraints remain product obligations.",
       "A protected hard constraint or binding effect that reads like run-only conduct stays verbatim and source-linked, with a nonblocking open question flagging possible misclassification, not silent reinterpretation.",
@@ -854,6 +865,8 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "utf8"
     );
     const clauses = [
+      "requirements or standards written to fill a profile category that no source raises, where `not_applicable` was the honest answer;",
+      'statements disclaiming mechanisms no source raised, such as "does not require X", which add length and imply X was ever in question;',
       'Check conduct leakage from `run_constraints` and explicitly run-scoped free-text fields, including `goal` ("for this run only" or "during this planning work"); these rules must not become product requirements, constraints, non-goals, or outcomes.',
       "Hard constraints remain product obligations.",
       "A protected hard constraint or binding effect that reads like run-only conduct stays verbatim and source-linked, with a nonblocking open question flagging possible misclassification, not silent reinterpretation.",
