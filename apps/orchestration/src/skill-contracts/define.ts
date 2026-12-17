@@ -783,6 +783,21 @@ const DraftStatementItemSchema = Type.Object(
   { additionalProperties: false }
 );
 const DraftObjectiveSchema = DraftStatementItemSchema;
+/**
+ * Presentation-only placement: the requirement an item is mainly about. It never enters a stable
+ * item ID; renderers place the item with that requirement.
+ */
+const PrimaryRequirementKeySchema = Type.Optional(DraftKeySchema);
+const PrimaryRequirementIdSchema = Type.Optional(OpaqueIdSchema);
+const DraftAssumptionSchema = Type.Object(
+  {
+    draft_key: DraftKeySchema,
+    statement: DraftStatementSchema,
+    primary_requirement_key: PrimaryRequirementKeySchema,
+    source_item_indexes: DraftSourceIndexesSchema,
+  },
+  { additionalProperties: false }
+);
 /** Presentation-only requirement fields: excluded from stable item IDs. */
 const REQUIREMENT_TITLE_MAX_BYTES = 96;
 const REQUIREMENT_TOPIC_MAX_BYTES = 64;
@@ -815,6 +830,7 @@ const DraftAcceptanceCriterionSchema = Type.Object(
       maxItems: 32,
       uniqueItems: true,
     }),
+    primary_requirement_key: PrimaryRequirementKeySchema,
     source_item_indexes: DraftSourceIndexesSchema,
   },
   { additionalProperties: false }
@@ -825,6 +841,7 @@ const DraftRiskSchema = Type.Object(
     statement: DraftStatementSchema,
     impact: DraftDetailSchema,
     mitigation: DraftDetailSchema,
+    primary_requirement_key: PrimaryRequirementKeySchema,
     source_item_indexes: DraftSourceIndexesSchema,
   },
   { additionalProperties: false }
@@ -835,6 +852,7 @@ const DraftQuestionSchema = Type.Object(
     question: DraftStatementSchema,
     owner: Type.Union([Type.Literal("caller"), Type.Literal("evidence")]),
     blocking: Type.Boolean(),
+    primary_requirement_key: PrimaryRequirementKeySchema,
     source_item_indexes: DraftSourceIndexesSchema,
   },
   { additionalProperties: false }
@@ -886,6 +904,7 @@ const DraftDesignDecisionSchema = Type.Object(
     ...DecisionFields,
     reference_keys: Type.Array(DraftKeySchema, { maxItems: 64, uniqueItems: true }),
     requirement_keys: Type.Array(DraftKeySchema, { maxItems: 128, uniqueItems: true }),
+    primary_requirement_key: PrimaryRequirementKeySchema,
     source_item_indexes: OptionalDraftSourcesSchema,
   },
   { additionalProperties: false }
@@ -932,7 +951,7 @@ export const SpecificationCoreForDraftSchema = Type.Object(
     }),
     constraints: Type.Array(DraftStatementItemSchema, { maxItems: 64 }),
     non_goals: Type.Array(DraftStatementItemSchema, { maxItems: 32 }),
-    assumptions: Type.Array(DraftStatementItemSchema, { maxItems: 64 }),
+    assumptions: Type.Array(DraftAssumptionSchema, { maxItems: 64 }),
     risks: Type.Array(DraftRiskSchema, { maxItems: 64 }),
     open_questions: Type.Array(DraftQuestionSchema, { maxItems: 64 }),
     standards_status: Type.Array(DraftStandardSchema, { maxItems: 64 }),
@@ -1212,6 +1231,37 @@ function v3DraftSealIssues(
         covered.add(key);
       }
     }
+  }
+  // Placement keys name a known requirement; a criterion or decision's primary must be one it links.
+  const placed: readonly (readonly [
+    string,
+    { readonly draft_key: string; readonly primary_requirement_key?: string },
+    readonly string[] | undefined,
+  ])[] = [
+    ...draft.specification.acceptance_criteria.map(
+      (item) => ["acceptance_criteria", item, item.requirement_keys] as const
+    ),
+    ...(draft.specification.design_decisions ?? []).map(
+      (item) => ["design_decisions", item, item.requirement_keys] as const
+    ),
+    ...draft.specification.assumptions.map((item) => ["assumptions", item, undefined] as const),
+    ...draft.specification.risks.map((item) => ["risks", item, undefined] as const),
+    ...draft.specification.open_questions.map(
+      (item) => ["open_questions", item, undefined] as const
+    ),
+  ];
+  for (const [collection, item, linked] of placed) {
+    const key = item.primary_requirement_key;
+    if (key === undefined) continue;
+    const path = draftKeyPath(collection, item.draft_key, "primary_requirement_key");
+    if (!requirementKeys.has(key))
+      add("UNKNOWN_REQUIREMENT_KEY", path, `Unknown primary requirement key '${key}'.`);
+    else if (linked !== undefined && !linked.includes(key))
+      add(
+        "PRIMARY_REQUIREMENT_NOT_LINKED",
+        path,
+        `Primary requirement key '${key}' must also appear in requirement_keys.`
+      );
   }
   for (const requirement of draft.specification.requirements) {
     if (!covered.has(requirement.draft_key)) {
@@ -1498,6 +1548,15 @@ const SpecificationStatementItemSchema = Type.Object(
   },
   { additionalProperties: false }
 );
+const SpecificationAssumptionSchema = Type.Object(
+  {
+    item_id: OpaqueIdSchema,
+    statement: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
+    primary_requirement_id: PrimaryRequirementIdSchema,
+    source_item_ids: ItemSourceIdsSchema,
+  },
+  { additionalProperties: false }
+);
 const SpecificationRequirementSchema = Type.Object(
   {
     item_id: OpaqueIdSchema,
@@ -1521,6 +1580,7 @@ const SpecificationAcceptanceCriterionSchema = Type.Object(
       maxItems: 32,
       uniqueItems: true,
     }),
+    primary_requirement_id: PrimaryRequirementIdSchema,
     source_item_ids: ItemSourceIdsSchema,
   },
   { additionalProperties: false }
@@ -1531,6 +1591,7 @@ const SpecificationRiskSchema = Type.Object(
     statement: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
     impact: TextSchema({ minBytes: 1, maxBytes: 2_048, multiline: true }),
     mitigation: TextSchema({ minBytes: 1, maxBytes: 2_048, multiline: true }),
+    primary_requirement_id: PrimaryRequirementIdSchema,
     source_item_ids: ItemSourceIdsSchema,
   },
   { additionalProperties: false }
@@ -1541,6 +1602,7 @@ const SpecificationQuestionSchema = Type.Object(
     question: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
     owner: Type.Union([Type.Literal("caller"), Type.Literal("evidence")]),
     blocking: Type.Boolean(),
+    primary_requirement_id: PrimaryRequirementIdSchema,
     source_item_ids: ItemSourceIdsSchema,
   },
   { additionalProperties: false }
@@ -1567,6 +1629,7 @@ const SpecificationDesignDecisionSchema = Type.Object(
     ...DecisionFields,
     reference_ids: Type.Array(OpaqueIdSchema, { maxItems: 64, uniqueItems: true }),
     requirement_ids: Type.Array(OpaqueIdSchema, { maxItems: 128, uniqueItems: true }),
+    primary_requirement_id: PrimaryRequirementIdSchema,
     source_item_ids: OptionalItemSourcesSchema,
   },
   { additionalProperties: false }
@@ -1673,7 +1736,7 @@ const SpecificationSemanticProperties = {
   }),
   constraints: Type.Array(SpecificationStatementItemSchema, { maxItems: 64 }),
   non_goals: Type.Array(SpecificationStatementItemSchema, { maxItems: 32 }),
-  assumptions: Type.Array(SpecificationStatementItemSchema, { maxItems: 64 }),
+  assumptions: Type.Array(SpecificationAssumptionSchema, { maxItems: 64 }),
   risks: Type.Array(SpecificationRiskSchema, { maxItems: 64 }),
   open_questions: Type.Array(SpecificationQuestionSchema, { maxItems: 64 }),
   standards_status: Type.Array(SpecificationStandardSchema, { maxItems: 64 }),
@@ -2787,6 +2850,11 @@ function projectValidatedSpecificationDraft(
       mappedValue(index, requirements, "requirement").item_id,
     ])
   );
+  // Placement is presentation only, so it never changes a stable item ID.
+  const primaryRequirement = (
+    key: string | undefined
+  ): { readonly primary_requirement_id?: string } =>
+    key === undefined ? {} : { primary_requirement_id: mappedKey(key, requirementIds) };
   const acceptanceCriteria = draft.acceptance_criteria.map((entry) => {
     const requirement_ids = sortedStrings(
       entry.requirement_keys.map((key) => mappedKey(key, requirementIds))
@@ -2799,6 +2867,7 @@ function projectValidatedSpecificationDraft(
     return {
       item_id: itemId("acceptance", seed),
       ...seed,
+      ...primaryRequirement(entry.primary_requirement_key),
       source_item_ids: mapSources(entry.source_item_indexes),
     };
   });
@@ -2810,12 +2879,18 @@ function projectValidatedSpecificationDraft(
     }));
   const constraints = statementItems("constraint", draft.constraints);
   const nonGoals = statementItems("non-goal", draft.non_goals);
-  const assumptions = statementItems("assumption", draft.assumptions);
+  const assumptions = draft.assumptions.map((entry) => ({
+    item_id: itemId("assumption", { statement: entry.statement }),
+    statement: entry.statement,
+    ...primaryRequirement(entry.primary_requirement_key),
+    source_item_ids: mapSources(entry.source_item_indexes),
+  }));
   const risks = draft.risks.map((entry) => {
     const seed = { statement: entry.statement, impact: entry.impact, mitigation: entry.mitigation };
     return {
       item_id: itemId("risk", seed),
       ...seed,
+      ...primaryRequirement(entry.primary_requirement_key),
       source_item_ids: mapSources(entry.source_item_indexes),
     };
   });
@@ -2824,6 +2899,7 @@ function projectValidatedSpecificationDraft(
     return {
       item_id: itemId("question", seed),
       ...seed,
+      ...primaryRequirement(entry.primary_requirement_key),
       source_item_ids: mapSources(entry.source_item_indexes),
     };
   });
@@ -2875,6 +2951,7 @@ function projectValidatedSpecificationDraft(
     return {
       item_id: itemId("design-decision", seed),
       ...seed,
+      ...primaryRequirement(entry.primary_requirement_key),
       source_item_ids: mapSources(entry.source_item_indexes ?? []),
     };
   });
@@ -3142,6 +3219,22 @@ function validateSpecificationSemantics(
   if ([...requirementIds].some((id) => !criteriaCoverage.has(id))) {
     throw new Error("Specification has a requirement without acceptance coverage");
   }
+  // Placement names a known requirement; a criterion or decision's primary is one it links.
+  for (const item of [
+    ...specification.acceptance_criteria,
+    ...(specification.design_decisions ?? []),
+    ...specification.assumptions,
+    ...specification.risks,
+    ...specification.open_questions,
+  ] as readonly { primary_requirement_id?: string; requirement_ids?: readonly string[] }[]) {
+    const primary = item.primary_requirement_id;
+    if (primary === undefined) continue;
+    if (
+      !requirementIds.has(primary) ||
+      (item.requirement_ids !== undefined && !item.requirement_ids.includes(primary))
+    )
+      throw new Error("Specification primary requirement is not a linked requirement");
+  }
   for (const objective of specification.objectives) {
     if (objective.item_id !== itemId("objective", { statement: objective.statement })) {
       throw new Error("Specification objective stable ID drifted");
@@ -3244,7 +3337,12 @@ function validateSpecificationSemantics(
       )
     )
       throw new Error("source_reported requires an attributed reference");
-    const { item_id, source_item_ids: _sources, ...seed } = decision;
+    const {
+      item_id,
+      source_item_ids: _sources,
+      primary_requirement_id: _primary,
+      ...seed
+    } = decision;
     if (item_id !== itemId("design-decision", seed))
       throw new Error("Specification design decision stable ID drifted");
   }

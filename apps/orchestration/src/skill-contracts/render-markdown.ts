@@ -580,6 +580,20 @@ function blockField(value: string): string {
 
 const STATEMENT_ONLY_KEYS = new Set(["item_id", "source_item_ids", "statement"]);
 
+type PlacedCollection =
+  | "acceptance_criteria"
+  | "design_decisions"
+  | "assumptions"
+  | "risks"
+  | "open_questions";
+const PLACED_KIND: Readonly<Record<PlacedCollection, string>> = {
+  acceptance_criteria: "Acceptance",
+  design_decisions: "Decision",
+  assumptions: "Assumption",
+  risks: "Risk",
+  open_questions: "Question",
+};
+
 const AUDIT_NOTE =
   "Source coverage, excluded input facts, not-applicable standards and categories, request provenance and canonical IDs are in the companion audit view.";
 
@@ -607,15 +621,36 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   );
   const labelOf = (collection: SpecificationCollection, index: number): string =>
     label(collectionInfo.get(collection)?.prefix ?? "", index);
-  const section = (collection: SpecificationCollection, heading?: string): string => {
-    const items = view[collection];
+  const section = (
+    collection: SpecificationCollection,
+    heading?: string,
+    placed: ReadonlyMap<number, number> = new Map()
+  ): string => {
+    const all: readonly SpecificationItem[] = view[collection];
     let block = `## ${heading ?? collectionInfo.get(collection)?.heading ?? collection}\n\n`;
-    if (items.length === 0) return block + "None.\n\n";
+    if (all.length === 0) return block + "None.\n\n";
+    // Items placed with a requirement are indexed here, not repeated.
+    if (placed.size > 0) {
+      block +=
+        "Shown with the requirement they concern: " +
+        [...placed]
+          .sort(([left], [right]) => left - right)
+          .map(
+            ([index, requirement]) =>
+              `${reference(all[index]?.item_id ?? "", labels)} under ${reference(view.requirements[requirement]?.item_id ?? "", labels)}`
+          )
+          .join(", ") +
+        ".\n\n";
+    }
+    const items = all
+      .map((item, index) => ({ item, index }))
+      .filter(({ index }) => !placed.has(index));
+    if (items.length === 0) return block;
     // Items that are a single statement read better as an anchored list than as headings.
-    const compact = items.every((item) =>
+    const compact = items.every(({ item }) =>
       Object.keys(item).every((key) => STATEMENT_ONLY_KEYS.has(key))
     );
-    items.forEach((item: SpecificationItem, index) => {
+    items.forEach(({ item, index }) => {
       const display = labelOf(collection, index);
       block += compact
         ? `- ${anchor(display)}**${display}** ${proseWithCode(itemMainText(item))}\n`
@@ -626,19 +661,26 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   // A requirement owns the criteria and decisions whose first linked requirement it is; items
   // linked to several requirements render once, under the first, and the others link to them.
   const requirementIndex = new Map(view.requirements.map((item, index) => [item.item_id, index]));
-  const owner = (ids: readonly string[]): number | undefined =>
+  // The author's primary requirement places an item; otherwise its first linked requirement does.
+  const owner = (ids: readonly string[], primary: string | undefined): number | undefined =>
+    (primary === undefined ? undefined : requirementIndex.get(primary)) ??
     ids
       .map((id) => requirementIndex.get(id))
       .filter((index): index is number => index !== undefined)
       .sort((a, b) => a - b)[0];
-  const owned = <T extends SpecificationItem & { readonly requirement_ids: readonly string[] }>(
-    collection: "acceptance_criteria" | "design_decisions",
+  const owned = <
+    T extends SpecificationItem & {
+      readonly requirement_ids?: readonly string[];
+      readonly primary_requirement_id?: string;
+    },
+  >(
+    collection: PlacedCollection,
     items: readonly T[]
   ) => {
     const byRequirement = new Map<number, { item: T; index: number }[]>();
     const unowned: { item: T; index: number }[] = [];
     items.forEach((item, index) => {
-      const first = owner(item.requirement_ids);
+      const first = owner(item.requirement_ids ?? [], item.primary_requirement_id);
       if (first === undefined) unowned.push({ item, index });
       else byRequirement.set(first, [...(byRequirement.get(first) ?? []), { item, index }]);
     });
@@ -646,6 +688,17 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   };
   const criteria = owned("acceptance_criteria", view.acceptance_criteria);
   const decisions = owned("design_decisions", view.design_decisions);
+  const satellites = [
+    owned("assumptions", view.assumptions),
+    owned("risks", view.risks),
+    owned("open_questions", view.open_questions),
+  ];
+  const placedIndexes = (group: ReturnType<typeof owned>): Map<number, number> =>
+    new Map(
+      [...group.byRequirement].flatMap(([requirement, entries]) =>
+        entries.map(({ index }) => [index, requirement] as const)
+      )
+    );
   out += section("objectives");
   out += section("constraints");
   out += section("non_goals");
@@ -672,7 +725,7 @@ export function renderSpecificationMarkdown(spec: Specification): string {
       [...group.byRequirement.entries()]
         .filter(([at]) => at !== index)
         .flatMap(([, entries]) => entries)
-        .filter(({ item: other }) => other.requirement_ids.includes(item.item_id))
+        .filter(({ item: other }) => (other.requirement_ids ?? []).includes(item.item_id))
         .map(({ item: other }) => other.item_id);
     out +=
       itemHeading(label("R", index), 4, undefined, item.title) +
@@ -681,9 +734,9 @@ export function renderSpecificationMarkdown(spec: Specification): string {
       ["Also verified by", references(elsewhere(criteria), labels)],
       ["Also governed by", references(elsewhere(decisions), labels)],
     ]);
-    for (const group of [criteria, decisions])
+    for (const group of [criteria, decisions, ...satellites])
       for (const entry of nested(group)) {
-        const kind = group.collection === "acceptance_criteria" ? "Acceptance" : "Decision";
+        const kind = PLACED_KIND[group.collection];
         out += itemHeading(`${labelOf(group.collection, entry.index)}`, 5, kind);
         out += itemBody(entry.item, group.collection, labels, item.item_id);
       }
@@ -700,9 +753,10 @@ export function renderSpecificationMarkdown(spec: Specification): string {
         itemHeading(labelOf(group.collection, entry.index), 3) +
         itemBody(entry.item, group.collection, labels);
   }
-  out += section("assumptions");
-  out += section("risks");
-  out += section("open_questions");
+  const [assumptionGroup, riskGroup, questionGroup] = satellites;
+  out += section("assumptions", undefined, assumptionGroup && placedIndexes(assumptionGroup));
+  out += section("risks", undefined, riskGroup && placedIndexes(riskGroup));
+  out += section("open_questions", undefined, questionGroup && placedIndexes(questionGroup));
   // Not-applicable standards and categories move to the audit view; labels keep their positions.
   const standards = view.standards_status
     .map((item, index) => ({ item, index }))

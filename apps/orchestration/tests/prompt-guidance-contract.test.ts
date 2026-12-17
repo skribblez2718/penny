@@ -764,6 +764,8 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
         "make at least one acceptance criterion a worked end-to-end example",
         "Write exact literals as Markdown code so readers see them as written",
         "Give every requirement a `title`: a short noun phrase naming its subject",
+        "Set `primary_requirement_key` on every acceptance criterion and design decision that links more than one requirement, naming the requirement it is mainly about; it must be one of its `requirement_keys`.",
+        "Set it on each assumption, risk and open question that concerns one requirement.",
         "Requirements that a reader would check together share one topic, even across categories",
         "State each policy or safeguard once, in the requirement or constraint that owns it",
         "Do not add a decision that only affirms contracts the requirements already state.",
