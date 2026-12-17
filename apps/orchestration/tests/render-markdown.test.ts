@@ -206,6 +206,27 @@ describe("deterministic readable product handoff", () => {
       expect(view).toContain(expected);
   });
 
+  it("drops unlinked anchors except cited kinds and states a shared priority once", () => {
+    const { specification } = markdownFixtures();
+    const view = renderSpecificationMarkdown(specification);
+    const anchors = [...view.matchAll(/<a id="([^"]+)"><\/a>/gu)].map((match) => match[1] ?? "");
+    const targets = new Set([...view.matchAll(/\]\(#([^)\s]+)\)/gu)].map((match) => match[1]));
+    expect(anchors.length).toBeGreaterThan(0);
+    for (const id of anchors)
+      expect(targets.has(id) || /^(?:r|ac|src)\d+$/u.test(id), id).toBe(true);
+    expect(view).toContain('<a id="r01"></a>');
+    expect(view).toContain("Every requirement has priority must.");
+    expect(view).not.toContain("Priority: must");
+    const [first, ...rest] = specification.requirements;
+    if (first === undefined) throw new Error("fixture has a requirement");
+    const mixed = renderSpecificationMarkdown({
+      ...specification,
+      requirements: [{ ...first, priority: "should" as const }, ...rest],
+    });
+    expect(mixed).not.toContain("Every requirement has priority");
+    expect(mixed).toContain("Priority: should");
+  });
+
   it("moves not-applicable standards and categories to the audit view", () => {
     const { specification } = markdownFixtures();
     const standard = specification.standards_status[0];

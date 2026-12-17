@@ -32,15 +32,15 @@ service/
 
 ## Constraints
 
-- <a id="c01"></a>**C01** Do not execute the transition.
+- **C01** Do not execute the transition.
 
 ## Non-goals
 
-- <a id="ng01"></a>**NG01** Do not redesign unrelated services.
+- **NG01** Do not redesign unrelated services.
 
 ## Requirements
 
-Each requirement is followed by its acceptance criteria and the design decisions it governs.
+Each requirement is followed by its acceptance criteria and the design decisions it governs. Every requirement has priority must.
 
 ### Outcome
 
@@ -50,7 +50,7 @@ Each requirement is followed by its acceptance criteria and the design decisions
 
 The transition specification must define the target outcome.
 
-Priority: must · Objectives: [O01](#o01)
+Objectives: [O01](#o01)
 
 <a id="ac01"></a>
 
@@ -59,8 +59,6 @@ Priority: must · Objectives: [O01](#o01)
 The target outcome is stated and linked to its objective.
 
 **Observation:** The sealed specification contains the outcome requirement and objective link.
-
-<a id="d01"></a>
 
 ##### Decision D01
 
@@ -80,7 +78,7 @@ Decision: proposed · Evidence: source\_reported · References: [REF01](#ref01)
 
 The transition must not be executed during definition.
 
-Priority: must · Objectives: [O01](#o01)
+Objectives: [O01](#o01)
 
 <a id="ac02"></a>
 
@@ -98,7 +96,7 @@ No transition execution is authorized.
 
 The specification must be objectively reviewable.
 
-Priority: must · Objectives: [O01](#o01)
+Objectives: [O01](#o01)
 
 <a id="ac03"></a>
 
@@ -110,11 +108,9 @@ Every requirement has an observable acceptance condition.
 
 ## Assumptions
 
-- <a id="a01"></a>**A01** A reviewer is available.
+- **A01** A reviewer is available.
 
 ## Risks
-
-<a id="k01"></a>
 
 ### K01
 
@@ -125,8 +121,6 @@ Readiness evidence can become stale.
 **Mitigation:** Recheck evidence before planning.
 
 ## Open questions
-
-<a id="q01"></a>
 
 ### Q01
 

@@ -463,14 +463,24 @@ function appendix(labels: Labels): string {
   );
 }
 
-/** Keep only links whose anchor exists in this document; others become their plain label. */
+/** Requirements, acceptance criteria and request sources are cited from other documents; they keep their anchors. */
+const CITED_ANCHOR = /^(?:r|ac|src)\d+$/u;
+
+/**
+ * Keep only links whose anchor exists in this document (others become their plain label), then
+ * drop anchors that no remaining link targets, except requirement and criterion anchors.
+ */
 function withoutDanglingLinks(markdown: string): string {
   const anchors = new Set(
     [...markdown.matchAll(/<a id="([^"]+)"><\/a>/gu)].map((match) => match[1])
   );
-  return markdown.replace(
+  const linked = markdown.replace(
     /\[([A-Z]+\d+)\]\(#([a-z]+\d+)\)/gu,
     (whole, display: string, target: string) => (anchors.has(target) ? whole : display)
+  );
+  const targets = new Set([...linked.matchAll(/\]\(#([^)\s]+)\)/gu)].map((match) => match[1]));
+  return linked.replace(/<a id="([^"]+)"><\/a>(\n\n|\n)?/gu, (whole, id: string) =>
+    targets.has(id) || CITED_ANCHOR.test(id) ? whole : ""
   );
 }
 
@@ -517,7 +527,8 @@ function itemBody(
   collection: SpecificationCollection,
   labels: Labels,
   parentRequirementId?: string,
-  showCategory = false
+  showCategory = false,
+  showPriority = true
 ): string {
   let out = richText(itemMainText(item)) + "\n\n";
   if ("locator" in item) out += field("Locator", text(item.locator));
@@ -539,7 +550,7 @@ function itemBody(
         ? text(sentenceCase(item.category.replace(/_/gu, " ")))
         : undefined,
     ],
-    ["Priority", "priority" in item ? item.priority : undefined],
+    ["Priority", "priority" in item && showPriority ? item.priority : undefined],
     ["Decision", "decision_status" in item ? text(item.decision_status) : undefined],
     ["Evidence", "evidence_status" in item ? text(item.evidence_status) : undefined],
     ["Status", "status" in item ? text(item.status) : undefined],
@@ -639,8 +650,15 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   out += section("constraints");
   out += section("non_goals");
   out += "## Requirements\n\n";
+  // A priority every requirement shares is stated once here instead of on each requirement.
+  const priorities = new Set(view.requirements.map((item) => item.priority));
+  const sharedPriority = priorities.size === 1 ? [...priorities][0] : undefined;
   out +=
-    "Each requirement is followed by its acceptance criteria and the design decisions it governs.\n\n";
+    "Each requirement is followed by its acceptance criteria and the design decisions it governs." +
+    (sharedPriority === undefined
+      ? ""
+      : ` Every requirement has priority ${text(sharedPriority)}.`) +
+    "\n\n";
   if (view.requirements.length === 0) out += "None.\n\n";
   let group: string | undefined;
   const topical = view.requirements.some((item) => item.topic !== undefined);
@@ -658,7 +676,7 @@ export function renderSpecificationMarkdown(spec: Specification): string {
         .map(({ item: other }) => other.item_id);
     out +=
       itemHeading(label("R", index), 4, undefined, item.title) +
-      itemBody(item, "requirements", labels, undefined, topical);
+      itemBody(item, "requirements", labels, undefined, topical, sharedPriority === undefined);
     out += metaLine([
       ["Also verified by", references(elsewhere(criteria), labels)],
       ["Also governed by", references(elsewhere(decisions), labels)],

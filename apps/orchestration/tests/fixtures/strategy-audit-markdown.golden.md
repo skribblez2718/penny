@@ -12,7 +12,7 @@
 
 Coverage: addressed 11, blocked 0, deferred 0, not\_applicable 0. Each Specification item is listed once by its handoff label with a short excerpt.
 
-- <a id="o01"></a>**O01**: A bounded transition is ready for planning.
+- **O01**: A bounded transition is ready for planning.
 
 - <a id="r01"></a>**R01**: The transition specification must define the target outcome. — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
@@ -25,28 +25,28 @@ Coverage: addressed 11, blocked 0, deferred 0, not\_applicable 0. Each Specifica
 - <a id="ac02"></a>**AC02**: No transition execution is authorized.
 - <a id="ac03"></a>**AC03**: Every requirement has an observable acceptance condition.
 
-- <a id="c01"></a>**C01**: Do not execute the transition. — addressed → SO01
+- **C01**: Do not execute the transition. — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
 
-- <a id="ng01"></a>**NG01**: Do not redesign unrelated services. — addressed → SO01
+- **NG01**: Do not redesign unrelated services. — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
 
-- <a id="a01"></a>**A01**: A reviewer is available. — addressed → SO01
+- **A01**: A reviewer is available. — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
 
-- <a id="k01"></a>**K01**: Readiness evidence can become stale. — addressed → SO01
+- **K01**: Readiness evidence can become stale. — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
 
-- <a id="q01"></a>**Q01**: Which optional review format is preferred? — addressed → SO01
+- **Q01**: Which optional review format is preferred? — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
 
-- <a id="s01"></a>**S01**: Synthetic review guide — addressed → SO01
+- **S01**: Synthetic review guide — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
 
-- <a id="d01"></a>**D01**: Propose the reference guide as the review starting point. — addressed → SO01
+- **D01**: Propose the reference guide as the review starting point. — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
 
-- <a id="ref01"></a>**REF01**: Synthetic reference guide — addressed → SO01
+- **REF01**: Synthetic reference guide — addressed → SO01
   *Rationale:* Preserve this source in the readiness outcome.
 
 ## Outcome bases

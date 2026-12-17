@@ -42,8 +42,6 @@ Retire readiness uncertainty.
 
 Depends on: nothing; can start immediately · Outcomes: [SO01](#so01) · Retires risks: [SK01](#sk01) · Specification items: R02
 
-<a id="p02"></a>
-
 ### P02
 
 Review the bounded strategy.
@@ -63,8 +61,6 @@ Readiness evidence may be incomplete.
 Affects: [SO01](#so01), [SO02](#so02)
 
 ## Contingencies
-
-<a id="ct01"></a>
 
 ### CT01
 
