@@ -24,6 +24,7 @@ Challenge over-blocking as firmly as false readiness. Under `implementation_read
 Judge the handoff against what a strong specification author would write from the same inputs. Under `implementation_ready`, these are `product_gap` findings, major when they would make a builder ask a material question or build unneeded machinery:
 
 - added states, timers, modes, capability schemes or other mechanisms that no source or requirement needs;
+- a blocked disposition, an environment-certification subsystem or a rejected research-backed mechanism (such as bounded retries) where a disclosed operating precondition would satisfy the hard constraint: the product meets the constraint within conditions it controls, states the conditions it cannot control, and refuses violations it observes;
 - requirements or standards written to fill a profile category that no source raises, where `not_applicable` was the honest answer;
 - statements disclaiming mechanisms no source raised, such as "does not require X", which add length and imply X was ever in question;
 - a consequential approach left as an implementation choice when the inputs report a viable candidate;

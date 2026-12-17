@@ -757,7 +757,10 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
         "Write each statement once, plainly.",
         "it does not mean dropping a mitigation that the inputs recommend for a named risk to an obligation the request contains.",
         "Keep scope to the request. Every requirement traces to the goal, an in-scope item, a hard constraint or a prior decision, or is something one of those cannot work without. Research and imported products inform how to meet those obligations; they do not add new ones.",
-        "When the choice bounds a safety, containment or durability obligation that the request contains, take the conservative reading",
+        "A safety, containment or durability choice follows the operating-precondition rule below.",
+        "A hard constraint binds what the product itself does, absolutely: its own procedure must never violate it.",
+        "State these once as a disclosed operating precondition: an assumption, carried into the documentation requirement. Do not block on them or build machinery to certify the environment.",
+        "Adopt research-backed mechanisms, such as bounded retries, within it. This is a valid reading of the constraint, not a weakening;",
         "make at least one acceptance criterion a worked end-to-end example",
         "Write exact literals as Markdown code so readers see them as written",
         "Give every requirement a `title`: a short noun phrase naming its subject",
@@ -814,7 +817,7 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "never write a requirement to fill a category.",
       "never invent a project-specific standard to fill one.",
       "Moving a category to `not_applicable` because its requirements had no basis is honest coverage, not a dropped category.",
-      "add detection or refusal behavior only when the obligation cannot be met without it.",
+      "Where the checks the product already performs observe a violation, such as a changed file, a cross-device rename or a link in the path, it refuses that operation and reports it.",
       "delete the obligation and its criteria, decisions and references instead of specifying it further.",
       "A removed item is simply gone: do not add statements that the product does not need, require or provide it,",
       "Judge content against the request's `handoff.consumer`, `fitness_target`, and `clarification_tolerance`.",
@@ -840,6 +843,9 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "utf8"
     );
     const clauses = [
+      "A disclosed operating precondition is a valid reading of a hard constraint, not a narrowing,",
+      "Do not require refusal in environments the product cannot detect, a universal mechanism, or a blocked disposition because of such a precondition.",
+      "Fail a precondition only when it excludes ordinary intended use, lacks a research basis, is undisclosed, or excuses product behavior that would itself violate the constraint.",
       "Check each obligation's basis before its completeness or consistency.",
       "A required profile category is not a basis by itself; nor is a loosely related source such as an audience.",
       "Report an unsupported obligation as a `product_gap` whose fix is removal, and do not raise completeness or consistency findings that would only make it larger.",
@@ -865,6 +871,7 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "utf8"
     );
     const clauses = [
+      "a blocked disposition, an environment-certification subsystem or a rejected research-backed mechanism (such as bounded retries) where a disclosed operating precondition would satisfy the hard constraint",
       "requirements or standards written to fill a profile category that no source raises, where `not_applicable` was the honest answer;",
       'statements disclaiming mechanisms no source raised, such as "does not require X", which add length and imply X was ever in question;',
       'Check conduct leakage from `run_constraints` and explicitly run-scoped free-text fields, including `goal` ("for this run only" or "during this planning work"); these rules must not become product requirements, constraints, non-goals, or outcomes.',
@@ -889,6 +896,8 @@ describe("Define and Plan handoff-quality guidance (R02/R05/R08/R09/R16)", () =>
       "utf8"
     );
     const clauses = [
+      "List a risk in a phase's `retires_risk_indexes` only when that phase's exit gate produces the evidence that settles it.",
+      "A phase that prepares for a risk, such as a scaffold, a harness or synthetic fixtures, does not retire it;",
       "Judge strategy content against the request's `handoff.consumer`, `fitness_target`, and `clarification_tolerance`.",
       "Order work so the riskiest unknowns are retired first. Populate `phases[]` with a `title` (a short name on one line, up to 96 bytes), `statement`, `outcome_indexes`, `depends_on_phase_indexes`, `exit_gate`, `retires_risk_indexes`, and optional `addresses_source_item_ids` copied from the exact Specification source index. Populate `risks[]` with `statement` and `affected_outcome_indexes`, and `contingencies[]` with `trigger`, `response`, and `risk_indexes`. Phase dependencies must be acyclic and all indexes in range. A ready strategy needs at least one phase and every outcome covered by a phase; blocked strategies may phase their unblocked outcomes; not-applicable strategies have no phases, risks, or contingencies. Phases are not executor tasks: no assignees, file-level steps, or time estimates.",
       "State contingencies as trigger → response pairs. Make the first actionable phase identifiable without inventing material decisions.",
