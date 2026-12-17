@@ -82,7 +82,6 @@ describe("deterministic readable product handoff", () => {
       spec.assumptions,
       spec.risks,
       spec.open_questions,
-      spec.standards_status,
       spec.design_decisions ?? [],
       spec.references ?? [],
     ]) {
@@ -127,10 +126,11 @@ describe("deterministic readable product handoff", () => {
     expect(rendered).toContain("### REF01");
     expect(rendered).toContain("[REF01](#ref01)");
     expect(rendered).toContain('<a id="r01"></a>');
-    for (const entry of spec.category_applicability) {
-      expect(rendered).toContain(escaped(entry.category));
-      expect(rendered).toContain(escaped(entry.status));
-      expect(rendered).toContain(escaped(entry.rationale));
+    // Not-applicable categories and standards are audit material, absent from the handoff.
+    for (const entry of [...spec.category_applicability, ...spec.standards_status]) {
+      expect(audit).toContain(escaped(entry.category));
+      expect(audit).toContain(escaped(entry.rationale));
+      expect(rendered).not.toContain(escaped(entry.rationale));
     }
     expect(strategyAudit).toContain("→");
     // Request sources are labelled and anchored in the audit view, never in the handoff.
@@ -204,6 +204,69 @@ describe("deterministic readable product handoff", () => {
       '<a id="r01"></a>',
     ])
       expect(view).toContain(expected);
+  });
+
+  it("moves not-applicable standards and categories to the audit view", () => {
+    const { specification } = markdownFixtures();
+    const standard = specification.standards_status[0];
+    expect(standard?.status).toBe("not_applicable");
+    const spec = {
+      ...specification,
+      category_applicability: [
+        {
+          category: "accessibility",
+          status: "not_applicable" as const,
+          rationale: "No interface is in scope.",
+        },
+      ],
+    };
+    const handoff = renderSpecificationMarkdown(spec);
+    const audit = renderSpecificationAuditMarkdown(spec);
+    expect(handoff).not.toContain("## Standards");
+    expect(handoff).not.toContain("Synthetic review guide");
+    expect(handoff).not.toContain("No interface is in scope.");
+    expect(audit).toContain("## Not-applicable standards and categories");
+    expect(audit).toContain(
+      "Synthetic review guide (review): No external certification is claimed."
+    );
+    expect(audit).toContain(
+      "**accessibility** category (not\\_applicable): No interface is in scope."
+    );
+    if (standard === undefined) throw new Error("fixture has a standard");
+    const applicable = renderSpecificationMarkdown({
+      ...spec,
+      standards_status: [{ ...standard, status: "applicable" as const }],
+    });
+    expect(applicable).toContain("## Standards");
+    expect(applicable).toContain("Synthetic review guide");
+  });
+
+  it("moves the report's closing excluded-input-facts block to the audit view", () => {
+    const { specification, strategy } = markdownFixtures();
+    for (const marker of ["Excluded input facts:", "**Excluded input facts:**"]) {
+      const report = `Lead.\n\n${marker} Vendor chronology does not affect the policy.\n- Library internals are not adopted.\n`;
+      const spec = { ...specification, specification_report: report };
+      const handoff = renderSpecificationMarkdown(spec);
+      const audit = renderSpecificationAuditMarkdown(spec);
+      expect(handoff).toContain("Lead.");
+      expect(handoff).not.toContain("Vendor chronology");
+      expect(handoff).not.toContain("Excluded input facts");
+      expect(audit).toContain("## Excluded input facts");
+      expect(audit).toContain(
+        "Vendor chronology does not affect the policy.\n- Library internals are not adopted."
+      );
+      const plan = { ...strategy, strategy_report: report };
+      expect(renderStrategyMarkdown(plan, specification)).not.toContain("Vendor chronology");
+      expect(renderStrategyAuditMarkdown(plan, specification)).toContain("## Excluded input facts");
+    }
+    for (const report of [
+      "Lead.\n\n```text\nExcluded input facts: kept\n```\n",
+      "Lead.\n\nExcluded input facts:\n",
+    ]) {
+      const spec = { ...specification, specification_report: report };
+      expect(renderSpecificationAuditMarkdown(spec)).not.toContain("## Excluded input facts");
+      expect(renderSpecificationMarkdown(spec)).toContain("Excluded input facts:");
+    }
   });
 
   it("nests report headings under Overview without touching fences and shows each source once in full", () => {

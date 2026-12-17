@@ -385,6 +385,65 @@ function overview(
   return title === undefined || title === "" ? { body: text } : { title, body: text };
 }
 
+const EXCLUDED_FACTS = /^ {0,3}(?:\*\*|__)?Excluded input facts:?(?:\*\*|__)?:?[ \t]*(.*)$/iu;
+
+/**
+ * Split the author's closing "Excluded input facts" block from the report. The block is audit
+ * material: it runs from the first marker line outside a fence to the end of the report. A report
+ * without the marker, or with an empty block, is returned unchanged.
+ */
+function splitExcludedFacts(report: string): { report: string; excluded?: string } {
+  const lines = report.split("\n");
+  let fence: string | undefined;
+  for (const [index, line] of lines.entries()) {
+    const opener = FENCE.exec(line)?.[1];
+    if (fence !== undefined) {
+      if (opener !== undefined && opener[0] === fence[0] && opener.length >= fence.length)
+        fence = undefined;
+      continue;
+    }
+    if (opener !== undefined) {
+      fence = opener;
+      continue;
+    }
+    const marker = EXCLUDED_FACTS.exec(line);
+    if (marker === null) continue;
+    const excluded = [marker[1] ?? "", ...lines.slice(index + 1)].join("\n").trim();
+    if (excluded === "") return { report };
+    return { report: lines.slice(0, index).join("\n").trimEnd() + "\n", excluded };
+  }
+  return { report };
+}
+
+function excludedFactsSection(report: string): string {
+  const excluded = splitExcludedFacts(report).excluded;
+  return excluded === undefined
+    ? ""
+    : "## Excluded input facts\n\nInput facts the author deliberately did not carry into the handoff, as written in the report.\n\n" +
+        overview(excluded, undefined).body +
+        "\n\n";
+}
+
+/** Not-applicable standards and categories record why nothing was required; they are audit material. */
+function notApplicableSection(spec: Specification): string {
+  const view = specificationReadingOrder(spec);
+  const standards = view.standards_status
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.status === "not_applicable");
+  if (standards.length === 0 && spec.category_applicability.length === 0) return "";
+  let out = "## Not-applicable standards and categories\n\n";
+  for (const { item, index } of standards)
+    out +=
+      `- **${label("S", index)}** ${text(item.standard)} (${text(item.category)}): ${text(item.rationale)}` +
+      (item.evidence_artifact_ids.length > 0
+        ? ` Evidence: ${item.evidence_artifact_ids.map(text).join(", ")}`
+        : "") +
+      "\n";
+  for (const entry of spec.category_applicability)
+    out += `- **${text(entry.category)}** category (${text(entry.status)}): ${text(entry.rationale)}\n`;
+  return out + "\n";
+}
+
 /** Short status and link fields share one line; empty optional link lists are omitted. */
 function metaLine(entries: readonly (readonly [string, string | undefined])[]): string {
   const present = entries.filter(
@@ -511,7 +570,7 @@ function blockField(value: string): string {
 const STATEMENT_ONLY_KEYS = new Set(["item_id", "source_item_ids", "statement"]);
 
 const AUDIT_NOTE =
-  "Source coverage, request provenance and canonical IDs are in the companion audit view.";
+  "Source coverage, excluded input facts, not-applicable standards and categories, request provenance and canonical IDs are in the companion audit view.";
 
 /**
  * Implementation handoff: the author's orientation, then every structured item once, by topic:
@@ -524,7 +583,7 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   let out = `# ${text(spec.title)}\n\n`;
   out += `**Disposition:** ${text(spec.disposition)} · **Confidence:** ${spec.confidence}\n\n`;
   out += `**Handoff:** ${text(spec.handoff.fitness_target)} for ${text(withoutFinalPeriod(spec.handoff.consumer))}. Clarification: ${text(spec.handoff.clarification_tolerance)}\n\n`;
-  out += `## Overview\n\n${overview(spec.specification_report, spec.title).body}\n\n`;
+  out += `## Overview\n\n${overview(splitExcludedFacts(spec.specification_report).report, spec.title).body}\n\n`;
   out += "## Context\n\n" + field("Summary", text(spec.summary));
   out += field("Audiences", details(spec.audiences, labels));
   out += scopeFields(spec);
@@ -626,14 +685,18 @@ export function renderSpecificationMarkdown(spec: Specification): string {
   out += section("assumptions");
   out += section("risks");
   out += section("open_questions");
-  out += section("standards_status", "Standards");
-  if (view.references.length > 0) out += section("references");
-  if (spec.category_applicability.length > 0) {
-    out += "## Not-applicable categories\n\n";
-    for (const entry of spec.category_applicability)
-      out += `- **${text(entry.category)}** (${text(entry.status)}): ${text(entry.rationale)}\n`;
-    out += "\n";
+  // Not-applicable standards and categories move to the audit view; labels keep their positions.
+  const standards = view.standards_status
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.status !== "not_applicable");
+  if (standards.length > 0) {
+    out += "## Standards\n\n";
+    for (const { item, index } of standards)
+      out +=
+        itemHeading(labelOf("standards_status", index), 3) +
+        itemBody(item, "standards_status", labels);
   }
+  if (view.references.length > 0) out += section("references");
   return withoutDanglingLinks(out + `---\n\n${AUDIT_NOTE}\n`);
 }
 
@@ -646,6 +709,8 @@ export function renderSpecificationAuditMarkdown(spec: Specification): string {
   out += field("Applicability reason", text(spec.applicability_reason));
   out += field("Profile", details(spec.profile, labels));
   out += field("Scope", details(spec.scope, labels));
+  out += excludedFactsSection(spec.specification_report);
+  out += notApplicableSection(spec);
   out += "## Source coverage\n\n";
   out +=
     "Each request source appears once, in full, with an SRC label by manifest ordinal, its kind, the Specification items it supports and the author's rationale. Item labels match the handoff view.\n\n";
@@ -809,7 +874,7 @@ export function renderStrategyMarkdown(strategy: Strategy, spec?: Specification)
   const view = strategyReadingOrder(strategy);
   const labels = strategyLabels(view, spec);
   // Strategies carry no title field; a leading report H1 names the document instead.
-  const report = overview(strategy.strategy_report, undefined);
+  const report = overview(splitExcludedFacts(strategy.strategy_report).report, undefined);
   // The H1 comes from the author's Markdown report, which Overview preserves unescaped.
   let out = `# ${report.title === undefined ? "Strategy" : report.title}\n\n`;
   out += `**Disposition:** ${text(strategy.disposition)} · **Confidence:** ${strategy.confidence}\n\n`;
@@ -883,6 +948,7 @@ export function renderStrategyAuditMarkdown(strategy: Strategy, spec?: Specifica
   let out = "# Audit view: Strategy\n\n";
   out += field("Strategy", text(strategy.strategy_id));
   out += field("Applicability reason", text(strategy.applicability_reason));
+  out += excludedFactsSection(strategy.strategy_report);
   out += "## Specification traceability\n\n";
   const coverageArtifacts = [
     ...new Set(strategy.source_item_coverage.map((entry) => entry.source_artifact_id)),

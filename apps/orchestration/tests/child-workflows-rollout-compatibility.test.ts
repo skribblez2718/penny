@@ -30,9 +30,9 @@ const temporaryRoots: string[] = [];
 const CURRENT_BOUND_REGISTRATION_DIGESTS = {
   assess: "ea52c3f485c672bf6e91a86803fef1772ab2bdce115c3614fbd7dcb5a2be77bd",
   decide: "ffdf2ae712a40e330cbdd7f543bc15ee1f32b94ac93ea25e810088d62b470d8d",
-  define: "f18860f63d3dfea856e2ea969f0f618bf3d0222c7effcba2a82419b6774cda8b",
+  define: "bb53646df4b341e78efa5785daf8fba5e3361ae40f5a0eac6767341ea27ddc4b",
   diagnose: "2f9f33ad2ff8ac5b651e1ee7856cf750b6a073be3d1f46486e99e572a8b31b15",
-  plan: "575a379080825ea0adb24f17ddd83f03e78c342aae3139672cc56f868f008ab0",
+  plan: "8a536c6069d3ad717dc3126b43b12399deedfabeb94ad61209b010b6b56e9eea",
   produce: "d3f10c0b683420d01ddf405897e51df4b795011bc8d7e208a20c150455298403",
   research: "0fa582357b1e118bc7af83aed776bacf2a5cc323a759858df40bb6df97a876ef",
 } as const;

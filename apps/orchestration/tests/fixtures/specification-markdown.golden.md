@@ -134,18 +134,6 @@ Which optional review format is preferred?
 
 Owner: caller · Blocking: false
 
-## Standards
-
-<a id="s01"></a>
-
-### S01
-
-Synthetic review guide
-
-**Rationale:** No external certification is claimed.
-
-Category: Review · Status: not\_applicable
-
 ## References
 
 <a id="ref01"></a>
@@ -158,10 +146,6 @@ Synthetic reference guide
 
 **Note:** Candidate starting point, not verified.
 
-## Not-applicable categories
-
-- **accessibility** (not\_applicable): This synthetic service has no user interface.
-
 ---
 
-Source coverage, request provenance and canonical IDs are in the companion audit view.
+Source coverage, excluded input facts, not-applicable standards and categories, request provenance and canonical IDs are in the companion audit view.

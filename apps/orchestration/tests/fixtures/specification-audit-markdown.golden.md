@@ -15,6 +15,11 @@
 - **included:**
   - Transition readiness
 
+## Not-applicable standards and categories
+
+- **S01** Synthetic review guide (review): No external certification is claimed.
+- **accessibility** category (not\_applicable): This synthetic service has no user interface.
+
 ## Source coverage
 
 Each request source appears once, in full, with an SRC label by manifest ordinal, its kind, the Specification items it supports and the author's rationale. Item labels match the handoff view.
