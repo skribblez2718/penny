@@ -59,6 +59,9 @@ describe("production adapter source guard", () => {
 
     const startup = handlers.get("session_start");
     if (startup === undefined) throw new Error("missing session initialization");
+    // Primary tool discovery and memory each register one session_start handler.
+    expect(startup).toHaveLength(2);
+    expect(handlers.get("session_shutdown")).toHaveLength(1);
     for (const handler of startup) {
       await handler(
         {},

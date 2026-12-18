@@ -37,7 +37,7 @@ This breadth does not mean every task reads every guide. A small internal refact
 need only the baseline; a browser-facing endpoint or upload may activate several guides.
 Server-only API work does not by itself trigger browser-storage or service-worker rules.
 The shared ASVS coverage and primary-source freshness policy live in the mandatory
-[security baseline](../../agents/coding/security/security-invariants.md), which must
+[security baseline](../../agents/security/coding/security-invariants.md), which must
 accompany selected topic guides when supplied without repository access.
 
 ## Proportionate controls
@@ -48,7 +48,7 @@ caller-code execution. Validation, bounded media/parser work, dependency integri
 authority protections still apply; local/trusted labels are not exemptions. Genuinely
 untrusted code or capabilities need independent containment. Stronger infrastructure must
 address an actual boundary or binding contract, not an inherited model choice. The
-[execution-surface guide](../../agents/coding/security/untrusted-execution.md#classify-the-execution-surface)
+[execution-surface guide](../../agents/security/coding/untrusted-execution.md#classify-the-execution-surface)
 explains how to select those controls.
 
 ## How verification works
@@ -64,6 +64,6 @@ safety controls, and component success does not establish integration or deploym
 
 ## Learn more
 
-The agent-side [secure-coding index](../../agents/coding/security/AGENTS.md) contains the
+The agent-side [secure-coding index](../../agents/security/coding/AGENTS.md) contains the
 full task-triggered guidance. The [deployment conventions](deployment-conventions.md)
 explain how these properties carry into a running system.

@@ -65,6 +65,7 @@ describe("target-only observability extension", () => {
       "tool_call",
       "tool_result",
     ]);
+    expect(events.get("tool_call")).toHaveLength(1);
     expect(events.has("message_end")).toBe(false);
     expect(events.has("tool_execution_start")).toBe(false);
     // The shared Pi tool-failure boundary observes final results only to repair

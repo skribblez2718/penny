@@ -16,4 +16,5 @@
 - [Writing](writing/AGENTS.md): READ WHEN drafting, substantially revising, explaining, or editorially reviewing human-readable material — shared writing standards, review criteria, and genre guidance.
 - [Architecture](architecture/AGENTS.md): MUST READ FOR changes to or reviews of Penny's canonical architecture, platform alignment, or protected project standards — approved designs and invariants.
 - [Documentation](documentation/AGENTS.md): MUST READ FOR changes to or reviews of root `AGENTS.md`, nested indexes, or `docs/agents/` guidance — routing architecture and documentation constraints.
+- [Security](security/AGENTS.md): READ WHEN authorizing or conducting security assessment, interpreting evidence, reporting or scoring findings, governing remediation or lifecycle gates, threat modeling, incident response, or security testing — generic security governance, evidence, and domain testing guidance.
 - [Coding](coding/AGENTS.md): MUST READ FOR every code-affecting task — language, framework, security, accessibility, deployment, and verification guidance.

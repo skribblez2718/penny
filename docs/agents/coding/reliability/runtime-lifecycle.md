@@ -24,7 +24,7 @@ Make rerunnable automation idempotent or restartable where partial execution is 
 
 Keep administrative controls authorized, auditable, safe by default and stoppable. Control planes, scripts and delivery tooling deserve production-grade handling when they can affect production. Read the applicable security guides when administrative authority, secrets, configuration or recovery changes; source availability is not authorization to perform those actions.
 
-[Deployment Conventions](../deployment-conventions.md) owns deployed environment, ingress, release and recovery requirements. Read it for that work. [Configuration Security](../security/configuration.md) applies to local runtime settings. Use [Evolution and Repair](../data-systems/evolution-and-repair.md) for schema/data transitions. This guide adds technical lifecycle considerations, not deployment permission or new organizational roles.
+[Deployment Conventions](../deployment-conventions.md) owns deployed environment, ingress, release and recovery requirements. Read it for that work. [Configuration Security](../../security/coding/configuration.md) applies to local runtime settings. Use [Evolution and Repair](../data-systems/evolution-and-repair.md) for schema/data transitions. This guide adds technical lifecycle considerations, not deployment permission or new organizational roles.
 
 ## Verification
 

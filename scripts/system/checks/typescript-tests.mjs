@@ -19,6 +19,8 @@ const LIVE_MODEL_CONFIG_GATES = new Map([
 
 const EXTERNAL_CPU_CONFIG_GATES = new Map();
 
+const USAGE = "usage: typescript-tests.mjs [--check | --shard=N/M]";
+
 function toPosix(value) {
   return value.split(path.sep).join("/");
 }
@@ -189,9 +191,51 @@ export function collectTypeScriptTestTargets(projectRoot = process.cwd()) {
   return targets.sort((left, right) => left.config.localeCompare(right.config));
 }
 
-export function runTypeScriptTests(projectRoot = process.cwd(), options = {}) {
-  const targets = collectTypeScriptTestTargets(projectRoot);
-  if (options.checkOnly === true) return targets;
+function validateShard(shardIndex, shardCount) {
+  if (
+    !Number.isSafeInteger(shardIndex) ||
+    !Number.isSafeInteger(shardCount) ||
+    shardCount < 1 ||
+    shardIndex < 1 ||
+    shardIndex > shardCount
+  ) {
+    throw new Error(`invalid shard ${String(shardIndex)}/${String(shardCount)}`);
+  }
+}
+
+export function selectTypeScriptTestShard(targets, shardIndex, shardCount) {
+  validateShard(shardIndex, shardCount);
+  return targets.filter((_, index) => index % shardCount === shardIndex - 1);
+}
+
+export function parseTypeScriptTestArguments(arguments_) {
+  let checkOnly = false;
+  let shard;
+  for (const argument of arguments_) {
+    if (argument === "--check") {
+      if (checkOnly) throw new Error(`duplicate --check; ${USAGE}`);
+      checkOnly = true;
+      continue;
+    }
+    if (argument.startsWith("--shard=")) {
+      if (shard !== undefined) throw new Error(`duplicate --shard; ${USAGE}`);
+      const match = /^--shard=([0-9]+)\/([0-9]+)$/u.exec(argument);
+      if (match === null) throw new Error(`invalid --shard value; ${USAGE}`);
+      const shardIndex = Number(match[1]);
+      const shardCount = Number(match[2]);
+      validateShard(shardIndex, shardCount);
+      shard = { shardIndex, shardCount };
+      continue;
+    }
+    throw new Error(`unknown option ${argument}; ${USAGE}`);
+  }
+  if (checkOnly && shard !== undefined) {
+    throw new Error(`--check cannot be combined with --shard; ${USAGE}`);
+  }
+  return { checkOnly, shard };
+}
+
+function executeTypeScriptTestTargets(targets, options) {
   const failures = [];
   for (const target of targets) {
     if (options.quiet !== true) {
@@ -218,23 +262,46 @@ export function runTypeScriptTests(projectRoot = process.cwd(), options = {}) {
   if (failures.length > 0) {
     throw new Error(`${failures.length} TypeScript test runner(s) failed:\n${failures.join("\n")}`);
   }
+}
+
+export function runTypeScriptTests(projectRoot = process.cwd(), options = {}) {
+  const repositoryTargets = collectTypeScriptTestTargets(projectRoot);
+  const targets =
+    options.shard === undefined
+      ? repositoryTargets
+      : selectTypeScriptTestShard(
+          repositoryTargets,
+          options.shard.shardIndex,
+          options.shard.shardCount
+        );
+  if (options.checkOnly !== true) executeTypeScriptTestTargets(targets, options);
   return targets;
 }
 
 async function main() {
   try {
-    const arguments_ = process.argv.slice(2);
-    if (arguments_.some((argument) => argument !== "--check")) {
-      throw new Error("usage: typescript-tests.mjs [--check]");
+    const options = parseTypeScriptTestArguments(process.argv.slice(2));
+    const repositoryTargets = collectTypeScriptTestTargets(process.cwd());
+    const targets =
+      options.shard === undefined
+        ? repositoryTargets
+        : selectTypeScriptTestShard(
+            repositoryTargets,
+            options.shard.shardIndex,
+            options.shard.shardCount
+          );
+    if (!options.checkOnly) executeTypeScriptTestTargets(targets, {});
+    const gated = repositoryTargets.filter((target) => target.gatedLiveModel).length;
+    const externalCpu = repositoryTargets.filter((target) => target.gatedExternalCpu).length;
+    if (options.shard === undefined) {
+      process.stdout.write(
+        `[typescript-tests] ${targets.length} runner config(s) covered; gated live-model configs=${gated}; gated external CPU configs=${externalCpu}\n`
+      );
+    } else {
+      process.stdout.write(
+        `[typescript-tests] shard ${options.shard.shardIndex}/${options.shard.shardCount} executed ${targets.length} of ${repositoryTargets.length} runner configs; gated live-model configs in repository=${gated}; gated external CPU configs in repository=${externalCpu}\n`
+      );
     }
-    const targets = runTypeScriptTests(process.cwd(), {
-      checkOnly: arguments_.includes("--check"),
-    });
-    const gated = targets.filter((target) => target.gatedLiveModel).length;
-    const externalCpu = targets.filter((target) => target.gatedExternalCpu).length;
-    process.stdout.write(
-      `[typescript-tests] ${targets.length} runner config(s) covered; gated live-model configs=${gated}; gated external CPU configs=${externalCpu}\n`
-    );
   } catch (error) {
     process.stderr.write(
       `[typescript-tests] ${error instanceof Error ? error.message : String(error)}\n`

@@ -48,7 +48,7 @@ Comparative claims need tool/version, configuration, workload, date, environment
 provenance. Old scores, prices and claimed unsupported vulnerability classes are not present
 rankings or permanent capability limits. A negative result covers only the exercised inputs,
 identities, states, routes and observation channels. Select security-specific evidence under
-[Security Verification](../security/security-verification.md), within explicit authorization
+[Security Verification](../../security/coding/security-verification.md), within explicit authorization
 and the applicable containment and resource controls; a benchmark is not permission for live
 target testing or acquisition of infrastructure.
 
@@ -70,8 +70,8 @@ Report exact commands, results, failures and boundaries not exercised. Distingui
 
 ## Sources and scope
 
-Historical benchmark-design framing: Dafydd Stuttard and Marcus Pinto, *The Web Application
-Hacker's Handbook*, second edition (2011). Historical study outcomes are not current comparisons.
+Historical benchmark-design framing: Dafydd Stuttard and Marcus Pinto, _The Web Application
+Hacker's Handbook_, second edition (2011). Historical study outcomes are not current comparisons.
 The [OWASP WSTG v4.2 foreword](https://owasp.org/www-project-web-security-testing-guide/v42/)
 provides methodological context on tool limits and application-specific testing, not measured
 current scanner performance. Independent-case and held-out comparison design above is
