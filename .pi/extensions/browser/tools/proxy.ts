@@ -191,24 +191,28 @@ export function registerProxyTools(
     description:
       "Route unrestricted Browser traffic through a custom proxy, or turn the proxy off. Refused in restricted network-policy scopes because proxy transport is outside request interception.",
     promptSnippet: "Toggle the browser proxy: off | custom",
-    parameters: Type.Union([
-      Type.Object({
-        action: Type.Literal("off", { description: "Use direct browser traffic without a proxy" }),
-      }),
-      Type.Object({
-        action: Type.Literal("custom", { description: "Use the supplied proxy server" }),
-        server: Type.String({
-          minLength: 1,
-          description: "Proxy server URL, e.g. http://127.0.0.1:8080",
+    parameters: Type.Object({
+      request: Type.Union([
+        Type.Object({
+          action: Type.Literal("off", {
+            description: "Use direct browser traffic without a proxy",
+          }),
         }),
-        username: Type.Optional(Type.String({ description: "Proxy auth username (optional)" })),
-        password: Type.Optional(Type.String({ description: "Proxy auth password (optional)" })),
-        bypass: Type.Optional(
-          Type.String({ description: "Comma-separated hosts that bypass the proxy (optional)" })
-        ),
-      }),
-    ]),
-    async execute(_toolCallId, params) {
+        Type.Object({
+          action: Type.Literal("custom", { description: "Use the supplied proxy server" }),
+          server: Type.String({
+            minLength: 1,
+            description: "Proxy server URL, e.g. http://127.0.0.1:8080",
+          }),
+          username: Type.Optional(Type.String({ description: "Proxy auth username (optional)" })),
+          password: Type.Optional(Type.String({ description: "Proxy auth password (optional)" })),
+          bypass: Type.Optional(
+            Type.String({ description: "Comma-separated hosts that bypass the proxy (optional)" })
+          ),
+        }),
+      ]),
+    }),
+    async execute(_toolCallId, { request: params }) {
       const denial = browser.restrictedOperationDenial("proxy-mutation");
       if (denial !== null) {
         return {

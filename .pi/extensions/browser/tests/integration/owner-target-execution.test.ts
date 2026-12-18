@@ -671,7 +671,7 @@ describe.skipIf(!enabled)(
             ["browser_run_code_unsafe", { code: "globalThis.__syntheticOwnerEscape = true" }],
             ["browser_get_proxy_info", {}],
             ["browser_check_proxy_reachable", {}],
-            ["browser_set_proxy", { action: "off" }],
+            ["browser_set_proxy", { request: { action: "off" } }],
             ["browser_start_tracing", {}],
             ["browser_stop_tracing", {}],
           ];

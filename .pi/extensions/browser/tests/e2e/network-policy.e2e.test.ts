@@ -158,7 +158,7 @@ browserDescribe("registered Browser tool network policy", () => {
             ["browser_route", { urlPattern: "**/*", action: "fulfill", body: "bypass" }],
             ["browser_unroute", {}],
             ["browser_check_proxy_reachable", {}],
-            ["browser_set_proxy", { action: "custom", server: forbiddenOrigin }],
+            ["browser_set_proxy", { request: { action: "custom", server: forbiddenOrigin } }],
             ["browser_run_code_unsafe", { code: "return process.env" }],
           ];
           for (const [name, params] of bypassCalls) {

@@ -41,7 +41,7 @@ function tabIds(directory: string): string[] {
 async function primaryTool(
   h: Awaited<ReturnType<typeof registeredFixture>>,
   name: string,
-  args: Record<string, string>
+  args: Record<string, unknown>
 ) {
   const tool = h.session.agent.state.tools.find((entry) => entry.name === name);
   if (tool === undefined) throw new Error("Primary fixture tool missing");
@@ -99,7 +99,7 @@ browserDescribe("REGISTERED-JOIN actual service, default client, native SDK and 
           () => expect(f.hits.filter((hit) => hit === "allowed:/block")).toHaveLength(2),
           { timeout: 30000 }
         );
-        await primaryTool(h, "browser_set_proxy", { action: "off" });
+        await primaryTool(h, "browser_set_proxy", { request: { action: "off" } });
         f.releaseBlocked();
         for (const result of await Promise.all(pending))
           expect(result).toMatchObject({ action: "complete" });
