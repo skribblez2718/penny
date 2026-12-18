@@ -9,6 +9,8 @@ import {
   type Specification,
 } from "./define.js";
 import {
+  HandoffSchema,
+  validateHandoff,
   ArtifactIdSchema,
   OpaqueIdSchema,
   Sha256Schema,
@@ -68,6 +70,8 @@ const PlanRequestConstraintProperties = {
     maxItems: 24,
   }),
   current_state: CurrentStateSchema,
+  handoff: HandoffSchema,
+  run_constraints: Type.Array(TextSchema({ maxBytes: 4_096, multiline: true }), { maxItems: 64 }),
   hard_constraints: Type.Array(TextSchema({ maxBytes: 4_096, multiline: true }), {
     maxItems: 64,
   }),
@@ -107,6 +111,8 @@ export const PlanRequestSchema = Type.Object(
     goal: TextSchema({ minBytes: 1, maxBytes: 16_384, multiline: true }),
     desired_outcomes: PlanRequestConstraintsSchema.properties.desired_outcomes,
     current_state: CurrentStateSchema,
+    handoff: HandoffSchema,
+    run_constraints: PlanRequestConstraintsSchema.properties.run_constraints,
     hard_constraints: PlanRequestConstraintsSchema.properties.hard_constraints,
     non_goals: PlanRequestConstraintsSchema.properties.non_goals,
     known_uncertainties: PlanRequestConstraintsSchema.properties.known_uncertainties,
@@ -164,6 +170,10 @@ const StrategyCoverageCoreSchema = Type.Object(
       maxItems: MAX_PLAN_INPUTS,
       uniqueItems: true,
     }),
+    run_constraint_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
+      maxItems: 64,
+      uniqueItems: true,
+    }),
     hard_constraint_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
       maxItems: 64,
       uniqueItems: true,
@@ -188,6 +198,56 @@ const StrategyCoverageCoreSchema = Type.Object(
   { additionalProperties: false }
 );
 
+const StrategyRiskCoreSchema = Type.Object(
+  {
+    statement: TextSchema({ minBytes: 1, maxBytes: 1_024, multiline: true }),
+    affected_outcome_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
+      uniqueItems: true,
+      maxItems: 24,
+    }),
+  },
+  { additionalProperties: false }
+);
+/** Presentation-only phase title: excluded from the stable phase ID. */
+const STRATEGY_PHASE_TITLE_MAX_BYTES = 96;
+const StrategyPhaseTitleSchema = TextSchema({
+  minBytes: 1,
+  maxBytes: STRATEGY_PHASE_TITLE_MAX_BYTES,
+});
+const StrategyPhaseCoreSchema = Type.Object(
+  {
+    // Phase statements carry the strategy's substance in the handoff view, not only a title.
+    title: Type.Optional(StrategyPhaseTitleSchema),
+    statement: TextSchema({ minBytes: 1, maxBytes: 2_048, multiline: true }),
+    outcome_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
+      minItems: 1,
+      maxItems: 24,
+      uniqueItems: true,
+    }),
+    depends_on_phase_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
+      maxItems: 24,
+      uniqueItems: true,
+    }),
+    exit_gate: TextSchema({ minBytes: 1, maxBytes: 1_024, multiline: true }),
+    retires_risk_indexes: Type.Array(Type.Integer({ minimum: 0 }), {
+      maxItems: 64,
+      uniqueItems: true,
+    }),
+    addresses_source_item_ids: Type.Optional(
+      Type.Array(OpaqueIdSchema, { maxItems: 608, uniqueItems: true })
+    ),
+  },
+  { additionalProperties: false }
+);
+const StrategyContingencyCoreSchema = Type.Object(
+  {
+    trigger: TextSchema({ minBytes: 1, maxBytes: 1_024, multiline: true }),
+    response: TextSchema({ minBytes: 1, maxBytes: 1_024, multiline: true }),
+    risk_indexes: Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 64, uniqueItems: true }),
+  },
+  { additionalProperties: false }
+);
+
 const StrategyCoreProperties = {
   disposition: StrategyDispositionSchema,
   applicability_reason: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
@@ -196,6 +256,9 @@ const StrategyCoreProperties = {
     maxItems: 96,
     uniqueItems: true,
   }),
+  phases: Type.Array(StrategyPhaseCoreSchema, { maxItems: 24 }),
+  risks: Type.Array(StrategyRiskCoreSchema, { maxItems: 64 }),
+  contingencies: Type.Array(StrategyContingencyCoreSchema, { maxItems: 64 }),
   request_coverage: StrategyCoverageCoreSchema,
   blockers: Type.Array(TextSchema({ minBytes: 1, maxBytes: 512, multiline: true }), {
     maxItems: 16,
@@ -325,6 +388,7 @@ const StrategyCoverageSchema = Type.Object(
       maxItems: MAX_PLAN_INPUTS,
       uniqueItems: true,
     }),
+    run_constraint_ids: Type.Array(OpaqueIdSchema, { maxItems: 64, uniqueItems: true }),
     hard_constraint_ids: Type.Array(OpaqueIdSchema, { maxItems: 64, uniqueItems: true }),
     non_goal_ids: Type.Array(OpaqueIdSchema, { maxItems: 32, uniqueItems: true }),
     uncertainty_ids: Type.Array(OpaqueIdSchema, { maxItems: 32, uniqueItems: true }),
@@ -337,11 +401,46 @@ const StrategyCoverageSchema = Type.Object(
   { additionalProperties: false }
 );
 
+const StrategyRiskSchema = Type.Object(
+  {
+    risk_id: OpaqueIdSchema,
+    statement: StrategyRiskCoreSchema.properties.statement,
+    affected_outcome_ids: Type.Array(OpaqueIdSchema, { maxItems: 24, uniqueItems: true }),
+  },
+  { additionalProperties: false }
+);
+const StrategyPhaseSchema = Type.Object(
+  {
+    phase_id: OpaqueIdSchema,
+    title: StrategyPhaseCoreSchema.properties.title,
+    statement: StrategyPhaseCoreSchema.properties.statement,
+    outcome_ids: Type.Array(OpaqueIdSchema, { minItems: 1, maxItems: 24, uniqueItems: true }),
+    depends_on_phase_ids: Type.Array(OpaqueIdSchema, { maxItems: 24, uniqueItems: true }),
+    exit_gate: StrategyPhaseCoreSchema.properties.exit_gate,
+    retires_risk_ids: Type.Array(OpaqueIdSchema, { maxItems: 64, uniqueItems: true }),
+    addresses_source_item_ids: StrategyPhaseCoreSchema.properties.addresses_source_item_ids,
+  },
+  { additionalProperties: false }
+);
+const StrategyContingencySchema = Type.Object(
+  {
+    contingency_id: OpaqueIdSchema,
+    trigger: StrategyContingencyCoreSchema.properties.trigger,
+    response: StrategyContingencyCoreSchema.properties.response,
+    risk_ids: Type.Array(OpaqueIdSchema, { maxItems: 64, uniqueItems: true }),
+  },
+  { additionalProperties: false }
+);
+
 const StrategySemanticProperties = {
+  handoff: HandoffSchema,
   disposition: StrategyDispositionSchema,
   applicability_reason: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
   outcomes: Type.Array(StrategyOutcomeSchema, { maxItems: 24 }),
   dependencies: Type.Array(StrategyDependencySchema, { maxItems: 96, uniqueItems: true }),
+  phases: Type.Array(StrategyPhaseSchema, { maxItems: 24 }),
+  risks: Type.Array(StrategyRiskSchema, { maxItems: 64 }),
+  contingencies: Type.Array(StrategyContingencySchema, { maxItems: 64 }),
   request_coverage: StrategyCoverageSchema,
   blockers: Type.Array(TextSchema({ minBytes: 1, maxBytes: 512, multiline: true }), {
     maxItems: 16,
@@ -393,7 +492,7 @@ const StrategySourceDispositionSchema = Type.Union([
 
 const DraftSourceItemCoverageSchema = Type.Object(
   {
-    source_item_index: Type.Integer({ minimum: 0, maximum: 511 }),
+    source_item_index: Type.Integer({ minimum: 0, maximum: 607 }),
     disposition: StrategySourceDispositionSchema,
     strategy_outcome_indexes: Type.Array(Type.Integer({ minimum: 0, maximum: 23 }), {
       maxItems: 24,
@@ -417,7 +516,7 @@ export const StrategyCoreSchema = Type.Object(
   {
     schema_version: Type.Literal(2),
     ...StrategyCoreProperties,
-    source_item_coverage: Type.Array(DraftSourceItemCoverageSchema, { maxItems: 512 }),
+    source_item_coverage: Type.Array(DraftSourceItemCoverageSchema, { maxItems: 608 }),
     unsupported_strategy_elements: Type.Array(DraftUnsupportedStrategyElementSchema, {
       maxItems: 64,
     }),
@@ -475,7 +574,7 @@ export const StrategySchema = Type.Object(
       multiline: true,
     }),
     ...StrategySemanticProperties,
-    source_item_coverage: Type.Array(StrategySourceItemCoverageSchema, { maxItems: 512 }),
+    source_item_coverage: Type.Array(StrategySourceItemCoverageSchema, { maxItems: 608 }),
     unsupported_strategy_elements: Type.Array(UnsupportedStrategyElementSchema, {
       maxItems: 64,
     }),
@@ -510,7 +609,8 @@ function collectIssue(issues: string[], action: () => void): void {
   try {
     action();
   } catch (error) {
-    if (error instanceof SkillSchemaValidationError) issues.push(...error.issues);
+    // Keep the field label so a seal diagnostic names what to fix.
+    if (error instanceof SkillSchemaValidationError) issues.push(error.message);
     else if (error instanceof Error) issues.push(error.message);
     else issues.push("validation failed");
   }
@@ -522,6 +622,16 @@ function validateBoundedText(value: string, label: string, maxBytes: number, min
     maxBytes,
     multiline: true,
     ...(minBytes > 0 ? { trimmedNonEmpty: true } : {}),
+  });
+}
+
+function validatePhaseTitle(title: string | undefined, label: string): void {
+  if (title === undefined) return;
+  assertText(title, `${label}.title`, {
+    minBytes: 1,
+    maxBytes: STRATEGY_PHASE_TITLE_MAX_BYTES,
+    multiline: false,
+    trimmedNonEmpty: true,
   });
 }
 
@@ -564,6 +674,8 @@ function planRequestSeed(input: {
     goal: input.goal,
     desired_outcomes: input.constraints.desired_outcomes,
     current_state: input.constraints.current_state,
+    handoff: input.constraints.handoff,
+    run_constraints: input.constraints.run_constraints,
     hard_constraints: input.constraints.hard_constraints,
     non_goals: input.constraints.non_goals,
     known_uncertainties: input.constraints.known_uncertainties,
@@ -573,6 +685,7 @@ function planRequestSeed(input: {
 }
 
 function validatePlanRequestContent(request: PlanRequest): void {
+  validateHandoff(request.handoff);
   const issues: string[] = [];
   collectIssue(issues, () => validateBoundedText(request.goal, "PlanRequest.goal", 16_384, 1));
   for (const value of request.desired_outcomes) {
@@ -592,7 +705,11 @@ function validatePlanRequestContent(request: PlanRequest): void {
       validateBoundedText(reason, "PlanRequest unavailable reason", 4_096, 1)
     );
   }
-  for (const value of [...request.hard_constraints, ...request.non_goals]) {
+  for (const value of [
+    ...request.hard_constraints,
+    ...request.run_constraints,
+    ...request.non_goals,
+  ]) {
     collectIssue(issues, () => validateBoundedText(value, "PlanRequest constraint context", 4_096));
   }
   for (const value of request.known_uncertainties) {
@@ -613,6 +730,9 @@ function validatePlanRequestContent(request: PlanRequest): void {
   );
   collectIssue(issues, () =>
     assertCanonicalUnique(request.hard_constraints, "PlanRequest hard constraints")
+  );
+  collectIssue(issues, () =>
+    assertCanonicalUnique(request.run_constraints, "PlanRequest run constraints")
   );
   collectIssue(issues, () => assertCanonicalUnique(request.non_goals, "PlanRequest non-goals"));
   collectIssue(issues, () =>
@@ -676,6 +796,8 @@ export function planRequestConstraints(value: unknown): PlanRequestConstraints {
     schema_version: 1,
     desired_outcomes: request.desired_outcomes,
     current_state: request.current_state,
+    handoff: request.handoff,
+    run_constraints: request.run_constraints,
     hard_constraints: request.hard_constraints,
     non_goals: request.non_goals,
     known_uncertainties: request.known_uncertainties,
@@ -690,6 +812,7 @@ export function planRequestSha256(value: unknown): string {
 export interface PlanRequestItemIds {
   readonly desired_outcome_ids: readonly string[];
   readonly current_state_fact_ids: readonly string[];
+  readonly run_constraint_ids: readonly string[];
   readonly hard_constraint_ids: readonly string[];
   readonly non_goal_ids: readonly string[];
   readonly uncertainty_ids: readonly string[];
@@ -706,6 +829,7 @@ export function planRequestItemIds(value: unknown): PlanRequestItemIds {
       request.current_state.status === "provided"
         ? request.current_state.facts.map((item) => stablePlanId("current-state-fact", item))
         : [],
+    run_constraint_ids: request.run_constraints.map((item) => stablePlanId("run-constraint", item)),
     hard_constraint_ids: request.hard_constraints.map((item) =>
       stablePlanId("hard-constraint", item)
     ),
@@ -734,6 +858,26 @@ function validateGraphShape(core: StrategyOutcomeGraph): void {
         outcome.desired_outcome_indexes.map(String),
         "StrategyCore desired-outcome indexes"
       )
+    );
+  }
+  core.phases.forEach((phase, index) => {
+    // Must match StrategyPhaseCoreSchema: phase statements carry the handoff's substance.
+    collectIssue(issues, () =>
+      validateBoundedText(phase.statement, `StrategyCore phases[${index}].statement`, 2_048, 1)
+    );
+    collectIssue(issues, () =>
+      validateBoundedText(phase.exit_gate, `StrategyCore phases[${index}].exit_gate`, 1_024, 1)
+    );
+    collectIssue(issues, () => validatePhaseTitle(phase.title, `StrategyCore phases[${index}]`));
+  });
+  for (const risk of core.risks)
+    collectIssue(issues, () => validateBoundedText(risk.statement, "StrategyCore risk", 1_024, 1));
+  for (const contingency of core.contingencies) {
+    collectIssue(issues, () =>
+      validateBoundedText(contingency.trigger, "StrategyCore contingency trigger", 1_024, 1)
+    );
+    collectIssue(issues, () =>
+      validateBoundedText(contingency.response, "StrategyCore contingency response", 1_024, 1)
     );
   }
   for (const blocker of core.blockers) {
@@ -787,6 +931,7 @@ function expectedCoverageLengths(request: PlanRequest) {
   return {
     current: request.current_state.status === "provided" ? request.current_state.facts.length : 0,
     inputs: request.input_artifact_ids.length,
+    conduct: request.run_constraints.length,
     hard: request.hard_constraints.length,
     nonGoals: request.non_goals.length,
     uncertainties: request.known_uncertainties.length,
@@ -827,6 +972,7 @@ function strategySemanticIssues(
   const coverageFields = [
     [coverage.current_state_fact_indexes, lengths.current, "current-state coverage"],
     [coverage.input_artifact_slots, lengths.inputs, "input-artifact coverage"],
+    [coverage.run_constraint_indexes, lengths.conduct, "run-constraint coverage"],
     [coverage.hard_constraint_indexes, lengths.hard, "hard-constraint coverage"],
     [coverage.non_goal_indexes, lengths.nonGoals, "non-goal coverage"],
     [coverage.uncertainty_indexes, lengths.uncertainties, "uncertainty coverage"],
@@ -840,6 +986,7 @@ function strategySemanticIssues(
   const exactCoverage =
     sameNumbers(coverage.current_state_fact_indexes, range(lengths.current)) &&
     sameNumbers(coverage.input_artifact_slots, range(lengths.inputs)) &&
+    sameNumbers(coverage.run_constraint_indexes, range(lengths.conduct)) &&
     sameNumbers(coverage.hard_constraint_indexes, range(lengths.hard)) &&
     sameNumbers(coverage.non_goal_indexes, range(lengths.nonGoals)) &&
     sameNumbers(coverage.uncertainty_indexes, range(lengths.uncertainties)) &&
@@ -847,8 +994,8 @@ function strategySemanticIssues(
 
   if (core.disposition === "ready") {
     if (core.outcomes.length === 0) issues.push("ready strategy requires at least one outcome");
-    if (!sameNumbers(linked, range(lengths.desired))) {
-      issues.push("ready strategy outcomes must cover each desired outcome exactly once");
+    if (!sameNumbers([...new Set(linked)], range(lengths.desired))) {
+      issues.push("ready strategy outcomes must cover each desired outcome at least once");
     }
     if (core.blockers.length !== 0) issues.push("ready strategy cannot contain blockers");
     if (coverage.blocked_desired_outcome_indexes.length !== 0) {
@@ -861,19 +1008,27 @@ function strategySemanticIssues(
       issues.push("blocked strategy requires at least one blocked desired outcome");
     }
     if (
-      !sameNumbers([...linked, ...coverage.blocked_desired_outcome_indexes], range(lengths.desired))
+      !sameNumbers(
+        [...new Set([...linked, ...coverage.blocked_desired_outcome_indexes])],
+        range(lengths.desired)
+      ) ||
+      linked.some((index) => coverage.blocked_desired_outcome_indexes.includes(index))
     ) {
       issues.push(
-        "blocked strategy linked and blocked outcomes must cover each desired outcome exactly once"
+        "blocked strategy must cover every desired outcome with disjoint linked and blocked sets"
       );
     }
     if (!exactCoverage) issues.push("blocked strategy request coverage must be exact");
   } else if (
     core.outcomes.length !== 0 ||
     core.dependencies.length !== 0 ||
+    core.phases.length !== 0 ||
+    core.risks.length !== 0 ||
+    core.contingencies.length !== 0 ||
     core.blockers.length !== 0 ||
     coverage.current_state_fact_indexes.length !== 0 ||
     coverage.input_artifact_slots.length !== 0 ||
+    coverage.run_constraint_indexes.length !== 0 ||
     coverage.hard_constraint_indexes.length !== 0 ||
     coverage.non_goal_indexes.length !== 0 ||
     coverage.uncertainty_indexes.length !== 0 ||
@@ -881,8 +1036,37 @@ function strategySemanticIssues(
     coverage.blocked_desired_outcome_indexes.length !== 0
   ) {
     issues.push(
-      "not_applicable strategy must contain no outcomes, dependencies, blockers, or coverage claims"
+      "not_applicable strategy must contain no outcomes, dependencies, phases, risks, contingencies, blockers, or coverage claims"
     );
+  }
+  for (const phase of core.phases) {
+    indexesInRange(issues, phase.outcome_indexes, core.outcomes.length, "phase outcomes");
+    indexesInRange(
+      issues,
+      phase.depends_on_phase_indexes,
+      core.phases.length,
+      "phase dependencies"
+    );
+    indexesInRange(issues, phase.retires_risk_indexes, core.risks.length, "phase risks");
+  }
+  const phaseEdges = core.phases.flatMap((phase, index) =>
+    phase.depends_on_phase_indexes.map((dependency) => ({
+      from_outcome_index: dependency,
+      to_outcome_index: index,
+      kind: "temporal" as const,
+    }))
+  );
+  if (graphHasCycle(core.phases.length, phaseEdges))
+    issues.push("strategy phase dependencies must be acyclic");
+  for (const risk of core.risks)
+    indexesInRange(issues, risk.affected_outcome_indexes, core.outcomes.length, "risk outcomes");
+  for (const contingency of core.contingencies)
+    indexesInRange(issues, contingency.risk_indexes, core.risks.length, "contingency risks");
+  if (core.disposition === "ready") {
+    if (core.phases.length === 0) issues.push("ready strategy requires at least one phase");
+    const phased = new Set(core.phases.flatMap((phase) => phase.outcome_indexes));
+    if (range(core.outcomes.length).some((index) => !phased.has(index)))
+      issues.push("ready strategy requires every outcome in at least one phase");
   }
   const projectedOutcomeSeeds = core.outcomes.map((outcome) => ({
     statement: outcome.statement,
@@ -893,6 +1077,36 @@ function strategySemanticIssues(
     new Set(projectedOutcomeSeeds.map((seed) => canonicalJson(seed))).size !== core.outcomes.length
   ) {
     issues.push("strategy outcomes must be semantically unique");
+  }
+  // Projection requires valid ranges and an acyclic graph. Compare the exact host-derived
+  // identities only after those preconditions hold; never merge duplicate graph nodes.
+  if (issues.length === 0) {
+    const desiredIds = planRequestItemIds(request).desired_outcome_ids;
+    const outcomeIds = core.outcomes.map((outcome) =>
+      stablePlanId("strategy-outcome", {
+        statement: outcome.statement,
+        desired_outcome_ids: sortedStrings(
+          mappedValues(outcome.desired_outcome_indexes, desiredIds, "desired outcome")
+        ),
+        success_signal: outcome.success_signal,
+      })
+    );
+    const structure = projectStrategyStructure(core, outcomeIds);
+    for (const [collection, ids] of [
+      ["risks", structure.risks.map((risk) => risk.risk_id)],
+      ["phases", structure.phases.map((phase) => phase.phase_id)],
+      ["contingencies", structure.contingencies.map((entry) => entry.contingency_id)],
+    ] as const) {
+      const firstIndex = new Map<string, number>();
+      ids.forEach((id, index) => {
+        const previous = firstIndex.get(id);
+        if (previous === undefined) firstIndex.set(id, index);
+        else
+          issues.push(
+            `strategy ${collection}[${index}] duplicates projected ID of ${collection}[${previous}]`
+          );
+      });
+    }
   }
   return sanitizedIssues(issues);
 }
@@ -945,6 +1159,69 @@ function mappedValues<T>(indexes: readonly number[], values: readonly T[], label
   });
 }
 
+/** Resolve the validated phase DAG by content, not draft position. */
+function projectStrategyStructure(draft: StrategyOutcomeGraph, outcomeIds: readonly string[]) {
+  const risks = draft.risks.map((risk) => {
+    const seed = {
+      statement: risk.statement,
+      affected_outcome_ids: sortedStrings(
+        mappedValues(risk.affected_outcome_indexes, outcomeIds, "risk outcome")
+      ),
+    };
+    return { risk_id: stablePlanId("strategy-risk", seed), ...seed };
+  });
+  const riskIds = risks.map((risk) => risk.risk_id);
+  const phases = new Map<number, Static<typeof StrategyPhaseSchema>>();
+  const phaseAt = (index: number): Static<typeof StrategyPhaseSchema> => {
+    const cached = phases.get(index);
+    if (cached !== undefined) return cached;
+    const phase = draft.phases[index];
+    if (phase === undefined) throw new Error("phase index out of range");
+    const seed = {
+      statement: phase.statement,
+      outcome_ids: sortedStrings(mappedValues(phase.outcome_indexes, outcomeIds, "phase outcome")),
+      depends_on_phase_ids: sortedStrings(
+        phase.depends_on_phase_indexes.map((dependency) => phaseAt(dependency).phase_id)
+      ),
+      exit_gate: phase.exit_gate,
+      retires_risk_ids: sortedStrings(
+        mappedValues(phase.retires_risk_indexes, riskIds, "phase risk")
+      ),
+      ...(phase.addresses_source_item_ids === undefined
+        ? {}
+        : { addresses_source_item_ids: sortedStrings(phase.addresses_source_item_ids) }),
+    };
+    // The title is presentation only, so it never changes the stable phase ID.
+    const projected = {
+      phase_id: stablePlanId("strategy-phase", seed),
+      ...(phase.title === undefined ? {} : { title: phase.title }),
+      ...seed,
+    };
+    phases.set(index, projected);
+    return projected;
+  };
+  const contingencies = draft.contingencies.map((contingency) => {
+    const seed = {
+      trigger: contingency.trigger,
+      response: contingency.response,
+      risk_ids: sortedStrings(mappedValues(contingency.risk_indexes, riskIds, "contingency risk")),
+    };
+    return { contingency_id: stablePlanId("strategy-contingency", seed), ...seed };
+  });
+  const projectedPhases = draft.phases.map((_, index) => phaseAt(index));
+  return { phases: projectedPhases, risks, contingencies };
+}
+
+function canonicalStrategyStructure(structure: ReturnType<typeof projectStrategyStructure>) {
+  return {
+    phases: structure.phases.sort((a, b) => a.phase_id.localeCompare(b.phase_id)),
+    risks: structure.risks.sort((a, b) => a.risk_id.localeCompare(b.risk_id)),
+    contingencies: structure.contingencies.sort((a, b) =>
+      a.contingency_id.localeCompare(b.contingency_id)
+    ),
+  };
+}
+
 function projectStrategyOutcomes(
   draft: StrategyDraft,
   request: PlanRequest
@@ -995,10 +1272,12 @@ function projectStrategyOutcomes(
     StrategySemanticProjectionSchema,
     {
       schema_version: 1,
+      handoff: request.handoff,
       disposition: draft.disposition,
       applicability_reason: draft.applicability_reason,
       outcomes,
       dependencies,
+      ...canonicalStrategyStructure(projectStrategyStructure(draft, outcomeIds)),
       request_coverage: {
         current_state_fact_ids: sortedStrings(
           mappedValues(
@@ -1012,6 +1291,13 @@ function projectStrategyOutcomes(
             draft.request_coverage.input_artifact_slots,
             request.input_artifact_ids,
             "input artifact"
+          )
+        ),
+        run_constraint_ids: sortedStrings(
+          mappedValues(
+            draft.request_coverage.run_constraint_indexes,
+            itemIds.run_constraint_ids,
+            "run constraint"
           )
         ),
         hard_constraint_ids: sortedStrings(
@@ -1071,10 +1357,14 @@ function semanticProjectionFromStrategy(strategy: Strategy): StrategySemanticPro
     StrategySemanticProjectionSchema,
     {
       schema_version: 1,
+      handoff: strategy.handoff,
       disposition: strategy.disposition,
       applicability_reason: strategy.applicability_reason,
       outcomes: strategy.outcomes,
       dependencies: strategy.dependencies,
+      phases: strategy.phases,
+      risks: strategy.risks,
+      contingencies: strategy.contingencies,
       request_coverage: strategy.request_coverage,
       blockers: strategy.blockers,
       confidence: strategy.confidence,
@@ -1126,6 +1416,46 @@ function coreFromStrategy(strategy: Strategy, request: PlanRequest): StrategyOut
         throw new Error("Strategy dependency endpoint is unknown");
       return { from_outcome_index: from, to_outcome_index: to, kind: dependency.kind };
     }),
+    phases: strategy.phases.map((phase) => ({
+      ...(phase.title === undefined ? {} : { title: phase.title }),
+      statement: phase.statement,
+      outcome_indexes: indexValues(
+        phase.outcome_ids,
+        strategy.outcomes.map((entry) => entry.outcome_id),
+        "phase outcomes"
+      ),
+      depends_on_phase_indexes: indexValues(
+        phase.depends_on_phase_ids,
+        strategy.phases.map((entry) => entry.phase_id),
+        "phase dependencies"
+      ),
+      exit_gate: phase.exit_gate,
+      retires_risk_indexes: indexValues(
+        phase.retires_risk_ids,
+        strategy.risks.map((entry) => entry.risk_id),
+        "phase risks"
+      ),
+      ...(phase.addresses_source_item_ids === undefined
+        ? {}
+        : { addresses_source_item_ids: phase.addresses_source_item_ids }),
+    })),
+    risks: strategy.risks.map((risk) => ({
+      statement: risk.statement,
+      affected_outcome_indexes: indexValues(
+        risk.affected_outcome_ids,
+        strategy.outcomes.map((entry) => entry.outcome_id),
+        "risk outcomes"
+      ),
+    })),
+    contingencies: strategy.contingencies.map((entry) => ({
+      trigger: entry.trigger,
+      response: entry.response,
+      risk_indexes: indexValues(
+        entry.risk_ids,
+        strategy.risks.map((risk) => risk.risk_id),
+        "contingency risks"
+      ),
+    })),
     request_coverage: {
       current_state_fact_indexes: indexValues(
         strategy.request_coverage.current_state_fact_ids,
@@ -1136,6 +1466,11 @@ function coreFromStrategy(strategy: Strategy, request: PlanRequest): StrategyOut
         strategy.request_coverage.input_artifact_ids,
         request.input_artifact_ids,
         "Strategy input coverage"
+      ),
+      run_constraint_indexes: indexValues(
+        strategy.request_coverage.run_constraint_ids,
+        itemIds.run_constraint_ids,
+        "Strategy run-constraint coverage"
       ),
       hard_constraint_indexes: indexValues(
         strategy.request_coverage.hard_constraint_ids,
@@ -1219,6 +1554,7 @@ function validateStrategyLineageAndGraph(strategy: Strategy): void {
   for (const [values, label] of [
     [strategy.request_coverage.current_state_fact_ids, "current-state coverage"],
     [strategy.request_coverage.input_artifact_ids, "input coverage"],
+    [strategy.request_coverage.run_constraint_ids, "run-constraint coverage"],
     [strategy.request_coverage.hard_constraint_ids, "hard-constraint coverage"],
     [strategy.request_coverage.non_goal_ids, "non-goal coverage"],
     [strategy.request_coverage.uncertainty_ids, "uncertainty coverage"],
@@ -1237,6 +1573,21 @@ function validateStrategyLineageAndGraph(strategy: Strategy): void {
   validateGraphShape(graph);
   const issues = strategySemanticIssues(graph, request);
   if (issues.length) throw new StrategyDraftValidationError("SEMANTIC_INVALID", issues);
+  const structure = canonicalStrategyStructure(
+    projectStrategyStructure(
+      graph,
+      strategy.outcomes.map((outcome) => outcome.outcome_id)
+    )
+  );
+  if (
+    canonicalJson(structure) !==
+    canonicalJson({
+      phases: strategy.phases,
+      risks: strategy.risks,
+      contingencies: strategy.contingencies,
+    })
+  )
+    throw new Error("Strategy structure stable IDs or canonical order drifted");
 }
 
 export function specificationStrategySourceItems(
@@ -1274,6 +1625,16 @@ export function specificationStrategySourceItems(
       source_item_type: "open_question",
       required: entry.blocking,
     })),
+    ...(specification.design_decisions ?? []).map((entry) => ({
+      source_item_id: entry.item_id,
+      source_item_type: "design_decision",
+      required: entry.decision_status === "caller_selected",
+    })),
+    ...(specification.references ?? []).map((entry) => ({
+      source_item_id: entry.item_id,
+      source_item_type: "reference",
+      required: false,
+    })),
     ...specification.standards_status.map((entry) => ({
       source_item_id: entry.item_id,
       source_item_type: "standard",
@@ -1300,7 +1661,7 @@ export const PlanSpecificationSourceIndexSchema = Type.Object(
     entries: Type.Array(
       Type.Object(
         {
-          index: Type.Integer({ minimum: 0, maximum: 511 }),
+          index: Type.Integer({ minimum: 0, maximum: 607 }),
           source_item_id: OpaqueIdSchema,
           source_item_type: Type.Union([
             Type.Literal("requirement"),
@@ -1310,18 +1671,20 @@ export const PlanSpecificationSourceIndexSchema = Type.Object(
             Type.Literal("risk"),
             Type.Literal("open_question"),
             Type.Literal("standard"),
+            Type.Literal("design_decision"),
+            Type.Literal("reference"),
           ]),
           required: Type.Boolean(),
           // JSON pointer into the exact canonical Specification, not a prose locator.
           source_locator: Type.String({
             pattern:
-              "^/(requirements|constraints|non_goals|assumptions|risks|open_questions|standards_status)/[0-9]+$",
+              "^/(requirements|constraints|non_goals|assumptions|risks|open_questions|standards_status|design_decisions|references)/[0-9]+$",
           }),
           source_value_sha256: Sha256Schema,
         },
         { additionalProperties: false }
       ),
-      { minItems: 1, maxItems: 512 }
+      { minItems: 1, maxItems: 608 }
     ),
   },
   { additionalProperties: false }
@@ -1345,8 +1708,10 @@ export function planSpecificationSourceIndex(
     "risks",
     "open_questions",
     "standards_status",
+    "design_decisions",
+    "references",
   ] as const) {
-    specification[collection].forEach((entry, index) => {
+    (specification[collection] ?? []).forEach((entry, index) => {
       locators.set(entry.item_id, {
         source_locator: `/${collection}/${index}`,
         source_value_sha256: sha256(canonicalJson(entry)),
@@ -1415,6 +1780,26 @@ function validateStrategyDraftShape(value: unknown): StrategyDraft {
   return draft;
 }
 
+function phaseSourceIssues(
+  phases: StrategyOutcomeGraph["phases"],
+  specification?: Specification
+): string[] {
+  const sourceIds = new Set(
+    specification === undefined
+      ? []
+      : specificationStrategySourceItems(specification).map((item) => item.source_item_id)
+  );
+  // Name the phase and the first unknown ID so a correction can fix it without guessing.
+  return phases.flatMap((phase, index) => {
+    const unknown = phase.addresses_source_item_ids?.find((id) => !sourceIds.has(id));
+    return unknown === undefined
+      ? []
+      : [
+          `phases[${index}].addresses_source_item_ids contains an unknown Specification source item: ${unknown.slice(0, 160)}`,
+        ];
+  });
+}
+
 function strategyDraftSourceIssues(input: {
   readonly draft: StrategyDraft;
   readonly request: PlanRequest;
@@ -1422,7 +1807,7 @@ function strategyDraftSourceIssues(input: {
   readonly specificationArtifactId?: string;
 }): readonly string[] {
   const { draft, request, specification, specificationArtifactId } = input;
-  const issues: string[] = [];
+  const issues: string[] = phaseSourceIssues(draft.phases, specification);
   if (specification === undefined) {
     if (specificationArtifactId !== undefined) {
       issues.push("specification artifact ID requires Specification bytes");
@@ -1520,8 +1905,6 @@ export function validateStrategyDraft(
   let draft: StrategyDraft;
   try {
     draft = validateStrategyDraftShape(value);
-    const issues = strategySemanticIssues(draft, request);
-    if (issues.length) throw new StrategyDraftValidationError("SEMANTIC_INVALID", issues);
   } catch (error) {
     if (error instanceof StrategyDraftValidationError) throw error;
     const issues =
@@ -1530,6 +1913,9 @@ export function validateStrategyDraft(
         : [error instanceof Error ? error.message : "closed schema validation failed"];
     throw new StrategyDraftValidationError("SCHEMA_INVALID", sanitizedIssues(issues));
   }
+  // Semantic rejection is authored-input feedback; unexpected projection failures stay host faults.
+  const issues = strategySemanticIssues(draft, request);
+  if (issues.length) throw new StrategyDraftValidationError("SEMANTIC_INVALID", issues);
   const specification =
     input.specification === undefined
       ? undefined
@@ -1761,6 +2147,13 @@ function validateStrategySourceCoverage(input: {
       throw new Error("Strategy unsupported element references an unknown outcome");
     }
   }
+  if (strictSourceValidation || specification !== undefined) {
+    const phaseIssues = phaseSourceIssues(
+      coreFromStrategy(strategy, strategy.request).phases,
+      specification
+    );
+    if (phaseIssues.length) throw new Error(phaseIssues.join("; "));
+  }
   if (!strictSourceValidation) return;
   if (specification === undefined) {
     if (
@@ -1828,7 +2221,14 @@ export function validateStrategy(
   } = {}
 ): Strategy {
   const strategy = validateSkillSchema(StrategySchema, value, "Strategy");
+  validateHandoff(strategy.handoff);
+  if (canonicalJson(strategy.handoff) !== canonicalJson(strategy.request.handoff)) {
+    throw new SkillSchemaValidationError("Strategy", ["handoff must match its request unchanged"]);
+  }
   validateStrategyLineageAndGraph(strategy);
+  strategy.phases.forEach((phase, index) =>
+    validatePhaseTitle(phase.title, `Strategy phases[${index}]`)
+  );
   const specification =
     options.specification === undefined
       ? undefined
@@ -1924,10 +2324,14 @@ export function sealStrategy(input: {
       })
     ),
     strategy_report: draft.strategy_report,
+    handoff: request.handoff,
     disposition: projection.base.disposition,
     applicability_reason: projection.base.applicability_reason,
     outcomes: projection.base.outcomes,
     dependencies: projection.base.dependencies,
+    phases: projection.base.phases,
+    risks: projection.base.risks,
+    contingencies: projection.base.contingencies,
     request_coverage: projection.base.request_coverage,
     blockers: projection.base.blockers,
     confidence: projection.base.confidence,
@@ -2036,12 +2440,14 @@ export function strategyDraftPromptContract(): string {
       forbidden: ["BOM", "NUL", "CR", "code fences", "duplicate markers", "trailing content"],
     },
     desired_outcome_indexing:
-      "For ready and blocked, partition request desired-outcome indexes exactly once across outcomes[].desired_outcome_indexes and request_coverage.blocked_desired_outcome_indexes, and cover all other request and input indexes in request_coverage exactly. Ready uses each index exactly once across outcomes with an empty blocked list; blocked uses each index exactly once in either one outcome or the nonempty blocked list. For not_applicable, emit no outcomes, dependencies, or blockers and leave every request_coverage array empty.",
+      "Each outcome links at least one desired outcome; repeated links across outcomes are allowed. Ready covers every desired outcome at least once, with no blockers or blocked indexes. Blocked covers all desired outcomes through the union of linked and blocked indexes; those sets are disjoint, and the blocked list and blockers are nonempty. Both require exact coverage of every other request/input index. For not_applicable, emit no outcomes, dependencies, phases, risks, contingencies, or blockers and leave every request_coverage array empty.",
+    structure:
+      "Emit phases with a short title, statement, outcome_indexes, depends_on_phase_indexes, exit_gate, retires_risk_indexes, and optional addresses_source_item_ids from the exact Specification source index. Emit risks with statement and affected_outcome_indexes; contingencies with trigger, response and risk_indexes. All indexes are unique within each field and in range. Phase dependencies are acyclic. Ready needs at least one phase and every outcome in a phase; blocked may have phases for unblocked outcomes. Phases are strategy-level, never executor tasks, assignees, durations or file-level steps.",
     source_item_indexing:
-      "when Specification is supplied, fully read the exact PlanSpecificationSourceIndex artifact in input_artifacts slot plan-specification-source-index; its entries are the only indexed source-item namespace: requirements, constraints, non_goals, assumptions, risks, open_questions, and standards_status ordered by source_item_id then source_item_type; objectives and acceptance_criteria are authoritative semantics but are not source_item_coverage entries; standalone source_item_coverage is empty. This coverage is separate from request_coverage. If the Specification has planning_handoff.planning_ready: false, the strategy must be blocked.",
+      "when Specification is supplied, fully read the exact PlanSpecificationSourceIndex artifact in input_artifacts slot plan-specification-source-index; its entries are the only indexed source-item namespace: requirements, constraints, non_goals, assumptions, risks, open_questions, standards_status, design_decisions, and references ordered by source_item_id then source_item_type; objectives and acceptance_criteria are authoritative semantics but are not source_item_coverage entries; standalone source_item_coverage is empty. This coverage is separate from request_coverage. If the Specification has planning_handoff.planning_ready: false, the strategy must be blocked.",
     traceability:
       "every required source item has exactly one disposition; addressed maps to outcomes; every outcome has exactly one basis: source coverage or one derived-need rationale, never both; each outcome index appears at most once in unsupported_strategy_elements",
-    ids: "model emits indexes only; host assigns every stable ID",
+    ids: "model emits relationship indexes except optional addresses_source_item_ids copied from the source index; host assigns every new stable ID",
     execution: "forbidden; host product always sets execution_started:false",
     summary: { schema: StrategyRoutingSummarySchema, confidence_must_equal_core: true },
   });

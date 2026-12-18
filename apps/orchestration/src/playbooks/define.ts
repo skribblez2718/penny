@@ -104,7 +104,7 @@ import {
   type ReviewSubjectV1,
   type ReviewSubjectV2,
 } from "../skill-contracts/review.js";
-import { specificationProfile } from "../skill-contracts/define-profiles.js";
+import { specificationProfile, specificationProfiles } from "../skill-contracts/define-profiles.js";
 import { validateDefinitionSupport } from "../skill-contracts/define-support.js";
 import {
   projectDefinitionTrace,
@@ -1383,7 +1383,7 @@ function taskForState(
         common,
         "Frame only. Read the exact DefinitionRequest and exact optional inputs. Select one registered profile only when materially justified; use generic when no specialized profile fits. Caller-owned ambiguity about mode, scope, audience, authority, or profile routes to clarify. Externally resolvable facts or standards questions route to evidence. Otherwise route to author. Never let evidence decide caller intent. Do not author the specification, plan, taskify, approve, mutate, or execute.",
         "Emit orientation_complete=true, gap_kind=none, repair_owner=none, selected_profile_id, profile_selection_basis, one closed route (author, clarify, or evidence), route_reason, route-appropriate question arrays, findings, and specification_delta. Clarify requires at least one clarification question and no evidence questions. Evidence requires at least one evidence question and no clarification questions. Author requires both arrays empty. Never emit a target state.",
-        "On an evidence route, order evidence_questions with the one material external question for this acquisition first. Use the exact question text for a known request uncertainty. Only if that question is about a requested or profile-required standard, set evidence_standard_category to its exact category. This records the intended use of the same lookup, not a second assignment. Other questions remain in scope for the specification, not for this acquisition. On reframing, any earlier Echo report is history, not current support. Read the exact selected clarification challenge and response artifacts. Carry support for unchanged question IDs by exact response ref. Never treat an unanswered or declined question as resolved, or re-ask a declined question without new caller intent.",
+        "On an evidence route, order evidence_questions with the one material external question for this acquisition first. Use the exact question text for a known request uncertainty. A request uncertainty marked nonmaterial is never the acquisition target; when no material external question remains, use the author route. Only if that question is about a requested or profile-required standard, set evidence_standard_category to its exact category. This records the intended use of the same lookup, not a second assignment. Other questions remain in scope for the specification, not for this acquisition. On reframing, any earlier Echo report is history, not current support. Read the exact selected clarification challenge and response artifacts. Carry support for unchanged question IDs by exact response ref. Never treat an unanswered or declined question as resolved, or re-ask a declined question without new caller intent.",
       ].join("\n\n");
     case "gathering_definition_evidence":
       if (acquisitionLine === undefined) throw new Error("Echo acquisition target is missing");
@@ -1405,6 +1405,8 @@ function taskForState(
       return [
         common,
         `MECHANICALLY_PROJECTED_SPECIFICATION_LINEAGE_CONTRACT:${specificationLineagePromptContract()}`,
+        `REGISTERED_SPECIFICATION_PROFILES:${canonicalJson(specificationProfiles())}`,
+        "REGISTERED_SPECIFICATION_PROFILES is the host's authoritative, digest-bound profile registry. Select the entry whose profile_id, profile_version and profile_sha256 match the frame and Specification binding, and check required categories against it. A binding that matches no entry is a FAIL, not missing input.",
         "Verify the exact latest sealed Specification against the exact DefinitionRequest, Definition frame, Rhea draft, optional admitted evidence, prior specification when revising, and every imported source ref. Check profile semantics, stable IDs, exact source coverage, requirement-to-criterion coverage, standards claims, planning handoff, full-replacement revision closure, explicit supersession, and false planning/taskification/execution flags. PASS only when valid.",
         "On FAIL emit exactly one gap_kind and repair_owner: evidence_gap/echo, analysis_gap/piper, or product_gap/rhea. On PASS use none/none. When verification capability or trustworthy verification evidence is unavailable, emit UNVERIFIABLE with verification_incomplete/none, not an author-repair gap. A valid blocked specification may PASS; unknown effects alone are not a defect. Never emit a target state.",
       ].join("\n\n");
@@ -3180,7 +3182,16 @@ export class DefinePlaybook
       agent: DEFINE_AGENT_BY_STATE[state],
       attempt: context.stepCount,
       trust_profile: context.trustProfile,
-      task: [taskForState(state, narrowRepair, acquisitionLine), mechanicalEvidence]
+      task: [
+        taskForState(state, narrowRepair, acquisitionLine),
+        this.artifactStore === undefined
+          ? ""
+          : (() => {
+              const request = canonicalDefinitionRequest(this.artifactStore, context);
+              return `Binding conduct rules (not product content): ${canonicalJson(request.run_constraints)}\nDeclared handoff (host copies unchanged): ${canonicalJson(request.handoff)}\nRun constraints require conduct_only coverage and must not link to any product item.`;
+            })(),
+        mechanicalEvidence,
+      ]
         .filter(Boolean)
         .join("\n\n"),
       input_artifacts: {
@@ -4772,6 +4783,12 @@ function defineRegistration(input: {
           schema_version: 2,
           specification_assurance: "reviewed_definition",
           request: {
+            run_constraints: [],
+            handoff: {
+              consumer: "Planning consumers",
+              fitness_target: "planning_input",
+              clarification_tolerance: "Clarifying questions are acceptable.",
+            },
             schema_version: 1,
             mode: "create",
             requested_profile_id: "software",

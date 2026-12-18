@@ -5,6 +5,8 @@
  * result, not only the text payload nested inside it.
  */
 
+import { countTokens } from "gpt-tokenizer/encoding/o200k_base";
+
 export const HARD_MAX_RESULT_BYTES = 32_768;
 export const HARD_MAX_RESULT_CHARACTERS = 32_768;
 export const HARD_MAX_ESTIMATED_TOKENS = 8_192;
@@ -138,16 +140,16 @@ export function createTextToolResult(
   return result;
 }
 
+/** Name of the tokenizer encoding used for estimated token counts. */
+export const TOKEN_ESTIMATE_ENCODING = "o200k_base";
+
 /**
- * Tokenizer-independent upper bound used for budget enforcement.
- *
- * Every serialized UTF-8 byte is charged as one estimated token. The estimate
- * never divides or discounts bytes, so arbitrary ASCII, escapes, and multibyte
- * content receive the same provably conservative byte-level treatment. No
- * fixed estimator reserve is needed because the complete envelope is measured.
+ * Token count of serialized text under the widely supported `o200k_base` BPE encoding
+ * (OpenAI GPT-4o and later). Other providers' tokenizers differ by a modest margin, so
+ * this is an estimate for budgeting, not an exact count for every model.
  */
-export function estimateSerializedTokens(serializedUtf8Bytes: number): number {
-  return serializedUtf8Bytes;
+export function estimateSerializedTokens(serialized: string): number {
+  return countTokens(serialized);
 }
 
 /** Assess the release reserve implied by one model-visible result. */
@@ -169,7 +171,30 @@ export function measureToolResult(result: TextToolResult): ToolResultMeasurement
     serialized,
     bytes,
     characters: serialized.length,
-    estimatedTokens: estimateSerializedTokens(bytes),
+    estimatedTokens: estimateSerializedTokens(serialized),
+  };
+}
+
+/**
+ * Measure a result only when its size already fits the byte and character caps. Tokenizing is
+ * the expensive step, and an oversized result fails regardless of its token count.
+ */
+function measureWithinSizeCaps(
+  result: TextToolResult,
+  budget: ToolResultBudget
+): ToolResultMeasurement | undefined {
+  const serialized = JSON.stringify(result);
+  const bytes = Buffer.byteLength(serialized, "utf8");
+  if (
+    bytes > Math.min(budget.maxBytes, HARD_MAX_RESULT_BYTES) ||
+    serialized.length > Math.min(budget.maxCharacters, HARD_MAX_RESULT_CHARACTERS)
+  )
+    return undefined;
+  return {
+    serialized,
+    bytes,
+    characters: serialized.length,
+    estimatedTokens: estimateSerializedTokens(serialized),
   };
 }
 
@@ -237,29 +262,27 @@ export function fitUtf8ToolResult(options: {
     throw new ToolResultBudgetError("UTF-8 slice bounds are invalid");
   }
 
-  const evaluate = (candidateEnd: number): FittedUtf8ToolResult => {
+  /** A fitting candidate, or undefined when it exceeds any cap. */
+  const evaluate = (candidateEnd: number): FittedUtf8ToolResult | undefined => {
     const truncated = candidateEnd < end;
     const text = source.subarray(start, candidateEnd).toString("utf8");
     const result = build(candidateEnd, text, truncated);
-    return {
-      end: candidateEnd,
-      text,
-      result,
-      measurement: measureToolResult(result),
-      truncated,
-    };
+    const measurement = measureWithinSizeCaps(result, budget);
+    if (measurement === undefined || !fitsToolResultBudget(measurement, budget)) return undefined;
+    return { end: candidateEnd, text, result, measurement, truncated };
   };
 
   const complete = evaluate(end);
-  if (fitsToolResultBudget(complete.measurement, budget)) return complete;
+  if (complete !== undefined) return complete;
 
   const empty = evaluate(start);
-  if (!fitsToolResultBudget(empty.measurement, budget)) {
+  if (empty === undefined) {
     throw new ToolResultBudgetError("Tool-result metadata alone exceeds the configured budget");
   }
 
+  // No fitting page can carry more payload bytes than the byte cap allows.
   let low = start;
-  let high = end;
+  let high = Math.min(end, start + Math.min(budget.maxBytes, HARD_MAX_RESULT_BYTES));
   let best = empty;
   while (low < high) {
     const midpoint = low + Math.ceil((high - low) / 2);
@@ -270,7 +293,7 @@ export function fitUtf8ToolResult(options: {
     }
 
     const candidate = evaluate(candidateEnd);
-    if (fitsToolResultBudget(candidate.measurement, budget)) {
+    if (candidate !== undefined) {
       best = candidate;
       low = candidateEnd;
     } else {

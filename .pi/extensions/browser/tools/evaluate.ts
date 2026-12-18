@@ -96,44 +96,46 @@ export function registerEvaluateTools(
     description:
       "Wait for a condition on the page: an element to appear/disappear, text to appear, or a specified amount of time.",
     promptSnippet: "Wait for element or time on the page",
-    parameters: Type.Union([
-      Type.Object({
-        mode: Type.Literal("selector", { description: "Wait mode" }),
-        selector: Type.String({ description: "CSS selector to wait for" }),
-        state: Type.Optional(
-          Type.Union([
-            Type.Literal("visible"),
-            Type.Literal("hidden"),
-            Type.Literal("attached"),
-            Type.Literal("detached"),
-          ])
-        ),
-        timeout: Type.Optional(
-          Type.Number({ description: "Maximum wait timeout in ms (default: 30000)" })
-        ),
-      }),
-      Type.Object({
-        mode: Type.Literal("text", { description: "Wait mode" }),
-        text: Type.String({ description: "Text to wait for to appear or disappear" }),
-        textGone: Type.Optional(
-          Type.Boolean({ description: "Wait for text to disappear (default: false)" })
-        ),
-        timeout: Type.Optional(
-          Type.Number({ description: "Maximum wait timeout in ms (default: 30000)" })
-        ),
-      }),
-      Type.Object({
-        mode: Type.Literal("time", { description: "Wait mode" }),
-        ms: Type.Optional(
-          Type.Number({
-            description: "Milliseconds to wait (default: 1000, max: 60000)",
-            minimum: 0,
-            maximum: 60000,
-          })
-        ),
-      }),
-    ]),
-    async execute(_toolCallId, params) {
+    parameters: Type.Object({
+      request: Type.Union([
+        Type.Object({
+          mode: Type.Literal("selector", { description: "Wait mode" }),
+          selector: Type.String({ description: "CSS selector to wait for" }),
+          state: Type.Optional(
+            Type.Union([
+              Type.Literal("visible"),
+              Type.Literal("hidden"),
+              Type.Literal("attached"),
+              Type.Literal("detached"),
+            ])
+          ),
+          timeout: Type.Optional(
+            Type.Number({ description: "Maximum wait timeout in ms (default: 30000)" })
+          ),
+        }),
+        Type.Object({
+          mode: Type.Literal("text", { description: "Wait mode" }),
+          text: Type.String({ description: "Text to wait for to appear or disappear" }),
+          textGone: Type.Optional(
+            Type.Boolean({ description: "Wait for text to disappear (default: false)" })
+          ),
+          timeout: Type.Optional(
+            Type.Number({ description: "Maximum wait timeout in ms (default: 30000)" })
+          ),
+        }),
+        Type.Object({
+          mode: Type.Literal("time", { description: "Wait mode" }),
+          ms: Type.Optional(
+            Type.Number({
+              description: "Milliseconds to wait (default: 1000, max: 60000)",
+              minimum: 0,
+              maximum: 60000,
+            })
+          ),
+        }),
+      ]),
+    }),
+    async execute(_toolCallId, { request: params }) {
       const page = await browser.getPage();
       const mode = params.mode;
       const timeout = "timeout" in params ? (params.timeout ?? 30000) : 30000;

@@ -19,6 +19,9 @@ let candidate: string;
 let publicRoot: string;
 let sandbox: string;
 const protocol = "docs/penny/artifact-access.md";
+// The two staging cases recapture the full admitted public corpus and
+// materialize/read back every staged file. Measured isolated runs take 6–9s;
+// the budget absorbs filesystem/CI variance without changing the unit-test default.
 const TRIAL_IO_TEST_TIMEOUT_MS = 30_000;
 let source: Sources;
 let draft: Draft;
@@ -251,13 +254,51 @@ describe("public challenger draft", () => {
           .sort()
       );
     }
-    expect(draft.referenceReview.inactiveLinks).toContainEqual(
-      expect.objectContaining({
+    // These ordinary source links are valid in the incumbent tree. The rehearsal
+    // retires their index targets, so each must remain an explicit review item,
+    // not a silent redirect to one arbitrarily selected descendant.
+    expect(draft.referenceReview.inactiveLinks).toMatchObject([
+      {
+        path: "docs/agents/coding/security/canonical-guidance.md",
+        target: "docs/agents/security/coding/AGENTS.md",
+        graphRecognized: true,
+      },
+      {
+        path: "docs/agents/security/governance/authorized-testing.md",
+        target: "docs/agents/security/testing/AGENTS.md",
+        graphRecognized: true,
+      },
+      {
+        path: "docs/agents/security/governance/authorized-testing.md",
+        target: "docs/agents/security/testing/web/AGENTS.md",
+        graphRecognized: true,
+      },
+      {
+        path: "docs/agents/security/testing/ai/service-workflows.md",
+        target: "docs/agents/security/testing/ai/AGENTS.md",
+        graphRecognized: true,
+      },
+      {
+        path: "docs/agents/security/testing/hardware-ot/radio.md",
+        target: "docs/agents/security/testing/network/AGENTS.md",
+        graphRecognized: true,
+      },
+      {
+        path: "docs/agents/security/testing/native/overview.md",
+        target: "docs/agents/security/testing/native/AGENTS.md",
+        graphRecognized: true,
+      },
+      {
+        path: "docs/agents/security/testing/network/web-runtimes.md",
+        target: "docs/agents/security/testing/web/AGENTS.md",
+        graphRecognized: true,
+      },
+      {
         path: "docs/agents/vocabulary/runtime-and-guidance.md",
         target: "docs/agents/capabilities/AGENTS.md",
         graphRecognized: true,
-      })
-    );
+      },
+    ]);
   });
 
   it("reports a wrapped retired link in addition to the baseline's known inactive links", () => {

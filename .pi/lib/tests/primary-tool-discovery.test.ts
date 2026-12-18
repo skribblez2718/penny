@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createMemoryExtension, primaryMemoryToolNames } from "../../extensions/memory/index.js";
 import { registerTool } from "../pi-tool-registration.js";
 import { registerPrimaryTool } from "../primary-tool-discovery.js";
 
@@ -36,7 +37,7 @@ function hasToolExecution(
   return "executeTool" in ctx && typeof ctx.executeTool === "function";
 }
 
-async function fixture(tools?: string[]) {
+async function fixture(tools?: string[], extraFactories: ExtensionFactory[] = []) {
   const cwd = mkdtempSync(path.join(tmpdir(), "penny-primary-search-"));
   const outcome = { directCalls: 0, modelOnlyCalls: 0 };
   const nestedErrors: boolean[][] = [];
@@ -110,7 +111,7 @@ async function fixture(tools?: string[]) {
       noPromptTemplates: true,
       noContextFiles: true,
       noThemes: true,
-      extensionFactories: [createToolSearchExtension(), setupTools],
+      extensionFactories: [createToolSearchExtension(), setupTools, ...extraFactories],
     });
     await resourceLoader.reload();
     const { session } = await createAgentSession({
@@ -178,6 +179,34 @@ describe("primary tool discovery in the installed Pi SDK", () => {
         [false, true],
       ]);
       expect(run.errors).toEqual([]);
+    } finally {
+      run.close();
+    }
+  });
+
+  it("keeps worker recall strictly selected through real Pi startup without primary discovery", async () => {
+    vi.stubEnv("PENNY_RUNTIME_ROLE", "worker-read");
+    const reads = primaryMemoryToolNames({ writeEnabled: false });
+    const selected = ["read", ...reads];
+    const run = await fixture(selected, [
+      createMemoryExtension({
+        env: { PENNY_RUNTIME_ROLE: "worker-read", PENNY_MEMORY_MODE: "disabled" },
+      }),
+    ]);
+    try {
+      expect(run.session.getActiveToolNames()).toEqual(selected);
+      const registry = run.session.getAllTools();
+      expect(
+        registry
+          .filter((tool) => tool.name.startsWith("memory_"))
+          .map((tool) => tool.name)
+          .sort()
+      ).toEqual([...reads].sort());
+      for (const name of reads)
+        expect(registry.find((tool) => tool.name === name)?.exposure).toBe("direct");
+      expect(registry.some((tool) => tool.name === "tool_search")).toBe(false);
+      expect(run.errors).toEqual([]);
+      expect(run.faux.state.callCount).toBe(0);
     } finally {
       run.close();
     }

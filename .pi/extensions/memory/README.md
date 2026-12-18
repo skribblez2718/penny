@@ -85,7 +85,7 @@ Search defaults to summary/metadata candidates. `include_full`/`verbatim`, exact
 
 ## Continuation and integrity
 
-Every complete Pi tool result is measured after envelope construction. The tokenizer-independent estimate charges one token per serialized UTF-8 byte, so the unchanged 8,192 estimated-token hard cap permits at most 8,192 serialized bytes. Byte and character caps remain independent. The release minimum context headroom is 16,384 tokens; one conforming result consumes no more than half and leaves at least 8,192 tokens reserved after the result.
+Every complete Pi tool result is measured after envelope construction. Estimated tokens are counted with the `o200k_base` tokenizer over the serialized envelope, an estimate within a modest margin of other providers' tokenizers; the 8,192-token hard cap usually binds before the 32,768-byte cap for JSON results. Byte and character caps remain independent. The release minimum context headroom is 16,384 tokens; one conforming result consumes no more than half and leaves at least 8,192 tokens reserved after the result.
 
 Oversized exact content returns:
 

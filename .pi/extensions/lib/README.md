@@ -20,7 +20,7 @@ All three ceilings must pass:
 
 Unset or blank settings use the hard ceiling. Invalid or above-ceiling settings throw a configuration error; each consumer decides whether to return that failure or fall back to defaults. The helper accepts no configuration that raises its hard ceilings.
 
-The conservative estimator charges **one estimated token per serialized UTF-8 byte**. It does not use the model's tokenizer or divide bytes by four. Consequently the effective default is **8,192 serialized bytes**, with less space available for the payload after envelope/continuation overhead. For example, `createTextToolResult({content: "a".repeat(8135)})` measures exactly 8,192 bytes; one more `a` exceeds the default. Quotes, backslashes, newlines and multibyte text change the space available.
+Estimated tokens are counted with the `o200k_base` BPE tokenizer (OpenAI GPT-4o and later, via the dependency-free `gpt-tokenizer` package) over the complete serialized envelope. Other providers' tokenizers differ by a modest margin, so the count is a budgeting estimate, not an exact count for every model. A BPE token always covers at least one byte, so a result over the byte or character cap is rejected without tokenizing it. JSON-escaped text is typically about 3 bytes per token and English prose about 4, so the token cap binds for JSON-heavy pages (about 23 KB envelopes) and the byte cap binds for prose.
 
 `enforceToolResultBudget` only measures and throws; it does not persist, paginate or truncate. `fitUtf8ToolResult` measures caller-built envelopes to fit an exact UTF-8-safe prefix. If metadata alone, or metadata plus one code point, cannot fit, it throws. Valid minimum settings therefore do not guarantee every consumer can produce a page.
 

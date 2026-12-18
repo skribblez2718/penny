@@ -187,6 +187,12 @@ function createOutputs(): string[] {
   ];
 }
 const planRequest = {
+  run_constraints: [],
+  handoff: {
+    consumer: "Planning consumers",
+    fitness_target: "planning_input",
+    clarification_tolerance: "Clarifying questions are acceptable.",
+  },
   schema_version: 1,
   desired_outcomes: ["A bounded transition is ready for planning."],
   current_state: { status: "provided", facts: ["The reviewed specification is available."] },
@@ -216,7 +222,19 @@ function planOutputs(specification: ReturnType<typeof validateSpecification>): s
       },
     ],
     dependencies: [],
+    phases: [
+      {
+        statement: "Establish bounded readiness.",
+        outcome_indexes: [0],
+        depends_on_phase_indexes: [],
+        exit_gate: "Readiness evidence is reviewable.",
+        retires_risk_indexes: [],
+      },
+    ],
+    risks: [],
+    contingencies: [],
     request_coverage: {
+      run_constraint_indexes: [],
       current_state_fact_indexes: [0],
       input_artifact_slots: [0],
       hard_constraint_indexes: [],
@@ -923,6 +941,24 @@ describe("Define/Plan real skill entrypoint assurance", () => {
         .filter((item) => item.workflowSession?.run_id === "chain-plan")[0]
         ?.inputArtifacts.map((ref) => ref.artifact_id)
     ).toContain(exactRef.artifact_id);
+
+    // R19: resume the real completed chain through the public tool, not a mocked engine.
+    const chainId = chained.details.chain_session_id;
+    if (chainId === undefined) throw new Error("completed chain omitted checkpoint identity");
+    const callsBeforeResume = scripted.invocations.length;
+    const resumed = await tool.execute(
+      "resume-reviewed-chain",
+      { resume_chain: chainId },
+      undefined,
+      undefined,
+      context()
+    );
+    expect(resumed.details).toMatchObject({ success: true, mode: "chain" });
+    expect(scripted.invocations).toHaveLength(callsBeforeResume);
+    expect(resumed.details.chain_results?.map((item) => item.output_artifact_ref)).toEqual(
+      chained.details.chain_results?.map((item) => item.output_artifact_ref)
+    );
+    assertAssurance(owner, "chain-plan", exactRef);
   });
 
   it("completes strict Define revision from an exact reviewed parent", async () => {

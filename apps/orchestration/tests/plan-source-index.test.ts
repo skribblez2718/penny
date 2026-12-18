@@ -5,6 +5,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   OrchestrationService,
+  canonicalizePlanRequest,
+  planRequestConstraints,
+  validateStrategyDraft,
+  sealSpecification,
+  persistedSpecificationDraft,
+  definitionRequestSha256,
+  definitionRequestSourceItems,
+  type StrategyDraft,
   canonicalJson,
   initializePennyState,
   planSpecificationSourceIndex,
@@ -19,6 +27,12 @@ import {
 } from "../dist/index.js";
 import { densePlanSpecificationFixture } from "./fixtures/plan-source-index-fixtures.js";
 import { stubCatalogModelFixture } from "./helpers/model-selection-fixture.js";
+
+import { markdownFixtures } from "./fixtures/render-markdown-fixtures.js";
+import {
+  DEFINE_REQUEST_ARTIFACT_ID,
+  DEFINE_DRAFT_ARTIFACT_ID,
+} from "./fixtures/define-fixtures.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
@@ -76,6 +90,12 @@ function start(runId: string, ref: ArtifactRef) {
       schema_version: 2,
       specification_assurance: "semantic_only",
       request: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         desired_outcomes: ["Synthetic readiness is reviewable."],
         current_state: { status: "unavailable", reason: "No additional state is needed." },
@@ -109,6 +129,220 @@ afterEach(() => {
 });
 
 describe("Plan exact specification source-index artifact transport", () => {
+  it("R06 indexes decisions and references with required selection and honest optional coverage", () => {
+    const fixture = markdownFixtures();
+    const scopeSource = definitionRequestSourceItems(fixture.request).find(
+      (entry) => entry.kind === "in_scope"
+    );
+    if (scopeSource === undefined) throw new Error("missing scope source");
+    const candidate = fixture.keyed.specification.design_decisions[0];
+    if (candidate === undefined) throw new Error("missing candidate decision");
+    const selected = {
+      ...candidate,
+      draft_key: "selected",
+      statement: fixture.request.in_scope[0] ?? "missing",
+      decision_status: "caller_selected" as const,
+      source_item_indexes: [scopeSource.ordinal],
+    };
+    const draft = {
+      ...fixture.keyed,
+      specification: {
+        ...fixture.keyed.specification,
+        design_decisions: [
+          candidate,
+          selected,
+          {
+            ...candidate,
+            draft_key: "open",
+            statement: "Leave the optional review format open.",
+            decision_status: "open" as const,
+          },
+        ],
+        references: [
+          ...fixture.keyed.specification.references,
+          {
+            draft_key: "reported-scope",
+            label: "Caller scope",
+            locator: "Request in_scope: Transition readiness",
+            source_item_indexes: [scopeSource.ordinal],
+          },
+        ],
+      },
+    };
+    const specification = sealSpecification({
+      request: fixture.request,
+      frame: fixture.frame,
+      draft,
+      draftBytes: persistedSpecificationDraft(draft),
+      requestSha256: definitionRequestSha256(fixture.request),
+      sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+      sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+      exactInputArtifactIds: [],
+    });
+    const bytes = Buffer.from(canonicalJson(specification));
+    const artifactId = `art_${sha256(bytes)}`;
+    const ref: ArtifactRef = {
+      schema_version: 2,
+      operation_id: "source",
+      producer: "host:specification-sealer",
+      media_type: "application/json",
+      store_ref: `artifact://sha256/${sha256(bytes)}`,
+      artifact_id: artifactId,
+      run_id: "synthetic-define",
+      phase: "sealing_specification",
+      branch_id: null,
+      kind: "specification",
+      version: 1,
+      content_digest: sha256(bytes),
+      byte_length: bytes.length,
+      content_schema: { schema_id: "penny.specification.v1", schema_version: 1 },
+    };
+    const index = planSpecificationSourceIndex(bytes, ref);
+    const decisionRows = index.entries.filter(
+      (entry) => entry.source_item_type === "design_decision"
+    );
+    expect(decisionRows).toHaveLength(3);
+    expect(decisionRows.filter((entry) => entry.required)).toHaveLength(1);
+    expect(
+      index.entries
+        .filter((entry) => entry.source_item_type === "reference")
+        .map((entry) => entry.required)
+    ).toEqual([false, false]);
+    for (const row of [
+      ...decisionRows,
+      ...index.entries.filter((entry) => entry.source_item_type === "reference"),
+    ]) {
+      expect(row.source_locator).toMatch(/^\/(design_decisions|references)\/[0-9]+$/u);
+    }
+    const request = canonicalizePlanRequest({
+      goal: fixture.strategy.request.goal,
+      constraints: planRequestConstraints(fixture.strategy.request),
+      exactInputArtifactIds: [artifactId],
+    });
+    const core = fixture.strategy;
+    const strategyDraft: StrategyDraft = {
+      schema_version: 2,
+      strategy_report: core.strategy_report,
+      disposition: "ready",
+      applicability_reason: core.applicability_reason,
+      outcomes: [
+        {
+          statement: "Preserve the defined scope.",
+          success_signal: "All required source items are addressed.",
+          desired_outcome_indexes: [0, 1],
+        },
+      ],
+      phases: [
+        {
+          statement: "Establish readiness.",
+          outcome_indexes: [0],
+          depends_on_phase_indexes: [],
+          exit_gate: "Readiness is reviewable.",
+          retires_risk_indexes: [],
+        },
+      ],
+      risks: [],
+      contingencies: [],
+      dependencies: [],
+      blockers: [],
+      confidence: "CERTAIN",
+      request_coverage: {
+        current_state_fact_indexes: [0],
+        input_artifact_slots: [0],
+        run_constraint_indexes: [0],
+        hard_constraint_indexes: [0],
+        non_goal_indexes: [0],
+        uncertainty_indexes: [],
+        prior_decision_indexes: [],
+        blocked_desired_outcome_indexes: [],
+      },
+      source_item_coverage: index.entries
+        .filter((entry) => entry.required)
+        .map((entry) => ({
+          source_item_index: entry.index,
+          disposition: "addressed",
+          strategy_outcome_indexes: [0],
+          rationale: "Preserve the exact source meaning and status.",
+        })),
+      unsupported_strategy_elements: [],
+    };
+    const context = { request, specification, specificationArtifactId: artifactId };
+    expect(validateStrategyDraft(strategyDraft, context)).toEqual(strategyDraft);
+    const required = decisionRows.find((entry) => entry.required);
+    const reference = index.entries.find((entry) => entry.source_item_type === "reference");
+    const optional = decisionRows.find((entry) => !entry.required);
+    if (required === undefined || reference === undefined || optional === undefined)
+      throw new Error("missing new source rows");
+    expect(() =>
+      validateStrategyDraft(
+        {
+          ...strategyDraft,
+          source_item_coverage: strategyDraft.source_item_coverage.filter(
+            (entry) => entry.source_item_index !== required.index
+          ),
+        },
+        context
+      )
+    ).toThrow(/lacks coverage/u);
+    expect(
+      validateStrategyDraft(
+        {
+          ...strategyDraft,
+          source_item_coverage: [
+            ...strategyDraft.source_item_coverage,
+            {
+              source_item_index: reference.index,
+              disposition: "addressed",
+              strategy_outcome_indexes: [0],
+              rationale: "Carry this qualified reference into readiness.",
+            },
+            {
+              source_item_index: optional.index,
+              disposition: "deferred",
+              strategy_outcome_indexes: [],
+              rationale: "Retain the proposal as optional pending later information.",
+            },
+          ],
+        },
+        context
+      ).source_item_coverage
+    ).toHaveLength(strategyDraft.source_item_coverage.length + 2);
+    expect(() =>
+      validateStrategyDraft(
+        {
+          ...strategyDraft,
+          source_item_coverage: [
+            ...strategyDraft.source_item_coverage,
+            {
+              source_item_index: optional.index,
+              disposition: "addressed",
+              strategy_outcome_indexes: [],
+              rationale: "No outcome mapping.",
+            },
+          ],
+        },
+        context
+      )
+    ).toThrow(/requires at least one strategy outcome/u);
+    expect(() =>
+      validateStrategyDraft(
+        {
+          ...strategyDraft,
+          source_item_coverage: [
+            ...strategyDraft.source_item_coverage,
+            {
+              source_item_index: optional.index,
+              disposition: "not_applicable",
+              strategy_outcome_indexes: [],
+              rationale: " ",
+            },
+          ],
+        },
+        context
+      )
+    ).toThrow();
+  });
+
   it("dispatches and reviews an admitted dense specification under the unchanged task envelope with all exact rows", async () => {
     const invocations: AgentInvocation[] = [];
     const reads: string[] = [];
@@ -165,7 +399,19 @@ describe("Plan exact specification source-index artifact transport", () => {
               },
             ],
             dependencies: [],
+            phases: [
+              {
+                statement: "Establish bounded readiness.",
+                outcome_indexes: [0],
+                depends_on_phase_indexes: [],
+                exit_gate: "Readiness evidence is reviewable.",
+                retires_risk_indexes: [],
+              },
+            ],
+            risks: [],
+            contingencies: [],
             request_coverage: {
+              run_constraint_indexes: [],
               current_state_fact_indexes: [],
               input_artifact_slots: [0],
               hard_constraint_indexes: [],

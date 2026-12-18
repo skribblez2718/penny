@@ -941,7 +941,7 @@ describe("TypeScript skill worker exact tool surfaces", () => {
         // remain canonical for routing-only repair to be legitimate.
         const core =
           skill === "diagnose"
-            ? `${"Exact fixture evidence: β🙂漢.\n".repeat(700)}Causal decomposition without a SUMMARY.`
+            ? `${"Exact fixture evidence: β🙂漢.\n".repeat(2_400)}Causal decomposition without a SUMMARY.`
             : first.slice(0, summaryStart);
         const phases = [
           [firstState, "phase", core],

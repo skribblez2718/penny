@@ -20,6 +20,11 @@ Ordinary permitted work has no fixed wall-clock deadline at any layer. Productiv
 - Identify meaningful causal, temporal, resource, or informational dependencies.
 - Return an honest `ready`, `blocked`, or `not_applicable` planning disposition.
 
+See [Writing a good request](README.md#writing-a-good-request) before preparing the caller brief.
+The request declares conduct separately from product obligations and names its handoff
+consumer and fitness target. See the README for structured content and current decision
+evidence limitations.
+
 ## When Not to Use
 
 - Decide among alternatives, create an executor task graph, request approval, mutate, or execute.
@@ -41,7 +46,7 @@ This block is generated from the active runtime registration, its real caller co
 skill({
   skill_name: "plan",
   goal: "Plan the migration.",
-  constraints: {"request":{"current_state":{"facts":["The current system is running."],"status":"provided"},"desired_outcomes":["A staged migration strategy."],"hard_constraints":["Do not deploy."],"known_uncertainties":[],"non_goals":[],"prior_decisions":[],"schema_version":1},"schema_version":2,"specification_assurance":"reviewed_definition"},
+  constraints: {"request":{"current_state":{"facts":["The current system is running."],"status":"provided"},"desired_outcomes":["A staged migration strategy."],"handoff":{"clarification_tolerance":"Clarifying questions are acceptable.","consumer":"Planning consumers","fitness_target":"planning_input"},"hard_constraints":["Do not deploy."],"known_uncertainties":[],"non_goals":[],"prior_decisions":[],"run_constraints":[],"schema_version":1},"schema_version":2,"specification_assurance":"reviewed_definition"},
 });
 ```
 
@@ -80,6 +85,8 @@ See [Worker contract names](resources/reference.md#worker-contract-names) for ph
         "schema_version",
         "desired_outcomes",
         "current_state",
+        "handoff",
+        "run_constraints",
         "hard_constraints",
         "non_goals",
         "known_uncertainties",
@@ -146,6 +153,56 @@ See [Worker contract names](resources/reference.md#worker-contract-names) for ph
               "additionalProperties": false
             }
           ]
+        },
+        "handoff": {
+          "type": "object",
+          "required": [
+            "consumer",
+            "fitness_target",
+            "clarification_tolerance"
+          ],
+          "properties": {
+            "consumer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "fitness_target": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "implementation_ready"
+                },
+                {
+                  "type": "string",
+                  "const": "planning_input"
+                },
+                {
+                  "type": "string",
+                  "const": "decision_support"
+                },
+                {
+                  "type": "string",
+                  "const": "exploratory"
+                }
+              ]
+            },
+            "clarification_tolerance": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "additionalProperties": false
+        },
+        "run_constraints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "maxItems": 64
         },
         "hard_constraints": {
           "type": "array",
@@ -262,9 +319,17 @@ Only the host-admitted Echo gap may acquire new evidence, and only through narro
 
 Piper returns bounded strategy prose, one closed `STRATEGY_CORE:<json>` footer, and one SUMMARY. The host validates and seals active canonical `Strategy` with exact request/source lineage and `execution_started:false`. Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Product and diagnostic refs use separate draft-addressed version-1 operations, not run-global artifact versions. Negative `seal_diagnostics` names a rejected draft separately from semantic `repair_diagnostics` and any earlier accepted best partial. A successful replacement must repeat Vera then Carren review. With a specification, the strategy maps every required source item to an explicit disposition and every strategy outcome back to source items or a derived-need rationale; request/specification conflicts remain visible and cannot be repaired by silent specification revision. Without Specification, source-item traceability is empty and standalone Plan semantics are preserved. Retired strategy formats are not admitted.
 
-Vera independently verifies validity. The host mints a validity receipt only for a latest-product PASS. Carren is the sole quality approval authority. Author repair requires a material finding (major or critical for Carren), a unique verbatim excerpt from the exact artifact paired with its canonical slot in the task's `PLAN_REVIEW_SOURCES:` map, and an explanation of the impact. Host evidence, prior reviews, and nonbinding context are not citable. An unsupported rejection ends incomplete without author repair or approval, retaining `incomplete_reason` and a safe `review_blocker_reason`. The host mints a quality receipt only for latest-product APPROVE, then deterministically validates integrity and emits a strategy product envelope binding the exact request, orientation, evidence, imports, draft, strategy, reports, receipts, and integrity evidence.
+Vera independently verifies validity. The host mints a validity receipt only for a latest-product PASS. Carren is the sole quality approval authority. Author repair requires a material finding (major or critical for Carren), exactly one anchor (a unique verbatim excerpt from the exact artifact, or an existing JSON-pointer location when that artifact is application/json), paired with its canonical slot in the task's `PLAN_REVIEW_SOURCES:` map, and an explanation of the impact. Host evidence, prior reviews, and nonbinding context are not citable. An unsupported rejection ends incomplete without author repair or approval, retaining `incomplete_reason` and a safe `review_blocker_reason`. The host mints a quality receipt only for latest-product APPROVE, then deterministically validates integrity and emits a strategy product envelope binding the exact request, orientation, evidence, imports, draft, strategy, reports, receipts, and integrity evidence.
 
 `complete/met:true` requires that exact latest graph and Carren APPROVE. Valid `ready`, `blocked`, and `not_applicable` assessments may complete. `blocked` means the planning assessment is complete; it does not mean the underlying execution is ready. Missing exact material is `incomplete` with a typed reason; Plan has no `await_user`, `awaiting_user`, challenge, or same-run `respond` path.
+
+## Output
+
+For the default Markdown handoff, use the [deterministic renderer](README.md#markdown-handoff)
+on the terminal's exact canonical `output_artifact_ref`, rather than exporting the
+prose report alone. The canonical JSON remains the composition input. No Markdown
+companion ref is emitted. A partial or rejected draft is not an accepted product;
+the renderer accepts canonical sealed products only and does not confer approval.
 
 ## Consequence Boundary
 

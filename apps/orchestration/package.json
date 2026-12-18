@@ -106,11 +106,16 @@
     "./state/sqlite-runtime": {
       "types": "./dist/state/sqlite-runtime.d.ts",
       "default": "./dist/state/sqlite-runtime.js"
+    },
+    "./skill-contracts/render-markdown": {
+      "types": "./dist/skill-contracts/render-markdown.d.ts",
+      "default": "./dist/skill-contracts/render-markdown.js"
     }
   },
   "bin": {
     "penny-orchestration": "./dist/cli.js",
-    "penny-state": "./dist/state-cli.js"
+    "penny-state": "./dist/state-cli.js",
+    "penny-render-markdown": "./dist/render-markdown-cli.js"
   },
   "files": [
     "dist",
@@ -144,10 +149,12 @@
     "test:child-workflow-model-smoke:aggregate": "if test \"${PENNY_CHILD_WORKFLOW_MODEL_SMOKE:-}\" = \"1\"; then bun run test:child-workflow-model-smoke; else echo 'Skipping opt-in live child-workflow model smoke; set PENNY_CHILD_WORKFLOW_MODEL_SMOKE=1 to authorize it.'; fi",
     "test:child-workflow-model-smoke": "test \"${PENNY_CHILD_WORKFLOW_MODEL_SMOKE:-}\" = \"1\" || { echo 'Set PENNY_CHILD_WORKFLOW_MODEL_SMOKE=1 to run one disposable Ollama child-workflow smoke.' >&2; exit 1; }; node ./node_modules/vitest/vitest.mjs run --config vitest.child-workflow-model-smoke.config.ts",
     "pending": "node ./node_modules/vitest/vitest.mjs run --config vitest.config.ts --grep pending",
-    "smoke:research": "echo 'Smoke: set PENNY_RESEARCH_DEFAULT_MODEL and pipe a start request to dist/cli.js --execute'"
+    "smoke:research": "echo 'Smoke: set PENNY_RESEARCH_DEFAULT_MODEL and pipe a start request to dist/cli.js --execute'",
+    "render:markdown": "node dist/render-markdown-cli.js"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.7.0",
+    "gpt-tokenizer": "4.1.2",
     "typebox": "1.3.27"
   },
   "devDependencies": {

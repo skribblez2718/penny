@@ -12,7 +12,7 @@ import {
 } from "../../tool-result-budget.js";
 
 describe("shared result budget integration", () => {
-  it("makes the hard estimated-token cap an 8192-byte serialized ceiling", () => {
+  it("fits a giant mixed-script page within both the byte and the token caps", () => {
     const source = Buffer.from('giant-🙂漢字-"-\\'.repeat(10_000), "utf8");
     const fitted = fitUtf8ToolResult({
       source,
@@ -29,9 +29,13 @@ describe("shared result budget integration", () => {
     });
     const reserve = assessReleaseHeadroom(fitted.measurement.estimatedTokens);
 
-    expect(fitted.measurement.bytes).toBeLessThanOrEqual(HARD_MAX_ESTIMATED_TOKENS);
-    expect(fitted.measurement.bytes).toBeLessThan(HARD_MAX_RESULT_BYTES);
-    expect(fitted.measurement.estimatedTokens).toBe(fitted.measurement.bytes);
+    expect(fitted.measurement.bytes).toBeLessThanOrEqual(HARD_MAX_RESULT_BYTES);
+    expect(fitted.measurement.estimatedTokens).toBeLessThanOrEqual(HARD_MAX_ESTIMATED_TOKENS);
+    // One of the two caps binds: the page is near a limit, not cut short.
+    expect(
+      fitted.measurement.bytes > HARD_MAX_RESULT_BYTES - 64 ||
+        fitted.measurement.estimatedTokens > HARD_MAX_ESTIMATED_TOKENS - 64
+    ).toBe(true);
     expect(fitted.measurement.estimatedTokens * 2).toBeLessThanOrEqual(
       RELEASE_MINIMUM_CONTEXT_HEADROOM_TOKENS
     );

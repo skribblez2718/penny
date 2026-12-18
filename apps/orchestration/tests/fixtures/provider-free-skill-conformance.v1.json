@@ -158,14 +158,14 @@
           "category": "known_good",
           "tier": 1,
           "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequest, DefinitionFrame, and Specification seals one planning-ready cross-domain specification with exact source coverage"
+          "full_name": "DefinitionRequest, DefinitionFrame, and Specification R04 seals all supported decision statuses with attributed references and stable roundtrip"
         },
         {
           "check_id": "define-known-bad",
           "category": "known_bad",
           "tier": 1,
           "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequest, DefinitionFrame, and Specification rejects missing profile categories, incomplete source coverage, and fabricated schema fields"
+          "full_name": "DefinitionRequest, DefinitionFrame, and Specification R04 refuses admitted evidence, unselected caller decisions, unattributed reporting and dangling links with typed diagnostics"
         },
         {
           "check_id": "define-boundary",
@@ -178,8 +178,8 @@
           "check_id": "define-semantic-equivalence",
           "category": "semantic_equivalence",
           "tier": 1,
-          "test_file": "tests/define-contract.test.ts",
-          "full_name": "DefinitionRequest, DefinitionFrame, and Specification accepts meaning-preserving JSON key-order variation in the typed specification footer"
+          "test_file": "tests/render-markdown.test.ts",
+          "full_name": "deterministic readable product handoff renders deterministically without mutating products or depending on property insertion order"
         },
         {
           "check_id": "define-input-mutation",
@@ -280,14 +280,14 @@
           "category": "known_good",
           "tier": 1,
           "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequest, StrategyDraft, and Strategy accepts the complete ready semantic disposition"
+          "full_name": "PlanRequest, StrategyDraft, and Strategy R15 seals five phased gates with stable IDs and refuses cycles, gaps, bad indexes and task fields"
         },
         {
           "check_id": "plan-known-bad",
           "category": "known_bad",
           "tier": 1,
           "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequest, StrategyDraft, and Strategy collects independent semantic defects and rejects graph, disposition, and coverage mutations"
+          "full_name": "PlanRequest, StrategyDraft, and Strategy R14 admits six outcomes for two desired outcomes and rejects omission or blocked overlap"
         },
         {
           "check_id": "plan-boundary",
@@ -300,8 +300,8 @@
           "check_id": "plan-semantic-equivalence",
           "category": "semantic_equivalence",
           "tier": 1,
-          "test_file": "tests/plan-contract-v1.test.ts",
-          "full_name": "PlanRequest, StrategyDraft, and Strategy accepts arbitrary JSON key order, legal whitespace, and reordered set arrays"
+          "test_file": "tests/render-markdown.test.ts",
+          "full_name": "deterministic readable product handoff matches representative Specification and Strategy goldens"
         },
         {
           "check_id": "plan-input-mutation",

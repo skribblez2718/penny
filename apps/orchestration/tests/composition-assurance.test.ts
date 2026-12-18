@@ -251,7 +251,7 @@ function service(env = environment()): OrchestrationService {
     playbookName: "define",
   });
 }
-// Public synthetic replay: the observed source produced a 17,436-byte specification,
+// Public synthetic replay: the request handoff is copied into the sealed specification,
 // 15 selected artifacts, eight visits and four execution receipts, but 3,248 events
 // (3,166 of them streaming progress). No live state, receipt keys or run bytes are imported.
 function streamingDefinitionFixture() {
@@ -309,6 +309,12 @@ function appendForgedEvent(owner: OrchestrationService, runId: string, payload: 
 
 describe("project-bound composition assurance", () => {
   const planConstraints = {
+    run_constraints: [],
+    handoff: {
+      consumer: "Planning consumers",
+      fitness_target: "planning_input",
+      clarification_tolerance: "Clarifying questions are acceptable.",
+    },
     schema_version: 1 as const,
     desired_outcomes: ["A bounded next step."],
     current_state: { status: "provided" as const, facts: ["A specification exists."] },
@@ -485,7 +491,19 @@ describe("project-bound composition assurance", () => {
           },
         ],
         dependencies: [],
+        phases: [
+          {
+            statement: "Establish bounded readiness.",
+            outcome_indexes: [0],
+            depends_on_phase_indexes: [],
+            exit_gate: "Readiness evidence is reviewable.",
+            retires_risk_indexes: [],
+          },
+        ],
+        risks: [],
+        contingencies: [],
         request_coverage: {
+          run_constraint_indexes: [],
           current_state_fact_indexes: [0],
           input_artifact_slots: [0],
           hard_constraint_indexes: [],
@@ -1363,7 +1381,8 @@ describe("project-bound composition assurance", () => {
         modelClient: new Client(outputs, false),
       });
       const ref = await completed(owner, `streaming-${size}-producer`, fixture.request);
-      if (size === "observed") expect(ref.byte_length).toBe(17_436);
+      // Required empty category_applicability adds 28 canonical UTF-8 bytes.
+      if (size === "observed") expect(ref.byte_length).toBe(17_771);
       else expect(ref.byte_length).toBeGreaterThan(64 * 1024);
       const input = admission(owner, ref);
       const original = prepareCompositionAssurance(input);

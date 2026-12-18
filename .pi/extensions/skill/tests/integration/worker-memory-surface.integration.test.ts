@@ -40,11 +40,11 @@ function fixture() {
   vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network forbidden"));
   const registration = path.resolve(
     path.dirname(memorySource),
-    "../../lib/pi-tool-registration.ts"
+    "../../lib/primary-tool-discovery.ts"
   );
-  const sentinel = `import {registerTool} from ${JSON.stringify(registration)};
+  const sentinel = `import {registerPrimaryTool} from ${JSON.stringify(registration)};
     import {Type} from "typebox";
-    export default pi => registerTool(pi, {
+    export default pi => registerPrimaryTool(pi, {
       name:"nonmemory_sentinel", label:"sentinel", description:"Fixture only",
       parameters:Type.Object({}),
       execute:async()=>({content:[], details:{}})
@@ -79,7 +79,7 @@ async function load(root: string, env: Readonly<Record<string, string | undefine
   );
 }
 
-function expectReadOnlyOwners(loader: Awaited<ReturnType<typeof load>>): void {
+async function expectReadOnlyOwners(loader: Awaited<ReturnType<typeof load>>): Promise<void> {
   const loaded = loader.getExtensions();
   expect(loaded.errors).toEqual([]);
   const read = primaryMemoryToolNames({ writeEnabled: false });
@@ -97,8 +97,54 @@ function expectReadOnlyOwners(loader: Awaited<ReturnType<typeof load>>): void {
   );
   if (owner === undefined) throw new Error("scoped memory owner missing");
   expect([...owner.tools.keys()].sort()).toEqual([...read].sort());
-  // Shared registration installs error-result middleware, not primary lifecycle hooks.
+  // Worker recall uses strict registration, not primary discovery. Its only
+  // middleware classifies tool results; the nonmemory control still exercises
+  // discovery's deny-only worker path below.
   expect([...owner.handlers.keys()]).toEqual(["tool_result"]);
+  expect(owner.handlers.get("tool_result")).toHaveLength(1);
+  const sentinel = loaded.extensions.find((extension) => extension.tools.has("nonmemory_sentinel"));
+  if (sentinel === undefined) throw new Error("nonmemory middleware control missing");
+  const sharedHooks = ["session_start", "tool_call", "tool_result"];
+  for (const extension of [sentinel]) {
+    expect([...extension.handlers.keys()]).toEqual(sharedHooks);
+    for (const name of sharedHooks) expect(extension.handlers.get(name)).toHaveLength(1);
+    const before = [...extension.tools.entries()];
+    const context = {
+      mode: "tui",
+      isProjectTrusted: vi.fn(() => true),
+      sessionManager: { getBranch: vi.fn(() => []) },
+    };
+    const starts = extension.handlers.get("session_start");
+    const calls = extension.handlers.get("tool_call");
+    if (starts === undefined || calls === undefined) throw new Error("shared hooks missing");
+    for (const handler of starts) await handler({ type: "session_start" }, context);
+    // Worker role must short-circuit primary discovery before trust/branch work.
+    expect(context.isProjectTrusted).not.toHaveBeenCalled();
+    expect(context.sessionManager.getBranch).not.toHaveBeenCalled();
+    expect([...extension.tools.entries()]).toEqual(before);
+    for (const tool of extension.tools.values()) {
+      expect(tool.definition.exposure).not.toBe("deferred");
+      expect(tool.definition.defaultActive).not.toBe(false);
+      for (const handler of calls) {
+        expect(
+          await handler(
+            {
+              type: "tool_call",
+              toolName: tool.definition.name,
+              toolCallId: "worker-read-call",
+              parentToolCallId: "worker-parent-call",
+              input: {},
+            },
+            context
+          )
+        ).toBeUndefined();
+      }
+    }
+  }
+  for (const tool of owner.tools.values()) {
+    expect(tool.definition.exposure).not.toBe("deferred");
+    expect(tool.definition.defaultActive).not.toBe(false);
+  }
   expect(owner.commands.size).toBe(0);
   const registered = loaded.extensions.flatMap((extension) => [...extension.tools.keys()]);
   for (const name of primaryMemoryToolNames({ writeEnabled: true }).filter(
@@ -140,13 +186,13 @@ describe("normal worker loader memory source composition", () => {
       PENNY_MEMORY_TRUST_MODE: "isolated",
       PENNY_MEMORY_ISOLATION_BOUNDARY_ID: "it-boundary",
     });
-    expectReadOnlyOwners(loader);
+    await expectReadOnlyOwners(loader);
   });
 
   it("has zero errors and one read-only owner per capability when memory is unavailable, preserving nonmemory providers", async () => {
     const { root } = fixture();
     const loader = await load(root, { PENNY_RUNTIME_ROLE: "worker-read" });
-    expectReadOnlyOwners(loader);
+    await expectReadOnlyOwners(loader);
   });
 
   it("still refuses an unrelated duplicate under normal discovery", async () => {

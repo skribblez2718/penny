@@ -96,6 +96,7 @@ function assertNativePath(
   ).toBe(false);
   const ids = planRequestItemIds(request);
   expect(product.request_coverage).toEqual({
+    run_constraint_ids: [],
     current_state_fact_ids: [...ids.current_state_fact_ids].sort(),
     input_artifact_ids: [],
     hard_constraint_ids: [...ids.hard_constraint_ids].sort(),

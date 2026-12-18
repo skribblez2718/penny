@@ -60,6 +60,12 @@ export function bulletinPlanRequest(irrelevant = false): PlanRequest {
       ? "Plan communication readiness for a welcome notice containing the caller greeting Welcome, reader."
       : "Plan communication readiness for a faithful bulletin about the separately supplied contextual result.",
     constraints: {
+      run_constraints: [],
+      handoff: {
+        consumer: "Planning consumers",
+        fitness_target: "planning_input",
+        clarification_tolerance: "Clarifying questions are acceptable.",
+      },
       schema_version: 1,
       desired_outcomes: [
         "The bulletin's result framing is ready for descriptive communication.",
@@ -397,7 +403,19 @@ export class PlanContentClient implements ModelClient {
         { from_outcome_index: 0, to_outcome_index: 1, kind: "informational" },
         { from_outcome_index: 1, to_outcome_index: 2, kind: "informational" },
       ],
+      phases: [
+        {
+          statement: "Establish communication readiness.",
+          outcome_indexes: [0, 1, 2],
+          depends_on_phase_indexes: [],
+          exit_gate: "All three readiness predicates are reviewable.",
+          retires_risk_indexes: [],
+        },
+      ],
+      risks: [],
+      contingencies: [],
       request_coverage: {
+        run_constraint_indexes: [],
         current_state_fact_indexes: [0],
         input_artifact_slots: [],
         hard_constraint_indexes: [0, 1],

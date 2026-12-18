@@ -20,6 +20,11 @@ Ordinary permitted work has no fixed wall-clock deadline. Productive execution m
 - Revise one exact prior Specification as a standalone full replacement with explicit supersession.
 - Define software, business-process, research, or generic cross-domain work using one canonical schema and a registered semantic profile.
 
+See [Writing a good request](README.md#writing-a-good-request) before preparing the caller brief.
+The request declares conduct separately from product obligations and names its handoff
+consumer and fitness target. See the README for structured content and current decision
+evidence limitations.
+
 ## When Not to Use
 
 - Form a strategy, choose among supplied alternatives, create executor tasks, request approval, mutate, or execute.
@@ -41,7 +46,7 @@ This block is generated from the active runtime registration, its real caller co
 skill({
   skill_name: "define",
   goal: "Define an expiring document-share-link capability.",
-  constraints: {"request":{"audiences":["Document owners","Link recipients"],"desired_outcomes":["Owners can issue and revoke bounded public links."],"hard_constraints":["Do not expose document identifiers."],"in_scope":["Creation, expiry, and revocation"],"known_assumptions":[],"known_uncertainties":[],"mode":"create","non_goals":[],"out_of_scope":["Changing authenticated sharing"],"prior_decisions":[],"requested_profile_id":"software","schema_version":1,"standard_hints":[]},"schema_version":2,"specification_assurance":"reviewed_definition"},
+  constraints: {"request":{"audiences":["Document owners","Link recipients"],"desired_outcomes":["Owners can issue and revoke bounded public links."],"handoff":{"clarification_tolerance":"Clarifying questions are acceptable.","consumer":"Planning consumers","fitness_target":"planning_input"},"hard_constraints":["Do not expose document identifiers."],"in_scope":["Creation, expiry, and revocation"],"known_assumptions":[],"known_uncertainties":[],"mode":"create","non_goals":[],"out_of_scope":["Changing authenticated sharing"],"prior_decisions":[],"requested_profile_id":"software","run_constraints":[],"schema_version":1,"standard_hints":[]},"schema_version":2,"specification_assurance":"reviewed_definition"},
 });
 ```
 
@@ -84,6 +89,8 @@ See [Worker contract names](resources/reference.md#worker-contract-names) for ph
         "audiences",
         "in_scope",
         "out_of_scope",
+        "handoff",
+        "run_constraints",
         "hard_constraints",
         "non_goals",
         "known_assumptions",
@@ -171,6 +178,56 @@ See [Worker contract names](resources/reference.md#worker-contract-names) for ph
             "maxLength": 4096
           },
           "maxItems": 32
+        },
+        "handoff": {
+          "type": "object",
+          "required": [
+            "consumer",
+            "fitness_target",
+            "clarification_tolerance"
+          ],
+          "properties": {
+            "consumer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "fitness_target": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "implementation_ready"
+                },
+                {
+                  "type": "string",
+                  "const": "planning_input"
+                },
+                {
+                  "type": "string",
+                  "const": "decision_support"
+                },
+                {
+                  "type": "string",
+                  "const": "exploratory"
+                }
+              ]
+            },
+            "clarification_tolerance": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "additionalProperties": false
+        },
+        "run_constraints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "maxItems": 64
         },
         "hard_constraints": {
           "type": "array",
@@ -355,6 +412,14 @@ Every cognitive phase receives owner-selected exact `input_artifacts`. `artifact
 On new starts the host derives `DefinitionSourceManifest` before framing and refuses protected caller content that cannot fit Specification before run/model creation. Frame records stable question IDs; exact per-question clarification responses and EvidenceAdmission support slots distinguish actual answered choices from evidence-owned gaps. Rhea emits specification prose, one closed `SPECIFICATION_CORE:<json>` footer containing keyed `{schema_version:3, specification, support_claims}`, and one SUMMARY. Stable draft-local keys carry semantic relationships across correction; immutable request-source relationships continue to use manifest ordinals. The host validates and seals canonical `Specification` with static profile identity, stable item IDs, exact request/source lineage, full-replacement revision supersession, deterministic planning handoff, and `planning_started:false`, `taskification_started:false`, and `execution_started:false`. It projects a separate product-bound `DefinitionTrace` before either review. A material question without supported resolution stays blocked; a useful blocked specification can still complete.
 
 Seal corrections follow actual operator policy, with no invented finite allowance when unspecified. Each rejected draft gets its own exact diagnostic before another attempt or honest negative terminal; previous-epoch diagnostics are not current instructions. Complete diagnostics use precise keyed paths. When every issue is `UNCOVERED_REQUIREMENT`, Rhea may return one closed `SpecificationDraftRepair` bound to the exact rejected draft ref/digest and diagnostic ref; the host applies only its acceptance-criterion operations, materializes a new immutable complete keyed draft revision, and revalidates it normally. Other defects require a complete replacement. An identical rejected digest or unchanged complete diagnostic set stalls before another correction is spent. Product and diagnostic refs use separate draft-addressed version-1 operations, not run-global attempt versions. Negative `seal_diagnostics` identifies the rejected draft separately from semantic `repair_diagnostics` or any accepted best partial. Vera verifies validity. Carren alone approves quality. The host mints trace-bound validity and quality ReviewReceipt in order, then V2 integrity evidence and an envelope. `complete/met:true` requires that exact graph, including re-read trace and support. A valid `blocked` specification may complete as an honest specification assessment but is not planning or execution readiness. On a negative result, feedback report IDs, when supplied, explain the outcome; they are not product IDs or accepted handoffs.
+
+## Output
+
+For the default Markdown handoff, use the [deterministic renderer](README.md#markdown-handoff)
+on the terminal's exact canonical `output_artifact_ref`, rather than exporting the
+prose report alone. The canonical JSON remains the composition input. No Markdown
+companion ref is emitted. A partial or rejected draft is not an accepted product;
+the renderer accepts canonical sealed products only and does not confer approval.
 
 ## Consequence Boundary
 

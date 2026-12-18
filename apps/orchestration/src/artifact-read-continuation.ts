@@ -7,6 +7,10 @@ import { ArtifactRefSchema, validateContract } from "./contracts.js";
 
 const FEEDBACK = "penny.artifact-read-continuation.v1";
 const STALL = "penny.artifact-read-stalled.v1";
+const UNASSIGNED_FEEDBACK = "penny.artifact-read-unassigned-id.v1";
+const ARTIFACT_ID = /art_[a-f0-9]{64}/gu;
+/** Bounded so the restated assignment never grows with the number of inputs. */
+const MAX_RESTATED_IDS = 16;
 
 export interface ArtifactReadInterval {
   readonly start: number;
@@ -291,6 +295,105 @@ export function artifactReadContinuationStatus(
   return { pending: remaining, stalled, blocked, invalidObservation };
 }
 
+export interface UnassignedArtifactRead {
+  /** The ID the worker actually passed, which the host never assigned. */
+  readonly requested: string;
+  /** Assigned IDs, closest first, restated from the worker's own host-authored opening. */
+  readonly assigned: readonly string[];
+}
+
+function textOf(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part: unknown) =>
+      record(part) && part.type === "text" && typeof part.text === "string" ? part.text : ""
+    )
+    .join("\n");
+}
+
+function hexDistance(left: string, right: string): number {
+  let distance = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) distance += 1;
+  }
+  return distance;
+}
+
+/**
+ * Detects a worker that read an artifact ID it was never assigned and got ARTIFACT_MISSING,
+ * typically a mistyped character in a 64-hex ID. The assigned set is every exact ID in the
+ * session's user-role messages, which only the host writes (task and INPUT ARTIFACTS). The
+ * feedback restates IDs the worker already holds; it never lists, searches or suggests
+ * store contents, so the artifact_read no-discovery contract is unchanged. One correction
+ * per session: a repeated miss is then reported by the worker as usual.
+ */
+export function unassignedArtifactRead(
+  entries: readonly SessionEntry[]
+): UnassignedArtifactRead | undefined {
+  const assigned = new Set<string>();
+  const calls = new Map<string, string>();
+  const succeeded = new Set<string>();
+  const misses: string[] = [];
+  for (const entry of entries) {
+    if (entry.type === "custom_message" && entry.customType === UNASSIGNED_FEEDBACK) {
+      return undefined;
+    }
+    if (entry.type !== "message") continue;
+    const message = entry.message;
+    if (message.role === "user") {
+      for (const id of textOf(message.content).match(ARTIFACT_ID) ?? []) assigned.add(id);
+      continue;
+    }
+    if (message.role === "assistant") {
+      for (const part of message.content) {
+        if (part.type !== "toolCall" || part.name !== "artifact_read") continue;
+        const call = readCall(part.arguments);
+        if (call !== undefined) calls.set(part.id, call.artifact);
+      }
+      continue;
+    }
+    if (message.role !== "toolResult" || message.toolName !== "artifact_read") continue;
+    const artifact = calls.get(message.toolCallId);
+    if (artifact === undefined) continue;
+    const body = payload(message.content);
+    if (!record(body)) continue;
+    if (body.ok === true) {
+      succeeded.add(artifact);
+      continue;
+    }
+    if (
+      message.isError &&
+      observedUnavailable(body) &&
+      record(body.error) &&
+      body.error.code === "ARTIFACT_MISSING"
+    ) {
+      misses.push(artifact);
+    }
+  }
+  if (assigned.size === 0) return undefined;
+  for (const requested of misses) {
+    if (assigned.has(requested)) continue;
+    const ranked = [...assigned].sort(
+      (left, right) =>
+        hexDistance(requested, left) - hexDistance(requested, right) || left.localeCompare(right)
+    );
+    // A worker that has since read its closest assigned ID corrected itself already.
+    if (succeeded.has(ranked[0] ?? "")) continue;
+    return { requested, assigned: ranked.slice(0, MAX_RESTATED_IDS) };
+  }
+  return undefined;
+}
+
+export function unassignedArtifactReadFeedback(read: UnassignedArtifactRead): string {
+  return [
+    `ARTIFACT_ID_NOT_ASSIGNED: ${read.requested} is not one of the artifact IDs in your task, so ARTIFACT_MISSING reflects a copying error, not a missing input.`,
+    "Your assigned artifact IDs, closest first:",
+    ...read.assigned.map((id) => `- ${id}`),
+    "Copy the intended ID character for character from this list or your task and retry artifact_read before deciding anything is missing. Report missing_input only if an assigned ID itself is unavailable. This feedback does not authorize other actions or change the assigned output contract.",
+  ].join("\n");
+}
+
 export class IncompleteArtifactReadError extends Error {
   readonly code:
     | "ARTIFACT_READ_INCOMPLETE"
@@ -330,7 +433,22 @@ export const artifactReadContinuationExtension: ExtensionFactory = (pi) => {
     // The current preview normally ends in assistant text (canContinue=false).
     // Our custom message supplies the runnable context for the requested continuation.
     const next = status.pending[0];
-    if (status.blocked || next === undefined) return;
+    if (status.blocked || next === undefined) {
+      const unassigned = unassignedArtifactRead(ctx.sessionManager.getBranch());
+      if (unassigned === undefined) return;
+      return {
+        continue: true,
+        entries: [
+          ...event.entries,
+          {
+            type: "custom_message",
+            customType: UNASSIGNED_FEEDBACK,
+            display: false,
+            content: unassignedArtifactReadFeedback(unassigned),
+          },
+        ],
+      };
+    }
     return {
       continue: true,
       entries: [

@@ -84,48 +84,67 @@ describe("runtime role policy", () => {
     expect(names).not.toContain("memory_status");
   });
 
-  it("registers only read tools for worker-read and no lifecycle hooks", () => {
-    const recorder = piRecorder();
-    const fetchSpy = vi.fn();
-    const workerEnv = {
-      PENNY_RUNTIME_ROLE: "worker-read",
-      PENNY_MEMORY_MCP_ENDPOINT: "http://127.0.0.1:8766",
-      PENNY_MEMORY_MCP_TOKEN_ENV: "TEST_MEMORY_TOKEN",
-      TEST_MEMORY_TOKEN: TEST_TOKEN,
-      PENNY_MEMORY_PALACE_ID: "penny-primary",
-      PENNY_MEMORY_PRINCIPAL_ID: "agent-echo",
-      PENNY_MEMORY_TRUST_MODE: "isolated",
-      PENNY_MEMORY_ISOLATION_BOUNDARY_ID: "penny-primary-local",
-      PENNY_TOOL_RESULT_MAX_BYTES: "4096",
-      PENNY_TOOL_RESULT_MAX_CHARACTERS: "4096",
-      PENNY_TOOL_RESULT_MAX_TOKENS: "4096",
-    };
-    createMemoryExtension({
-      env: workerEnv,
-      fetch: fetchSpy as typeof fetch,
-    })(asMemoryExtensionApi(recorder.pi));
-    const names = recorder.tools.map((tool) => tool.name);
-    // Read-only tools only (writeEnabled=false filters out write operations)
-    expect(names).toEqual(primaryMemoryToolNames({ writeEnabled: false }));
-    // No write tools
-    expect(names).not.toContain("memory_add_drawer");
-    expect(names).not.toContain("memory_diary_write");
-    expect(names).not.toContain("memory_kg_add");
-    expect(names).not.toContain("memory_kg_invalidate");
-    expect(names).not.toContain("memory_kg_supersede");
-    // No logstream tools
-    expect(names).not.toContain("memory_logstream_append");
-    // No admin tools
-    for (const forbidden of FORBIDDEN_MODEL_MEMORY_TOOLS) expect(names).not.toContain(forbidden);
-    expect([...recorder.handlers.keys()].filter((event) => event.startsWith("session_"))).toEqual(
-      []
-    );
-    // Read tools ARE present
-    expect(names).toContain("memory_smart_search");
-    expect(names).toContain("memory_get_drawer");
-    expect(names).toContain("memory_kg_query");
-    expect(names).toContain("memory_diary_read");
-  });
+  it.each(["injected", "process"] as const)(
+    "registers only read tools for worker-read and no lifecycle hooks (%s role)",
+    (roleSource) => {
+      const recorder = piRecorder();
+      const fetchSpy = vi.fn();
+      const workerEnv = {
+        PENNY_RUNTIME_ROLE: "worker-read",
+        PENNY_MEMORY_MCP_ENDPOINT: "http://127.0.0.1:8766",
+        PENNY_MEMORY_MCP_TOKEN_ENV: "TEST_MEMORY_TOKEN",
+        TEST_MEMORY_TOKEN: TEST_TOKEN,
+        PENNY_MEMORY_PALACE_ID: "penny-primary",
+        PENNY_MEMORY_PRINCIPAL_ID: "agent-echo",
+        PENNY_MEMORY_TRUST_MODE: "isolated",
+        PENNY_MEMORY_ISOLATION_BOUNDARY_ID: "penny-primary-local",
+        PENNY_TOOL_RESULT_MAX_BYTES: "4096",
+        PENNY_TOOL_RESULT_MAX_CHARACTERS: "4096",
+        PENNY_TOOL_RESULT_MAX_TOKENS: "4096",
+      };
+      const activeChanges = vi.fn();
+      recorder.pi.getActiveTools = () => ["tool_search", "memory_get_drawer"];
+      recorder.pi.setActiveTools = activeChanges;
+      if (roleSource === "process") vi.stubEnv("PENNY_RUNTIME_ROLE", "worker-read");
+      try {
+        createMemoryExtension({
+          env:
+            roleSource === "process"
+              ? { ...workerEnv, PENNY_RUNTIME_ROLE: process.env.PENNY_RUNTIME_ROLE }
+              : workerEnv,
+          fetch: fetchSpy as typeof fetch,
+        })(asMemoryExtensionApi(recorder.pi));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      // Strict registration keeps only the shared result-classification hook;
+      // discovery and all lifecycle callbacks are absent.
+      expect([...recorder.handlers.keys()]).toEqual(["tool_result"]);
+      expect(activeChanges).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      const names = recorder.tools.map((tool) => tool.name);
+      // Read-only tools only (writeEnabled=false filters out write operations)
+      expect(names).toEqual(primaryMemoryToolNames({ writeEnabled: false }));
+      // No write tools
+      expect(names).not.toContain("memory_add_drawer");
+      expect(names).not.toContain("memory_diary_write");
+      expect(names).not.toContain("memory_kg_add");
+      expect(names).not.toContain("memory_kg_invalidate");
+      expect(names).not.toContain("memory_kg_supersede");
+      // No logstream tools
+      expect(names).not.toContain("memory_logstream_append");
+      // No admin tools
+      for (const forbidden of FORBIDDEN_MODEL_MEMORY_TOOLS) expect(names).not.toContain(forbidden);
+      expect([...recorder.handlers.keys()].filter((event) => event.startsWith("session_"))).toEqual(
+        []
+      );
+      // Read tools ARE present
+      expect(names).toContain("memory_smart_search");
+      expect(names).toContain("memory_get_drawer");
+      expect(names).toContain("memory_kg_query");
+      expect(names).toContain("memory_diary_read");
+    }
+  );
 
   it("defaults hub clients to read-only qualification with no write tools", async () => {
     const recorder = piRecorder();

@@ -61,6 +61,38 @@ export function TextSchema(options: {
   });
 }
 
+/** Caller-declared purpose, copied unchanged by the product host. */
+export const HandoffSchema = Type.Object(
+  {
+    consumer: TextSchema({ minBytes: 1, maxBytes: 1_024, multiline: true }),
+    fitness_target: Type.Union([
+      Type.Literal("implementation_ready"),
+      Type.Literal("planning_input"),
+      Type.Literal("decision_support"),
+      Type.Literal("exploratory"),
+    ]),
+    clarification_tolerance: TextSchema({ minBytes: 1, maxBytes: 4_096, multiline: true }),
+  },
+  { additionalProperties: false }
+);
+
+export function validateHandoff(value: unknown): Static<typeof HandoffSchema> {
+  const handoff = validateSkillSchema(HandoffSchema, value, "Handoff");
+  assertText(handoff.consumer, "Handoff consumer", {
+    minBytes: 1,
+    maxBytes: 1_024,
+    multiline: true,
+    trimmedNonEmpty: true,
+  });
+  assertText(handoff.clarification_tolerance, "Handoff clarification tolerance", {
+    minBytes: 1,
+    maxBytes: 4_096,
+    multiline: true,
+    trimmedNonEmpty: true,
+  });
+  return handoff;
+}
+
 export const ContentSchemaIdentityV1Schema = Type.Object(
   {
     schema_id: SchemaIdSchema,

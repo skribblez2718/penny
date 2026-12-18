@@ -13,6 +13,7 @@ import {
 } from "../../index.js";
 import {
   HARD_MAX_ESTIMATED_TOKENS,
+  HARD_MAX_RESULT_BYTES,
   RELEASE_MINIMUM_CONTEXT_HEADROOM_TOKENS,
   createTextToolResult,
   enforceToolResultBudget,
@@ -63,7 +64,8 @@ describe("compaction shared final result budget", () => {
     expect(() =>
       enforceToolResultBudget(createTextToolResult({ summary: fitted.summary }), budget)
     ).not.toThrow();
-    expect(measurement.bytes).toBeLessThanOrEqual(HARD_MAX_ESTIMATED_TOKENS);
+    expect(measurement.bytes).toBeLessThanOrEqual(HARD_MAX_RESULT_BYTES);
+    expect(measurement.estimatedTokens).toBeLessThanOrEqual(HARD_MAX_ESTIMATED_TOKENS);
     expect(measurement.estimatedTokens * 2).toBeLessThanOrEqual(
       RELEASE_MINIMUM_CONTEXT_HEADROOM_TOKENS
     );

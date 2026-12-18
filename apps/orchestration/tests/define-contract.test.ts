@@ -1,3 +1,4 @@
+import { SkillSchemaValidationError } from "../dist/skill-contracts/common.js";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -36,6 +37,7 @@ import {
   validateSpecification,
   validateSpecificationDraft,
   type ArtifactRef,
+  type SpecificationDraft,
 } from "../dist/index.js";
 import {
   DEFINE_DRAFT_ARTIFACT_ID,
@@ -50,6 +52,8 @@ import {
   type IndexedSpecificationFixtureDraft,
 } from "./fixtures/define-fixtures.js";
 
+import { markdownFixtures } from "./fixtures/render-markdown-fixtures.js";
+
 function validateIndexedDraft(
   draft: IndexedSpecificationFixtureDraft,
   input: Parameters<typeof validateSpecificationDraft>[1]
@@ -58,6 +62,819 @@ function validateIndexedDraft(
 }
 
 describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
+  it("carries presentation-only requirement titles and topics without changing stable IDs", () => {
+    const fixture = genericSpecificationFixture();
+    const seal = (draft: SpecificationDraft) =>
+      sealSpecification({
+        request: fixture.request,
+        frame: fixture.frame,
+        draft,
+        draftBytes: serializeSpecificationDraft(draft),
+        requestSha256: definitionRequestSha256(fixture.request),
+        sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+        sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+        exactInputArtifactIds: [],
+      });
+    const titled = (title: string, topic = "Transition readiness"): SpecificationDraft => ({
+      ...fixture.keyedDraft,
+      specification: {
+        ...fixture.keyedDraft.specification,
+        requirements: fixture.keyedDraft.specification.requirements.map((entry, index) => ({
+          ...entry,
+          title: `${title} ${index + 1}`,
+          topic,
+        })),
+      },
+    });
+    const sealed = seal(titled("Readiness check"));
+    expect(sealed.requirements.map((entry) => entry.item_id)).toEqual(
+      fixture.specification.requirements.map((entry) => entry.item_id)
+    );
+    // Canonical order is by stable ID, so check every row rather than a position.
+    for (const entry of sealed.requirements) {
+      expect(entry.title).toMatch(/^Readiness check \d+$/u);
+      expect(entry.topic).toBe("Transition readiness");
+    }
+    expect(validateSpecification(sealed)).toEqual(sealed);
+    expect(() => seal(titled("Two\nlines"))).toThrow(/requirement title failed validation/u);
+    expect(() => seal(titled("x".repeat(97)))).toThrow(/requirements\/0\/title/u);
+    expect(() => seal(titled("Fine", " "))).toThrow(/requirement topic failed validation/u);
+  });
+
+  it("R04 keeps new item IDs across revisions and requires explicit decision/reference supersession", () => {
+    const fixture = markdownFixtures();
+    const prior = fixture.specification;
+    const priorId = `art_${sha256(canonicalJson(prior))}`;
+    const request = canonicalizeDefinitionRequest({
+      goal: fixture.request.goal,
+      constraints: { ...definitionRequestConstraints(fixture.request), mode: "revise" },
+      exactInputArtifactIds: [priorId],
+    });
+    const frame = genericDefinitionFrame(request);
+    const imported = definitionRequestSourceItems(request).find(
+      (entry) => entry.kind === "input_artifact"
+    );
+    if (imported === undefined) throw new Error("missing imported source");
+    const base = fixture.keyed.specification;
+    const originalDecision = base.design_decisions[0];
+    const originalRef = base.references[0];
+    const priorDecision = prior.design_decisions?.[0];
+    const priorRef = prior.references?.[0];
+    if (
+      originalDecision === undefined ||
+      originalRef === undefined ||
+      priorDecision === undefined ||
+      priorRef === undefined
+    )
+      throw new Error("missing new rows");
+    const core = {
+      ...base,
+      objectives: base.objectives.map((entry, index) =>
+        index === 0
+          ? { ...entry, source_item_indexes: [...entry.source_item_indexes, imported.ordinal] }
+          : entry
+      ),
+      source_coverage: [
+        ...base.source_coverage,
+        {
+          source_item_index: imported.ordinal,
+          disposition: "incorporated" as const,
+          rationale: "Preserve the exact prior product.",
+        },
+      ],
+    };
+    const seal = (draft: SpecificationDraft) =>
+      sealSpecification({
+        request,
+        frame,
+        draft,
+        draftBytes: serializeSpecificationDraft(draft),
+        requestSha256: definitionRequestSha256(request),
+        sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+        sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+        exactInputArtifactIds: [priorId],
+        priorSpecification: prior,
+        priorSpecificationArtifactId: priorId,
+      });
+    const unchanged = seal({ ...fixture.keyed, specification: core });
+    expect(unchanged.design_decisions).toEqual(prior.design_decisions);
+    expect(unchanged.references).toEqual(prior.references);
+    const changed = {
+      ...fixture.keyed,
+      specification: {
+        ...core,
+        references: [{ ...originalRef, locator: "Revised guide section 3" }],
+        design_decisions: [{ ...originalDecision, basis: "Updated provisional rationale." }],
+      },
+    };
+    expect(() => seal(changed)).toThrow(/silently drops prior item/u);
+    const revised = seal({
+      ...changed,
+      specification: {
+        ...changed.specification,
+        supersession_intents: [
+          {
+            prior_item_id: priorRef.item_id,
+            replacement: { kind: "reference", draft_key: originalRef.draft_key },
+            reason: "Update the qualified reference point.",
+          },
+          {
+            prior_item_id: priorDecision.item_id,
+            replacement: { kind: "design_decision", draft_key: originalDecision.draft_key },
+            reason: "Update the rationale and reference link.",
+          },
+        ],
+      },
+    });
+    expect(revised.supersession).toHaveLength(2);
+    expect(
+      validateCanonicalSpecificationBytes(Buffer.from(canonicalJson(revised)), undefined, {
+        priorSpecification: prior,
+      })
+    ).toEqual(revised);
+    expect(() =>
+      seal({
+        ...changed,
+        specification: {
+          ...changed.specification,
+          supersession_intents: [
+            {
+              prior_item_id: priorRef.item_id,
+              replacement: { kind: "reference", draft_key: "missing" },
+              reason: "Unknown key.",
+            },
+          ],
+        },
+      })
+    ).toThrow(/unknown reference key/u);
+  });
+
+  it("R04 seals all supported decision statuses with attributed references and stable roundtrip", () => {
+    const fixture = genericSpecificationFixture();
+    const source = definitionRequestSourceItems(fixture.request).find(
+      (entry) => entry.kind === "in_scope"
+    );
+    if (source === undefined) throw new Error("missing selection source");
+    for (const decision_status of ["proposed", "caller_selected", "open"] as const) {
+      for (const evidence_status of ["none", "source_reported"] as const) {
+        const draft = {
+          ...fixture.keyedDraft,
+          specification: {
+            ...fixture.keyedDraft.specification,
+            references: [
+              {
+                draft_key: "ref",
+                label: "Request scope",
+                locator: "Request included scope",
+                source_item_indexes: [source.ordinal],
+              },
+            ],
+            design_decisions: [
+              {
+                draft_key: "decision",
+                statement: fixture.request.in_scope[0] ?? "missing",
+                decision_status,
+                evidence_status,
+                basis: "Scope selects the boundary when marked caller_selected.",
+                change_trigger: "Caller changes scope.",
+                reference_keys: ["ref"],
+                requirement_keys: ["req-1"],
+                ...(decision_status === "caller_selected"
+                  ? { source_item_indexes: [source.ordinal] }
+                  : {}),
+              },
+            ],
+          },
+        };
+        const bytes = serializeSpecificationDraft(draft);
+        const sealed = sealSpecification({
+          request: fixture.request,
+          frame: fixture.frame,
+          draft,
+          draftBytes: bytes,
+          requestSha256: definitionRequestSha256(fixture.request),
+          sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+          sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+          exactInputArtifactIds: [],
+        });
+        expect(validateCanonicalSpecificationBytes(Buffer.from(canonicalJson(sealed)))).toEqual(
+          sealed
+        );
+        expect(sealed.design_decisions?.[0]).toMatchObject({
+          decision_status,
+          evidence_status,
+          reference_ids: [sealed.references?.[0]?.item_id],
+        });
+        const changedKey = {
+          ...draft,
+          specification: {
+            ...draft.specification,
+            design_decisions: draft.specification.design_decisions.map((entry) => ({
+              ...entry,
+              draft_key: "renamed",
+            })),
+          },
+        };
+        const second = sealSpecification({
+          request: fixture.request,
+          frame: fixture.frame,
+          draft: changedKey,
+          draftBytes: serializeSpecificationDraft(changedKey),
+          requestSha256: definitionRequestSha256(fixture.request),
+          sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+          sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+          exactInputArtifactIds: [],
+        });
+        expect(second.design_decisions).toEqual(sealed.design_decisions);
+        expect(second.references).toEqual(sealed.references);
+      }
+    }
+  });
+
+  it("R04 refuses admitted evidence, unselected caller decisions, unattributed reporting and dangling links with typed diagnostics", () => {
+    const fixture = genericSpecificationFixture();
+    const base = {
+      draft_key: "decision",
+      statement: "Candidate choice.",
+      decision_status: "proposed" as const,
+      evidence_status: "none" as const,
+      basis: "A candidate only.",
+      change_trigger: "New information.",
+      reference_keys: [],
+      requirement_keys: [],
+    };
+    for (const [patch, code] of [
+      [{ evidence_status: "admitted_evidence" }, "UNSUPPORTED_DECISION_EVIDENCE_STATUS"],
+      [{ decision_status: "caller_selected" }, "CALLER_SELECTION_SOURCE_REQUIRED"],
+      [
+        { decision_status: "caller_selected", source_item_indexes: [0] },
+        "CALLER_SELECTION_SOURCE_REQUIRED",
+      ],
+      [{ evidence_status: "source_reported" }, "ATTRIBUTED_REFERENCE_REQUIRED"],
+      [{ reference_keys: ["missing"] }, "UNKNOWN_REFERENCE_KEY"],
+      [{ requirement_keys: ["missing"] }, "UNKNOWN_REQUIREMENT_KEY"],
+    ] as const) {
+      const draft = {
+        ...fixture.keyedDraft,
+        specification: {
+          ...fixture.keyedDraft.specification,
+          design_decisions: [{ ...base, ...patch }],
+        },
+      };
+      try {
+        validateSpecificationDraft(draft, fixture);
+        throw new Error("unexpected acceptance");
+      } catch (error) {
+        expect(error).toBeInstanceOf(SpecificationDraftValidationError);
+        if (!(error instanceof SpecificationDraftValidationError)) throw error;
+        expect(error.sealIssues.map((entry) => entry.code)).toContain(code);
+      }
+    }
+  });
+
+  it.each([
+    ["missing", undefined, "SCHEMA_INVALID"],
+    ["empty", [], "SCHEMA_INVALID"],
+    ["out of range", [127], "SEMANTIC_INVALID"],
+  ] as const)(
+    "R04 refuses %s reference attribution before sealing",
+    (_name, indexes, failureClass) => {
+      const fixture = genericSpecificationFixture();
+      const draft = {
+        ...fixture.keyedDraft,
+        specification: {
+          ...fixture.keyedDraft.specification,
+          references: [
+            {
+              draft_key: "reference",
+              label: "Request scope",
+              locator: "Request in_scope",
+              ...(indexes === undefined ? {} : { source_item_indexes: [...indexes] }),
+            },
+          ],
+        },
+      };
+      for (const check of [
+        () => validateSpecificationDraft(draft, fixture),
+        () =>
+          sealSpecification({
+            ...fixture,
+            draft: validateSpecificationDraft(draft, fixture),
+            draftBytes: Buffer.from(canonicalJson(draft)),
+            requestSha256: definitionRequestSha256(fixture.request),
+            sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+            sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+            exactInputArtifactIds: [],
+          }),
+      ]) {
+        try {
+          check();
+          throw new Error("unexpected acceptance");
+        } catch (error) {
+          expect(error).toBeInstanceOf(SpecificationDraftValidationError);
+          if (!(error instanceof SpecificationDraftValidationError)) throw error;
+          expect(error.failureClass).toBe(failureClass);
+          if (indexes?.length)
+            expect(error.sealIssues.map((issue) => issue.code)).toContain(
+              "OUT_OF_RANGE_SOURCE_ORDINAL"
+            );
+        }
+      }
+    }
+  );
+
+  it("R04 directly refuses canonical references without nonempty valid non-conduct links", () => {
+    const { specification } = markdownFixtures();
+    const reference = specification.references?.[0];
+    if (reference === undefined) throw new Error("missing reference");
+    const conduct = specification.source_items.find((source) => source.kind === "run_constraint");
+    if (conduct === undefined) throw new Error("missing conduct source");
+    const { source_item_ids, ...missing } = reference;
+    expect(source_item_ids.length).toBeGreaterThan(0);
+    for (const row of [
+      missing,
+      { ...reference, source_item_ids: [] },
+      { ...reference, source_item_ids: ["unknown-source"] },
+      { ...reference, source_item_ids: [conduct.source_item_id] },
+    ]) {
+      const invalid = { ...specification, references: [row] };
+      expect(() => validateSpecification(invalid)).toThrow();
+      expect(() =>
+        validateCanonicalSpecificationBytes(Buffer.from(canonicalJson(invalid)))
+      ).toThrow();
+    }
+  });
+
+  it("R04 source_reported roundtrip retains the guide revision actually reported by the request", () => {
+    const { request, specification } = markdownFixtures();
+    expect(request.goal).toContain(
+      "guide revision 4 section 2 as a candidate review starting point, not independently verified"
+    );
+    const reference = specification.references?.[0];
+    const decision = specification.design_decisions?.[0];
+    if (reference === undefined || decision === undefined)
+      throw new Error("missing reported fixture");
+    expect(reference.locator).toBe("guide revision 4 section 2");
+    expect(reference.source_item_ids).toEqual([
+      definitionRequestSourceItems(request)[0]?.source_item_id,
+    ]);
+    expect(decision.evidence_status).toBe("source_reported");
+    expect(decision.reference_ids).toEqual([reference.item_id]);
+    expect(validateCanonicalSpecificationBytes(Buffer.from(canonicalJson(specification)))).toEqual(
+      specification
+    );
+  });
+
+  it("R04/R01 forbids conduct source links on decisions and references", () => {
+    const fixture = genericSpecificationFixture();
+    const request = canonicalizeDefinitionRequest({
+      goal: fixture.request.goal,
+      constraints: {
+        ...definitionRequestConstraints(fixture.request),
+        run_constraints: ["Use supplied inputs only."],
+      },
+      exactInputArtifactIds: [],
+    });
+    const source = definitionRequestSourceItems(request).find(
+      (entry) => entry.kind === "run_constraint"
+    );
+    if (source === undefined) throw new Error("missing conduct source");
+    for (const rows of [
+      {
+        references: [
+          {
+            draft_key: "ref",
+            label: "Run rule",
+            locator: "Run constraints",
+            source_item_indexes: [source.ordinal],
+          },
+        ],
+      },
+      {
+        design_decisions: [
+          {
+            draft_key: "decision",
+            statement: "Run rule",
+            decision_status: "proposed",
+            evidence_status: "none",
+            basis: "No product meaning.",
+            change_trigger: "Run ends.",
+            reference_keys: [],
+            requirement_keys: [],
+            source_item_indexes: [source.ordinal],
+          },
+        ],
+      },
+    ]) {
+      const draft = {
+        ...fixture.keyedDraft,
+        specification: {
+          ...fixture.keyedDraft.specification,
+          ...rows,
+          source_coverage: definitionRequestSourceItems(request).map((entry) => ({
+            source_item_index: entry.ordinal,
+            disposition: entry.kind === "run_constraint" ? "conduct_only" : "incorporated",
+            rationale: "Preserve source meaning.",
+          })),
+        },
+      };
+      try {
+        validateSpecificationDraft(draft, { request, frame: genericDefinitionFrame(request) });
+        throw new Error("unexpected acceptance");
+      } catch (error) {
+        expect(error).toBeInstanceOf(SpecificationDraftValidationError);
+        if (!(error instanceof SpecificationDraftValidationError)) throw error;
+        expect(error.sealIssues.map((entry) => entry.code)).toContain("CONDUCT_SOURCE_LINKED");
+      }
+    }
+  });
+
+  it("R11 considers required categories using requirement XOR substantive not-applicable rationale", () => {
+    const fixture = genericSpecificationFixture();
+    const software = specificationProfile("software");
+    const request = canonicalizeDefinitionRequest({
+      goal: fixture.request.goal,
+      constraints: {
+        ...definitionRequestConstraints(fixture.request),
+        requested_profile_id: "software",
+      },
+      exactInputArtifactIds: [],
+    });
+    const frame = definitionFrameFixture({
+      request,
+      selectedProfileId: "software",
+      profileSelectionBasis: "Caller selected software.",
+      route: "author",
+      routeReason: "Scope is sufficient.",
+    }).frame;
+    const core = {
+      ...fixture.keyedDraft.specification,
+      profile: frame.profile,
+      category_applicability: software.required_requirement_categories
+        .filter(
+          (category) =>
+            !fixture.keyedDraft.specification.requirements.some(
+              (entry) => entry.category === category
+            )
+        )
+        .map((category) => ({
+          category,
+          status: "not_applicable" as const,
+          rationale: "No such product surface is included in this bounded fixture.",
+        })),
+      standards_status: software.required_standard_categories.map((category, index) => ({
+        draft_key: `standard-${index}`,
+        category,
+        standard: "No applicable external standard.",
+        status: "not_applicable" as const,
+        rationale: "No external certification is claimed.",
+        evidence_artifact_slots: [],
+        source_item_indexes: [0],
+      })),
+    };
+    const draft = { ...fixture.keyedDraft, specification: core };
+    const sealed = sealSpecification({
+      request,
+      frame,
+      draft,
+      draftBytes: serializeSpecificationDraft(draft),
+      requestSha256: definitionRequestSha256(request),
+      sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+      sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+      exactInputArtifactIds: [],
+    });
+    expect(sealed.category_applicability.some((entry) => entry.category === "accessibility")).toBe(
+      true
+    );
+    expect(validateSpecification(sealed)).toEqual(sealed);
+    const category = core.requirements[0]?.category;
+    if (category === undefined) throw new Error("missing category");
+    for (const category_applicability of [
+      core.category_applicability.map((entry) => ({ ...entry, rationale: " " })),
+      [
+        ...core.category_applicability,
+        { category, status: "not_applicable" as const, rationale: "Conflicting exclusion." },
+      ],
+      core.category_applicability.filter((entry) => entry.category !== "accessibility"),
+    ]) {
+      expect(() =>
+        validateSpecificationDraft(
+          { ...draft, specification: { ...core, category_applicability } },
+          { request, frame }
+        )
+      ).toThrow(SpecificationDraftValidationError);
+      expect(() => validateSpecification({ ...sealed, category_applicability })).toThrow();
+    }
+    const { category_applicability: omitted, ...missing } = core;
+    expect(omitted.length).toBeGreaterThan(0);
+    expect(() =>
+      validateSpecificationDraft({ ...draft, specification: missing }, { request, frame })
+    ).toThrow(SpecificationDraftValidationError);
+  });
+
+  it("R07/R19 refuses missing or invalid handoff with typed schema errors", () => {
+    const { specification, request } = genericSpecificationFixture();
+    const { handoff, ...missing } = specification;
+    expect(handoff).toEqual(request.handoff);
+    expect(() => validateSpecification(missing)).toThrow(SkillSchemaValidationError);
+    for (const invalid of [
+      undefined,
+      { ...handoff, fitness_target: "unknown" },
+      { ...handoff, consumer: " " },
+    ]) {
+      expect(() =>
+        canonicalizeDefinitionRequest({
+          goal: request.goal,
+          constraints: { ...definitionRequestConstraints(request), handoff: invalid },
+          exactInputArtifactIds: [],
+        })
+      ).toThrow(SkillSchemaValidationError);
+    }
+    expect(() =>
+      validateSpecification({
+        ...specification,
+        handoff: { ...handoff, consumer: "Changed consumer" },
+      })
+    ).toThrow(SkillSchemaValidationError);
+  });
+
+  it("R01 seals conduct-only sources without any product links and rejects all other dispositions", () => {
+    const base = genericDefinitionRequest();
+    const request = canonicalizeDefinitionRequest({
+      goal: base.goal,
+      constraints: {
+        ...definitionRequestConstraints(base),
+        run_constraints: ["Use only the assigned evidence during this run."],
+      },
+      exactInputArtifactIds: [],
+    });
+    const frame = genericDefinitionFrame(request);
+    const sources = definitionRequestSourceItems(request);
+    const ordinal = sources.find((source) => source.kind === "run_constraint")?.ordinal;
+    if (ordinal === undefined) throw new Error("missing conduct ordinal");
+    const draft = keyedSpecificationDraft(
+      {
+        ...genericSpecificationFixture().draft,
+        source_coverage: [
+          ...genericSpecificationCore(frame).source_coverage,
+          {
+            source_item_index: ordinal,
+            disposition: "conduct_only",
+            rationale: "Binding run conduct, not product content.",
+          },
+        ],
+      },
+      request
+    );
+    const product = sealSpecification({
+      request,
+      frame,
+      draft,
+      draftBytes: serializeSpecificationDraft(draft),
+      requestSha256: definitionRequestSha256(request),
+      sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+      sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+      exactInputArtifactIds: [],
+    });
+    expect(product.handoff).toEqual(request.handoff);
+    expect(product.source_coverage.find((row) => row.disposition === "conduct_only")).toMatchObject(
+      { product_item_ids: [] }
+    );
+    for (const disposition of ["incorporated", "excluded", "unresolved"] as const) {
+      expect(() =>
+        validateSpecificationDraft(
+          {
+            ...draft,
+            specification: {
+              ...draft.specification,
+              source_coverage: draft.specification.source_coverage.map((row) =>
+                row.source_item_index === ordinal ? { ...row, disposition } : row
+              ),
+            },
+          },
+          { request, frame }
+        )
+      ).toThrow(SpecificationDraftValidationError);
+    }
+    expect(() =>
+      validateSpecificationDraft(
+        {
+          ...draft,
+          specification: {
+            ...draft.specification,
+            source_coverage: draft.specification.source_coverage.map((row) =>
+              row.source_item_index === 0 ? { ...row, disposition: "conduct_only" } : row
+            ),
+          },
+        },
+        { request, frame }
+      )
+    ).toThrow(SpecificationDraftValidationError);
+    // Every semantic collection is prohibited, not only requirements and constraints.
+    for (const collection of [
+      "objectives",
+      "requirements",
+      "acceptance_criteria",
+      "constraints",
+      "non_goals",
+      "assumptions",
+      "risks",
+      "open_questions",
+      "standards_status",
+    ] as const) {
+      const core = structuredClone(draft.specification);
+      switch (collection) {
+        case "assumptions":
+          core.assumptions.push({
+            draft_key: "conduct-assumption",
+            statement: "Conduct assumption",
+            source_item_indexes: [ordinal],
+          });
+          break;
+        case "risks":
+          core.risks.push({
+            draft_key: "conduct-risk",
+            statement: "Conduct risk",
+            impact: "Run impact",
+            mitigation: "Run mitigation",
+            source_item_indexes: [ordinal],
+          });
+          break;
+        case "open_questions":
+          core.open_questions.push({
+            draft_key: "conduct-question",
+            question: "Run question?",
+            owner: "caller",
+            blocking: false,
+            source_item_indexes: [ordinal],
+          });
+          break;
+        case "standards_status":
+          core.standards_status.push({
+            draft_key: "conduct-standard",
+            category: "conduct",
+            standard: "Run standard",
+            status: "not_assessed",
+            rationale: "Run rule",
+            evidence_artifact_slots: [],
+            source_item_indexes: [ordinal],
+          });
+          break;
+        default: {
+          const item = core[collection][0];
+          if (item === undefined) throw new Error(`missing fixture collection ${collection}`);
+          item.source_item_indexes.push(ordinal);
+        }
+      }
+      try {
+        validateSpecificationDraft({ ...draft, specification: core }, { request, frame });
+        throw new Error(`expected conduct refusal for ${collection}`);
+      } catch (error) {
+        expect(error).toBeInstanceOf(SpecificationDraftValidationError);
+        if (!(error instanceof SpecificationDraftValidationError)) throw error;
+        expect(error.sealIssues).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ code: "CONDUCT_SOURCE_LINKED", source_ordinals: [ordinal] }),
+          ])
+        );
+      }
+    }
+  });
+
+  it.each(["hard_constraint", "prior_decision"] as const)(
+    "AC02 seals suspected run-only %s verbatim with a nonblocking misclassification question",
+    (kind) => {
+      const base = genericDefinitionRequest();
+      const protectedText = "For this run only, use the supplied evidence.";
+      const request = canonicalizeDefinitionRequest({
+        goal: base.goal,
+        constraints: {
+          ...definitionRequestConstraints(base),
+          ...(kind === "hard_constraint"
+            ? { hard_constraints: [protectedText] }
+            : { prior_decisions: [{ statement: "Evidence rule", binding_effect: protectedText }] }),
+        },
+        exactInputArtifactIds: [],
+      });
+      const frame = genericDefinitionFrame(request);
+      const ordinal = definitionRequestSourceItems(request).find(
+        (source) => source.kind === kind
+      )?.ordinal;
+      if (ordinal === undefined) throw new Error("missing protected source ordinal");
+      const core = structuredClone(genericSpecificationFixture().draft);
+      if (kind === "hard_constraint") {
+        const constraint = core.constraints[0];
+        if (constraint === undefined) throw new Error("missing fixture constraint");
+        constraint.statement = protectedText;
+      } else core.constraints.push({ statement: protectedText, source_item_indexes: [ordinal] });
+      core.open_questions.push({
+        question:
+          "Was the protected evidence rule misclassified as a product obligation rather than run-only conduct?",
+        owner: "caller",
+        blocking: false,
+        source_item_indexes: [ordinal],
+      });
+      if (kind === "prior_decision")
+        core.source_coverage.push({
+          source_item_index: ordinal,
+          disposition: "incorporated",
+          rationale: "Preserved verbatim pending a nonblocking misclassification question.",
+        });
+      const draft = keyedSpecificationDraft(core, request);
+      const product = sealSpecification({
+        request,
+        frame,
+        draft,
+        draftBytes: serializeSpecificationDraft(draft),
+        requestSha256: definitionRequestSha256(request),
+        sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+        sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+        exactInputArtifactIds: [],
+      });
+      expect(product.disposition).toBe("ready");
+      expect(product.constraints).toEqual(
+        expect.arrayContaining([expect.objectContaining({ statement: protectedText })])
+      );
+      expect(product.open_questions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            question: core.open_questions[0]?.question,
+            owner: "caller",
+            blocking: false,
+          }),
+        ])
+      );
+      expect(() => validateSpecification(product)).not.toThrow();
+    }
+  );
+
+  it.each(["requirements", "constraints", "non_goals"] as const)(
+    "R03 preserves a binding effect verbatim in %s with its source link",
+    (collection) => {
+      const base = genericDefinitionRequest();
+      const effect = "Retain the existing interface.";
+      const request = canonicalizeDefinitionRequest({
+        goal: base.goal,
+        constraints: {
+          ...definitionRequestConstraints(base),
+          prior_decisions: [{ statement: "Keep the interface.", binding_effect: effect }],
+        },
+        exactInputArtifactIds: [],
+      });
+      const frame = genericDefinitionFrame(request);
+      const ordinal = definitionRequestSourceItems(request).find(
+        (source) => source.kind === "prior_decision"
+      )?.ordinal;
+      if (ordinal === undefined) throw new Error("missing decision ordinal");
+      const core = structuredClone(genericSpecificationFixture().draft);
+      const row = { statement: effect, source_item_indexes: [ordinal] };
+      if (collection === "requirements") {
+        core.requirements.push({
+          ...row,
+          category: "constraint",
+          priority: "must",
+          objective_indexes: [0],
+        });
+        core.acceptance_criteria.push({
+          statement: "The interface is retained.",
+          observation: "Inspect the interface contract.",
+          requirement_indexes: [core.requirements.length - 1],
+          source_item_indexes: [ordinal],
+        });
+      } else core[collection].push(row);
+      core.source_coverage.push({
+        source_item_index: ordinal,
+        disposition: "incorporated",
+        rationale: "Preserve the prior decision.",
+      });
+      const draft = keyedSpecificationDraft(core, request);
+      expect(() => validateSpecificationDraft(draft, { request, frame })).not.toThrow();
+      const product = sealSpecification({
+        request,
+        frame,
+        draft,
+        draftBytes: serializeSpecificationDraft(draft),
+        requestSha256: definitionRequestSha256(request),
+        sourceRequestArtifactId: DEFINE_REQUEST_ARTIFACT_ID,
+        sourceDraftArtifactId: DEFINE_DRAFT_ARTIFACT_ID,
+        exactInputArtifactIds: [],
+      });
+      expect(product[collection]).toEqual(
+        expect.arrayContaining([expect.objectContaining({ statement: effect })])
+      );
+      for (const defect of ["paraphrase", "missing link"] as const) {
+        const invalid = structuredClone(draft);
+        const item = invalid.specification[collection].find((item) => item.statement === effect);
+        if (item === undefined) throw new Error("missing binding item");
+        if (defect === "paraphrase") item.statement = "Keep the interface similar.";
+        else item.source_item_indexes = [0];
+        expect(() => validateSpecificationDraft(invalid, { request, frame })).toThrow(
+          SpecificationDraftValidationError
+        );
+      }
+    }
+  );
+
   it("refuses impossible protected text before a Define start can materialize artifacts", () => {
     const base = genericDefinitionRequest();
     const make = (out: string[], non: string[] = []) =>
@@ -395,7 +1212,9 @@ describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
   it("projects the keyed footer and every exact profile category", () => {
     const contract = specificationDraftPromptContract();
     expect(contract).toContain(canonicalJson(specificationProfile("software")));
-    expect(contract).toContain("objective_keys, requirement_keys, standard_key");
+    expect(contract).toContain("objective_keys, requirement_keys, reference_keys, standard_key");
+    expect(contract).toContain("every reference requires nonempty source_item_indexes");
+    expect(contract).not.toContain("decisions and references may omit source links");
     expect(contract).toContain(
       "exact immutable DefinitionSourceManifest ordinals. Do not author product_item_ids"
     );
@@ -476,12 +1295,12 @@ describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
       }).draft
     ).toEqual(value.keyedDraft);
     const specification = validateSpecification(value.specification);
-    // Digests captured from the pre-cutover V3 sealing path, not the retired draft parser.
+    // R11 adds explicit category applicability to the draft and sealed product.
     expect(sha256(value.draftBytes)).toBe(
-      "d62bebcdd61a323b1321fef7411361e01cf82aaded0ba3bfdd90e703348d55d8"
+      "b04fd946a290dcc4bec2d5c0eba280fefb41cbc3a8c39fd74cd44c506b41e454"
     );
     expect(sha256(canonicalJson(specification))).toBe(
-      "ac982845f3cfd222e0cd373d6db520a321c8836663b9390fc72420a967d6dd2d"
+      "fb692beabc5c89ed3c900010ea2d0991bdb642f4df5547e0c930f797ec4a87d9"
     );
     expect(specification.profile.profile_id).toBe("generic");
     expect(specification.planning_handoff.planning_ready).toBe(true);
@@ -833,6 +1652,12 @@ describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
     const request = canonicalizeDefinitionRequest({
       goal: prior.request.goal,
       constraints: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         mode: "revise",
         requested_profile_id: "generic",
@@ -1232,6 +2057,8 @@ describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
     "risk",
     "open_question",
     "standard",
+    "design_decision",
+    "reference",
   ] as const)("rejects %s projected seed collisions before sealing", (kind) => {
     const fixture = genericSpecificationFixture();
     const base = fixture.draft;
@@ -1251,113 +2078,149 @@ describe("DefinitionRequest, DefinitionFrame, and Specification", () => {
     // Both rows have the same ID seed but distinct source links: no whole-object duplicate.
     const linked = { source_item_indexes: [1] };
     const draft: IndexedSpecificationFixtureDraft =
-      kind === "objective"
+      kind === "design_decision"
         ? {
             ...base,
-            objectives: [...base.objectives, { ...objective, ...linked }],
+            design_decisions: [0, 1].map((index) => ({
+              draft_key: `decision-${index}`,
+              statement: "Propose the same choice.",
+              decision_status: "proposed",
+              evidence_status: "none",
+              basis: "Candidate only.",
+              change_trigger: "New information.",
+              reference_keys: [],
+              requirement_keys: [],
+              source_item_indexes: [index],
+            })),
           }
-        : kind === "requirement"
+        : kind === "reference"
           ? {
               ...base,
-              requirements: [...base.requirements, { ...requirement, source_item_indexes: [0] }],
-              acceptance_criteria: [
-                ...base.acceptance_criteria,
-                {
-                  statement: "Check duplicate requirement",
-                  observation: "Both references project equally.",
-                  requirement_indexes: [3],
-                  source_item_indexes: [0],
-                },
-              ],
+              references: [0, 1].map((index) => ({
+                draft_key: `reference-${index}`,
+                label: "Request",
+                locator: "Request section",
+                source_item_indexes: [index],
+              })),
             }
-          : kind === "acceptance_criterion"
+          : kind === "objective"
             ? {
                 ...base,
-                acceptance_criteria: [
-                  ...base.acceptance_criteria,
-                  { ...criterion, source_item_indexes: [0] },
-                ],
+                objectives: [...base.objectives, { ...objective, ...linked }],
               }
-            : kind === "constraint"
+            : kind === "requirement"
               ? {
                   ...base,
-                  constraints: [...base.constraints, { ...constraint, ...linked }],
+                  requirements: [
+                    ...base.requirements,
+                    { ...requirement, source_item_indexes: [0] },
+                  ],
+                  acceptance_criteria: [
+                    ...base.acceptance_criteria,
+                    {
+                      statement: "Check duplicate requirement",
+                      observation: "Both references project equally.",
+                      requirement_indexes: [3],
+                      source_item_indexes: [0],
+                    },
+                  ],
                 }
-              : kind === "non_goal"
+              : kind === "acceptance_criterion"
                 ? {
                     ...base,
-                    non_goals: [...base.non_goals, { ...nonGoal, ...linked }],
+                    acceptance_criteria: [
+                      ...base.acceptance_criteria,
+                      { ...criterion, source_item_indexes: [0] },
+                    ],
                   }
-                : kind === "assumption"
+                : kind === "constraint"
                   ? {
                       ...base,
-                      assumptions: [
-                        { statement: "Synthetic assumption", source_item_indexes: [0] },
-                        { statement: "Synthetic assumption", ...linked },
-                      ],
+                      constraints: [...base.constraints, { ...constraint, ...linked }],
                     }
-                  : kind === "risk"
+                  : kind === "non_goal"
                     ? {
                         ...base,
-                        risks: [
-                          {
-                            statement: "Synthetic risk",
-                            impact: "bounded",
-                            mitigation: "inspect",
-                            source_item_indexes: [0],
-                          },
-                          {
-                            statement: "Synthetic risk",
-                            impact: "bounded",
-                            mitigation: "inspect",
-                            ...linked,
-                          },
-                        ],
+                        non_goals: [...base.non_goals, { ...nonGoal, ...linked }],
                       }
-                    : kind === "open_question"
+                    : kind === "assumption"
                       ? {
                           ...base,
-                          open_questions: [
-                            {
-                              question: "Synthetic question?",
-                              owner: "caller",
-                              blocking: false,
-                              source_item_indexes: [0],
-                            },
-                            {
-                              question: "Synthetic question?",
-                              owner: "caller",
-                              blocking: false,
-                              ...linked,
-                            },
+                          assumptions: [
+                            { statement: "Synthetic assumption", source_item_indexes: [0] },
+                            { statement: "Synthetic assumption", ...linked },
                           ],
                         }
-                      : {
-                          ...base,
-                          standards_status: [
-                            {
-                              category: "synthetic",
-                              standard: "Synthetic standard",
-                              status: "identified",
-                              rationale: "Admitted hint",
-                              evidence_artifact_slots: [],
-                              source_item_indexes: [0],
-                            },
-                            {
-                              category: "synthetic",
-                              standard: "Synthetic standard",
-                              status: "identified",
-                              rationale: "Admitted hint",
-                              evidence_artifact_slots: [],
-                              ...linked,
-                            },
-                          ],
-                        };
+                      : kind === "risk"
+                        ? {
+                            ...base,
+                            risks: [
+                              {
+                                statement: "Synthetic risk",
+                                impact: "bounded",
+                                mitigation: "inspect",
+                                source_item_indexes: [0],
+                              },
+                              {
+                                statement: "Synthetic risk",
+                                impact: "bounded",
+                                mitigation: "inspect",
+                                ...linked,
+                              },
+                            ],
+                          }
+                        : kind === "open_question"
+                          ? {
+                              ...base,
+                              open_questions: [
+                                {
+                                  question: "Synthetic question?",
+                                  owner: "caller",
+                                  blocking: false,
+                                  source_item_indexes: [0],
+                                },
+                                {
+                                  question: "Synthetic question?",
+                                  owner: "caller",
+                                  blocking: false,
+                                  ...linked,
+                                },
+                              ],
+                            }
+                          : {
+                              ...base,
+                              standards_status: [
+                                {
+                                  category: "synthetic",
+                                  standard: "Synthetic standard",
+                                  status: "identified",
+                                  rationale: "Admitted hint",
+                                  evidence_artifact_slots: [],
+                                  source_item_indexes: [0],
+                                },
+                                {
+                                  category: "synthetic",
+                                  standard: "Synthetic standard",
+                                  status: "identified",
+                                  rationale: "Admitted hint",
+                                  evidence_artifact_slots: [],
+                                  ...linked,
+                                },
+                              ],
+                            };
     const input = { request: fixture.request, frame: fixture.frame };
     const keyedDraft = keyedSpecificationDraft(draft, input.request);
     expect(() => validateSpecificationDraft(keyedDraft, input)).toThrow(
       new RegExp(`${kind} projected stable ID collision`, "u")
     );
+    try {
+      validateSpecificationDraft(keyedDraft, input);
+      throw new Error("unexpected acceptance");
+    } catch (error) {
+      expect(error).toBeInstanceOf(SpecificationDraftValidationError);
+      if (!(error instanceof SpecificationDraftValidationError)) throw error;
+      expect(error.failureClass).toBe("PROJECTION_INVALID");
+    }
     expect(() =>
       sealSpecification({
         ...input,

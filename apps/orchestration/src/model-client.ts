@@ -1366,7 +1366,9 @@ export function buildAgentOpening(input: {
     input.invocation.inputArtifacts.length > 0
       ? `INPUT ARTIFACTS:\n${(inputArtifactBindings ?? inputArtifacts)
           .map((entry) => JSON.stringify(entry))
-          .join("\n")}\nRead each needed ID with artifact_read before working.`
+          .join(
+            "\n"
+          )}\nRead each needed ID with artifact_read before working. Copy IDs character for character; if a read returns ARTIFACT_MISSING, recheck the ID against this list and retry before reporting missing_input.`
       : "INPUT ARTIFACTS: none.",
     (input.invocation.contextOverlays?.length ?? 0) > 0
       ? `OWNER-RESOLVED RESEARCH CONTEXT:\n${input.invocation.contextOverlays

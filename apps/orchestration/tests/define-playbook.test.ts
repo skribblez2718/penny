@@ -42,6 +42,7 @@ import {
   type ModelClient,
   type PlaybookRegistration,
   type SpecificationDraft,
+  specificationProfiles,
 } from "../dist/index.js";
 import { sealOperationId } from "../dist/playbooks/seal-attempt.js";
 import { validateSkillSchema } from "../dist/skill-contracts/common.js";
@@ -795,10 +796,33 @@ describe("provider-free orchestrated Define workflow", () => {
   });
 
   it("passes the reviewed product and both reports to evidence repair without promoting them to proof", async () => {
-    const fixture = genericSpecificationFixture();
+    const base = genericSpecificationFixture();
+    const request = canonicalizeDefinitionRequest({
+      goal: base.request.goal,
+      constraints: {
+        ...definitionRequestConstraints(base.request),
+        run_constraints: ["Use assigned evidence only during this run."],
+      },
+      exactInputArtifactIds: [],
+    });
+    const fixture = {
+      ...base,
+      request,
+      draft: {
+        ...base.draft,
+        source_coverage: [
+          ...base.draft.source_coverage,
+          {
+            source_item_index: 6,
+            disposition: "conduct_only" as const,
+            rationale: "Binding run conduct, never product content.",
+          },
+        ],
+      },
+    };
     const client = new ScriptedDefineClient([
       orientation("author"),
-      Buffer.from(persistedSpecificationDraft(fixture.draft)).toString("utf8"),
+      Buffer.from(persistedSpecificationDraft(fixture.draft, fixture.request)).toString("utf8"),
       veraPass(),
       defineReviewGap("carren", "evidence_gap"),
       orientation("evidence"),
@@ -836,7 +860,7 @@ describe("provider-free orchestrated Define workflow", () => {
     });
     sequence += 1;
     const runId = `run-define-evidence-repair-${sequence}`;
-    const terminal = await service.execute(start(runId));
+    const terminal = await service.execute(start(runId, fixture.request));
     if (terminal.action !== "complete") throw new Error(`repair ended: ${canonicalJson(terminal)}`);
     expect(client.invocations.map((invocation) => invocation.stateId)).toEqual([
       "framing_definition",
@@ -849,6 +873,15 @@ describe("provider-free orchestrated Define workflow", () => {
       "verifying_specification",
       "critiquing_specification",
     ]);
+    for (const invocation of client.invocations) {
+      expect(invocation.task).toContain(
+        `Binding conduct rules (not product content): ${canonicalJson(request.run_constraints)}`
+      );
+      expect(invocation.task).toContain(
+        `Declared handoff (host copies unchanged): ${canonicalJson(request.handoff)}`
+      );
+      expect(invocation.task).toContain("must not link to any product item");
+    }
     const context = service.checkpointer.loadRunById(runId);
     if (context === undefined) throw new Error("repaired run is absent");
     const find = (phase: string, kind: string, version: number) => {
@@ -1216,6 +1249,17 @@ describe("provider-free orchestrated Define workflow", () => {
       );
       expect(invocation.inputArtifacts).toContainEqual(frameRef);
     }
+    // Vera must check profile-required categories, so it receives the authoritative
+    // digest-bound registry rather than only the frame's id/version/digest binding.
+    const verifying = client.invocations.find(
+      (entry) => entry.stateId === "verifying_specification"
+    );
+    expect(verifying?.task).toContain(
+      `REGISTERED_SPECIFICATION_PROFILES:${canonicalJson(specificationProfiles())}`
+    );
+    expect(specificationProfiles().map((profile) => profile.profile_sha256)).toContain(
+      specification.profile.profile_sha256
+    );
     const context = service.checkpointer.loadRunById(runId);
     if (context === undefined) throw new Error("Define completed context is absent");
     const input = {
@@ -1315,6 +1359,12 @@ describe("provider-free orchestrated Define workflow", () => {
     const request = canonicalizeDefinitionRequest({
       goal: "Define a dense but bounded operational specification.",
       constraints: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         mode: "create",
         requested_profile_id: "generic",

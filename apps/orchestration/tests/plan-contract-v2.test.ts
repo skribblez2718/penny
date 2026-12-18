@@ -28,6 +28,12 @@ function fixture() {
   const request = canonicalizePlanRequest({
     goal: "Plan the defined transition without execution.",
     constraints: {
+      run_constraints: [],
+      handoff: {
+        consumer: "Planning consumers",
+        fitness_target: "planning_input",
+        clarification_tolerance: "Clarifying questions are acceptable.",
+      },
       schema_version: 1,
       desired_outcomes: ["The defined transition is ready for safe planning."],
       current_state: { status: "provided", facts: ["The specification is available."] },
@@ -52,7 +58,19 @@ function fixture() {
       },
     ],
     dependencies: [],
+    phases: [
+      {
+        statement: "Establish bounded readiness.",
+        outcome_indexes: [0],
+        depends_on_phase_indexes: [],
+        exit_gate: "Readiness evidence is reviewable.",
+        retires_risk_indexes: [],
+      },
+    ],
+    risks: [],
+    contingencies: [],
     request_coverage: {
+      run_constraint_indexes: [],
       current_state_fact_indexes: [0],
       input_artifact_slots: [0],
       hard_constraint_indexes: [0],
@@ -126,12 +144,10 @@ describe("StrategyDraft and Strategy specification composition", () => {
 
   it("projects exact outcome and specification traceability rules into the model contract", () => {
     const contract = strategyDraftPromptContract();
-    expect(contract).toContain("For ready and blocked, partition request desired-outcome indexes");
+    expect(contract).toContain("repeated links across outcomes are allowed");
+    expect(contract).toContain("Ready covers every desired outcome at least once");
     expect(contract).toContain(
-      "each index exactly once across outcomes with an empty blocked list"
-    );
-    expect(contract).toContain(
-      "For not_applicable, emit no outcomes, dependencies, or blockers and leave every request_coverage array empty"
+      "For not_applicable, emit no outcomes, dependencies, phases, risks, contingencies, or blockers and leave every request_coverage array empty"
     );
     expect(contract).toContain(
       "planning_handoff.planning_ready: false, the strategy must be blocked"
@@ -217,6 +233,12 @@ describe("StrategyDraft and Strategy specification composition", () => {
     const standaloneRequest = canonicalizePlanRequest({
       goal: value.request.goal,
       constraints: {
+        run_constraints: [],
+        handoff: {
+          consumer: "Planning consumers",
+          fitness_target: "planning_input",
+          clarification_tolerance: "Clarifying questions are acceptable.",
+        },
         schema_version: 1,
         desired_outcomes: value.request.desired_outcomes,
         current_state: value.request.current_state,
@@ -234,6 +256,124 @@ describe("StrategyDraft and Strategy specification composition", () => {
     expect(() =>
       validateStrategyDraft(fabricatedStandalone, { request: standaloneRequest })
     ).toThrow(/standalone StrategyDraft cannot fabricate source item coverage/u);
+  });
+
+  it("R15 validates optional phase source IDs against the exact Specification index", () => {
+    const value = fixture();
+    const source = value.sourceItems[0];
+    const phase = value.draft.phases[0];
+    if (source === undefined || phase === undefined)
+      throw new Error("missing phase/source fixture");
+    const linked = {
+      ...value.draft,
+      phases: [{ ...phase, addresses_source_item_ids: [source.source_item_id] }],
+    };
+    const options = {
+      request: value.request,
+      specification: value.specification,
+      specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+    };
+    expect(validateStrategyDraft(linked, options).phases[0]?.addresses_source_item_ids).toEqual([
+      source.source_item_id,
+    ]);
+    expect(() =>
+      validateStrategyDraft(
+        { ...linked, phases: [{ ...phase, addresses_source_item_ids: ["unknown-source"] }] },
+        options
+      )
+    ).toThrow(/unknown Specification source item/u);
+    const sealed = sealStrategy({
+      request: value.request,
+      draft: linked,
+      draftBytes: Buffer.from(
+        `${linked.strategy_report}\nSTRATEGY_CORE:${canonicalJson(Object.fromEntries(Object.entries(linked).filter(([key]) => key !== "strategy_report")))}\nSUMMARY:{"confidence":"CERTAIN","complete":true}`
+      ),
+      requestSha256: planRequestSha256(value.request),
+      sourceRequestArtifactId: PLAN_REQUEST_ARTIFACT_ID,
+      sourceDraftArtifactId: PLAN_DRAFT_ARTIFACT_ID,
+      exactInputArtifactIds: [SPECIFICATION_ARTIFACT_ID],
+      specification: value.specification,
+      specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+    });
+    expect(
+      validateCanonicalStrategyBytes(Buffer.from(canonicalJson(sealed)), undefined, {
+        specification: value.specification,
+        specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+        strictSourceValidation: true,
+      }).phases
+    ).toEqual(sealed.phases);
+  });
+
+  it("keeps a presentation-only phase title out of the stable phase ID and rejects multi-line titles", () => {
+    const value = fixture();
+    const phase = value.draft.phases[0];
+    if (phase === undefined) throw new Error("missing phase fixture");
+    const options = {
+      request: value.request,
+      specification: value.specification,
+      specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+    };
+    const seal = (draft: typeof value.draft) =>
+      sealStrategy({
+        request: value.request,
+        draft,
+        draftBytes: Buffer.from(
+          `${draft.strategy_report}\nSTRATEGY_CORE:${canonicalJson(Object.fromEntries(Object.entries(draft).filter(([key]) => key !== "strategy_report")))}\nSUMMARY:{"confidence":"CERTAIN","complete":true}`
+        ),
+        requestSha256: planRequestSha256(value.request),
+        sourceRequestArtifactId: PLAN_REQUEST_ARTIFACT_ID,
+        sourceDraftArtifactId: PLAN_DRAFT_ARTIFACT_ID,
+        exactInputArtifactIds: [SPECIFICATION_ARTIFACT_ID],
+        specification: value.specification,
+        specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+      });
+    const { title: _omitted, ...untitledPhase } = { ...phase, title: undefined };
+    const untitled = { ...value.draft, phases: [untitledPhase] };
+    const titled = { ...value.draft, phases: [{ ...phase, title: "Probe readiness" }] };
+    const plain = seal(untitled);
+    const named = seal(titled);
+    expect(named.phases[0]?.title).toBe("Probe readiness");
+    expect(named.phases[0]?.phase_id).toBe(plain.phases[0]?.phase_id);
+    expect(
+      validateCanonicalStrategyBytes(Buffer.from(canonicalJson(named)), undefined, {
+        specification: value.specification,
+        specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+        strictSourceValidation: true,
+      }).phases[0]?.title
+    ).toBe("Probe readiness");
+    expect(() =>
+      validateStrategyDraft(
+        { ...value.draft, phases: [{ ...phase, title: "Two\nlines" }] },
+        options
+      )
+    ).toThrow(/title/u);
+    expect(() =>
+      validateStrategyDraft(
+        { ...value.draft, phases: [{ ...phase, title: "x".repeat(97) }] },
+        options
+      )
+    ).toThrow(/title/u);
+  });
+
+  it("R15 rejects phase projected-ID collisions after normalizing exact source-ID sets", () => {
+    const value = fixture();
+    const phase = value.draft.phases[0];
+    const sources = value.sourceItems.slice(0, 2).map((item) => item.source_item_id);
+    if (phase === undefined || sources.length !== 2) throw new Error("phase/source fixture absent");
+    const candidate = {
+      ...value.draft,
+      phases: [
+        { ...phase, addresses_source_item_ids: sources },
+        { ...phase, addresses_source_item_ids: [...sources].reverse() },
+      ],
+    };
+    expect(() =>
+      validateStrategyDraft(candidate, {
+        request: value.request,
+        specification: value.specification,
+        specificationArtifactId: SPECIFICATION_ARTIFACT_ID,
+      })
+    ).toThrow("strategy phases[1] duplicates projected ID of phases[0]");
   });
 
   it("rejects product tampering, wrong source identity, and a stale specification binding", () => {
