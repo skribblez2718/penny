@@ -452,12 +452,8 @@ function expectQuickWorkerTools(
   capture: SessionCapture
 ): void {
   const yamlMaximum = independentYamlTools(projectRoot, agent);
-  // Research registers a fixed subset for Echo; Synthia and Vera inherit their YAML maxima.
-  const expected = agent === "echo" ? EXPECTED_ECHO_WORKFLOW_TOOLS : yamlMaximum;
-  if (agent === "echo") {
-    expect(yamlMaximum, "Echo's catalog maximum").toEqual(expect.arrayContaining([...expected]));
-    expect(expected.length).toBeLessThan(yamlMaximum.length);
-  }
+  if (agent === "echo") expect(yamlMaximum).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
+  const expected = yamlMaximum;
   expect(capture.requested, `${agent} requested tools`).toEqual(expected);
   expect([...capture.active].sort(), `${agent} active tools`).toEqual([...expected].sort());
 }

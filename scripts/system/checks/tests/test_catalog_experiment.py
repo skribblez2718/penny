@@ -45,13 +45,15 @@ def test_obsolete_metadata_and_duplicate_keys_fail(tmp_path: Path) -> None:
         ("emma", "browser_run_code_unsafe", "browser ceiling"),
         ("emma", "browser_start_tracing", "browser ceiling"),
         ("echo", "unregistered_example_tool", "not admitted"),
+        ("echo", "knowledge_base_read", "not admitted"),
+        ("echo", "knowledge_base_maintain", "not admitted"),
         ("echo", "memory_add_drawer", "not admitted"),
         ("echo", "artifact_read", "duplicate tool"),
         ("echo", "", "no empty entries"),
     ],
 )
 def test_catalog_tool_ceiling(tmp_path: Path, agent: str, extra: str, expected: str) -> None:
-    path = fixture(tmp_path, agent, f"artifact_read, knowledge_base_read, {extra}")
+    path = fixture(tmp_path, agent, f"artifact_read, {extra}")
     errors = profiles.check_agent(path)
     if expected:
         assert len(errors) == 1 and expected in errors[0]
@@ -59,11 +61,10 @@ def test_catalog_tool_ceiling(tmp_path: Path, agent: str, extra: str, expected: 
         assert errors == []
 
 
-def test_catalog_requires_exact_artifact_and_documentation_readers(tmp_path: Path) -> None:
+def test_catalog_requires_exact_artifact_reader(tmp_path: Path) -> None:
     errors = profiles.check_agent(fixture(tmp_path, "emma", "read"))
     assert errors == [
         "emma: required tool 'artifact_read' is missing",
-        "emma: required tool 'knowledge_base_read' is missing",
     ]
 
 

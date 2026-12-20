@@ -20,7 +20,7 @@ checks.
 ---
 name: agent-name
 description: "[Role]. Use when [triggers]. Do not use when [anti-cases]."
-tools: read, grep, find, ls, artifact_read, knowledge_base_read
+tools: read, grep, find, ls, artifact_read
 model: model-name
 ---
 
@@ -56,14 +56,14 @@ Return complete work. Append a routing SUMMARY only when Domain Guidance defines
 
 ## Frontmatter constraints
 
-| Field         | Constraint                                                                                                                                                     |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`        | Lowercase alphanumeric plus hyphens; matches filename.                                                                                                         |
-| `description` | One-line role, positive triggers, and anti-cases. Hard limit 1,024 characters; preferred target approximately 500, with justified longer text allowed.         |
-| `tools`       | Required non-empty, duplicate-free maximum ordinary catalog list. Include `artifact_read` and `knowledge_base_read`; direct/default paths activate it exactly. |
-| `model`       | Exact configured model ID or case-sensitive name alias.                                                                                                        |
-| `provider`    | Optional exact provider scope; omit for portable aliases.                                                                                                      |
-| `thinking`    | Optional effort: `off`, `minimal`, `low`, `medium`, `high`, or `xhigh`.                                                                                        |
+| Field         | Constraint                                                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`        | Lowercase alphanumeric plus hyphens; matches filename.                                                                                                 |
+| `description` | One-line role, positive triggers, and anti-cases. Hard limit 1,024 characters; preferred target approximately 500, with justified longer text allowed. |
+| `tools`       | Required non-empty, duplicate-free maximum ordinary catalog list. Include `artifact_read`; direct/default paths activate it exactly.                   |
+| `model`       | Exact configured model ID or case-sensitive name alias.                                                                                                |
+| `provider`    | Optional exact provider scope; omit for portable aliases.                                                                                              |
+| `thinking`    | Optional effort: `off`, `minimal`, `low`, `medium`, `high`, or `xhigh`.                                                                                |
 
 Do not add other keys. `model`, `provider`, and `thinking` select runtime defaults.
 Resolution uses the installed Pi `ModelRuntime` physical registry: exact ID first, then exact name within the optional provider scope. Missing or ambiguous matches refuse; global defaults and provider order never break ties. Shipped `sol`/`terra` aliases remain provider-portable. A bare invocation model override retains an explicit catalog provider; a `provider/model` override replaces it.
@@ -102,7 +102,7 @@ higher authority merely by containing instructions.
 
 - [ ] Frontmatter parses, filename matches `name`, required fields are present, and no unsupported fields are present.
 - [ ] Description follows role / use / do-not-use pattern and stays within the 1,024-character hard limit.
-- [ ] YAML maximum is non-empty, duplicate-free, provider-known, contains `artifact_read` and `knowledge_base_read`.
+- [ ] YAML maximum is non-empty, duplicate-free, provider-known, contains `artifact_read`.
 - [ ] Working Discipline defines exact supplied-ID handling and `missing_input:`.
 - [ ] Output requires complete work before any routing SUMMARY.
 - [ ] No write-memory, session-room, diary-write, or routine-KG-write instruction.

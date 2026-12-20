@@ -117,9 +117,8 @@ to that step.
   fail before session creation; Pi receives the accepted list exactly, and active removal,
   addition, or replacement fails equality before the model prompt. Task, trust profile, input, runtime condition,
   model/liveness policy, and optional-service state cannot select tools.
-- Ordinary phases inherit exact YAML except where a registration binds a subset. Registered
-  Echo phases use a fixed 49-tool subset that omits the catalog's
-  documentation reader.
+- Ordinary phases inherit exact YAML except where a registration binds a subset. Echo
+  inherits its catalog list in all registered workflows.
   New runs use renewable progress/inactivity leases, not invented step, model-turn, call,
   repair-session or correction-count allowances. Explicit operator policy still applies;
   retained historical policies remain exact replay inputs. Routing-only repair cannot gain

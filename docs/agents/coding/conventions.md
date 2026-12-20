@@ -106,7 +106,7 @@ Do not claim an unrun check passed.
 
 ## Subject guidance
 
-Use the Coding routes (`docs/agents/coding/`) to select every topic triggered by the task, including combined concerns. In the flat catalog, look up this document’s backlinks: the topic notes linking to **Subject guidance** carry the individual reading rules. Read the selected guides completely. Do not load the whole library by default or substitute an optional consultation for required reading.
+Use the Coding routes (`docs/agents/coding/`) to select every topic triggered by the task, including combined concerns. Read the selected guides completely. Do not load the whole library by default or substitute an optional consultation for required reading.
 Subject guides supply contextual engineering choices; they do not expand action authority,
 authorize unrelated cleanup, or waive the mandatory safety and evidence contracts above.
 

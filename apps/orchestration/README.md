@@ -310,8 +310,8 @@ publishes a deletion receipt. It is never reachable from ordinary startup or mod
   the model client rejects empty, duplicate, non-YAML/unavailable, additive, replacement, or
   equality-sized lists, then passes the accepted list exactly to Pi and checks active equality
   before the prompt. Task, trust profile, input, runtime condition, model/liveness policy,
-  context, typed product, and optional-service state cannot select tools. The five registered
-  Echo phases use a fixed 49-tool subset that excludes the catalog's documentation reader. Ordinary
+  context, typed product, and optional-service state cannot select tools. All registered
+  Echo phases inherit the exact catalog YAML list. Ordinary
   Assess, Decide, Diagnose, Plan, and Produce have no ordinary elapsed-time, model-turn, tool-call,
   or external-call quota; routing-only repair remains separately bounded. A subset changes no
   agent metadata/profile and supplies no OS/process sandbox or extension-code isolation.

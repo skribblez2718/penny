@@ -49,7 +49,7 @@ An artifact's **[slot](../agents/vocabulary/artifacts-and-evidence.md#slot)** sa
 
 ## Which graph?
 
-The **[documentation graph](../agents/vocabulary/documentation-graph.md#documentation-graph)** helps Penny find original Markdown passages. An authored link tells you what an author pointed to. A search hit or an inferred relationship tells you where to look, not what is true. A **[source locator](../agents/vocabulary/documentation-graph.md#source-locator)** points to the passage at a particular revision. A **[refresh](../agents/vocabulary/documentation-graph.md#refresh)** updates the derived graph through its controlled publication path; it doesn't rewrite the source.
+The **[documentation graph](../agents/vocabulary/documentation-graph.md#documentation-graph)** is an optional index of original Markdown passages. An authored link tells you what an author pointed to. A search hit or an inferred relationship tells you where to look, not what is true. A **[source locator](../agents/vocabulary/documentation-graph.md#source-locator)** points to the passage at a particular revision. A **[refresh](../agents/vocabulary/documentation-graph.md#refresh)** updates the derived graph through its controlled publication path; it doesn't rewrite the source.
 
 The **[temporal knowledge graph](../agents/vocabulary/memory-and-operations.md#temporal-knowledge-graph)** belongs to MemPalace. It preserves durable facts and when they hold. “Look in the KG” is ambiguous: finding a documentation passage and recalling a past decision are different jobs with different sources.
 

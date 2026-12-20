@@ -21,9 +21,8 @@ worker identity, opening/guidance, phase schemas, optional fixed phase tool subs
 policy. Tool selection follows the [binding runtime rule](../agents/discovery-and-tools.md#binding-runtime-rule);
 [catalog checks](../agents/tool-profiles.md) validate the static YAML maximum. `ingress:skill` requires start admission.
 
-Ordinary generic-child phases use exact YAML by default. Echo phases named in the
-[documentation graph rollout](../agents/tool-profiles.md#documentation-graph-reads) bind a fixed
-49-tool subset that omits the documentation reader. Artifact-only registrations likewise
+Ordinary generic-child phases, including Echo, use the exact catalog YAML by default.
+[Artifact-only registrations](../agents/tool-profiles.md#workflow-tool-boundaries)
 keep their exact narrower tool lists.
 
 ## Registration, visibility, and composition

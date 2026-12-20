@@ -28,6 +28,7 @@ import {
 } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
+  createToolSearchExtension,
   DefaultResourceLoader,
   ModelRuntime,
   SessionManager,
@@ -78,7 +79,8 @@ import type { RouteReader, RouteSemanticHost } from "../../../../apps/knowledge-
 import type { KnowledgeBaseMaintenancePorts } from "../../../../apps/knowledge-base/src/refresh.js";
 import { generation } from "../../../../apps/knowledge-base/src/neo4j-model.js";
 import * as cypher from "../../../../apps/knowledge-base/src/neo4j-cypher.js";
-import knowledgeBase, {
+import operatorCommands, {
+  registerRead,
   createKnowledgeBaseExtension,
   createKnowledgeBaseIngestionExtension,
   type KnowledgeBaseIngestionBinding,
@@ -88,7 +90,14 @@ import knowledgeBase, {
   KNOWLEDGE_BASE_MAINTAIN,
   KNOWLEDGE_BASE_READ,
 } from "../index.js";
+import { installedKnowledgeBase } from "../installed-host.js";
+import { registerKnowledgeBaseMaintenance } from "../maintenance.js";
 import { compactSearchText } from "../search-format.js";
+
+// Exercise the standalone SDK adapters explicitly, outside ordinary Pi discovery.
+const graphFixture: ExtensionFactory = (pi) => {
+  registerRead(pi, installedKnowledgeBase(pi, registerKnowledgeBaseMaintenance));
+};
 
 type ReceiveReply = (reply: PassThrough) => void;
 const { queryWire, rerankWire, nomicWire } = vi.hoisted(() => ({
@@ -286,8 +295,8 @@ async function runtime(
     noPromptTemplates: true,
     additionalPromptTemplatePaths: options.docsPrompts
       ? [
-          resolve(import.meta.dirname, "../../../prompts/kb-update-with-impact.md"),
-          resolve(import.meta.dirname, "../../../prompts/kb-drift-audit.md"),
+          resolve(import.meta.dirname, "./fixtures/kb-update-with-impact.md"),
+          resolve(import.meta.dirname, "./fixtures/kb-drift-audit.md"),
         ]
       : [],
     noThemes: true,
@@ -681,7 +690,7 @@ it("runs the installed ontology command offline and refuses arguments and withdr
   vi.stubEnv("PENNY_KB_NEO4J_PASSWORD", undefined);
   const notify = vi.fn<ExtensionUIContext["notify"]>();
   const launch = (projectTrusted: boolean) =>
-    runtime([], [knowledgeBase], [], {
+    runtime([], [operatorCommands], [], {
       cwd: root,
       mode: "tui",
       projectTrusted,
@@ -1462,7 +1471,7 @@ it.each([
     const notify = vi.fn<ExtensionUIContext["notify"]>();
     let approve = false;
     const confirm = vi.fn<ExtensionUIContext["confirm"]>(async () => true);
-    const handle = await runtime([], [knowledgeBase], [], {
+    const handle = await runtime([], [operatorCommands], [], {
       cwd: root,
       mode: "tui",
       projectTrusted: true,
@@ -1550,24 +1559,40 @@ it.each([
   }
 );
 
-it("loads the conventional file entry through the installed SDK and never registers ambient maintenance", async () => {
-  vi.stubEnv("PENNY_KB_NEO4J_PASSWORD", undefined);
+it("keeps operator commands and excludes graph tools even with a configured trusted primary", async () => {
+  const f = await installedFixture();
   const handle = await runtime(
-    [KNOWLEDGE_BASE_READ],
+    ["read", "tool_search"],
+    [createToolSearchExtension(), operatorCommands],
     [],
-    [resolve(import.meta.dirname, "../index.ts")]
+    {
+      cwd: f.projectRoot,
+      mode: "tui",
+      ui: terminal().ui,
+      projectTrusted: true,
+    }
   );
   try {
-    expect(handle.session.getActiveToolNames()).toEqual([KNOWLEDGE_BASE_READ]);
-    expect(handle.session.getAllTools().map(({ name }) => name)).not.toContain(
-      KNOWLEDGE_BASE_MAINTAIN
+    const { session } = handle;
+    expect(session.extensionRunner.getCommand("kb-enrich")).toBeDefined();
+    const retired = [KNOWLEDGE_BASE_READ, KNOWLEDGE_BASE_MAINTAIN];
+    expect(session.getAllTools().filter(({ name }) => name.startsWith("knowledge_base_"))).toEqual(
+      []
     );
-    expect(
-      await handle.call(KNOWLEDGE_BASE_READ, { request: { action: "source", path } })
-    ).toMatchObject({
-      isError: true,
-      texts: [expect.stringContaining("no trusted local knowledge-base read binding")],
-    });
+    session.setActiveToolsByName(["read", "tool_search", ...retired]);
+    expect(session.getActiveToolNames().sort()).toEqual(["read", "tool_search"]);
+    for (const name of retired) {
+      const search = await handle.call("tool_search", { query: name });
+      expect(search.isError).toBe(false);
+      expect(search.texts.join("\n")).not.toContain("knowledge_base_");
+      expect(session.getActiveToolNames()).not.toContain(name);
+      expect((await handle.call(name, {})).isError).toBe(true);
+    }
+    await session.reload();
+    expect(session.getAllTools().filter(({ name }) => name.startsWith("knowledge_base_"))).toEqual(
+      []
+    );
+    expect(f.publish).not.toHaveBeenCalled();
   } finally {
     handle.session.dispose();
   }
@@ -1922,10 +1947,10 @@ function readTerminal() {
   };
 }
 
-it("runs the installed primary refresh and impact entrypoints with native templates; denies stale and gated reviews", async () => {
+it("runs the isolated SDK refresh and impact entrypoints with fixture templates; denies stale and gated reviews", async () => {
   const f = await installedFixture();
   const t = terminal();
-  const handle = await runtime(undefined, [knowledgeBase], [], {
+  const handle = await runtime(undefined, [graphFixture], [], {
     cwd: f.projectRoot,
     mode: "tui",
     ui: t.ui,
@@ -2035,7 +2060,7 @@ it("keeps ineligible installed searches lexical by default and refuses explicit 
     [undefined, "tui", await sandbox(), true, t.ui],
   ] as const) {
     vi.stubEnv("PENNY_RUNTIME_ROLE", role);
-    const handle = await runtime([KNOWLEDGE_BASE_READ], [knowledgeBase], [], {
+    const handle = await runtime([KNOWLEDGE_BASE_READ], [graphFixture], [], {
       cwd,
       mode,
       ui,
@@ -2073,7 +2098,7 @@ it("keeps ineligible installed searches lexical by default and refuses explicit 
   }
   vi.stubEnv("PENNY_RUNTIME_ROLE", "primary");
   const beforeRestricted = f.queries.length;
-  const restricted = await runtime([], [knowledgeBase], [], {
+  const restricted = await runtime([], [operatorCommands], [], {
     cwd: f.projectRoot,
     mode: "tui",
     ui: t.ui,
@@ -2212,7 +2237,7 @@ it("uses only the enrichment setting for Terra, with separate disclosure and che
   const f = await installedFixture();
   const t = terminal();
   const models = installedModels();
-  const handle = await runtime(undefined, [knowledgeBase], [], {
+  const handle = await runtime(undefined, [graphFixture], [], {
     cwd: f.projectRoot,
     mode: "tui",
     ui: t.ui,
@@ -2327,7 +2352,7 @@ it("pages the exact enrichment candidate before one approval and keeps quotes ou
       promptEvents(event.title);
     });
   };
-  const handle = await runtime(undefined, [knowledgeBase, audit], [], {
+  const handle = await runtime(undefined, [graphFixture, audit], [], {
     cwd: f.projectRoot,
     mode: "tui",
     ui: t.ui,
@@ -2513,7 +2538,7 @@ async function enrichmentFixture(flag: string, modelId = TERRA_MODEL_ID) {
   vi.stubEnv("PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS", flag);
   const t = terminal();
   const models = installedModels(modelId);
-  const handle = await runtime(undefined, [knowledgeBase], [], {
+  const handle = await runtime(undefined, [graphFixture], [], {
     cwd: f.projectRoot,
     mode: "tui",
     ui: t.ui,
@@ -2576,7 +2601,7 @@ it("fails closed on unsupported selectors, inexact catalogs, or an unavailable e
   const f = await installedFixture();
   const t = readTerminal();
   const models = installedModels();
-  const handle = await runtime(undefined, [knowledgeBase], [], {
+  const handle = await runtime(undefined, [graphFixture], [], {
     cwd: f.projectRoot,
     mode: "tui",
     ui: t.ui,
@@ -2654,7 +2679,7 @@ it.each([
   vi.stubEnv("PENNY_KB_LOCAL_SEARCH", value);
   const t = readTerminal();
   const models = installedModels();
-  const handle = await runtime(undefined, [knowledgeBase], [], {
+  const handle = await runtime(undefined, [graphFixture], [], {
     cwd: f.projectRoot,
     mode: "tui",
     ui: t.ui,
@@ -2950,7 +2975,7 @@ async function installedSearchFixture() {
   const f = await installedFixture();
   const t = readTerminal();
   const models = installedModels();
-  const handle = await runtime(undefined, [knowledgeBase], [], {
+  const handle = await runtime(undefined, [graphFixture], [], {
     cwd: f.projectRoot,
     mode: "tui",
     ui: t.ui,
@@ -3181,7 +3206,7 @@ it("does not bind the installed encoder for workers despite a valid pack and an 
   await f.writePack(f.pack);
   vi.stubEnv("PENNY_RUNTIME_ROLE", "worker");
   const t = readTerminal();
-  const handle = await runtime(undefined, [knowledgeBase], [], {
+  const handle = await runtime(undefined, [graphFixture], [], {
     cwd: f.projectRoot,
     mode: "tui",
     ui: t.ui,

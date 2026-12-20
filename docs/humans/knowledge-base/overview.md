@@ -1,18 +1,16 @@
 # Documentation graph
 
-Penny's local graph indexes admitted working-copy Markdown. Search finds leads; the current files are the authority. Use `knowledge_base_read` to locate and read the original, including every continuation and relevant qualification.
+Penny uses AGENTS.md and the current Markdown files to find project guidance.
+Editing those files requires no graph refresh. The optional graph application
+stores a derived index for operator use and separate research. It is independent
+of durable memory and workflow artifacts.
 
-When someone changes indexed documentation, the editor requests a deterministic refresh after the last edit, or hands the changed paths to the trusted primary if they cannot request one. A refresh needs operator approval. While the graph lags, ordinary source reads, exact path lookup and explicit keyword searches can still use the current files. Those results are labeled `working-copy`; they do not return stale backlinks or count as a refreshed graph.
+Pi offers no documentation graph tools to the primary model or catalog agents.
+Use the [operator CLI](../../../apps/knowledge-base/README.md#operator-cli) only
+for separately authorized maintenance. Existing data stays in place.
 
-Reading rules can cross directories. A guide can mark a linked companion as required for a scope, conditional on the work, or optional for a question. Look up backlinks to see why a guide was suggested, or its path to see what it points to. The agent still checks the scope and reads the original; a bare link is not a requirement.
-
-Use `/kb-drift-audit <exact changed paths>` to request a read-only comparison of the current and one retained former graph generation. The result distinguishes broken links, relationships worth reviewing, and gaps. A missing former generation or a stale index cannot establish that there was no drift. `/kb-update-with-impact <exact paths and edits>` requests an authorized primary-session edit, a separately approved refresh, and a fenced impact review. The prompts are optional and add no permissions.
-
-**Finding a guide.** The agent can open a known path, search by meaning, or follow links before or after searching. In a trusted primary terminal configured for Qwen, ordinary searches request semantic retrieval. Only `PENNY_KB_LOCAL_SEARCH=1` in the protected settings gives standing permission to send the task query and bounded non-protocol excerpts of the authorized current worktree to local Ollama `dengcao/Qwen3-Reranker-4B:Q8_0`. With a reviewed pack for the current generation, local `nomic-embed-text:latest` gets the query alone and can find sections that keyword matching missed. There is no per-query prompt. Restart Pi after changing the setting; no service restart is needed.
-
-Without the opt-in, configured semantic search reports a failure rather than switching silently to keyword search. Explicit lexical search, exact lookup and source reads still work without the setting. Local permission does not make the material public or authorize external processing or export, including normal traffic to the conversation model.
-
-**Enriching the graph.** Ask in plain Pi chat for candidate sections, for example after changing a guide. That request is for suggestions only, not an enrichment command or a scheduled job. Follow the [selection recipe](../../../.pi/extensions/knowledge-base/README.md#choose-and-publish-an-enrichment-batch) to choose one to four eligible public sections by exact current ID. Only the operator types `/kb-enrich` with those IDs in the idle trusted primary terminal.
+**Enriching the graph.** An operator with verified current section IDs can
+request a bounded enrichment batch from the trusted primary terminal.
 
 Pi normally asks before sending the exact excerpts. If the operator has set `PENNY_KB_OPENAI_TERRA_PUBLIC_DOCS=1` in the protected `.env` and restarted Pi, running `/kb-enrich` on those IDs authorizes sending them to exact `openai/gpt-6.1-terra` without a disclosure prompt. Verify the material is public before invoking the command. This does not change conversation or SDK permissions; catalog agents cannot maintain or enrich the graph.
 

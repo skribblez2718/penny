@@ -6,7 +6,7 @@ Part of the [canonical vocabulary](../glossary.md). **Documentation graph** mean
 
 ### Documentation graph
 
-The `@penny/knowledge-base` application projects a revision of admitted documentation; the `knowledge-base` Pi extension exposes navigation and original reads. In this context **KB** is shorthand for knowledge base, not a synonym for MemPalace, all project knowledge or the graph database software (Neo4j). **GraphRAG** means graph-assisted retrieval for generation: a method that can use this graph, not another name for the service, a required answer engine or a demonstrated retrieval win. [Application](../../../apps/knowledge-base/README.md) · [retrieval design](../../../apps/knowledge-base/RETRIEVAL-DESIGN.md)
+The `@penny/knowledge-base` application projects a revision of admitted documentation; Penny reads the originals through Markdown routes. Graph operations are optional and operator-controlled. In this context **KB** is shorthand for knowledge base, not a synonym for MemPalace, all project knowledge or the graph database software (Neo4j). **GraphRAG** means graph-assisted retrieval for generation: a method that can use this graph, not another name for the service, a required answer engine or a demonstrated retrieval win. [Application](../../../apps/knowledge-base/README.md) · [retrieval design](../../../apps/knowledge-base/RETRIEVAL-DESIGN.md)
 
 ### Documentation router
 
