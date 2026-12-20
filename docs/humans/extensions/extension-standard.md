@@ -492,7 +492,7 @@ This extension is bundled with Penny. No installation required.
 
 \`\`\`bash
 bun run typecheck
-bun run test:all
+bun run test:unit
 \`\`\`
 
 Document only suite-specific commands that the package manifest actually provides.
@@ -522,13 +522,10 @@ Before submitting an extension:
 - [ ] `test:all` runs typecheck before every test command.
 - [ ] Every test/smoke file is runner-mapped; no test level is claimed without a configuration.
 
-**Root gates:**
+**Verification scope:**
 
-- [ ] `bun run format:check` passes.
-- [ ] `bun run lint` passes the dynamic inventory, architecture, and zero-warning sequential runner.
-- [ ] `bun run typecheck` passes every strict project.
-- [ ] `bun run typescript:guard-tests` passes when guard behavior changes.
-- [ ] `bun run test:typescript` passes; the live-model smoke is separately authorized or reported as skipped.
+- [ ] Follow the [TypeScript delivery checklist](../coding/typescript.md#delivery-checklist) for the affected packages.
+- [ ] New extensions pass inventory, package, registration and test mapping checks.
 - [ ] `make verify-publication` passes when the delivery scope requires the aggregate local gate.
 
 **Functionality:**

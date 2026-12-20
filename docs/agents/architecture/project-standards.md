@@ -81,7 +81,7 @@ All extensions follow Pi's reference implementations. Deviations require documen
 
 ### Task Completion Protocol
 
-Before claiming an implementation complete, verify the checks applicable to the changed contracts and task scope. Record why a check is inapplicable; a small change does not waive checks required by its owning contract. Review, diagnosis and planning assess available evidence and gaps without claiming unrun work passed. [Coding Conventions](../coding/conventions.md) owns code-quality obligations; [Security Invariants](../security/coding/security-invariants.md) owns affected-boundary evidence and exception approval.
+Before claiming an implementation complete, apply [change-aware verification](../coding/conventions.md#change-aware-verification) to the changed contracts and affected consumers. Record why a check is inapplicable. A small change cannot waive an owning contract's requirements. Review, diagnosis and planning assess available evidence and gaps without claiming unrun work passed. [Security Invariants](../security/coding/security-invariants.md) owns affected-boundary evidence and exception approval.
 
 | #   | Check               | Verification                                                                                                                                                        |
 | --- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

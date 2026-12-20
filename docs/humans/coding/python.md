@@ -16,7 +16,9 @@ lints it, mypy checks typed production code, and pytest runs Python tests.
 Workflow orchestration remains TypeScript under `apps/orchestration/` and uses
 Bun; do not implement skill workflows in Python.
 
-The configured commands are:
+For local changes, use the virtual environment's Flake8 and Black in check mode on
+changed files. Run mypy on affected production code and pytest on the relevant
+tests, including affected callers. The `py:*` commands below cover the repository.
 
 ```bash
 make setup                  # complete locked dependencies, builds, and binding checks

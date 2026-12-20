@@ -59,16 +59,10 @@ See the [Extension Standard](extension-standard.md) for the complete authoring c
 
 ## Verification
 
-```bash
-bun run typescript:inventory
-bun run typescript:architecture
-bun run lint
-bun run typecheck
-bun run test:typescript
-```
-
-These commands discover the live owned TypeScript inventory; there is no static file count or normal
-migration baseline. Use `make verify-publication` for the aggregate local publication gate.
+For dependency or package contract changes, run `bun run typescript:architecture`
+from the root. It includes inventory findings. Follow the [TypeScript delivery
+checklist](../coding/typescript.md#delivery-checklist) for affected packages,
+consumers and rebuilds. A workspace-wide SDK update requires broader qualification.
 
 ## Python: uv
 

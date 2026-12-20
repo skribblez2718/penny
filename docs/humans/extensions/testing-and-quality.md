@@ -23,7 +23,7 @@ coverage guarantee.
 | `bun run lint`                    | Run inventory, architecture, and sequential type-aware ESLint with zero warnings.                                                               |
 | `bun run typecheck`               | Run inventory, architecture, and all extension/library/application plus orchestration test/smoke projects.                                      |
 | `bun run test:typescript`         | Run inventory, architecture, shared-library tests, and every distinct Vitest config reachable from package `test:all`.                          |
-| `bun run format:check`            | Check TypeScript, JavaScript, JSON, and Markdown formatting.                                                                                    |
+| `bun run format:check`            | Check TypeScript, JavaScript and JSON formatting. Markdown has a separate advisory check.                                                       |
 | `bun run test:all`                | Run root TypeScript/Python typecheck, lint, format checks, aggregate TypeScript tests, and Python tests.                                        |
 | `make verify-publication`         | Run frozen Bun/uv installs; format, lint, strict checks, guards, mapped TypeScript and root tests, builds, Make checks, and staged secret scan. |
 
@@ -140,10 +140,8 @@ delivery or publication command path and never establish full compliance.
 
 ## Delivery checklist
 
-- [ ] Focused package tests pass when behavior changed.
-- [ ] Edited files pass `bun run format:check` or a targeted Prettier check.
-- [ ] Root `bun run lint` and `bun run typecheck` pass for TypeScript changes.
-- [ ] `bun run typescript:guard-tests` passes when guard behavior changes.
-- [ ] `bun run test:typescript` executes all mapped offline configs.
+- [ ] Follow the [TypeScript delivery checklist](../coding/typescript.md#delivery-checklist).
+- [ ] Local fixes pass changed-file formatting and lint, package typechecking and focused tests.
+- [ ] Shared changes cover affected consumers and integration paths. Run detector self-tests when guard behavior changes.
 - [ ] The live-model cohort is explicitly authorized and run, or honestly reported as skipped.
 - [ ] `make verify-publication` passes when the requested scope requires the aggregate local gate.

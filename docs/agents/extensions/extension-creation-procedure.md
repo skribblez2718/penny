@@ -69,10 +69,17 @@ or the closed assertion registry here.
 
 ## Verification
 
-While iterating from the extension, run `bun run typecheck` and `bun run test:all`.
-Before delivery, complete the [TypeScript delivery checklist](../coding/typescript.md#delivery-checklist)
-and run the root `bun run typescript:guard-tests` detector suite. Inventory must discover the
-extension and map all test/smoke files dynamically, without a frozen count or migration baseline.
+For an existing extension, read its README and package scripts. Apply
+[local TypeScript verification](../coding/typescript.md#local-verification) to the
+changed behavior and affected consumers. A localized fix needs changed-file checks,
+the extension's typecheck and relevant tests. Stop there when they cover the
+affected paths. Avoid repeating passed checks through package-wide scripts.
+Expand only for an uncovered consumer, integration, risk or required gate.
+Skip unrelated packages and guard self-tests.
+
+A new extension also needs workspace, inventory, registration and test
+mapping checks. Verify changes to tool exposure through the affected primary and
+worker paths. Preserve required integration and lifecycle tests.
 
 The [external/live-test gates](../coding/typescript.md#test-execution-and-the-live-model-gate)
 retain separate opt-ins; a routed or skipped cohort is not qualification evidence.
@@ -82,7 +89,7 @@ this procedure does not authorize installs, external tests, or publication by it
 ## Checklist
 
 - [ ] Extension factory, README, workspace entry, manifest, strict project, and mapped tests exist.
-- [ ] Shared [TypeScript delivery checks](../coding/typescript.md#delivery-checklist) and
-      `typescript:guard-tests` pass with no unsupported new test-host seam.
+- [ ] Applicable [TypeScript delivery checks](../coding/typescript.md#delivery-checklist)
+      pass with no unsupported new test-host seam.
 - [ ] Provider-visible descriptions meet their standard; no runtime `promptGuidelines` exists.
 - [ ] Report external/live-model skips and any unverified integration boundary honestly.

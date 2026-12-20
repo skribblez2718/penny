@@ -160,5 +160,5 @@ uses the replacement prompt instead. The pinned `ExtensionAPI` has no
 - [ ] Event names and `(event, ctx)` handlers exist in the pinned `ExtensionAPI` types.
 - [ ] No module-scope environment read or unsupported `appendSystemPrompt` call exists.
 - [ ] Every test file is mapped to a runner reachable from package `test:all`.
-- [ ] Focused `bun run typecheck` and `bun run test:all` pass for the package.
-- [ ] Applicable root format, lint, typecheck, and aggregate test gates pass.
+- [ ] Changed files pass formatting and lint. Affected packages pass typechecks and relevant tests.
+- [ ] Follow the [TypeScript delivery checklist](../coding/typescript.md#delivery-checklist) for broader checks.

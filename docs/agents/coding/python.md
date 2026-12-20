@@ -11,14 +11,20 @@ ownership rules are not downstream requirements.
 
 ## Required toolchain
 
-For Penny implementation work, run these gates. Review/diagnosis and planning follow
+For Penny implementation work, apply [change-aware verification](conventions.md#change-aware-verification).
+From the root, pass explicit changed Python paths to `.venv/bin/flake8 --config .flake8`
+and `.venv/bin/black --check --config pyproject.toml`. Pass affected production modules
+and consumers to `.venv/bin/mypy --config-file pyproject.toml` within the configured
+typecheck scope. Run `.venv/bin/python -m pytest` with the relevant test paths or node
+IDs. Inspect deleted modules through their callers and tests. Use the repository-wide
+commands below when impact or qualification requires those gates. Review/diagnosis and planning follow
 [Coding Conventions task modes](conventions.md#task-modes), assessing or specifying
 evidence rather than claiming unrun checks passed.
 
 1. **Lint passes with zero errors.** `bun run py:lint`
 2. **Format passes.** `bun run py:format:check`
 3. **Typecheck passes.** `bun run py:typecheck`
-4. **Tests pass.** Run focused pytest tests plus the applicable aggregate suite.
+4. **Tests pass.** Run the affected pytest suites.
 
 Mypy is a delivery gate. Do not silence an error with an untyped definition, `Any`, or a blanket ignore when a concrete model or narrow protocol can express the contract.
 
@@ -53,10 +59,7 @@ Test fakes should implement a narrow `Protocol` or a small concrete fake rather 
 Implementation checklist for Penny-owned Python; use caller-owned equivalents outside
 Penny. Apply the task-mode distinction above for read-only work.
 
-- [ ] `bun run py:lint` passes
-- [ ] `bun run py:format:check` passes
-- [ ] `bun run py:typecheck` passes
-- [ ] Focused pytest tests pass
+- [ ] Flake8, Black, mypy and pytest pass for the affected scope
 - [ ] Public APIs and durable state have explicit models/types
 - [ ] External data is validated before use
 - [ ] No broad `Any`, cast, or ignore bypasses a known contract

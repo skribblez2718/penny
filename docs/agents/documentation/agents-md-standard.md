@@ -108,6 +108,18 @@ When a change introduces or changes a shared concept or relationship type, updat
 
 ## Finish an indexed documentation change
 
+For prose and routing changes, check the affected links, incoming references and
+applicable routes. Use `make check-agents-links` for index or membership changes
+and `make check-doc-links` for covered Markdown links. For local formatting, pass
+only edited Markdown paths to `node_modules/.bin/prettier --check`. The advisory
+repository-wide Markdown check belongs to CI. Local scope does not change CI
+triggers, even for documentation-only pull requests. Check new untracked targets
+and links outside the checkers' scope directly. Exercise representative tasks
+against changed triggers, including a case that should stay outside the route.
+Documentation alone does not require compiling or testing unrelated code. For
+executable examples, runtime-loaded instructions or permission changes, also verify
+the affected behavior under its owning contract.
+
 The editor owns the graph update. After the final edit in a batch, request one deterministic refresh if any admitted Markdown under `docs/agents/` or `docs/penny/` changed. This includes nested indexes, new or deleted files, moves and renames, byte-only edits (such as line endings), and changes that bring a path into or out of the index. Do not wait for a reader to discover a hash mismatch. Files outside the admitted corpus do not by themselves require a refresh.
 
 In the trusted primary, request `knowledge_base_maintain({action: "refresh"})` and let the operator approve or decline that action. Count the graph as current only on an `unchanged` receipt or a `published` receipt with `freshness: "current"`. If you lack maintenance authority, or the result is refused, failed, unknown or not current, hand the primary the exact changed paths (both endpoints for a rename), the result, and the pending verification. Do not report the graph as updated, retry an unknown publication, or substitute a rebuild or model enrichment. See [Documentation graph](../knowledge-base/documentation-graph.md#change-impact) for impact review when needed.

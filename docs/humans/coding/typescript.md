@@ -25,7 +25,7 @@ Adding a file must increase the inventory and acquire the same coverage automati
 | `bun run lint`                    | Inventory and architecture pass, then ESLint runs with zero warnings over sequential type-aware project partitions.                                                                                      |
 | `bun run typecheck`               | Inventory and architecture pass, then all extension, library, application, orchestration-test, and orchestration-smoke projects check.                                                                   |
 | `bun run test:typescript`         | Inventory and architecture pass, orchestration's production path builds, shared-library tests run, then each distinct reachable Vitest configuration runs once.                                          |
-| `bun run format:check`            | Prettier checks TypeScript, JavaScript, JSON, and Markdown without rewriting files.                                                                                                                      |
+| `bun run format:check`            | Prettier checks TypeScript, JavaScript and JSON. Markdown has a separate advisory `format:check:markdown` command.                                                                                       |
 | `make verify-publication`         | Runs frozen Bun/uv installs; format, lint, strict checks, guards, mapped TypeScript and root tests, builds, Make checks, and staged secret scan—without staging, remote access, or live-model execution. |
 
 The root linter is intentionally sequential. A coordinator assigns every TypeScript file to exactly
@@ -233,11 +233,15 @@ network dependency is deliberately authorized.
 
 For implementation in Penny-owned TypeScript. Reviews assess available evidence and gaps; plans identify required checks without claiming they ran:
 
-1. Run focused tests that prove the behavior.
-2. Run `bun run format:check`.
-3. Run root `bun run lint` and `bun run typecheck`; package-only checks are useful during iteration but
-   do not replace the root gates for shared, package, or cross-project changes.
-4. Run `bun run test:typescript` for the aggregate mapped TypeScript suites.
-5. Report the live-model smoke as skipped unless it was separately authorized and run.
-6. Use `make verify-publication` when the delivery scope calls for the aggregate local publication
-   gate.
+1. [Trace affected consumers](conventions.md#choosing-local-checks). Run Prettier and
+   zero-warning ESLint on the changed files they cover.
+2. Typecheck the owning project and affected consumers. Run focused tests and
+   required integrations. For `.pi/lib`, use `bun run typecheck:lib` and
+   `bun run test:lib <test-file>` from the root. Rebuild orchestration when
+   its build inputs change.
+3. Check inventory for discovery and test mapping changes. Run architecture
+   checks for guarded contracts such as tool registration. Run detector self-tests
+   when changing the detectors or their fixtures.
+4. Use broader gates when impact spans the repository or remains unclear. Preserve
+   full CI and run `make verify-publication` when publication qualification is required.
+5. Report what ran, including any skipped live-model or external checks.

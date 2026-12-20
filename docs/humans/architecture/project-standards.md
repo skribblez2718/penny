@@ -54,7 +54,7 @@ Before a feature or fix is called complete, apply the checks required by its cha
 
 | #   | Check               | What It Means                                                                                                                                        |
 | --- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Lint clean          | The code passes `flake8` or `bun run lint`                                                                                                           |
+| 1   | Lint clean          | [Local checks](../coding/conventions.md#choosing-local-checks) cover changed files and affected projects.                                            |
 | 2   | Unit tests          | Changed public behavior and boundaries have appropriate checks                                                                                       |
 | 3   | Integration tests   | Multi-module interactions are tested                                                                                                                 |
 | 4   | E2E tests           | Full lifecycle is mandatory for lifecycle, orchestration, custody, gate, recovery or delivery changes, and wherever the feature contract requires it |

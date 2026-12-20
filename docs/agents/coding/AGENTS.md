@@ -1,6 +1,6 @@
 # Coding Best Practices — Agent Reference Index
 
-- [Coding Conventions](conventions.md): MUST READ FOR every code-affecting task — quality contracts, task-mode obligations, and delivery evidence.
+- [Coding Conventions](conventions.md): MUST READ FOR every code-affecting task — quality contracts, task-mode obligations, and verification of changes and affected consumers.
 - [Deployment Conventions](deployment-conventions.md): MUST READ FOR deployed-service, infrastructure, ingress, release-path, or operational-configuration work — generic production-safety and verification guidance.
 - [Engineering Practice](engineering-practice.md): READ WHEN clarifying requirements, choosing incremental delivery or learning approaches, negotiating quality and scope tradeoffs, or improving repetitive engineering feedback — honest outcomes, reversible choices, tracer slices, prototypes, tools, and communication.
 - [Design](design/AGENTS.md): READ WHEN designing, changing, reviewing, or diagnosing decomposition, shared abstractions, module responsibilities, APIs, contracts, architectural seams, or dependency direction — complexity, information hiding, interfaces, and boundary economics.
