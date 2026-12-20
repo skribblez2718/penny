@@ -5,7 +5,7 @@
 - [Flow Diagrams](flow-diagrams.md): READ WHEN creating or updating a skill flow diagram — diagram standard and drift checks.
 - [Loops](loops.md): READ WHEN selecting or changing an agentic loop pattern — termination, verifier, and quality guidance.
 - [Exact Artifact Handoff](mempalace-integration.md): READ WHEN reasoning about skill handoff, memory boundaries, or recovery — exact artifact and optional-memory rules.
-- [Orchestration](orchestration.md): READ WHEN implementing skill engine integration, state, continuation, or recovery — orchestration protocol.
+- [Orchestration](orchestration.md): READ WHEN implementing skill engine integration, invocation modes, state, continuation or recovery — orchestration protocol.
 - [Overview](overview.md): READ WHEN determining whether an engine-backed skill is appropriate — skill architecture and boundaries.
 - [Quick Reference](quick-reference.md): CONSULT WHEN checking a completed skill implementation against its build checklist — concise validation aid.
 - [Resilience](resilience.md): READ WHEN adding retries, failures, repairs, or recovery behavior to a skill — resilience patterns.

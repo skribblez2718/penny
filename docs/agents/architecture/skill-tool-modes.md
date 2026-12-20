@@ -2,6 +2,9 @@
 
 ## Rules
 
+For invocation changes, check the [handoff contract](../capabilities/skill-tool/skill-tool.md#handoff-contract)
+for the exact refs and checkpoint checks that implement these rules.
+
 1. Exactly one invocation mode is selected.
 2. Single/parallel stages use owner-selected exact artifact IDs from any run.
 3. Chain handoff is the prior skill's verified terminal ID, never inline payload or memory.

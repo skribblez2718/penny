@@ -11,6 +11,8 @@
 
 ## Handoff contract
 
+When changing invocation behavior, apply the [mode rules](../../architecture/skill-tool-modes.md#rules).
+
 Each skill run exposes an engine-selected terminal `output_artifact_ref`. Chain
 mode verifies those exact bytes, registers a chain-run handoff artifact, and
 passes that direct exact ID to the next skill's first worker. `{previous}` is a

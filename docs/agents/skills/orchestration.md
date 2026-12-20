@@ -46,6 +46,10 @@ admission, recovery, and observability. Skill directories contain no executable 
 
 ## Composition
 
+For changes to single, parallel, chain or resume behavior, apply the
+[mode rules](../architecture/skill-tool-modes.md#rules) and the
+[handoff contract](../capabilities/skill-tool/skill-tool.md#handoff-contract).
+
 - Every skill-ingress start validates its closed request and exact typed inputs before
   `RunContext.create`; each input must resolve to exactly one source/kind/schema/version port and
   semantic products require a registered exact-byte validator.

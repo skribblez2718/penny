@@ -83,9 +83,21 @@ when additional documents would not change the implementation, review, or verifi
 approach. Do not use a fixed document-count limit to omit mandatory or triggered
 material, and do not load unrelated branches.
 
-When a system document is in scope, read it completely and follow its load-bearing
-Markdown cross-references. Trigger-gated protocols under `docs/penny/` remain gated by
-their trusted activation conditions; typed entries do not make them always-on.
+At each level check all siblings against the task, including read-only review
+and diagnosis. A parent trigger must cover the work named by its children.
+When a guide needs another source, link the owner at the point of use and
+name the condition that makes it necessary.
+
+Read selected originals through the end, continuing from the first unread
+line if a result is truncated. Follow references that supply a required
+decision, constraint or check, even across branches. Reuse a complete read
+while its content is current and available. A heading, search match or
+earlier summary cannot establish what an unread section requires.
+
+Revisit affected routes when new facts change scope. Before completion,
+check the work against the applicable constraints and evidence. Identify
+unavailable guidance and the resulting uncertainty. Only trusted triggers
+activate protocols under `docs/penny/`.
 
 ## Scope and human documentation
 
@@ -108,6 +120,7 @@ When a change introduces or changes a shared concept or relationship type, updat
 
 ## Finish an indexed documentation change
 
+For tracked Penny edits and reviews, apply the [public repository boundary](../public-repository-boundary.md).
 For prose and routing changes, check the affected links, incoming references and
 applicable routes. Use `make check-agents-links` for index or membership changes
 and `make check-doc-links` for covered Markdown links. For local formatting, pass
@@ -115,7 +128,10 @@ only edited Markdown paths to `node_modules/.bin/prettier --check`. The advisory
 repository-wide Markdown check belongs to CI. Local scope does not change CI
 triggers, even for documentation-only pull requests. Check new untracked targets
 and links outside the checkers' scope directly. Exercise representative tasks
-against changed triggers, including a case that should stay outside the route.
+against changed triggers. Include a task needing multiple branches and a
+case that should stay outside the route. Compare the required sources with
+actual complete reads, checking missed dependencies, duplicates and unrelated
+reads separately. Structural checks alone cannot establish that coverage.
 Documentation alone does not require compiling or testing unrelated code. For
 executable examples, runtime-loaded instructions or permission changes, also verify
 the affected behavior under its owning contract.

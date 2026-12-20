@@ -7,6 +7,8 @@ strict TypeScript coverage, a self-contained Bun package, mapped tests, and prov
 guidance. Read [TypeScript Coding Standards](../coding/typescript.md) once for shared
 package, strict-project, schema/registration, logger/environment, assertion, test-enrollment,
 and delivery contracts. This procedure adds extension-specific setup and integration.
+When adding, changing or interpreting structured extension errors, follow the
+[error code taxonomy](../capabilities/error-logging/error-codes.md#rules).
 For read-only review, assess requirements and available evidence; setup commands and external
 checks are not authorized merely by this route.
 

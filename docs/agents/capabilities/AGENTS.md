@@ -1,6 +1,6 @@
 # Capabilities Feature Index
 
-- [Enhance](enhance/AGENTS.md): READ WHEN changing or diagnosing trailing `-i` prompt enhancement — activation, session, and failure semantics.
+- [Enhance](enhance/AGENTS.md): READ WHEN explaining, changing or diagnosing trailing `-i` prompt enhancement — activation, session, and failure semantics.
 - [Error Logging](error-logging/AGENTS.md): READ WHEN adding, changing, or interpreting structured extension error codes — error taxonomy and diagnostics.
 - [Observability Server](observability-server/AGENTS.md): READ WHEN changing or operating structured logs or Pi session-history access — observability service contract.
 - [Direct-Subagent Progress and Session Boundaries](progress-heartbeats/AGENTS.md): READ WHEN changing, diagnosing, or interpreting worker liveness, orchestration progress reporting, or what starting a new chat means for existing artifacts and workflow state — renewable inactivity leases, observational progress, and durable-store boundaries.

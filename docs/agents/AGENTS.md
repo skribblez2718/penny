@@ -1,20 +1,20 @@
 # Agents Documentation Index
 
-- [Canonical Vocabulary](glossary.md): READ WHEN naming, changing or resolving Penny or AI coding concepts, aliases or relationship types — shared meanings, glossary approval and maintenance.
-- [Vocabulary References](vocabulary/AGENTS.md): CONSULT WHEN a subsystem term or its relationship to another concept is unclear — context-specific definitions and directed relationships.
-- [Public Repository Boundary](public-repository-boundary.md): MUST READ FOR creating, changing, or reviewing tracked Penny content — caller-supplied paths, downstream ownership, private inputs, and ignored staging.
-- [Pi Platform](pi-platform.md): READ WHEN explaining, configuring, extending, reviewing, or troubleshooting the Pi runtime — installed upstream documentation, topic routing, and examples.
-- [Agents](agents/AGENTS.md): READ WHEN defining, invoking, routing to, or reviewing catalog agents and artifact handoff — catalog contracts, tool authority, and exact communication.
-- [Extensions](extensions/AGENTS.md): READ WHEN creating, modifying, reviewing, or troubleshooting Pi extensions and runtime, UI, or tool integration — extension construction and interface requirements.
-- [Skills](skills/AGENTS.md): READ WHEN creating, modifying, invoking, reviewing, or verifying engine-backed skills — artifact-first workflows, recovery, and tests.
-- [Prompts](prompts/AGENTS.md): READ WHEN changing or reviewing prompt layers, role or domain guidance, assembly, markers, or prompt standards — prompt ownership and assembly contracts.
-- [Documentation Graph](knowledge-base/AGENTS.md): READ WHEN reviewing the optional documentation graph application or its operator controls — evidence, freshness and authority.
-- [Memory](memory/AGENTS.md): READ WHEN changing, reviewing, or operating durable recall, curation, advisory logs, or temporal facts — retention and authority boundaries.
-- [Orchestration](orchestration/AGENTS.md): READ WHEN changing or reviewing workflow state machines, checkpoints, contracts, retries, or recovery — shared-engine behavior.
-- [Capabilities](capabilities/AGENTS.md): READ WHEN explaining, implementing, modifying, reviewing, evaluating, or troubleshooting a Penny capability — capability-specific contracts, including session boundaries for retained work.
-- [State Management](state-management/AGENTS.md): READ WHEN designing, changing, or reviewing durable state, run context, or orchestration integration — playbook state and recovery patterns.
-- [Writing](writing/AGENTS.md): READ WHEN drafting, substantially revising, explaining, or editorially reviewing human-readable material — shared writing standards, review criteria, and genre guidance.
-- [Architecture](architecture/AGENTS.md): MUST READ FOR changes to or reviews of Penny's canonical architecture, platform alignment, or protected project standards — approved designs and invariants.
-- [Documentation](documentation/AGENTS.md): MUST READ FOR changes to or reviews of root `AGENTS.md`, nested indexes, or `docs/agents/` guidance — routing architecture and documentation constraints.
-- [Security](security/AGENTS.md): READ WHEN authorizing or conducting security assessment, interpreting evidence, reporting or scoring findings, governing remediation or lifecycle gates, threat modeling, incident response, or security testing — generic security governance, evidence, and domain testing guidance.
-- [Coding](coding/AGENTS.md): MUST READ FOR every code-affecting task — language, framework, security, accessibility, deployment, and verification guidance.
+- [Public Repository Boundary](public-repository-boundary.md): MUST READ FOR every addition, edit or review of tracked Penny files, including docs and configuration — public paths, private inputs and staging.
+- [Canonical Vocabulary](glossary.md): READ WHEN defining or resolving Penny or AI coding terms and relationships — meanings and maintenance.
+- [Vocabulary References](vocabulary/AGENTS.md): CONSULT WHEN subsystem terms or relationships remain unclear — scoped definitions.
+- [Pi Platform](pi-platform.md): READ WHEN explaining, configuring, extending, reviewing or diagnosing Pi itself — installed upstream guides and examples.
+- [Agents](agents/AGENTS.md): READ WHEN working on catalog roles, permissions, delegation, worker boundaries or artifact handoff — definitions, tools and invocation.
+- [Extensions](extensions/AGENTS.md): READ WHEN creating, changing, reviewing or diagnosing Pi extensions, tool descriptions or UI integration — runtime and verification.
+- [Skills](skills/AGENTS.md): READ WHEN designing, changing, invoking, reviewing or verifying engine-backed skills — manifests, workflows, recovery and tests.
+- [Prompts](prompts/AGENTS.md): READ WHEN resolving ambiguity or working on SYSTEM.md, templates, agent definitions, domain guidance, catalog boundaries, artifact handoff, prompt assembly or recovery context — layer contracts.
+- [Documentation Graph](knowledge-base/AGENTS.md): READ WHEN reviewing the optional graph application or operator controls — evidence and authority.
+- [Memory](memory/AGENTS.md): READ WHEN working on durable recall, retention, curation, advisory logs or temporal facts — custody and lifecycle.
+- [Orchestration](orchestration/AGENTS.md): READ WHEN changing or reviewing the engine, playbooks, checkpoints, recovery or skill model profiles — runtime and publication contracts.
+- [Capabilities](capabilities/AGENTS.md): READ WHEN explaining, diagnosing, reviewing or changing Penny features including `-i`, structured errors, logs, new chats and retained artifacts, worker progress, research, skill invocation and resume, memory, unresolved pauses or verification state — feature behavior.
+- [State Management](state-management/AGENTS.md): READ WHEN designing, changing or reviewing playbook states, gates, durable run context or orchestration integration — transitions and recovery.
+- [Writing](writing/AGENTS.md): READ WHEN drafting, substantially revising, explaining or editorially reviewing human-readable material — standards, review and genre guidance.
+- [Architecture](architecture/AGENTS.md): MUST READ FOR Penny architecture, scaffolding or platform decisions and changes or reviews involving canonical implementations, project standards, agent loops, memory tiers, binary artifacts, PNG delivery, host operations or single, parallel, chain and resume modes — design and completion rules.
+- [Documentation](documentation/AGENTS.md): MUST READ FOR changing or reviewing AGENTS.md or agent guides, or planning or bootstrapping a new repository outside Penny — routing and bootstrap requirements.
+- [Security](security/AGENTS.md): READ WHEN assessing security, threat modeling, handling incidents, governing gates, testing security or managing findings and remediation — assurance and evidence.
+- [Coding](coding/AGENTS.md): MUST READ FOR creating, changing, reviewing, diagnosing or advising on code, tests, dependencies, schemas, migrations, build, infrastructure or deployment configuration or executable data flows — conventions, secure coding, technology and verification.

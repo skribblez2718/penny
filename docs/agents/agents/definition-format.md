@@ -67,11 +67,14 @@ Return complete work. Append a routing SUMMARY only when Domain Guidance defines
 
 Do not add other keys. `model`, `provider`, and `thinking` select runtime defaults.
 Resolution uses the installed Pi `ModelRuntime` physical registry: exact ID first, then exact name within the optional provider scope. Missing or ambiguous matches refuse; global defaults and provider order never break ties. Shipped `sol`/`terra` aliases remain provider-portable. A bare invocation model override retains an explicit catalog provider; a `provider/model` override replaces it.
-For phase selection or runtime-tool changes, read the
+For permission changes or reviews, apply the [tool profile rules](tool-profiles.md#rules).
+For phase selection or runtime-tool changes and reviews, read the
 [binding runtime rule](discovery-and-tools.md#binding-runtime-rule). Neither a task nor a
 prompt body chooses a phase subset.
 
 ## Role/body rules
+
+When editing or reviewing the body, apply the [role and domain boundaries](../prompts/role-and-domain-standards.md#separation).
 
 - Keep Role Definition domain-agnostic; put domain criteria in skill prompts.
 - Keep consequence boundaries such as READ-ONLY, NO-EXECUTION, and output scope.

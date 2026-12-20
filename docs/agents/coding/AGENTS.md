@@ -1,6 +1,7 @@
 # Coding Best Practices — Agent Reference Index
 
 - [Coding Conventions](conventions.md): MUST READ FOR every code-affecting task — quality contracts, task-mode obligations, and verification of changes and affected consumers.
+- [Security](security/AGENTS.md): MUST READ FOR every code-affecting task — follow the canonical index to Security Invariants, the browser baseline when applicable and triggered specialists.
 - [Deployment Conventions](deployment-conventions.md): MUST READ FOR deployed-service, infrastructure, ingress, release-path, or operational-configuration work — generic production-safety and verification guidance.
 - [Engineering Practice](engineering-practice.md): READ WHEN clarifying requirements, choosing incremental delivery or learning approaches, negotiating quality and scope tradeoffs, or improving repetitive engineering feedback — honest outcomes, reversible choices, tracer slices, prototypes, tools, and communication.
 - [Design](design/AGENTS.md): READ WHEN designing, changing, reviewing, or diagnosing decomposition, shared abstractions, module responsibilities, APIs, contracts, architectural seams, or dependency direction — complexity, information hiding, interfaces, and boundary economics.
@@ -16,4 +17,3 @@
 - [FastAPI](fastapi/AGENTS.md): READ WHEN the caller-selected implementation uses FastAPI — live documentation lookup.
 - [Lit](lit/AGENTS.md): READ WHEN the caller-selected implementation uses Lit — live component guidance and security links.
 - [Tailwind CSS](tailwind/AGENTS.md): READ WHEN the caller-selected implementation uses Tailwind CSS — live utility and integration guidance.
-- [Security](security/AGENTS.md): MUST READ FOR every code-affecting task — secure implementation controls, coding invariants, and the compatibility route to canonical security guidance.
