@@ -33,8 +33,11 @@ The seven ordinary skills accept each other's current accepted terminal products
 to treat the automatic predecessor that way. Native `input_artifacts` and default chain behavior
 keep their existing typed requirements and assurance. A contextual specification is not a
 revision subject or reviewed-definition binding; a contextual research core is not automatically
-admitted evidence. The shared engine owns exact validation, designation custody and worker
-delivery. A future compatible registration opts in with
+admitted evidence. The [shared engine](../orchestration/overview.md#composition) owns
+exact validation, designation custody, worker delivery and recovery. For duplicate
+selections and chain defaults, see [Skill input selection](mempalace-integration.md#skill-input-selection).
+
+A future compatible registration opts in with
 `contextual_inputs: "accepted_terminal_products_v1"`; no per-producer routing scheduler is
 required. Dedicated/private registrations do not opt in implicitly. Deterministic transport tests
 do not establish substantive content use or live reliability.

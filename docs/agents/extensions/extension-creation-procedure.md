@@ -69,6 +69,10 @@ semantics in parameter descriptions under the [Tool Description Standard](tool-d
 Do not duplicate shared schema-derived types, the sole registration adapter, logger/env rules,
 or the closed assertion registry here.
 
+When changing conversation compaction, preserve the
+[summary evidence rules](../../../.pi/extensions/compaction/README.md#skill-result-compatibility)
+for pending signals and skill results.
+
 ## Verification
 
 For an existing extension, read its README and package scripts. Apply

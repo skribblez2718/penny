@@ -212,6 +212,16 @@ describe("structured current skill-result parsing", () => {
     }
   );
 
+  it("checks contradictory evidence before accepting cancellation", () => {
+    const cancellation = { success: false, state: "cancelled" };
+    expect(
+      parseSkillResultDetails(currentDetails({ ...cancellation, result: { met: true } }))
+    ).toMatchObject({ status: "unknown" });
+    expect(
+      parseSkillResultDetails(currentDetails({ ...cancellation, result: { met: false } }))
+    ).toMatchObject({ status: "cancelled" });
+  });
+
   it("represents honest statuses and never upgrades inconsistent terminal truth", () => {
     const dispatchPause = pause();
     const cases: Array<[string, Record<string, unknown>]> = [

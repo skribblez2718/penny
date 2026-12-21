@@ -22,11 +22,13 @@ fabricated pass.
 The `validating` state requires `verdict`, `unsupported_claims`, and non-empty `evidence`;
 `evidence_needed` may name researchable gaps. PASS advances to any required same-core critique and host rendering. A researchable gap returns to Echo and another grounding problem returns to Synthia; every changed core re-enters Vera. Actual policy exhaustion preserves best partials and unresolved claims as `incomplete/met:false`, never a fabricated verification pass.
 
-## KB example
+## Completion admission
 
-KB agents advise; deterministic lint and the host’s own capability/preimage/revision checks
-establish whether publication or promotion preparation is valid. Human review does not replace
-those checks, and child output never grants apply authority.
+If a required state was never visited, the engine records `REQUIRED_STATE_NOT_VISITED`,
+preserves the available artifacts and returns `incomplete` with `met: false`.
+Human review cannot replace required lint, capability, preimage or revision
+checks for publication or promotion. Child output cannot grant permission to
+apply a change.
 
 ## Verification
 
@@ -35,4 +37,4 @@ those checks, and child output never grants apply authority.
 - `apps/orchestration/src/playbooks/research.ts`
 - `apps/orchestration/tests/contracts.test.ts`
 - `apps/orchestration/tests/research-parity.test.ts`
-- `apps/orchestration/tests/kb-*.test.ts`
+- [Completion admission](../../../../apps/orchestration/tests/completion-admission.test.ts) checks durable refusal and artifact preservation when visit evidence is missing.

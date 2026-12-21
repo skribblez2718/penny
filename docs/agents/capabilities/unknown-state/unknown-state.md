@@ -34,8 +34,9 @@ synthesis/critique/validation blockers at synthesizing.
 
 ## Verification
 
-- `apps/orchestration/tests/core-runtime.test.ts`
-- `apps/orchestration/tests/kb-playbook.test.ts`
+- [Core runtime](../../../../apps/orchestration/tests/core-runtime.test.ts) checks that
+  a mismatched challenge leaves the gate intact, recovery returns the same gate
+  and a matching response resumes work.
 - `apps/orchestration/tests/research-parity.test.ts`
 - `apps/orchestration/src/engine.ts`
 - `apps/orchestration/src/playbooks/research.ts`

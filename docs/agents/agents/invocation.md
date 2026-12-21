@@ -72,6 +72,32 @@ authority. Unopted and host-private transports are unchanged. Append that routin
 defines it; it does not replace complete output. No absent-from-selected-surface submission
 tool is injected.
 
+### Direct worker outcomes
+
+Report execution, required artifact delivery and optional progress updates separately.
+A worker can finish successfully even if its output cannot be persisted or read back.
+That delivery failure blocks parent success. A failed progress callback alone does
+not change execution or block success.
+
+For the parent summary, apply [worker outcome classification](../../../.pi/extensions/subagent/worker-outcome.ts)
+in this order:
+
+- No results give `empty`. Any running worker or pending output delivery gives
+  `running`, even if another branch has failed. Neither status establishes success.
+- After settlement, use `succeeded` when all branches succeed. A mix of success
+  and cancellation, execution failure or delivery failure gives `partial_failure`.
+- With no successes, cancellation alone gives `cancelled`. Any execution or
+  delivery failure gives `failed`.
+
+Only `partial_failure`, `cancelled` and `failed` set the summary error flag.
+Check both the classifier and the affected parent response, including a pending
+delivery after completed execution.
+
+For child diagnostics, [sanitize stderr](../../../.pi/extensions/subagent/child-stderr.ts)
+before publishing an excerpt. Redact configured values across terminal formatting.
+Discard empty normalized matches so a control-only value cannot corrupt ordinary
+text. Count the truncation notice inside the character limit.
+
 ## Modes
 
 - **Single:** arbitrary exact inputs → one persisted result ID → Penny.
@@ -80,6 +106,17 @@ tool is injected.
 - **Chain:** previous step ID is automatic; each step may add explicit multi-source IDs;
   every step persists before the next starts; result text lists all step IDs.
 - **Fan-in:** outputs from different runs/agents can be passed together to one consumer.
+
+### Direct chain slots
+
+[Direct chain input](../../../.pi/extensions/subagent/chain-artifacts.ts) puts the
+automatic predecessor first, then explicit inputs in caller order. Keep one slot
+per exact artifact ID in first-seen order. The predecessor occupies
+`previous-step-output`. Number additional inputs by their one-based position
+in the deduplicated list, padded to four digits. With predecessor A and extras
+A, B, B, C, the extra slots are `additional-input-0002` and
+`additional-input-0003`. Without a predecessor, numbering starts at 0001.
+Preserve the full ordered upstream refs in output metadata.
 
 ## Recovery and compaction
 

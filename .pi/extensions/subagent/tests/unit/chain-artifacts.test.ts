@@ -47,6 +47,21 @@ describe("direct chain artifacts", () => {
     expect(input).not.toHaveProperty("run_id");
   });
 
+  it("numbers direct chain slots after deduplication, counting the predecessor", () => {
+    const a = ref("alpha", "one");
+    const b = ref("beta", "two");
+    const c = ref("gamma", "three");
+    expect(directChainInput({ previousRef: a, additionalRefs: [a, b, b, c] }).artifacts).toEqual([
+      { slot: "previous-step-output", ref: a },
+      { slot: "additional-input-0002", ref: b },
+      { slot: "additional-input-0003", ref: c },
+    ]);
+    expect(directChainInput({ additionalRefs: [b, b, c] }).artifacts).toEqual([
+      { slot: "additional-input-0001", ref: b },
+      { slot: "additional-input-0002", ref: c },
+    ]);
+  });
+
   it("uses all exact inputs as lineage with schema-v2 metadata", () => {
     const upstream = [ref("run-a", "operation-a"), ref("run-b", "operation-b")];
     const metadata = directChainOutputMetadata({

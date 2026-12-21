@@ -19,13 +19,22 @@ selecting commands. For a localized TypeScript change, from the repository root 
 `node_modules/.bin/eslint --max-warnings=0 --report-unused-disable-directives`,
 each with explicit changed paths it supports. Never omit the paths. Run the owning
 strict project typecheck and focused tests through the package's configured runner.
-For example, in an extension with a `typecheck` script and Vitest-backed `test:unit`,
-run `bun run typecheck` and `bun run test:unit <test-file>` **in that package**.
-Verify the requested tests actually ran. A package's `test:all` already includes
-typechecking and may include other suites.
 
-Confirm the script exists in the intended manifest before running it. Bun can
-resolve a missing script at the workspace root. For `.pi/lib`, which has no
+Confirm both scripts exist in the owning manifest. Bun can resolve a missing script
+at the workspace root, where `typecheck` and `test:unit` run workspace-wide checks.
+From the repository root, specify the package directory on each command. For
+example, for a change affecting the enhance input hook and transcript:
+
+```sh
+bun run --cwd .pi/extensions/enhance typecheck
+bun run --cwd .pi/extensions/enhance test:unit tests/unit/extension.test.ts tests/unit/transcript.test.ts
+```
+
+Use the affected package and its own test paths. Verify the runner reports the
+requested files and tests. A package's `test:all` already includes typechecking
+and may include other suites.
+
+For `.pi/lib`, which has no
 package manifest, use root `bun run typecheck:lib` and
 `bun run test:lib <test-file>`. Expand to affected consumer projects and suites
 when a shared contract changes.

@@ -4,9 +4,9 @@
 - [Canonical Vocabulary](glossary.md): READ WHEN defining or resolving Penny or AI coding terms and relationships — meanings and maintenance.
 - [Vocabulary References](vocabulary/AGENTS.md): CONSULT WHEN subsystem terms or relationships remain unclear — scoped definitions.
 - [Pi Platform](pi-platform.md): READ WHEN explaining, configuring, extending, reviewing or diagnosing Pi itself — installed upstream guides and examples.
-- [Agents](agents/AGENTS.md): READ WHEN working on catalog roles, permissions, delegation, worker boundaries or artifact handoff — definitions, tools and invocation.
+- [Agents](agents/AGENTS.md): READ WHEN working on catalog roles, permissions, delegation, worker boundaries, final-output capture, required delivery, parent outcomes or artifact handoff — definitions, tools and invocation.
 - [Extensions](extensions/AGENTS.md): READ WHEN creating, changing, reviewing or diagnosing Pi extensions, tool descriptions or UI integration — runtime and verification.
-- [Skills](skills/AGENTS.md): READ WHEN designing, changing, invoking, reviewing or verifying engine-backed skills — manifests, workflows, recovery and tests.
+- [Skills](skills/AGENTS.md): READ WHEN choosing, designing, changing, invoking, reviewing, diagnosing or verifying engine-backed skills or their inputs — manifests, workflows, recovery and tests.
 - [Prompts](prompts/AGENTS.md): READ WHEN resolving ambiguity or working on SYSTEM.md, templates, agent definitions, domain guidance, catalog boundaries, artifact handoff, prompt assembly or recovery context — layer contracts.
 - [Documentation Graph](knowledge-base/AGENTS.md): READ WHEN reviewing the optional graph application or operator controls — evidence and authority.
 - [Memory](memory/AGENTS.md): READ WHEN working on durable recall, retention, curation, advisory logs or temporal facts — custody and lifecycle.

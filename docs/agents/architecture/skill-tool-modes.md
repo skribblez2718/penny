@@ -27,6 +27,12 @@ for the exact refs and checkpoint checks that implement these rules.
 Mode detection remains `resume_chain > chain > skills > single`; ambiguous mixed parameters
 fail rather than guess.
 
+In [mode detection](../../../.pi/extensions/skill/skill-utils.ts), empty parallel
+and chain arrays select no mode. A single request needs both name and goal.
+A nonempty resume ID cannot override another selected mode. Top-level
+`context_artifacts`, even an empty list, belongs only to single mode.
+Compound steps supply their own context and resume uses saved inputs.
+
 ## Chain and fan-in
 
 The owner verifies the prior terminal ID and passes it directly across runs. `{previous}`
