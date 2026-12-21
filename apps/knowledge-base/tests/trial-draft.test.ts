@@ -114,7 +114,7 @@ describe("public challenger draft", () => {
       [
         "docs/agents/AGENTS.md",
         "READ WHEN",
-        "authorizing or conducting security assessment, interpreting evidence, reporting or scoring findings, governing remediation or lifecycle gates, threat modeling, incident response, or security testing",
+        "assessing security, threat modeling, handling incidents, governing gates, testing security or managing findings and remediation",
       ],
       ["docs/agents/security/AGENTS.md", "MUST READ FOR", "every code-affecting task"],
       ["docs/agents/security/coding/AGENTS.md", "MUST READ FOR", "every code-affecting task"],
@@ -260,6 +260,11 @@ describe("public challenger draft", () => {
     expect(draft.referenceReview.inactiveLinks).toMatchObject([
       {
         path: "docs/agents/coding/security/canonical-guidance.md",
+        target: "docs/agents/security/coding/AGENTS.md",
+        graphRecognized: true,
+      },
+      {
+        path: invariants,
         target: "docs/agents/security/coding/AGENTS.md",
         graphRecognized: true,
       },
