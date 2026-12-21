@@ -38,6 +38,21 @@ function ref(id: string) {
 }
 
 describe("explicit skill context interfaces (transport only, not semantic acceptance)", () => {
+  it("keeps explicit binding on a repeated predecessor and rejects duplicate context", () => {
+    const terminal = ref("source");
+    const chainInput = skillChainInput({
+      targetRunId: "next",
+      handoffRef: terminal,
+      designation: "binding",
+    });
+    expect(
+      skillArtifactInputs({ nativeRefs: [terminal], contextRefs: [], chainInput })?.artifacts
+    ).toEqual([{ slot: "previous-skill-terminal-output", ref: terminal, designation: "binding" }]);
+    expect(() =>
+      skillArtifactInputs({ nativeRefs: [], contextRefs: [terminal, terminal] })
+    ).toThrow(/CONTEXT_BINDING_CONFLICT/u);
+  });
+
   it("keeps native, context and explicit fan-in independent without type-based fallback", () => {
     const native = ref("native");
     const context = ref("context");

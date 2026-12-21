@@ -26,7 +26,7 @@ Presentation and domain state can be separated without inventing two independent
 
 ## Durable data and external formats
 
-When a refactor affects durable data or an external format, select the applicable Data Systems guidance (`docs/agents/coding/data-systems/`). In the flat catalog, look up this document’s backlinks and use the Data Systems topic notes linking to this section. Apply each matching reading rule, not the whole catalog. A migration of stored meaning or compatibility is not behavior preservation merely because the in-memory change looks structural.
+When a refactor affects durable data or an external format, select the applicable Data Systems guidance (`docs/agents/coding/data-systems/`). Apply each matching reading rule, not the whole catalog. A migration of stored meaning or compatibility is not behavior preservation merely because the in-memory change looks structural.
 
 ## Verification
 

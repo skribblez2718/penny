@@ -4,9 +4,9 @@
 - [Design Methodology](design-methodology.md): READ WHEN designing a new engine-backed skill — phase, failure-mode, and gate design.
 - [Flow Diagrams](flow-diagrams.md): READ WHEN creating or updating a skill flow diagram — diagram standard and drift checks.
 - [Loops](loops.md): READ WHEN selecting or changing an agentic loop pattern — termination, verifier, and quality guidance.
-- [Exact Artifact Handoff](mempalace-integration.md): READ WHEN reasoning about skill handoff, memory boundaries, or recovery — exact artifact and optional-memory rules.
-- [Orchestration](orchestration.md): READ WHEN implementing skill engine integration, state, continuation, or recovery — orchestration protocol.
-- [Overview](overview.md): READ WHEN determining whether an engine-backed skill is appropriate — skill architecture and boundaries.
+- [Exact Artifact Handoff](mempalace-integration.md): READ WHEN working on skill handoff, native or context inputs, duplicate selections, chain designation, memory boundaries or recovery — exact references and input authority.
+- [Orchestration](orchestration.md): READ WHEN implementing skill engine integration, invocation modes, state, continuation or recovery — orchestration protocol.
+- [Overview](overview.md): READ WHEN choosing an engine-backed skill or changing, reviewing or diagnosing nonbinding context, predecessor evidence or child-workflow authority — skill architecture and input authority.
 - [Quick Reference](quick-reference.md): CONSULT WHEN checking a completed skill implementation against its build checklist — concise validation aid.
 - [Resilience](resilience.md): READ WHEN adding retries, failures, repairs, or recovery behavior to a skill — resilience patterns.
 - [SKILL.md Format](skill-md-format.md): READ WHEN naming skill fields, phases, artifacts, or schemas, or editing a `SKILL.md` manifest — canonical wire terms, generated references, and manifest rules.

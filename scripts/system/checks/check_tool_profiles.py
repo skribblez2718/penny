@@ -65,7 +65,7 @@ _BROWSER_INTERACT = [
 ]
 _BROWSER_REVEAL_MAXIMUM = frozenset(_BROWSER_OBSERVE + _BROWSER_REVEAL)
 _EXPERIMENT_BROWSER_MAXIMUM = _BROWSER_REVEAL_MAXIMUM.union(_BROWSER_INTERACT, {"browser_evaluate"})
-_REQUIRED_TOOLS = {"artifact_read", "knowledge_base_read"}
+_REQUIRED_TOOLS = {"artifact_read"}
 _CATALOG_TOOLS = _REQUIRED_TOOLS | {
     "read",
     "grep",

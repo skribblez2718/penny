@@ -44,6 +44,26 @@ describe("detectPendingState (message scanning)", () => {
     expect(pending).toMatchObject({ state: "UNKNOWN_STATE" });
   });
 
+  it.each(["Escalation needed", "Need your input", "UNKNOWN_STATE"])(
+    "uses the newest clarification signal for %s",
+    async (content) => {
+      expect(
+        await detectPendingState([
+          { role: "assistant", content: "Verification needed", id: "old" },
+          { role: "assistant", content, id: "new" },
+        ])
+      ).toMatchObject({ state: "UNKNOWN_STATE", turn_id: "new" });
+    }
+  );
+
+  it("gives verification priority within the same assistant turn", async () => {
+    expect(
+      await detectPendingState([
+        { role: "assistant", content: "UNKNOWN_STATE: verification needed", id: "mixed" },
+      ])
+    ).toMatchObject({ state: "verification_required", turn_id: "mixed" });
+  });
+
   it("returns null when no escalation signals present", async () => {
     const pending = await detectPendingState([
       { role: "user", content: "Let's implement the redesign" },

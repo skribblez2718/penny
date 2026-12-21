@@ -1,5 +1,4 @@
 import { PRODUCT_IDENTITY } from "../skill-contracts/product-identities.js";
-import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
 import { Type } from "typebox";
 
 import {
@@ -4732,7 +4731,6 @@ function defineRegistration(input: {
       "gathering_definition_evidence",
       {
         agent: "echo",
-        allowed_tools: ECHO_WORKFLOW_TOOLS,
         result_schema_id: "penny.define.evidence-summary.v1",
         result_schema_version: 1 as const,
         schema: EvidenceSummarySchema,

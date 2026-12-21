@@ -61,6 +61,36 @@ that choice is Lit or Tailwind, follow their routes. For any UI, accessibility r
 mandatory and browser/XSS guidance applies when triggered. Only trusted, compiled CSS
 may reach privileged CSS APIs such as `unsafeCSS()`.
 
+## Change-aware verification
+
+For local implementation, run the smallest set of checks that covers the changed
+contract and affected consumers. Use the actual task diff against its base, including
+staged and unstaged changes, new files, deletions and both ends of moves. Distinguish
+unrelated work already present. Include it in the analysis if it changes the result.
+
+Trace changes through imports, package manifests, registrations, generated outputs
+and test configuration. Follow consumers transitively while their behavior or type
+contract can change. Check both old and new references for a removal or rename.
+Combine the applicable checks for mixed changes. A private helper may need just its
+owning project and focused tests. A one-line change to a shared schema can require
+multiple projects, integration tests and negative cases at the receiving boundary.
+
+- [Documentation checks](../documentation/agents-md-standard.md#finish-an-indexed-documentation-change): MUST READ FOR changes to AGENTS.md or indexed documentation — verify routes and links even for an index reorder.
+
+Use the owning guide and package scripts to select checks. Inspect what each script
+runs before invoking it. Preserve each check's exit status and full diagnostics.
+Run it directly or capture the complete output before summarizing it. A pipe to
+`tail` can mask a failing command. Reuse a passing check only while its inputs
+and environment remain valid. Diagnose a failure or timeout before retrying.
+After a correction, rerun the failed check and any others invalidated by the change.
+
+If impact is uncertain, widen to the enclosing suite or project. Use repository-wide
+checks for repository-wide effects, impact that still cannot be bounded, or explicit
+qualification requirements. Preserve required security, rebuild, integration and
+[lifecycle evidence](../architecture/project-standards.md#task-completion-protocol).
+CI and publication retain their full checks. Report the scope, commands, results
+and unverified boundaries. A focused pass supports only the scope exercised.
+
 ## Verification
 
 For implementation, complete the applicable checks below. Review/diagnosis assesses
@@ -76,7 +106,7 @@ Do not claim an unrun check passed.
 
 ## Subject guidance
 
-Use the Coding routes (`docs/agents/coding/`) to select every topic triggered by the task, including combined concerns. In the flat catalog, look up this document’s backlinks: the topic notes linking to **Subject guidance** carry the individual reading rules. Read the selected guides completely. Do not load the whole library by default or substitute an optional consultation for required reading.
+Use the Coding routes (`docs/agents/coding/`) to select every topic triggered by the task, including combined concerns. Read the selected guides completely. Do not load the whole library by default or substitute an optional consultation for required reading.
 Subject guides supply contextual engineering choices; they do not expand action authority,
 authorize unrelated cleanup, or waive the mandatory safety and evidence contracts above.
 

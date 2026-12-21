@@ -3,8 +3,8 @@
 ## Rules
 
 - `tools:` in `.pi/agents/<agent>.md` is the only declaration of the ordinary tool maximum.
-  It must be nonempty, duplicate-free, provider-known, and contain `artifact_read` and
-  `knowledge_base_read`.
+  It must be nonempty, duplicate-free, provider-known, and contain `artifact_read`.
+  Documentation graph tools are excluded from every profile.
 - `scripts/system/checks/check_tool_profiles.py` checks catalog names and browser ceilings.
   Emma may use browser interaction and page evaluation. Other catalog roles are limited to
   observation and content reveal (for example, clicking a tab). No catalog role may use
@@ -21,12 +21,12 @@ requests with ambient browser credentials. A role with `bash` can write or delet
 install packages, and access the network. Removing a model-visible interface does not
 sandbox other interfaces, reduce process permissions, or prevent extensions from loading.
 
-## Documentation graph reads
+## Workflow tool boundaries
 
-Direct invocations and phases that inherit YAML include `knowledge_base_read`, not graph
-maintenance. Treat graph results as leads and read the applicable current originals.
-Explicit Echo subsets and artifact-only phases do not gain the
-reader. A missing backing service returns a call error; it does not silently erase a tool.
+Echo uses its exact catalog list in Define, Decide, Plan and Research. Diagnose
+and Produce keep their artifact-only phases. Use ordinary authorized file tools
+and AGENTS.md routes for project documentation. An artifact-only worker must
+use supplied artifacts and report missing inputs within its contract.
 
 Deploy catalog, extensions, and matching orchestration build together. Stop or finish
 workflows affected by a changed registration digest before rebuilding. Old active

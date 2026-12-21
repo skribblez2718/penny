@@ -118,6 +118,8 @@ describe("opt-in generic host capacity runtime", () => {
   it.each(["after_remote_checkpoint", "after_fetch", "after_persist", "before_consume"] as const)(
     "reopens exact stores after %s without repeating remote work",
     async (point) => {
+      // Exercise restart within the lease even if CI pauses between fetch and measurement.
+      useFakeClock();
       using f = new CapacityRuntimeFixture();
       const directive = f.prepare(`restart-${point}`);
       await expect(

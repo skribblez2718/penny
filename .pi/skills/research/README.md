@@ -10,7 +10,7 @@ Quick / Standard / Deep evidence research that returns one authoritative `Ground
 - `RunContext` stores refs rather than product or private external context bodies. Caller `output_shape_guidance` carries inline `content`, which the runtime also projects into durable `report_format`.
 - Owner persistence and exact-byte re-read precede routing.
 - Restart, clarification, fan recovery, cancellation, and best-partial delivery are memory-independent.
-- Context does not change the registration-selected tools. Echo's `researching` phase uses `ECHO_WORKFLOW_TOOLS`, a fixed subset of its YAML tools.
+- Context does not change the registration-selected tools. Echo's `researching` phase inherits its catalog YAML tools.
 - `sealing_core` and `rendering` are deterministic host states; they add no model turns, agents, or tools.
 
 ## P3 topology

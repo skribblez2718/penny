@@ -1,5 +1,10 @@
 # GraphRAG versus document routing in the Pi terminal
 
+> Historical experiment. Penny's installed extension no longer registers the graph reader.
+> The graph arm on this checkout cannot provide the original treatment. Use an
+> isolated historical checkout with a verified reader for reproduction. A successful
+> launcher fixture test alone does not establish that a real session had graph access.
+
 Run the installed `pi`, not a second implementation of its agent loop. Use the shared benchmark roster to run matched pairs, or start one arm and select the model yourself. The launchers do not build a system prompt, serialize provider requests, score or retry a case, impose a turn budget, or prescribe which guides the model must find.
 
 ## Run a model cohort

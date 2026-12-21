@@ -11,7 +11,45 @@ not a frozen allowlist or count assertion. Every owned file must have type-aware
 strict-program coverage; every test or smoke file must be reachable from a package `test:all`.
 A new file must be discovered automatically and acquire the same coverage.
 
+## Local verification
+
+Apply [change-aware verification](conventions.md#change-aware-verification) before
+selecting commands. For a localized TypeScript change, from the repository root run
+`node_modules/.bin/prettier --check` and
+`node_modules/.bin/eslint --max-warnings=0 --report-unused-disable-directives`,
+each with explicit changed paths it supports. Never omit the paths. Run the owning
+strict project typecheck and focused tests through the package's configured runner.
+
+Confirm both scripts exist in the owning manifest. Bun can resolve a missing script
+at the workspace root, where `typecheck` and `test:unit` run workspace-wide checks.
+From the repository root, specify the package directory on each command. For
+example, for a change affecting the enhance input hook and transcript:
+
+```sh
+bun run --cwd .pi/extensions/enhance typecheck
+bun run --cwd .pi/extensions/enhance test:unit tests/unit/extension.test.ts tests/unit/transcript.test.ts
+```
+
+Use the affected package and its own test paths. Verify the runner reports the
+requested files and tests. A package's `test:all` already includes typechecking
+and may include other suites.
+
+For `.pi/lib`, which has no
+package manifest, use root `bun run typecheck:lib` and
+`bun run test:lib <test-file>`. Expand to affected consumer projects and suites
+when a shared contract changes.
+Rebuild [affected orchestration outputs](#generated-orchestration-builds).
+For file discovery, project membership or test mapping changes, check
+`bun run typescript:inventory` and verify affected runner enrollment. For changes
+to guarded seams such as SDK imports, registrations, suppressions or package
+contracts, run `bun run typescript:architecture`, which includes inventory findings.
+Changes to the detectors, their fixtures or their behavior require
+`bun run typescript:guard-tests` even when focused tests pass. Otherwise reserve
+detector self-tests for full qualification.
+
 ## Authoritative root commands
+
+These are repository-wide commands. Select them by impact for local work.
 
 | Command                           | Contract                                                                                                                                                                                                 |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,14 +60,13 @@ A new file must be discovered automatically and acquire the same coverage.
 | `bun run typecheck`               | Runs inventory, architecture, then every extension, library, application, orchestration test, and orchestration smoke project.                                                                           |
 | `bun run test:typescript`         | Builds orchestration first so its declarations resolve in a clean checkout, then runs the TypeScript guards, library and Node-updater tests, and Vitest configs reachable from `test:all`.               |
 | `bun run format:check`            | Checks TypeScript, JavaScript, and JSON formatting without writing.                                                                                                                                      |
-| `bun run format:check:markdown`   | Reports Markdown formatting differences. This check is advisory in CI. Use `bun run format:markdown` to apply Prettier to Markdown explicitly.                                                           |
+| `bun run format:check:markdown`   | Advisory in CI. For local Markdown edits use [documentation checks](../documentation/agents-md-standard.md#finish-an-indexed-documentation-change) and targeted Prettier.                                |
 | `make verify-publication`         | Runs frozen Bun/uv installs; format, lint, strict checks, guards, mapped TypeScript and root tests, builds, Make checks, and staged secret scan—without staging, remote access, or live-model execution. |
 
 CI may compose the equivalent Penny-owned primitives through `ci:typescript:static`,
 `test:typescript:root`, and `ci:typescript:test-shard` to avoid repeating inventory, architecture,
-setup, or support-test work across jobs. Local development and publication-oriented callers continue
-to use `bun run lint`, `bun run typecheck`, and `bun run test:typescript`; the CI compositions do not
-weaken or replace those public root contracts.
+setup, or support-test work across jobs. Full CI and publication checks remain required
+at their respective boundaries. Local results do not qualify either gate.
 
 `bun run lint` does not launch one repository-wide type-aware ESLint process. After the two guards,
 `scripts/system/checks/typescript-lint.mjs` assigns each live TypeScript file to exactly one configured
@@ -214,10 +251,8 @@ For implementation in the owned scope above. Review/diagnosis assesses available
 evidence and gaps; planning specifies required evidence under
 [Coding Conventions task modes](conventions.md#task-modes). Do not claim unrun gates passed.
 
-- [ ] Focused tests prove the changed behavior.
-- [ ] `bun run format:check` passes for the changed files.
-- [ ] `bun run lint` passes with zero warnings and direct, no-baseline compliance.
-- [ ] `bun run typecheck` passes all strict projects.
-- [ ] `bun run test:typescript` passes; any live-model skip is reported honestly.
+- [ ] [Local verification](#local-verification) covers changed files, affected strict projects and consumers.
+- [ ] Formatting and zero-warning lint pass. Tests prove the changed behavior and affected integrations.
+- [ ] Applicable inventory and architecture checks pass. Report any skipped external or live-model checks.
 - [ ] Package, schema, boundary, assertion, and exact test-host policies remain satisfied.
 - [ ] Run `make verify-publication` when the requested scope requires the aggregate local publication gate.

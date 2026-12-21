@@ -11,7 +11,21 @@ then run applicable lint, formatting, type, and project verification. Types and 
 validation make data and boundary assumptions explicit; dead code and unexplained constants
 make those assumptions harder to review.
 
-Not every code-affecting task writes code:
+## Choosing local checks
+
+Start with the task diff, including new files, deleted paths and both sides of a
+rename. Follow changed interfaces through imports, registrations, configuration
+and generated outputs to consumers whose behavior could change. Check formatting
+and lint on changed files, typecheck affected projects and run the tests that
+exercise those contracts. A private fix may stay within one package. A shared
+interface change can require integration tests across several packages.
+
+Widen checks when you cannot establish the impact. Keep required lifecycle,
+security and rebuild checks. Diagnose failures before retrying and rerun checks
+whose inputs changed. Report the scope tested and any remaining gaps. Full CI
+and publication checks still run at their respective boundaries.
+
+## Task modes
 
 - **Implementation** changes behavior and supplies appropriate evidence.
 - **Review/diagnosis** evaluates existing code and evidence, identifying violations or gaps.

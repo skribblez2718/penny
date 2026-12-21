@@ -9,6 +9,10 @@ import {
 const diagnostic = "No API key found for openai";
 
 describe("child stderr disclosure boundary", () => {
+  it("ignores empty normalized secrets without corrupting a diagnostic", () => {
+    expect(sanitizeChildStderr(diagnostic, { TEST_TOKEN: "\u001b[32m" })).toBe(diagnostic);
+  });
+
   it("preserves the actionable missing-key diagnostic and empty stderr", () => {
     expect(sanitizeChildStderr(diagnostic, {})).toBe(diagnostic);
     expect(sanitizeChildStderr(" \n\t", {})).toBe("");

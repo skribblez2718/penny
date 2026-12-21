@@ -29,7 +29,6 @@ import {
 } from "./fixtures/echo-workflow-tools.js";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const KB_READ = "knowledge_base_read";
 const UNIVERSAL_REGISTRATIONS = [
   ASSESS_PLAYBOOK_REGISTRATION,
   DECIDE_PLAYBOOK_REGISTRATION,
@@ -79,7 +78,7 @@ function replaceFirstPhaseTools(
 describe("universal registration tool authority", () => {
   it("keeps direct Echo at its exact YAML maximum and pins all registered phase subsets", () => {
     expect(EXPECTED_ECHO_WORKFLOW_TOOLS).toHaveLength(49);
-    expect(declaredTools("echo")).toEqual([...EXPECTED_ECHO_WORKFLOW_TOOLS, KB_READ]);
+    expect(declaredTools("echo")).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
     const pinned: string[] = [];
     const catalogRegistrations = [...PLAYBOOK_REGISTRY.values()].filter(
       (registration) => registration.worker.kind === "catalog-agent"
@@ -99,22 +98,23 @@ describe("universal registration tool authority", () => {
       for (const [state, phase] of registration.worker.phases) {
         const label = `${registration.name}/${state}`;
         const yamlTools = declaredTools(phase.agent);
-        expect(yamlTools, label).toContain(KB_READ);
+        expect(
+          yamlTools.filter((tool) => tool.startsWith("knowledge_base_")),
+          label
+        ).toEqual([]);
         if (phase.agent === "echo") {
           pinned.push(label);
-          expect(phase.allowed_tools, label).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
+          expect(phase, label).not.toHaveProperty("allowed_tools");
           const bound = bindGenericChildYamlAuthority(registration, PROJECT_ROOT);
           if (bound.worker.kind !== "catalog-agent")
             throw new Error("bound catalog worker missing");
-          expect(bound.worker.phases.get(state)?.allowed_tools, label).toEqual(
-            EXPECTED_ECHO_WORKFLOW_TOOLS
-          );
+          expect(bound.worker.phases.get(state), label).not.toHaveProperty("allowed_tools");
           expect(
             bound.generic_child?.provider.phases.find((entry) => entry.state_id === state)
               ?.tool_authority,
             label
           ).toEqual({
-            carrier: "registration_strict_subset",
+            carrier: "catalog_agent_yaml_maximum",
             allowed_tools: EXPECTED_ECHO_WORKFLOW_TOOLS,
           });
         } else if (registration.name === "diagnose" || registration.name === "produce") {
@@ -137,12 +137,7 @@ describe("universal registration tool authority", () => {
       expect(registration.worker.phases.size).toBeGreaterThan(0);
       for (const phase of registration.worker.phases.values()) {
         expect(phase).not.toHaveProperty("browser_network_allowlist");
-        if (
-          phase.agent === "echo" ||
-          registration.name === "diagnose" ||
-          registration.name === "produce"
-        )
-          continue;
+        if (registration.name === "diagnose" || registration.name === "produce") continue;
         expect(phase).not.toHaveProperty("allowed_tools");
         const yamlTools = declaredTools(phase.agent);
         expect(yamlTools.length).toBeGreaterThan(1);

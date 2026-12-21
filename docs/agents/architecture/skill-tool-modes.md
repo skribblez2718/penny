@@ -2,6 +2,9 @@
 
 ## Rules
 
+For invocation changes, check the [handoff contract](../capabilities/skill-tool/skill-tool.md#handoff-contract)
+for the exact refs and checkpoint checks that implement these rules.
+
 1. Exactly one invocation mode is selected.
 2. Single/parallel stages use owner-selected exact artifact IDs from any run.
 3. Chain handoff is the prior skill's verified terminal ID, never inline payload or memory.
@@ -23,6 +26,12 @@
 
 Mode detection remains `resume_chain > chain > skills > single`; ambiguous mixed parameters
 fail rather than guess.
+
+In [mode detection](../../../.pi/extensions/skill/skill-utils.ts), empty parallel
+and chain arrays select no mode. A single request needs both name and goal.
+A nonempty resume ID cannot override another selected mode. Top-level
+`context_artifacts`, even an empty list, belongs only to single mode.
+Compound steps supply their own context and resume uses saved inputs.
 
 ## Chain and fan-in
 

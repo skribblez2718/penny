@@ -270,16 +270,8 @@ function assertWorkers(f: Fixture, service: OrchestrationService, id: string, ca
       "utf8"
     );
     const maximum = parseSsotTools(yaml, entry.invocation.agent);
-    // Private-context continuity preserves Echo's registered subset and exact YAML elsewhere.
-    const workflowTools = [...maximum];
-    if (entry.invocation.stateId === "researching") {
-      expect(entry.invocation.agent).toBe("echo");
-      const expected = workflowTools.filter((name) => name !== "knowledge_base_read");
-      expect(expected).toHaveLength(49);
-      expect(entry.session.getActiveToolNames().sort()).toEqual(expected.sort());
-    } else {
-      expect(entry.session.getActiveToolNames().sort()).toEqual(workflowTools.sort());
-    }
+    if (entry.invocation.stateId === "researching") expect(entry.invocation.agent).toBe("echo");
+    expect(entry.session.getActiveToolNames().sort()).toEqual([...maximum].sort());
     expect(entry.toolExecutions.every((name) => name === "artifact_read")).toBe(true);
     expect(entry.readIds).toEqual(entry.invocation.inputArtifacts.map((ref) => ref.artifact_id));
     for (const ref of entry.invocation.inputArtifacts)

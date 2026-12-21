@@ -57,6 +57,18 @@ Clarification run identity comes from the engine continuation, never a session I
 Independent saved-artifact readers retain their existing schema-v1/v2 support; immutable saved
 artifacts are not rewritten.
 
+For a validated skill result, disagreement between `result.met` and `success`
+yields `unknown` before classifying pauses or terminal states. A continuation
+or dispatch pause with success is also `unknown`. With consistent evidence,
+an unsuccessful cancelled result stays `cancelled` and an unsuccessful partial
+result stays `incomplete`. A state label alone cannot establish success.
+
+Scan conversation signals newest first and retain the matching turn ID. Within
+one assistant message, verification language takes precedence over clarification.
+`UNKNOWN_STATE`, “Escalation needed” and “Need your input” alone mean
+`UNKNOWN_STATE`. A questionnaire result signals `awaiting_clarification`.
+These hints cannot authorize a transition or replace a live checkpoint.
+
 ## Output
 
 ```text

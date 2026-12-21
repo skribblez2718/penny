@@ -4,6 +4,7 @@ import path from "node:path";
 import { fauxProvider, InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
+  createToolSearchExtension,
   DefaultResourceLoader,
   ModelRuntime,
   SessionManager,
@@ -13,9 +14,8 @@ import { expect, it } from "vitest";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const EXTENSION_PATH = ".pi/extensions/knowledge-base/index.ts";
-const READ = "knowledge_base_read";
 
-it("loads the read provider from source without build output and preserves exact SDK tool selection", async () => {
+it("cold-loads operator commands without adding any model tools", async () => {
   const cwd = mkdtempSync(path.join(tmpdir(), "penny-kb-cold-"));
   try {
     for (const source of [
@@ -46,6 +46,7 @@ it("loads the read provider from source without build output and preserves exact
       agentDir,
       settingsManager,
       noExtensions: true,
+      extensionFactories: [createToolSearchExtension()],
       noSkills: true,
       noPromptTemplates: true,
       noThemes: true,
@@ -55,7 +56,9 @@ it("loads the read provider from source without build output and preserves exact
     await resourceLoader.reload();
     const loaded = resourceLoader.getExtensions();
     expect(loaded.errors).toEqual([]);
-    expect(loaded.extensions.flatMap((extension) => [...extension.tools.keys()])).toEqual([READ]);
+    expect(loaded.extensions.flatMap((extension) => [...extension.tools.keys()])).toEqual([
+      "tool_search",
+    ]);
 
     const modelRuntime = await ModelRuntime.create({
       credentials: new InMemoryCredentialStore(),
@@ -66,7 +69,7 @@ it("loads the read provider from source without build output and preserves exact
     });
     const faux = fauxProvider({ tokensPerSecond: 0 });
     modelRuntime.registerNativeProvider(faux.provider);
-    for (const tools of [["read", READ], ["read"], []]) {
+    for (const tools of [["read", "tool_search"], ["read"], []]) {
       const { session } = await createAgentSession({
         cwd,
         agentDir,
@@ -79,6 +82,9 @@ it("loads the read provider from source without build output and preserves exact
         ...(tools.length === 0 ? { noTools: "all" as const } : {}),
       });
       try {
+        expect(
+          session.getAllTools().filter(({ name }) => name.startsWith("knowledge_base_"))
+        ).toEqual([]);
         expect([...session.getActiveToolNames()].sort()).toEqual([...tools].sort());
       } finally {
         session.dispose();

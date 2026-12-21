@@ -158,7 +158,7 @@ describe("subagent production-mode exact tool surfaces", () => {
       expect(
         tools.filter((name) => name.startsWith("knowledge_base_")),
         agent
-      ).toEqual(["knowledge_base_read"]);
+      ).toEqual([]);
     }
     const memoryNames = [
       ...new Set([...declaredByAgent.values()].flat().filter((name) => name.startsWith("memory_"))),
@@ -347,8 +347,8 @@ ${readFileSync(argValue(args, "--append-system-prompt"), "utf8")}`,
   }, 120_000);
 });
 
-describe("direct Echo cold documentation reader", () => {
-  it("declares the real source-loaded reader, fails closed when unconfigured, and refuses a mixed loader", async () => {
+describe("direct Echo cold tool discovery", () => {
+  it("omits graph tools, rejects a forced read and refuses a stale catalog requesting the reader", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "penny-echo-kb-cold-"));
     const agentDir = path.join(root, "agent");
     const cwd = path.join(root, "external-target");
@@ -389,7 +389,7 @@ describe("direct Echo cold documentation reader", () => {
         readFileSync(path.join(root, ".pi/agents/echo.md"), "utf8"),
         "echo"
       );
-      expect(tools).toContain(read);
+      expect(tools).not.toContain(read);
       // Only non-KB providers are synthetic here; the production matrix above exercises their real loaders.
       const builtin = new Set(["read", "grep", "find", "ls", "bash"]);
       const peers = tools.filter((name) => name !== read && !builtin.has(name));
@@ -432,7 +432,7 @@ describe("direct Echo cold documentation reader", () => {
         allowModelNetwork: false,
       });
       modelRuntime.registerNativeProvider(faux.provider);
-      const start = () =>
+      const start = (requested = tools) =>
         createDirectAgentRuntime(
           [
             "--mode",
@@ -441,7 +441,7 @@ describe("direct Echo cold documentation reader", () => {
             "--provider",
             "faux",
             "--tools",
-            tools.join(","),
+            requested.join(","),
             "--session-dir",
             path.join(root, "sessions"),
             ...resolveAgentExtensionArgs(cwd),
@@ -458,9 +458,9 @@ describe("direct Echo cold documentation reader", () => {
         );
         if (owner === undefined)
           throw new Error("Cold source extension not loaded from the installed fixture path");
-        expect([...owner.tools.keys()]).toEqual([read]);
+        expect([...owner.tools.keys()]).toEqual([]);
         const registered = loaded.extensions.flatMap((extension) => [...extension.tools.keys()]);
-        expect(registered.filter((name) => name.startsWith("knowledge_base_"))).toEqual([read]);
+        expect(registered.filter((name) => name.startsWith("knowledge_base_"))).toEqual([]);
         expect([...runtime.session.getActiveToolNames()].sort()).toEqual([...tools].sort());
         await runtime.session.prompt("Try a synthetic documentation graph read.");
         expect(declarations).toEqual([[...tools].sort()]);
@@ -468,21 +468,20 @@ describe("direct Echo cold documentation reader", () => {
         if (result === undefined) throw new Error("Missing tool attempt in the SDK history");
         expect(result.toolName).toBe(read);
         expect(result.isError).toBe(true);
-        const block = result.content[0];
-        if (result.content.length !== 1 || block?.type !== "text")
-          throw new Error("Expected only a typed unavailable result, with no evidence blocks");
-        expect(block.text).toContain("no trusted local knowledge-base read binding");
+        expect(JSON.stringify(result.content)).not.toContain(
+          "no trusted local knowledge-base read binding"
+        );
         expect(faux.state.callCount).toBe(2);
       } finally {
         await runtime.dispose();
       }
-      // Simulate new catalog with a stale installation, then restore the matching install and reopen.
-      rmSync(path.join(root, entry));
-      await expect(start().then(async ({ runtime }) => runtime.dispose())).rejects.toThrow(
+      // An old launcher explicitly requesting the retired name must fail before dispatch.
+      await expect(
+        start([...tools, read]).then(async ({ runtime }) => runtime.dispose())
+      ).rejects.toThrow(
         /tool surface mismatch before model invocation; missing=\[knowledge_base_read\]/u
       );
       expect(faux.state.callCount).toBe(2);
-      cpSync(path.join(PROJECT_ROOT, entry), path.join(root, entry));
       const restarted = await start();
       try {
         expect([...restarted.runtime.session.getActiveToolNames()].sort()).toEqual(

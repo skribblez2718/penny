@@ -9,6 +9,10 @@ progress renew the lease. Its optional `ProgressEmitter` remains observational a
 is not required for liveness. Cancellation uses its own bounded graceful/forced
 termination lifecycle.
 
+When diagnosing how a progress callback or pending artifact delivery affects
+the parent result, use [Direct worker outcomes](../../agents/invocation.md#direct-worker-outcomes).
+A progress update cannot establish that the parent received the required output.
+
 Do not confuse this with skill-run progress. New ordinary orchestrated workers bind
 an immutable V3 inactivity-lease profile after the host resolves the provider/model.
 The lease renews only from content-free projections of non-empty assistant text or

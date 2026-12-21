@@ -15,6 +15,21 @@ the same project binding, then re-reads the canonical request and every input by
 length, digest, store ref, and object bytes before atomically recording linkage. The call row stores
 compact refs/digests and control metadata, never payload bodies.
 
+## Skill input selection
+
+Apply [engine composition](../orchestration/overview.md#composition) for admission,
+authority and recovery. Use `input_artifacts` for native inputs and `context_artifacts`
+for background. On a consuming chain step, `previous_artifact_designation` defaults
+to `binding`. Set it to `context` to use the automatic predecessor as background.
+Context cannot satisfy a required input, supply verified evidence or grant authority.
+
+When [combining skill inputs](../../../.pi/extensions/skill/skill-context-inputs.ts),
+keep the first native binding for a repeated native ID, including the automatic
+predecessor. Reject duplicate context IDs and mixed native/context use of one ID
+with `CONTEXT_BINDING_CONFLICT`. Preserve explicit designations, including
+`binding`, and the original slots on retry and resume. Test omitted and explicit
+designations separately.
+
 ## Memory boundary
 
 Durable memory is advisory recall and curated cross-session knowledge. It is never stage

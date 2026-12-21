@@ -18,7 +18,7 @@ import {
 import {
   createMaintenancePorts,
   KNOWLEDGE_BASE_MAINTAIN,
-  registerKnowledgeBaseMaintenance,
+  type registerKnowledgeBaseMaintenance,
 } from "./maintenance.js";
 import { exactLocalQwenInstalled } from "./nomic-http.js";
 import { installedDenseSeeds } from "./installed-dense.js";
@@ -61,7 +61,8 @@ function hasQwenCatalogModel(ctx: ExtensionContext): boolean {
 }
 
 export function installedKnowledgeBase(
-  pi: ExtensionAPI
+  pi: ExtensionAPI,
+  registerMaintenance?: typeof registerKnowledgeBaseMaintenance
 ): () => KnowledgeBaseReadBinding | undefined {
   installOpenAIPilot(pi, primary);
   installOntologyPreview(pi, primary);
@@ -150,7 +151,7 @@ export function installedKnowledgeBase(
     const root = host.projectRoot;
     const ports = createMaintenancePorts(connection.config);
     adminRegistered = true;
-    registerKnowledgeBaseMaintenance(pi, root, {
+    registerMaintenance?.(pi, root, {
       ports,
       signal: () => lifetime.signal,
       allow: ({ ctx: callCtx }) => primary(callCtx, root),

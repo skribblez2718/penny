@@ -11,12 +11,19 @@
 
 ## Handoff contract
 
-Each skill run exposes an engine-selected terminal `output_artifact_ref`. Chain
-mode verifies those exact bytes, registers a chain-run handoff artifact, and
-passes that direct exact ID to the next skill's first worker. `{previous}` is a
-bounded instruction pointing to the verified exact ID, never an authoritative
-inline payload. Workers use `artifact_read` and repeat with `next_range` until
+When changing invocation behavior, apply the [mode rules](../../architecture/skill-tool-modes.md#rules).
+
+For a successful chain step, the owner verifies the engine-selected terminal
+`output_artifact_ref` against the stored bytes and passes that direct exact ID
+to the next skill's first worker. The checkpoint records the producer's ref.
+The handoff creates no new artifact ID or consumer grant.
+
+`{previous}` is a bounded instruction pointing to the verified exact ID, never an
+authoritative inline payload. Workers use `artifact_read` and repeat with `next_range` until
 complete.
+
+For native inputs, nonbinding context and additional fan-in, follow
+[Skill input selection](../../skills/mempalace-integration.md#skill-input-selection).
 
 Schema-v3 checkpoints persist exact terminal/handoff refs and each step's canonical contract digest
 in the active catalog-bound project partition beneath the canonical Penny state root. They are
@@ -46,7 +53,7 @@ invocation with `SKILL_NOT_REGISTERED` regardless of visibility.
 ## Verification
 
 - [ ] Successful steps persist before chain advancement.
-- [ ] Next consumer receives only the verified prior ref.
+- [ ] The automatic predecessor retains its verified ID and designation alongside any explicit inputs.
 - [ ] Restart uses durable checkpoint refs.
 - [ ] Memory absence does not change behavior.
 - [ ] Paused single/parallel/chain execution dispatches no worker and remains retriable from the same refs.

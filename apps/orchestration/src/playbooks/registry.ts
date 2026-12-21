@@ -1,4 +1,3 @@
-import { ECHO_WORKFLOW_TOOLS } from "./echo-phase-tools.js";
 import { validatePhaseResultProjector } from "../phase-result-projection.js";
 /**
  * W2 — Playbook registry (Foundation stage, workstream 1 of 3).
@@ -878,7 +877,6 @@ const RESEARCH_WORKER_PHASES: CatalogWorkerRegistrationV1["phases"] = new Map([
     "researching",
     {
       agent: AGENT_BY_STATE.researching,
-      allowed_tools: ECHO_WORKFLOW_TOOLS,
       result_schema_id: "penny.research.researching-summary",
       result_schema_version: 1,
       schema: researchSummarySchema("researching"),

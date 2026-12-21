@@ -487,7 +487,7 @@ describe("TypeScript skill worker exact tool surfaces", () => {
     }
   });
 
-  it("loads the reader but keeps the registered Research Echo surface under Quick low thinking", async () => {
+  it("keeps the exact Research Echo YAML surface without graph tools under Quick low thinking", async () => {
     sessionCaptures.length = 0;
     const directory = mkdtempSync(path.join(tmpdir(), "penny-worker-thinking-tools-"));
     const agent = "echo";
@@ -539,8 +539,8 @@ describe("TypeScript skill worker exact tool surfaces", () => {
       if (capture === undefined) throw new Error("Quick SDK session capture is absent");
       expect(capture.thinkingLevel).toBe("low");
       expect(pending).toMatchObject({ state_id: "researching", agent });
-      expect(declared).toContain("knowledge_base_read");
-      expect(capture.kbExtensionTools).toEqual(["knowledge_base_read"]);
+      expect(declared).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
+      expect(capture.kbExtensionTools).toEqual([]);
       expect(capture.requested).toEqual(EXPECTED_ECHO_WORKFLOW_TOOLS);
       expect([...capture.active].sort()).toEqual([...EXPECTED_ECHO_WORKFLOW_TOOLS].sort());
       expect(promptCompletion.providerCalls).toBe(0);
@@ -551,7 +551,7 @@ describe("TypeScript skill worker exact tool surfaces", () => {
   });
 
   it.each(EXPECTED_ECHO_WORKFLOW_PHASES.filter(({ name }) => name !== "research"))(
-    "activates the exact Echo subset for $name/$state at the SDK prompt boundary",
+    "activates exact Echo YAML for $name/$state at the SDK prompt boundary",
     async ({ name, state }) => {
       sessionCaptures.length = 0;
       const directory = mkdtempSync(path.join(tmpdir(), "penny-registered-echo-"));

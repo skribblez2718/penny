@@ -18,6 +18,14 @@ import {
 // ============================================================
 
 describe("detectSkillMode", () => {
+  it("ignores empty selectors on resume but rejects replacement context", () => {
+    const resume = { resume_chain: "saved", skills: [], chain: [] };
+    expect(detectSkillMode(resume)).toEqual({ mode: "resume" });
+    expect(detectSkillMode({ ...resume, context_artifacts: [] }).error).toContain(
+      "context_artifacts"
+    );
+  });
+
   it("detects single mode", () => {
     const result = detectSkillMode({ skill_name: "plan", goal: "test" });
     expect(result.mode).toBe("single");

@@ -83,9 +83,21 @@ when additional documents would not change the implementation, review, or verifi
 approach. Do not use a fixed document-count limit to omit mandatory or triggered
 material, and do not load unrelated branches.
 
-When a system document is in scope, read it completely and follow its load-bearing
-Markdown cross-references. Trigger-gated protocols under `docs/penny/` remain gated by
-their trusted activation conditions; typed entries do not make them always-on.
+At each level check all siblings against the task, including read-only review
+and diagnosis. A parent trigger must cover the work named by its children.
+When a guide needs another source, link the owner at the point of use and
+name the condition that makes it necessary.
+
+Read selected originals through the end, continuing from the first unread
+line if a result is truncated. Follow references that supply a required
+decision, constraint or check, even across branches. Reuse a complete read
+while its content is current and available. A heading, search match or
+earlier summary cannot establish what an unread section requires.
+
+Revisit affected routes when new facts change scope. Before completion,
+check the work against the applicable constraints and evidence. Identify
+unavailable guidance and the resulting uncertainty. Only trusted triggers
+activate protocols under `docs/penny/`.
 
 ## Scope and human documentation
 
@@ -108,9 +120,25 @@ When a change introduces or changes a shared concept or relationship type, updat
 
 ## Finish an indexed documentation change
 
-The editor owns the graph update. After the final edit in a batch, request one deterministic refresh if any admitted Markdown under `docs/agents/` or `docs/penny/` changed. This includes nested indexes, new or deleted files, moves and renames, byte-only edits (such as line endings), and changes that bring a path into or out of the index. Do not wait for a reader to discover a hash mismatch. Files outside the admitted corpus do not by themselves require a refresh.
+For tracked Penny edits and reviews, apply the [public repository boundary](../public-repository-boundary.md).
+For prose and routing changes, check the affected links, incoming references and
+applicable routes. Use `make check-agents-links` for index or membership changes
+and `make check-doc-links` for covered Markdown links. For local formatting, pass
+only edited Markdown paths to `node_modules/.bin/prettier --check`. The advisory
+repository-wide Markdown check belongs to CI. Local scope does not change CI
+triggers, even for documentation-only pull requests. Check new untracked targets
+and links outside the checkers' scope directly. Exercise representative tasks
+against changed triggers. Include a task needing multiple branches and a
+case that should stay outside the route. Compare the required sources with
+actual complete reads, checking missed dependencies, duplicates and unrelated
+reads separately. Structural checks alone cannot establish that coverage.
+Documentation alone does not require compiling or testing unrelated code. For
+executable examples, runtime-loaded instructions or permission changes, also verify
+the affected behavior under its owning contract.
 
-In the trusted primary, request `knowledge_base_maintain({action: "refresh"})` and let the operator approve or decline that action. Count the graph as current only on an `unchanged` receipt or a `published` receipt with `freshness: "current"`. If you lack maintenance authority, or the result is refused, failed, unknown or not current, hand the primary the exact changed paths (both endpoints for a rename), the result, and the pending verification. Do not report the graph as updated, retry an unknown publication, or substitute a rebuild or model enrichment. See [Documentation graph](../knowledge-base/documentation-graph.md#change-impact) for impact review when needed.
+Documentation delivery ends with the applicable source and routing checks.
+Editing, moving or removing Markdown requires no graph refresh, publication
+approval or maintenance handoff. Follow current originals through the indexes.
 
 ## Example
 

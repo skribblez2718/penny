@@ -244,6 +244,18 @@ describe("worker terminal outcome matrix", () => {
     });
   });
 
+  it("waits for required delivery even beside a failed sibling", () => {
+    const failed = result({ outputArtifactRequired: true, outputArtifactState: "failed" });
+    const pending = result({ outputArtifactRequired: true, outputArtifactState: "pending" });
+    const open = summarizeWorkerResults([failed, pending]);
+    expect(open.status).toBe("running");
+    expect(workerOutcomeSummaryHasError(open)).toBe(false);
+    expect(workerOutcomeSummaryHasError(summarizeWorkerResults([]))).toBe(false);
+    const settled = summarizeWorkerResults([failed, result()]);
+    expect(settled.status).toBe("partial_failure");
+    expect(workerOutcomeSummaryHasError(settled)).toBe(true);
+  });
+
   it("keeps completed execution truth but fails the parent when required persistence fails", () => {
     const fixture = result({
       outputArtifactRequired: true,

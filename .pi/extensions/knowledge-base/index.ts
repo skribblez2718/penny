@@ -5,8 +5,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import type { ProjectToolResult } from "../../lib/pi-tool-registration.js";
-import { registerPrimaryTool } from "../../lib/primary-tool-discovery.js";
+import { registerTool, type ProjectToolResult } from "../../lib/pi-tool-registration.js";
 import {
   createKnowledgeBaseRoute,
   RouteRequestSchema,
@@ -104,10 +103,13 @@ const ReadToolParams = Type.Object(
   { additionalProperties: false }
 );
 
-function registerRead(pi: ExtensionAPI, binding: () => KnowledgeBaseReadBinding | undefined) {
+export function registerRead(
+  pi: ExtensionAPI,
+  binding: () => KnowledgeBaseReadBinding | undefined
+) {
   let engine: ReturnType<typeof createKnowledgeBaseRoute> | undefined;
   let host: KnowledgeBaseReadBinding | undefined;
-  registerPrimaryTool(pi, {
+  registerTool(pi, {
     name: KNOWLEDGE_BASE_READ,
     label: "Read documentation graph",
     description:
@@ -244,7 +246,7 @@ export function createKnowledgeBaseExtension(binding: KnowledgeBaseHost): Extens
   };
 }
 
-/** Conventional Pi entry; only the trusted interactive primary may add write or model capability. */
+/** The installed extension provides operator commands only. Never enroll SDK tools in Pi discovery. */
 export default function knowledgeBase(pi: ExtensionAPI): void {
-  registerRead(pi, installedKnowledgeBase(pi));
+  installedKnowledgeBase(pi);
 }

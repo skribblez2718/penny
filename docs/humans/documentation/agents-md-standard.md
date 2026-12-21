@@ -35,8 +35,12 @@ and any explicit dependency needed to apply them. Stop when another document wou
 change the implementation, review, or verification approach. This avoids both greedy
 loading and a fixed file-count shortcut that can omit important guidance.
 
-System documentation remains load-bearing once selected: read it completely and follow
-its relevant references. Trigger-gated protocol documents remain on demand.
+A task can span several branches. For example, reviewing an agent’s tool
+permissions involves both its definition and the runtime rules that limit
+which tools it can use. Penny should read those sources in full, continue
+partial reads and reuse current guidance already in context. If the scope
+changes, it should revisit the affected routes and flag any required source
+it cannot read. Protocols still require their own trusted triggers.
 
 ## Human Documentation Is Different
 

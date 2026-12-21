@@ -25,14 +25,14 @@ not the model, proves persistence and registration.
 
 ## Frontmatter fields
 
-| Field         | Purpose                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `name`        | Lowercase alphanumeric plus hyphens; matches filename.                                                              |
-| `description` | One-line role, positive triggers, and anti-cases.                                                                   |
-| `tools`       | Required non-empty duplicate-free maximum ordinary catalog list; include `artifact_read` and `knowledge_base_read`. |
-| `model`       | Runtime-resolvable model name.                                                                                      |
-| `provider`    | Optional runtime provider.                                                                                          |
-| `thinking`    | Optional effort: `off`, `minimal`, `low`, `medium`, `high`, or `xhigh`.                                             |
+| Field         | Purpose                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------- |
+| `name`        | Lowercase alphanumeric plus hyphens; matches filename.                                    |
+| `description` | One-line role, positive triggers, and anti-cases.                                         |
+| `tools`       | Required non-empty duplicate-free maximum ordinary catalog list; include `artifact_read`. |
+| `model`       | Runtime-resolvable model name.                                                            |
+| `provider`    | Optional runtime provider.                                                                |
+| `thinking`    | Optional effort: `off`, `minimal`, `low`, `medium`, `high`, or `xhigh`.                   |
 
 ## Why this format matters
 
