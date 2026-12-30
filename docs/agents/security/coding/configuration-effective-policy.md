@@ -21,7 +21,7 @@ otherwise plausible comparison. A negative result covers only the exercised cont
 A different error for an absent name with a different extension can indicate handler
 selection rather than a real file. Correlate with routing and handler configuration;
 do not infer a language, resource inventory or vulnerable handler from the suffix alone.
-Use [deployment conventions](../../coding/deployment-conventions.md#effective-route-and-authority-selection)
+Use [deployment conventions](deployment-conventions.md#effective-route-and-authority-selection)
 for complete ingress, host and normalized-path attribution, and
 [dependencies](dependencies.md#establish-identity-before-applicability) for component identity.
 

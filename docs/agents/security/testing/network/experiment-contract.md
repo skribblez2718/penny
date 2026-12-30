@@ -13,7 +13,7 @@ A design consists of the question-specific section, its page's experiment and
 evidence contract, this network contract and the shared method. A common heading,
 listener, tool or protocol is not evidence that two questions are equivalent.
 Each decision retains its own baseline, changed variable, oracle and claim ceiling.
-Do not mark HYP or PoC acceptance merely because these fields are present.
+Completing a design record does not establish that a test ran or that its evidence supports a result.
 
 The page's decision identifies the authoritative consumer. Before execution,
 write the concrete intended decision and outcomes for the exact fixture. In an
@@ -106,9 +106,9 @@ network topology. Transfer to production requires separate applicability evidenc
 A current primary source or directly observed controlled behavior is required for
 any version-sensitive claim; historical product/advisory labels are not facts.
 
-## Review state
+## Design limits
 
-These contracts are design obligations, not executed PoCs or acceptance receipts.
-Keep missing fixture details, technical applicability, source completeness and
-expressive-independence checks visible. Independent reviewers must assess the
-complete composition and its local distinctions before any terminal disposition.
+These contracts describe the required design, not executed tests. Before relying
+on a design for a case, check the complete composition against the actual fixture
+and build. Keep missing fixture details, unresolved applicability, and gaps in
+source provenance or coverage visible.

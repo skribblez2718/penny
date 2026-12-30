@@ -177,4 +177,4 @@ Separate NTP/chrony-monitoring/NTS-KE visibility/management/rate policy with Mod
 <a id="families"></a>
 <a id="family-sections"></a>
 
-Accepted with limits under [MOD-NET-01](../../assurance/acceptance/module-acceptance-records.md); no runtime was certified.
+These designs do not establish runtime results.

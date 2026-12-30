@@ -4,7 +4,7 @@
 
 Every code-affecting task: one that creates, modifies, reviews, diagnoses, or recommends executable code, tests, dependencies, schemas or migrations, build/deployment/infrastructure configuration, or data flows that affect executable behavior.
 
-Read this baseline first. Use the [secure coding index](AGENTS.md) to select every specialist guide whose trigger matches an affected capability or trust boundary. A specialist is not required merely because it appears there.
+Read this baseline first. Use the [secure-coding index](AGENTS.md) to select every specialist guide whose trigger matches an affected capability or trust boundary. A specialist is not required merely because it appears there.
 
 If a reader receives selected guides without repository access, include this baseline in the bundle.
 The authoritative component may be a local owner, service, or server; these properties
@@ -26,7 +26,7 @@ do not require introducing a server into a local architecture.
 
 - Identify affected trust boundaries and capabilities before implementation: public routes, privileged surfaces, data classes, egress destinations, filesystem/compute capability, dependencies, service-worker scope, and security-header changes.
 - Use task-triggered guides for the affected facets; the baseline does not replace their controls.
-- Apply [proportionality](../../architecture/project-standards.md#proportionality-outcomes-before-mechanisms)
+- Apply [proportionality](../assurance/evidence-principles.md#proportionality-outcomes-before-mechanisms)
   to control selection. These properties are required outcomes, not a mandate for every
   mechanism named in a topic guide. Classify the actual data/code and capability boundary
   under [Untrusted Execution](untrusted-execution.md#classify-the-execution-surface) before

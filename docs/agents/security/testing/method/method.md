@@ -2,9 +2,11 @@
 
 ## Applies when
 
-Use this method before probing, fuzzing, instrumenting, relaying, faulting, or otherwise testing a system for a security property. Domain pages add the relevant decision points, confounders, and safe evidence classes. The [security verification baseline](../../assurance/security-verification.md) owns evidence states and controlled experiments; this method owns the pre-execution authorization record, experiment design, effect limits, capability claims and PoC record. [Manual procedure](manual-procedure.md) owns reusable ordered interactions and safe examples; [evidence capture](../evidence/evidence-capture.md) owns retained observations; [coverage and freshness](../../assurance/acceptance/coverage-and-freshness.md) owns the closeout ledger. [Authorized testing](../../governance/authorized-testing.md) owns engagement sponsorship and finding-to-fix handling; neither page grants permission.
+Use this method before probing, fuzzing, instrumenting, relaying, faulting, or otherwise testing a system for a security property. Domain pages add the relevant decision points, confounders, and safe evidence classes. The [security verification baseline](../../assurance/security-verification.md) owns evidence states and controlled experiments; this method owns the pre-execution authorization record, experiment design, effect limits, capability claims and PoC record. [Manual procedure](manual-procedure.md) owns reusable ordered interactions and safe examples; [evidence capture](../evidence/evidence-capture.md) owns retained observations; [coverage and freshness](../../assurance/coverage/coverage-and-freshness.md) owns the closeout ledger. [Authorized testing](../../governance/authorized-testing.md) owns engagement sponsorship and finding-to-fix handling; neither page grants permission.
 
 This page is assessment guidance, not remediation guidance and not a payload catalog. It preserves the adversarial question and enough experimental structure to prove or refute it safely.
+
+Read [classification and proof](classification-and-proof.md) when interpreting leads, weakness patterns, specific vulnerabilities or gadgets. Its confirmation gate connects the falsifiable experiment below to true-positive findings and keeps incomplete chains and human-testing dispositions separate.
 
 ## Establish authority and effect limits
 

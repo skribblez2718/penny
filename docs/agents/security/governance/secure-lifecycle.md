@@ -36,7 +36,7 @@ The sponsor records the authorization and effect limits required by [authorized 
 
 ### 4. Evidence and finding intake
 
-Preserve observations using [evidence capture](../testing/evidence/evidence-capture.md). Classify results using the shared evidence states. A confirmed finding receives the [report envelope and ordered body](../findings/finding-report.md), a root-cause group, affected versions/routes, technical owner, and evidence-backed CWE/CVSS review. Deduplicate by demonstrated root and correction, not matching symptoms alone.
+Preserve observations using [evidence capture](../testing/evidence/evidence-capture.md). Classify results using the shared evidence states. A confirmed finding receives the [report structure and ordered findings](../findings/finding-report.md), a root-cause group, affected versions/routes, technical owner, and evidence-backed CWE/CVSS review. Deduplicate by demonstrated root and correction, not matching symptoms alone.
 
 ### 5. Triage and prioritization
 
@@ -76,7 +76,7 @@ Track decision age, unresolved/blocked coverage, time to ownership, exception ag
 
 ## Lifecycle record
 
-For every material transition, record previous/new state, actor and authority, timestamp, reason, evidence references, affected versions/routes, unresolved work, and next trigger. Keep report revision history and supersession explicit. The [coverage and freshness ledger](../assurance/acceptance/coverage-and-freshness.md) supplies the closeout view; it does not replace finding details.
+For every material transition, record previous/new state, actor and authority, timestamp, reason, evidence references, affected versions/routes, unresolved work, and next trigger. Keep report revision history and supersession explicit. The [coverage and freshness ledger](../assurance/coverage/coverage-and-freshness.md) supplies the closeout view; it does not replace finding details.
 
 ## Verification
 

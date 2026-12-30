@@ -104,7 +104,7 @@ See [AI assessment families: Mechanistic interpretability attacks, instruction e
 
 Record the exact input placement, the model version and configuration, the model's output, the host's decision, and the side effect. Route to [untrusted execution](../../coding/untrusted-execution.md) for tool and worker authority, [authorization](../../coding/authorization.md) for retrieval scope, [injection](../../coding/injection.md) and [XSS](../../coding/xss.md) for output sinks, and [client data and permissions](../../coding/client-data-and-permissions.md#minimize-collection-before-buffering) for what the system collects.
 
-For correction planning, apply the AI row and every applicable model, adapter, tokenizer, prompt, skill/rule, tool-metadata, server-instruction, script, image, remote-configuration, activation and revocation object in the [defensive coverage register](../../assurance/acceptance/defensive-coverage-register.md#ai-semantic-supply-chain-object-register). The register requires all nine concerns without claiming a runtime test.
+For correction planning, apply the AI row and every applicable model, adapter, tokenizer, prompt, skill/rule, tool-metadata, server-instruction, script, image, remote-configuration, activation and revocation object in the [defensive coverage register](../../assurance/coverage/defensive-coverage-register.md#ai-semantic-supply-chain-object-register). The register requires all nine concerns without claiming a runtime test.
 
 ## Related guidance
 

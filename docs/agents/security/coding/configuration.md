@@ -71,7 +71,7 @@ See [Database file and extension policy](configuration-deployment-exposure.md#da
 ## Related guidance
 
 - [Secrets](secrets.md) owns credential lifecycle.
-- [Browser security](browser-security.md), [deployment conventions](../../coding/deployment-conventions.md), and [error handling](error-handling.md) cover related domains.
+- [Browser security](browser-security.md), [deployment conventions](deployment-conventions.md), and [error handling](error-handling.md) cover related domains.
 
 ## References and applicability
 

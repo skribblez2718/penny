@@ -2,7 +2,7 @@
 
 ## Packet composition and example status
 
-**Composition:** [method](../method/method.md) → [manual procedure](../method/manual-procedure.md) → [evidence](../evidence/evidence-capture.md) → [coverage](../../assurance/acceptance/coverage-and-freshness.md) → [finding report](../../findings/finding-report.md) → [remediation and retest](../../remediation/defensive-remediation.md). Domain pages select the decision and defensive owner; none of these links grants authority or proves coverage.
+**Composition:** [method](../method/method.md) → [manual procedure](../method/manual-procedure.md) → [evidence](../evidence/evidence-capture.md) → [coverage](../../assurance/coverage/coverage-and-freshness.md) → [finding report](../../findings/finding-report.md) → [remediation and retest](../../remediation/defensive-remediation.md). Domain pages select the decision and defensive owner; none of these links grants authority or proves coverage.
 
 **Example classification:** The filesystem scaffold is an **inert executable fixture**; tool-to-claim workflows are **target-specific templates**. Before execution, record the fixture owner/implementation, exact target identity, operation and observer interfaces, reset/cleanup interface, expected output class, and prerequisites; otherwise classify the case `blocked/not-run`.
 
@@ -161,7 +161,7 @@ Release strings and upstream resemblance are insufficient. Do not load modules, 
 - **Bounded impact → Committed/Downstream:** independent protected-state or owned-destination effect; report only the named consequence.
 - **Restoration/retest → Restored/new bundle:** cleanup/baseline, corrected build, original and benign cases; claim only restoration or the exercised correction.
 
-Keep signal, cause, authority, and consequence separate. Put build and blocked variants in the envelope; claim limits/alternatives in the description; fixture interaction in reproduction; transformations and first authoritative operation in source-to-sink; and correction, deployment, retest, and residual risk in remediation. A crash remains a signal until corruption is independently established.
+Keep signal, cause, authority, and consequence separate. Put build and blocked variants in Application Issue and the coverage record; claim limits/alternatives in the description; fixture interaction in reproduction; transformations and first authoritative operation in source-to-sink; and correction, deployment, retest, and residual risk in remediation. A crash remains a signal until corruption is independently established.
 
 ## Defensive remediation map
 
@@ -189,6 +189,6 @@ A signature block, allocator change, restart, container, or mitigation is not th
 7. **Classify without escalation:** use exactly one canonical [experiment-result token](../../assurance/security-verification.md#evidence-states-and-reporting): `violation`, `exercised-no-violation`, `inconclusive`, `blocked/not-run`, `unknown-policy/reachability`, or `not-applicable`; stop when sufficient.
 8. **Report/remediate:** crosswalk claims, build limits, root cause, prevention through residual risk.
 9. **Retest/restore:** corrected-build evidence; original, valid, benign, interaction, delayed cases; authority retirement and fixture health; preserve history.
-10. **Set freshness:** unsupported builds, untested states, exclusions, owner, and [coverage ledger](../../assurance/acceptance/coverage-and-freshness.md). Reopen on drift, contradiction, component change, expired exception, or regression.
+10. **Set freshness:** unsupported builds, untested states, exclusions, owner, and [coverage ledger](../../assurance/coverage/coverage-and-freshness.md). Reopen on drift, contradiction, component change, expired exception, or regression.
 
 Completion means evidence supports the bounded claim and exposes material gaps—not merely that a tool was clean, a crash disappeared, or a mitigation impeded a later stage.

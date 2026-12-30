@@ -30,7 +30,7 @@ validation, prompt instructions, tool allowlists, and timeouts alone do not prov
 - Prefer a narrowly specified grammar/AST or declarative model over general-purpose evaluation when callers need programmable behavior.
 - For untrusted execution, independently enforce capability and resource controls across filesystem, process, identity, network, metadata, time, memory, CPU, output, and concurrency as applicable. Deny capabilities the workload does not need; keep a separate boundary from the control plane, ephemeral state, and explicit input/output contracts.
 - Select containment mechanisms for the actual threat and capability boundary under
-  [proportionality](../../architecture/project-standards.md#proportionality-outcomes-before-mechanisms).
+  [proportionality](../assurance/evidence-principles.md#proportionality-outcomes-before-mechanisms).
   This guide does not itself require a particular sandbox/container, PID namespace, cgroup,
   or host-wide quota; [resource limits](resource-limits.md) owns workload-specific budgets.
 - Do not infer an immutable copied runtime or independent driver attestation from a generic
@@ -75,8 +75,8 @@ result with literal-data and rejected-input controls, and corroborate it through
 observation of the evaluation path or approved effect. Intended expression evaluation is not
 proof of general-purpose code execution or an escape. Account for encoding, output suppression,
 cache/state drift and whether a deferred trigger actually ran. A delay alone has competing
-causes; no visible result does not prove that evaluation is absent. [Causal diagnosis](../../coding/testing/diagnosis-and-performance.md)
-owns comparison design; [behavioral tests](../../coding/testing/behavior.md) own independent oracles.
+causes; no visible result does not prove that evaluation is absent. [Causal diagnosis](../assurance/evidence-principles.md#causal-diagnosis)
+owns comparison design; [behavioral tests](../assurance/evidence-principles.md#independent-oracles) own independent oracles.
 
 ### Database-to-host capabilities
 

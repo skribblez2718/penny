@@ -4,7 +4,7 @@
 
 An authorized task tests a system for security issues: adversarial review of code you are changing, a scoped security test of your own or contractually authorized system, verification that a reported issue is real, or regression testing of a fix. Also applies when third-party security findings or technique references arrive and must be turned into verified conclusions and fixes.
 
-Read the [security verification baseline](../assurance/security-verification.md) first; this guide owns engagement sponsorship and finding-to-fix handling. The [shared method](../testing/method/method.md#establish-authority-and-effect-limits) owns the per-experiment authorization and effect record; the baseline owns evidence states. Use the canonical [finding report](../findings/finding-report.md) for the engagement envelope and ordered finding body, and the [secure lifecycle](secure-lifecycle.md) for status authority through closure.
+Read the [security verification baseline](../assurance/security-verification.md) first; this guide owns engagement sponsorship and finding-to-fix handling. The [shared method](../testing/method/method.md#establish-authority-and-effect-limits) owns the per-experiment authorization and effect record; the baseline owns evidence states. Use the canonical [finding report](../findings/finding-report.md) for the executive summary, ordered findings, and supporting records, and the [secure lifecycle](secure-lifecycle.md) for status authority through closure.
 
 ## Security properties
 
@@ -18,7 +18,7 @@ Read the [security verification baseline](../assurance/security-verification.md)
 - Record the authorization before the first probe: sponsor, targets in scope, permitted actions and data, excluded systems and data classes, time window, rate/impact limits, and stop conditions. "We own it" is not a data-class approval; a test of production needs the production owner's sign-off.
 - Derive checks from the [threat model](threat-model.md): for each protected property, ask what state, input or identity an attacker would need to violate it, then design the smallest authorized observation that discriminates violation from benign behavior. Do not import an external technique list as the plan.
 - Use [controlled fixtures and synthetic data](../assurance/security-verification.md#controlled-safe-experiments). Own tenants, synthetic accounts, throwaway data. Never test with real users' credentials, personal data or third-party systems, even in scope.
-- Keep load and side effects bounded: probing is subject to the same [resource limits](../coding/resource-limits.md) as production work; coordinate any test that could affect availability with the [operating owner](../../coding/deployment-conventions.md#directional-containment-and-maintenance).
+- Keep load and side effects bounded: probing is subject to the same [resource limits](../coding/resource-limits.md) as production work; coordinate any test that could affect availability with the [operating owner](../coding/deployment-conventions.md#directional-containment-and-maintenance).
 
 ## Derive checks by domain
 

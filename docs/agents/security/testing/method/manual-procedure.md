@@ -80,7 +80,7 @@ Invalid prerequisite, expected denial, transport failure, observer loss, cancell
 
 Restore fixture data, sessions, credentials, grants, registrations, queues, delayed work, caches, device/process state, routing, certificates, instrumentation, and observer configuration as applicable. Verify the healthy baseline after restoration; record anything rollback did not undo.
 
-A reportable result links the procedure record and evidence to the [finding contract](../../findings/finding-report.md), [defensive remediation](../../remediation/defensive-remediation.md), original discriminating retest, benign regression, residual gaps, and [coverage/freshness ledger](../../assurance/acceptance/coverage-and-freshness.md).
+A reportable result links the procedure record and evidence to the [finding contract](../../findings/finding-report.md), [defensive remediation](../../remediation/defensive-remediation.md), original discriminating retest, benign regression, residual gaps, and [coverage/freshness ledger](../../assurance/coverage/coverage-and-freshness.md).
 
 ## Verification
 

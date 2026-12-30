@@ -9,7 +9,7 @@ Protect navigation, redirects, script dependencies and state-setting paths, not 
 the final sensitive page. Trace browser-to-edge and edge-to-origin transport and the
 trusted scheme signal used by the application. TLS on one hop does not establish the
 next hop's protection, certificate validation or coherent routing. Check delivered
-responses and effective ingress policy under [deployment conventions](../../coding/deployment-conventions.md),
+responses and effective ingress policy under [deployment conventions](deployment-conventions.md),
 not only source settings.
 
 Assess HSTS and mixed-content policy for supported clients. HSTS learned from a valid
@@ -94,7 +94,7 @@ re-enable it. Configuration authority, execution permission and runtime identity
 separate facts; host-facing execution capabilities also require
 [untrusted-execution](untrusted-execution.md) review. Reachability reduction, supported
 patching and least privilege address different risks, as detailed in
-[deployment conventions](../../coding/deployment-conventions.md#directional-containment-and-maintenance).
+[deployment conventions](deployment-conventions.md#directional-containment-and-maintenance).
 
 ### Database file and extension policy
 

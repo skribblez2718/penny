@@ -27,7 +27,7 @@ receiver contracts and separately attributed decisions; a response echo,
 diagnostic or rendered document is not host execution. Look for distinct checks
 at secondary consumers, defaults and alternate representations. Stop at the
 first record that answers the question. Use the [object admission
-comparison](web/object-reconstruction.md#challenge-root-nested-and-contextual-type-admission)
+comparison](../web/object-reconstruction.md#challenge-root-nested-and-contextual-type-admission)
 when the question is which types may be reconstructed.
 
 For a helper, keep the argument contract separate from the resolved scratch

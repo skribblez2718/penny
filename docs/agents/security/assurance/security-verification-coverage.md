@@ -1,6 +1,6 @@
 # Security verification coverage and observation
 
-This companion to the [Security Verification](security-verification.md) baseline owns detailed operation mapping and observation-coverage interpretation. The baseline owns evidence states, controlled-experiment requirements and completion claims; [assessment coverage and freshness](acceptance/coverage-and-freshness.md) owns the closeout ledger.
+This companion to the [Security Verification](security-verification.md) baseline owns detailed operation mapping and observation-coverage interpretation. The baseline owns evidence states, controlled-experiment requirements and completion claims; [assessment coverage and freshness](coverage/coverage-and-freshness.md) owns the closeout ledger.
 
 ## Map operations, principals, states and routes
 

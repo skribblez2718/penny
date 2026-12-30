@@ -8,7 +8,7 @@ Read the [shared method](../method/method.md) and [security verification baselin
 
 ## Authorization and comparisons
 
-These are reviewed assessment contracts, not executed tests, runtime coverage, or permission. Prefer authorized code, configuration, artifact and redacted-trace inspection. An active experiment needs an exact target, principal, synthetic data, destination, permitted effects, actual operator limits, stop condition and recovery owner. Crash-prone, kernel, device and availability-affecting work requires suitable isolation and explicit risk acceptance. Do not strengthen a production crash, run source examples, install persistence, intercept real credentials or alter a shared host to improve evidence.
+These are assessment designs, not executed tests, runtime coverage, or permission. Prefer authorized code, configuration, artifact and redacted-trace inspection. An active experiment needs an exact target, principal, synthetic data, destination, permitted effects, actual operator limits, stop condition and recovery owner. Crash-prone, kernel, device and availability-affecting work requires suitable isolation and explicit risk acceptance. Do not strengthen a production crash, run source examples, install persistence, intercept real credentials or alter a shared host to improve evidence.
 
 For each proposed experiment, write the expected secure outcome, violation, benign explanation and measurement failure before execution. Establish a valid baseline and matched benign or denied counterpart; change one consequential condition and observe the authoritative operation independently. Record input representations, object identity, process instance, chronology, build, policy and cleanup. Combinations of individually valid operations can violate a shared invariant: include relevant interaction and partial-failure states rather than testing only isolated calls.
 
@@ -18,9 +18,9 @@ Keep reachability, input influence, invalid operation, bounded primitive, execut
 
 ## Missing evidence and interpretation limits
 
-These pages synthesize reusable decisions, not a public catalog of every source question. Build-, chapter- and question-specific qualifications still require independent adequacy review before applying a contract to a case. Missing prerequisites, null hypotheses, measurement alternatives, controls, cleanup or maximum claims are gaps, not defaults supplied by a nearby paragraph. A shared contract does not establish experimental equivalence or accept any historical design.
+These pages synthesize reusable decisions, not a public catalog of every source question. Check each design against the exact build and the qualifications in the original sources before applying it to a case. Missing prerequisites, null hypotheses, measurement alternatives, controls, cleanup or maximum claims are gaps, not defaults supplied by a nearby paragraph. A shared contract proves neither that two experiments are equivalent nor that either produced a result.
 
-The packet has only the non-executing, documentation-level `MOD-NAT-01` disposition recorded in [module acceptance records](../../assurance/acceptance/module-acceptance-records.md). That disposition does not certify current platform truth, vendor patch applicability, exact-build semantics, source fidelity, expressive independence, a fixture, or runtime behavior. Resolve conflicting source claims using exact-build primary evidence; do not prefer the more convenient assertion. Negative results cover only the exercised conditions and observation channels. No target was tested in this drafting pass.
+Check current platform behavior and vendor patch applicability against exact-build primary sources or controlled evidence. If sources conflict, do not prefer the more convenient assertion. Negative results cover only the exercised conditions and observation channels; the designs on these pages do not establish fixture or runtime results.
 
 ## Assessment and remediation
 

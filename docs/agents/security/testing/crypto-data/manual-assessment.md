@@ -2,7 +2,7 @@
 
 ## Packet composition and example status
 
-**Composition:** [method](../method/method.md) → [manual procedure](../method/manual-procedure.md) → [evidence](../evidence/evidence-capture.md) → [coverage](../../assurance/acceptance/coverage-and-freshness.md) → [finding report](../../findings/finding-report.md) → [remediation and retest](../../remediation/defensive-remediation.md). Domain pages select the decision and defensive owner; none of these links grants authority or proves coverage.
+**Composition:** [method](../method/method.md) → [manual procedure](../method/manual-procedure.md) → [evidence](../evidence/evidence-capture.md) → [coverage](../../assurance/coverage/coverage-and-freshness.md) → [finding report](../../findings/finding-report.md) → [remediation and retest](../../remediation/defensive-remediation.md). Domain pages select the decision and defensive owner; none of these links grants authority or proves coverage.
 
 **Example classification:** The oracle rows are **target-specific templates**. Before execution, record the fixture owner/implementation, exact target identity, operation and observer interfaces, reset/cleanup interface, expected output class, and prerequisites; otherwise classify the case `blocked/not-run`.
 
@@ -51,7 +51,7 @@ A second front end over the same library is not independent. Nor are a round tri
 
 ## Applicability, remediation, and retest companions
 
-Record applicability and freshness using the [coverage ledger](../../assurance/acceptance/coverage-and-freshness.md). Include exact component/artifact/configuration/protocol/provider identity, versions, feature state, source authority and access date, supported and untested variants, evidence state, and event-driven reassessment triggers. Recheck after specification corrections, library/provider/platform releases, configuration or route changes, key migration, observer changes, ledger upgrades, finality-policy changes, contradictory evidence, or an expired exception.
+Record applicability and freshness using the [coverage ledger](../../assurance/coverage/coverage-and-freshness.md). Include exact component/artifact/configuration/protocol/provider identity, versions, feature state, source authority and access date, supported and untested variants, evidence state, and event-driven reassessment triggers. Recheck after specification corrections, library/provider/platform releases, configuration or route changes, key migration, observer changes, ledger upgrades, finality-policy changes, contradictory evidence, or an expired exception.
 
 A reportable correction must use the nine concerns in [Defensive remediation](../../remediation/defensive-remediation.md): root control, prevent, contain, detect, respond, compatibility, deploy, verify, and residual risk. Do not prescribe a concrete algorithm, API, parameter, library setting, protocol version, confirmation rule, or provider behavior until current primary sources and actual deployment identity support it. Link the proposal to the appropriate defensive owner and to the canonical [finding report](../../findings/finding-report.md).
 
