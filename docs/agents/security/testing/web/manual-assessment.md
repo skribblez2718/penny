@@ -2,13 +2,13 @@
 
 ## Packet composition and example status
 
-**Composition:** [method](../method/method.md) → [manual procedure](../method/manual-procedure.md) → [evidence](../evidence/evidence-capture.md) → [coverage](../../assurance/acceptance/coverage-and-freshness.md) → [finding report](../../findings/finding-report.md) → [remediation and retest](../../remediation/defensive-remediation.md). Domain pages select the decision and defensive owner; none of these links grants authority or proves coverage.
+**Composition:** [method](../method/method.md) → [manual procedure](../method/manual-procedure.md) → [evidence](../evidence/evidence-capture.md) → [coverage](../../assurance/coverage/coverage-and-freshness.md) → [finding report](../../findings/finding-report.md) → [remediation and retest](../../remediation/defensive-remediation.md). Domain pages select the decision and defensive owner; none of these links grants authority or proves coverage.
 
 **Example classification:** The shell/Python loopback scaffold is an **inert executable fixture**; route examples are **target-specific templates**. Before execution, record the fixture owner/implementation, exact target identity, operation and observer interfaces, reset/cleanup interface, expected output class, and prerequisites; otherwise classify the case `blocked/not-run`.
 
 ## Purpose and boundary
 
-Turn an authorized web/API question into a reproducible manual experiment. Apply the [shared method](../method/method.md), [manual procedure](../method/manual-procedure.md), [evidence capture](../evidence/evidence-capture.md), and [coverage ledger](../../assurance/acceptance/coverage-and-freshness.md); this packet grants no authority. Before requests, record sponsor, target, identities, data, destination, window, effect classes/limits, stop trigger, and recovery owner.
+Turn an authorized web/API question into a reproducible manual experiment. Apply the [shared method](../method/method.md), [manual procedure](../method/manual-procedure.md), [evidence capture](../evidence/evidence-capture.md), and [coverage ledger](../../assurance/coverage/coverage-and-freshness.md); this packet grants no authority. Before requests, record sponsor, target, identities, data, destination, window, effect classes/limits, stop trigger, and recovery owner.
 
 Prefer inspection/passive evidence. Examples are harmless fixture demonstrations, not universal APIs. They require explicit loopback synthetic fixtures and disposable credentials; never substitute production, shared, third-party, link-local, private-network, or metadata destinations. Stop on ambiguous scope, identity, baseline, observer, containment, or recovery.
 
@@ -48,6 +48,14 @@ Consider only stack-supported, authorized alternatives:
 - direct object lookup versus search/node/relationship routes; single versus batch; synchronous versus queued or callback result.
 
 A schema reference is only a candidate; transport success and equal HTTP status do not establish application authority. Record generated and emitted bytes after all transformations.
+
+## Browser capability and SPA discovery
+
+Discover actual available browser tools or installed automation through the agent's supported execution interface. Prefer an isolated authorized browser context; a shell plus a functioning browser runtime is browser access even without a tool named browser. Record attempted methods, actual version/profile, observation channels and failures. Do not use unrelated personal sessions, install integrations or change persistent host trust without applicable authority.
+
+For SPAs and dynamic clients, follow normal rendered navigation and authorized authenticated workflows; observe resulting API calls, lazy routes, DOM consumers, storage, workers and asynchronous effects. An initial HTML shell, sparse metadata/schema endpoint or static crawl does not establish absent functionality or complete discovery. Separate invalid bootstrap/session/observer setup from a protected outcome.
+
+If no browser works, continue best effort using available HTTP clients, public delivered assets, approved traces and authorized source. These can settle narrower server-side decisions but cannot alone establish browser execution, actual cross-origin/cookie behavior, interaction or worker persistence. Keep browser-dependent discovery and exercise gaps explicit and use [Needs human testing](../method/classification-and-proof.md#needs-human-testing) where needed. Do not convert absent browser observation into a negative result or a complete SPA coverage claim.
 
 ## Capture and replay safely
 
@@ -124,6 +132,6 @@ Resolve familiar family names through the authoritative [alias-to-owner map](ove
 
 Restore applicable records, authority, subscriptions/sockets, queued/delayed work, caches/indexes, browser state/workers, files, observers, and evidence. Record pre-state, action, post-state, delayed-work check, healthy baseline, owner, and unrestored items.
 
-Update coverage with provenance, surface/result state, evidence/oracle, maximum claim, untested variants, next check, and freshness trigger. Use the canonical [finding report](../../findings/finding-report.md) for envelope, reproduction, applicable source-to-sink analysis, custody, and lifecycle status.
+Update coverage with provenance, surface/result state, evidence/oracle, maximum claim, untested variants, next check, and freshness trigger. Use the canonical [finding report](../../findings/finding-report.md) for report context, reproduction, applicable source-to-sink analysis, custody, and lifecycle status.
 
 Hand remediation the violated invariant, authoritative component, root cause, routes/versions, prevention, containment, detection, response/revocation, compatibility, deployment proof, verification cases, and residual risk under [defensive remediation](../../remediation/defensive-remediation.md). Retest in a new bundle with corrected build/deployment proof; original baseline, violation, and benign control; root-cause-selected alternate routes/representations and delayed effects; independent state oracle; cleanup; and unresolved coverage. Classify the retest explicitly. Closure needs authorized deployed-route, regression, cleanup/revocation, and residual-risk decisions; status changes and scanner passes are insufficient.

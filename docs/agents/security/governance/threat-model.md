@@ -14,7 +14,7 @@ Adding or changing assets, identities, sensitive data, privileged actions, trust
 - State the assets and authority boundaries that change, including any public route, data flow, egress, file, compute, or privileged operation.
 - Identify likely misuse, abuse, failure, and recovery paths; choose mitigations and evidence proportionate to impact.
 - Distinguish required properties from proposed mechanisms under
-  [proportionality](../../architecture/project-standards.md#proportionality-outcomes-before-mechanisms).
+  [proportionality](../assurance/evidence-principles.md#proportionality-outcomes-before-mechanisms).
   Explain which credible threat/failure warrants a material added control and why a simpler
   alternative is insufficient; inherited model choices are not threat evidence.
 - Refresh the model when scope or integration assumptions change.
@@ -61,7 +61,7 @@ For a credible failure chain, make each edge conditional: an initial defect yiel
 
 Separate customer and provider responsibilities for core code, customization, content, data and operations. Record which party can inspect, change, disable and recover each relevant boundary. Provider opacity is a verification gap, not proof of insecurity or a reason to assume assessment is impossible. A contractual assignment does not demonstrate that a control exists.
 
-Follow the effective ingress-to-application route when it matters: host/authority selection, trusted forwarding, path normalization or rewriting, cache behavior and administrative/debug exposure. Product documentation can explain a possible behavior, but source defaults or a banner do not establish deployed settings. Disclosure may enable a later failure chain; it does not prove that later compromise occurred, and suppressing an error does not remove its underlying cause. [Configuration security](../coding/configuration.md) and [deployment conventions](../../coding/deployment-conventions.md) own concrete deployment requirements.
+Follow the effective ingress-to-application route when it matters: host/authority selection, trusted forwarding, path normalization or rewriting, cache behavior and administrative/debug exposure. Product documentation can explain a possible behavior, but source defaults or a banner do not establish deployed settings. Disclosure may enable a later failure chain; it does not prove that later compromise occurred, and suppressing an error does not remove its underlying cause. [Configuration security](../coding/configuration.md) and [deployment conventions](../coding/deployment-conventions.md) own concrete deployment requirements.
 
 ## Keep model evidence and coverage claims scoped
 

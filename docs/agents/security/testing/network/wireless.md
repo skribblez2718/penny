@@ -225,5 +225,5 @@ After the assessment decision is supported, route repair to
 [configuration](../../coding/configuration.md),
 [client data and permissions](../../coding/client-data-and-permissions.md),
 [logging and monitoring](../../coding/logging-monitoring.md) or
-[deployment conventions](../../../coding/deployment-conventions.md). Retest observations
+[deployment conventions](../../coding/deployment-conventions.md). Retest observations
 belong with the PoC; repair procedures remain with those owners.

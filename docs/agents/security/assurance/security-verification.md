@@ -14,9 +14,9 @@ An authorized assessment or security claim requires evidence, experiment design,
 - Select adversarial tests, static/dynamic analysis, configuration inspection, dependency/supply-chain review, and operational checks from the assessed threats and properties.
 - Test negative paths and boundary behavior; distinguish source review, experiment results, deployed inspection, and unverified assumption.
 - Apply the [implementation completion and exception contract](../coding/security-invariants.md#requirements) when the claim qualifies a code change.
-- Scope evidence to the [assigned stage and claim](../../agents/bounded-work.md#dependencies-and-composition). An observation qualifies only the recorded conditions and stage. Missing later qualification blocks that later claim, not independent earlier work.
+- Scope evidence to the [assigned stage and claim](evidence-principles.md#dependencies-and-composition). An observation qualifies only the recorded conditions and stage. Missing later qualification blocks that later claim, not independent earlier work.
 - Challenge unsupported verification machinery and its cost under
-  [proportionality](../../architecture/project-standards.md#proportionality-outcomes-before-mechanisms).
+  [proportionality](evidence-principles.md#proportionality-outcomes-before-mechanisms).
   Prior reviewer/model approval is neither independent evidence nor authority to waive a
   standard. Independent checks need not mean a new custom attestation mechanism.
 
@@ -41,7 +41,7 @@ Reprioritize when a new path, contradictory observation or state dependency chan
 the threat model. Use evidence to deepen, replace or stop an uninformative method;
 more repetitions of the same invalid case add no assurance. Do not invent universal
 task, token, call or repair quotas. Follow actual operator limits and the
-[bounded-work contract](../../agents/bounded-work.md#context-fit); return supported
+[bounded-work contract](evidence-principles.md#context-fit); return supported
 partial results and the next needed input when the assignment cannot fit responsibly.
 Elapsed effort and a completed scan are not measures of security coverage.
 
@@ -81,6 +81,8 @@ This section solely owns experiment-result states. Record exactly one canonical 
 - `not-applicable` — the obligation does not apply to the identified version, configuration or use, with a reason.
 
 Copy tokens exactly; other pages may reference but not rename or redefine them. Keep discovery/reachability, approved exclusions or exceptions, and record lifecycle separate. Preserve baseline exception requirements. A request rejected before its prerequisite was met is not a completed negative test. A negative finding covers only the exercised identities, states, routes, representations, inputs and observation channels, with stated discovery limits. It is not a universal absence claim.
+
+Use [classification and proof](../testing/method/classification-and-proof.md) to distinguish leads, abstract weaknesses, specific vulnerabilities and gadgets. **Needs human testing** is a separate review disposition with missing evidence, safe next check and required authority/fixture/observer; never add it to or substitute it for these result tokens. Incomplete evidence does not establish a true-positive vulnerability or automatically refute a claim.
 
 Report findings with the property/policy, environment and source/artifact/configuration
 identity, relevant versions, reproduction state and actual case evidence. Separate observed

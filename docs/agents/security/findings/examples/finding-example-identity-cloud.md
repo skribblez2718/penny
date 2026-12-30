@@ -2,20 +2,27 @@
 
 This fictional record demonstrates the [finding-report contract](../finding-report.md). It is synthetic documentation, grants no testing authority, and makes no runtime-execution claim.
 
-## Report envelope
+# Executive Summary
 
-- **Report identity:** `RPT-EX-IDC`; **Synthetic workload-token assessment**; revision 1; author I. Assessor; reviewer I. Reviewer; created 2026-12-11; public training material; audience: identity, cloud, and security owners; no superseded revision.
-- **Engagement authority:** Fixture Sponsor; `AUTH-EX-IDC`; only tenant `tenant-fixture`, workload `job-reader`, synthetic objects, 2026-12-11T09:00Z–10:00Z; one read and one denied control; no real provider, credential, account, egress, mutation, persistence, or third party; stop on fixture drift, real identity, observer loss, or unexpected write; recovery owner Fixture Owner.
-- **Environment and coverage:** isolated identity emulator build `idc-a1`; token-exchange route and synthetic object `alpha`; service and policy observers; one valid workload, one wrong-audience token, and one anonymous exchange; federation, replicas, production, other routes, and propagation not run; ledger `COV-IDC-1`.
-- **Finding identity:** `F-EX-IDC`; **Missing authentication (anonymous workload-token exchange)**; evidence `violation`; status `closed`; first/last observed 2026-12-11; affected build `idc-a1`; root group `RG-IDC-AUTHN`; no duplicate or dependency.
-- **Disposition:** Identity Owner technical owner; Cloud Team remediation owner; target 2026-12-11; priority P1 by Risk Owner; no exception; residual risk limited to explicitly untested federation and replica paths.
-- **Evidence custody:** redacted synthetic records `EV-IDC-1`–`EV-IDC-8`; acquired 2026-12-11T09:05Z–2026-12-11T09:20Z by I. Assessor; synthetic observer identities `obs-idc-issuer`, `obs-idc-policy`, and `obs-idc-data`; manifest `ATT-IDC-1`; one-day retention; access to Fixture Owner, Identity Owner, Retest Owner, and Closure Authority; no production-safe PoC because no production target exists.
+The fictional 11 December 2026 workload-identity assessment found that the emulator issued a token without workload proof. The resulting token allowed reads and label replacement in the synthetic tenant. A comparable deployed failure could expose tenant data and permit unauthorized changes.
 
-## 1. Related CWEs
+The assessment covered one isolated emulator, exchange route, workload, and synthetic object. No real cloud account, production service, or federation path was tested. All details and results in this example are fictional, not observations from an executed assessment.
 
-**Primary:** [CWE-306 — Missing Authentication for Critical Functionality](https://cwe.mitre.org/data/definitions/306.html), Base. MITRE fields: `Usage: ALLOWED`; `Reason: Acceptable-Use`; rationale: preferred Base abstraction; comments: check name/description and do not force a lower mapping. `EV-IDC-4` and `SRC-IDC-1` show token issuance without identity. Accessed 2026-12-11. CWE-862 was rejected because no identified principal reaches authorization.
+Initial confirmed findings: Critical 0, High 1, Medium 0, Low 0; unscored 0. The single high finding (8.6 CVSS-B) was later closed only within the scope recorded below; these are initial-assessment counts, not current-open counts.
 
-## 2. CVSS v4.0 score, vector, metric evidence, and calculator
+A wrong-audience token was denied, but the token issuer still failed to establish workload identity.
+
+Identity Owner and Cloud Team should prioritize requiring workload proof and binding tenant, audience, and scope before issuance. Deployment Owner owns release activation and retirement of earlier authority. The fixture retest passed; federation, replicas, and real-provider coverage remain separate work.
+
+# Findings
+
+## Missing authentication (anonymous workload-token exchange)
+
+### Related CWEs:
+
+- **Primary:** [CWE-306 — Missing Authentication for Critical Functionality](https://cwe.mitre.org/data/definitions/306.html), Base. MITRE fields: `Usage: ALLOWED`; `Reason: Acceptable-Use`; rationale: preferred Base abstraction; comments: check name/description and do not force a lower mapping. `EV-IDC-4` and `SRC-IDC-1` show token issuance without identity. Accessed 2026-12-11. CWE-862 was rejected because no identified principal reaches authorization.
+
+### CVSSv4.0 Score: High CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
 
 **8.6 CVSS-B** — `CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N`
 
@@ -26,15 +33,13 @@ This fictional record demonstrates the [finding-report contract](../finding-repo
 
 Identity Owner assigned Base metrics and I. Reviewer approved them on 2026-12-11. Evidence is limited to `idc-a1`. FIRST specification, user guide, and calculator were accessed 2026-12-11; the official calculator reproduced 8.6.
 
-## 3. Weakness-based title
-
-**Missing authentication (anonymous workload-token exchange)**
-
-## 4. Application-specific description
+### Application Issue
 
 The emulator must authenticate the calling workload and bind issuer, subject, audience, tenant, and requested scope before minting a token. On `idc-a1`, an exchange with no workload proof returned a token accepted for `tenant-fixture` reads and label replacement. Wrong-audience control failed, excluding a universally permissive consumer. The claim covers only this synthetic route/build; provider federation, propagation, other tenants, and real cloud services were not tested.
 
-## 5. Ordered reproduction or safe logging script
+### Steps to Reproduce
+
+Documentary walkthrough only: the fixture and evidence bundle are not distributed. The numbered steps illustrate the record, not a complete runtime reproducer; do not infer execution from this page.
 
 This is a non-executing evidence procedure.
 
@@ -46,11 +51,13 @@ This is a non-executing evidence procedure.
 6. Compare issuer event, policy principal, and object revision. Token acceptance without workload identity is `FAIL`; denial with no state change is `PASS`; observer disagreement is `INCONCLUSIVE`.
 7. Revoke tokens, reset labels, verify no queued propagation, preserve only redacted evidence, and emit one terminal result with locator and claim limit. Recorded historical result: `FAIL`; this page does not execute it.
 
-## 6. Source-to-sink analysis, when applicable
+### Source Code Analysis
 
-`SRC-IDC-1` parses exchange input and substitutes a default fixture subject when proof is absent; `SRC-IDC-2` signs claims; `SRC-IDC-3` accepts the token and commits labels. Manifest `BLD-IDC-1` binds those sources to `idc-a1`. The failed control is identity proof before issuance. Federation adapters and replica consumers were not reviewed.
+1. `SRC-IDC-1` parses exchange input and substitutes a default fixture subject when proof is absent; `SRC-IDC-2` signs claims; `SRC-IDC-3` accepts the token and commits labels. Manifest `BLD-IDC-1` binds those sources to `idc-a1`. The failed control is identity proof before issuance. Federation adapters and replica consumers were not reviewed.
 
-## 7. Application-specific remediation and secure configuration
+File paths, line numbers, and some symbols are not supplied with this fictional record. The `SRC-*` labels are evidence identifiers, not reproducible code locators. A real report must supply revision-bound `path:line-range` and symbol references for each step; this example does not establish a code-level walkthrough.
+
+### Remediation
 
 - **Root control:** Identity Owner recorded proof-and-binding invariant and affected route/build in `REM-IDC-1`.
 - **Prevent:** Cloud Team made proof mandatory and bound issuer, subject, audience, tenant, and allowlisted scope before signing (`SRC-IDC-4`, `TST-IDC-1`).
@@ -62,11 +69,20 @@ This is a non-executing evidence procedure.
 - **Verify:** `RET-IDC-1` covers original case, valid workload, wrong audience, alternate scope, object state, revocation, and cleanup as `exercised-no-violation`.
 - **Residual risk:** federation, replicas, propagation delay, and real providers remain `COV-IDC-ALT`, owned by Identity Owner; no production claim or exception.
 
-## 8. References
+### References
 
 - [CWE-306](https://cwe.mitre.org/data/definitions/306.html), accessed 2026-12-11.
 - [FIRST CVSS v4.0 Specification](https://www.first.org/cvss/v4.0/specification-document), [User Guide](https://www.first.org/cvss/v4.0/user-guide), and [calculator](https://www.first.org/cvss/calculator/4.0), accessed 2026-12-11.
 - [Finding report](../finding-report.md), [defensive remediation](../../remediation/defensive-remediation.md), and [identity/cloud assessment](../../testing/identity-cloud/manual-assessment.md).
+
+# Supporting Records
+
+- **Report identity:** `RPT-EX-IDC`; **Synthetic workload-token assessment**; revision 1; author I. Assessor; reviewer I. Reviewer; created 2026-12-11; public training material; audience: identity, cloud, and security owners; no superseded revision.
+- **Engagement authority:** Fixture Sponsor; `AUTH-EX-IDC`; only tenant `tenant-fixture`, workload `job-reader`, synthetic objects, 2026-12-11T09:00Z–10:00Z; one read and one denied control; no real provider, credential, account, egress, mutation, persistence, or third party; stop on fixture drift, real identity, observer loss, or unexpected write; recovery owner Fixture Owner.
+- **Environment and coverage:** isolated identity emulator build `idc-a1`; token-exchange route and synthetic object `alpha`; service and policy observers; one valid workload, one wrong-audience token, and one anonymous exchange; federation, replicas, production, other routes, and propagation not run; ledger `COV-IDC-1`.
+- **Finding identity:** `F-EX-IDC`; **Missing authentication (anonymous workload-token exchange)**; evidence `violation`; status `closed`; first/last observed 2026-12-11; affected build `idc-a1`; root group `RG-IDC-AUTHN`; no duplicate or dependency.
+- **Disposition:** Identity Owner technical owner; Cloud Team remediation owner; target 2026-12-11; priority P1 by Risk Owner; no exception; residual risk limited to explicitly untested federation and replica paths.
+- **Evidence custody:** redacted synthetic records `EV-IDC-1`–`EV-IDC-8`; acquired 2026-12-11T09:05Z–2026-12-11T09:20Z by I. Assessor; synthetic observer identities `obs-idc-issuer`, `obs-idc-policy`, and `obs-idc-data`; manifest `ATT-IDC-1`; one-day retention; access to Fixture Owner, Identity Owner, Retest Owner, and Closure Authority; no production-safe PoC because no production target exists.
 
 ## Attachments, lifecycle, retest, and closure
 

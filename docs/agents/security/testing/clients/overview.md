@@ -34,7 +34,7 @@ Record confounders, failed/blocked checks, observation gaps, untested variants a
 
 ## Interpretation and review limits
 
-These pages contain reviewed assessment designs and conditions, not executed tests or runtime coverage. Missing hypothesis fields, combined alternatives, source conflicts and applicability uncertainty require question-local review in composition with the shared method. Group membership is routing, not proof that different experiments are equivalent. References to platform behavior are hypotheses to verify against exact-build primary sources or controlled evidence, not current vendor guarantees.
+These pages contain assessment designs and conditions, not executed tests or runtime coverage. Missing hypothesis fields, combined alternatives, source conflicts and applicability uncertainty require question-local review in composition with the shared method. Group membership is routing, not proof that different experiments are equivalent. References to platform behavior are hypotheses to verify against exact-build primary sources or controlled evidence, not current vendor guarantees.
 
 For acquisition and reconstruction, keep original artifact identity and completeness separate from any vulnerability claim. For launch/update, follow admitted bytes to the consumer and observe the executed identity. For consent, record the actual responsible principal, selected object and time of use. For IPC and bridges, distinguish connection admission, operation authorization and committed effects.
 

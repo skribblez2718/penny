@@ -86,7 +86,7 @@ def create_workspace() -> tuple[Path, Path]:
     temporary_base = tempfile.gettempdir()
     if any((ord(ch) <= 32 or ord(ch) == 127 for ch in temporary_base)):
         fail('temporary base contains whitespace or control characters')
-    parent = Path(tempfile.mkdtemp(prefix='penny-security-evidence-', dir=temporary_base))
+    parent = Path(tempfile.mkdtemp(prefix='security-evidence-', dir=temporary_base))
     try:
         os.chmod(parent, 448)
         check_dir(parent)

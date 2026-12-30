@@ -2,7 +2,7 @@
 
 ## Packet composition and example status
 
-**Composition:** [method](../method/method.md) → [manual procedure](../method/manual-procedure.md) → [evidence](../evidence/evidence-capture.md) → [coverage](../../assurance/acceptance/coverage-and-freshness.md) → [finding report](../../findings/finding-report.md) → [remediation and retest](../../remediation/defensive-remediation.md). Domain pages select the decision and defensive owner; none of these links grants authority or proves coverage.
+**Composition:** [method](../method/method.md) → [manual procedure](../method/manual-procedure.md) → [evidence](../evidence/evidence-capture.md) → [coverage](../../assurance/coverage/coverage-and-freshness.md) → [finding report](../../findings/finding-report.md) → [remediation and retest](../../remediation/defensive-remediation.md). Domain pages select the decision and defensive owner; none of these links grants authority or proves coverage.
 
 **Example classification:** The workflow and companion matrices are **target-specific templates**. Before execution, record the fixture owner/implementation, exact target identity, operation and observer interfaces, reset/cleanup interface, expected output class, and prerequisites; otherwise classify the case `blocked/not-run`.
 
@@ -28,7 +28,7 @@ Start with a candidate/confirmed inventory row for each domain/forest, tenant/ac
 | 4. Vary           | Change one decision variable; for a chain, test each hop separately. Keep retries, lifetime, fan-out and propagation waits within the declared bound.                     | Actual emitted request/state, correlation and receiver/parser/authorizer records.                                     |
 | 5. Observe        | Separate issuance, acceptance, effective principal, authorization, commit, propagation and downstream effect.                                                             | Independent state read or consumer observation; client success and tool labels are not oracles.                       |
 | 6. Restore        | Revert exact fixture entries, revoke issued authority, close sessions, drain delayed work and wait through documented convergence/expiry where required.                  | Authoritative restored state, rejection of retired authority and healthy valid baseline.                              |
-| 7. Classify       | Use the coverage states from [coverage and freshness](../../assurance/acceptance/coverage-and-freshness.md). State capability stage and maximum claim.                    | Evidence bundle, confounders, untested variants and next discriminating check.                                        |
+| 7. Classify       | Use the coverage states from [coverage and freshness](../../assurance/coverage/coverage-and-freshness.md). State capability stage and maximum claim.                      | Evidence bundle, confounders, untested variants and next discriminating check.                                        |
 | 8. Correct/retest | Route the violated decision to its defensive owner; deploy, revoke and repeat the original changed case plus valid and denied cases.                                      | Corrected version/config identity, deployment proof, independent effect evidence and residual-risk disposition.       |
 
 ## Evidence, remediation and retest companion

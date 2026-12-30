@@ -23,8 +23,8 @@ Redact credentials/third-party content; modified fixtures limit production trans
 
 The canonical transition map
 retains exact questions, original designs, chapter caveats, provenance and preimage
-pages. Placement is not experiment equivalence. Source completeness, current technical
-applicability, expressive independence and individual HYP/PoC acceptance remain blocked.
+pages. Placement is not experiment equivalence. Check applicability to the exact build
+and fixture; document source gaps and do not infer a result from a design.
 
 <a id="admission"></a>
 

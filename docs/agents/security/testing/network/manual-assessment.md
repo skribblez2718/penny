@@ -2,7 +2,7 @@
 
 ## Packet composition and example status
 
-**Composition:** [method](../method/method.md) → [manual procedure](../method/manual-procedure.md) → [evidence](../evidence/evidence-capture.md) → [coverage](../../assurance/acceptance/coverage-and-freshness.md) → [finding report](../../findings/finding-report.md) → [remediation and retest](../../remediation/defensive-remediation.md). Domain pages select the decision and defensive owner; none of these links grants authority or proves coverage.
+**Composition:** [method](../method/method.md) → [manual procedure](../method/manual-procedure.md) → [evidence](../evidence/evidence-capture.md) → [coverage](../../assurance/coverage/coverage-and-freshness.md) → [finding report](../../findings/finding-report.md) → [remediation and retest](../../remediation/defensive-remediation.md). Domain pages select the decision and defensive owner; none of these links grants authority or proves coverage.
 
 **Example classification:** Family-operation rows are **target-specific templates**. Before execution, record the fixture owner/implementation, exact target identity, operation and observer interfaces, reset/cleanup interface, expected output class, and prerequisites; otherwise classify the case `blocked/not-run`.
 
@@ -44,7 +44,7 @@ Create one row per service/route/address-family/handler; do not merge by port or
 
 - **Candidate:** inventory, configuration, listener, banner, schema, or discovery indicates a possible service. It is not confirmed reachability or coverage.
 - **Observed:** existing traffic was passively seen at a named healthy observation point. Record source, destination, direction, time, interpretation, and capture limits. Observation does not prove handler selection or permission.
-- **Exercised:** an authorized interaction reached the intended decision with interpretable receiver evidence. Append `exercised-no-violation`, `violation`, or `inconclusive` under the [coverage ledger](../../assurance/acceptance/coverage-and-freshness.md). Timeout, failed prerequisite, and unhealthy observer are not exercised coverage.
+- **Exercised:** an authorized interaction reached the intended decision with interpretable receiver evidence. Append `exercised-no-violation`, `violation`, or `inconclusive` under the [coverage ledger](../../assurance/coverage/coverage-and-freshness.md). Timeout, failed prerequisite, and unhealthy observer are not exercised coverage.
 
 Reconcile against known deployment state. Banner, listener, packet, and one backend/family prove neither implementation identity, reachability, application acceptance, nor other variants.
 

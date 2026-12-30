@@ -156,7 +156,7 @@ At object authorization, hold ownership fixed and compare intended reader, nonre
 
 ## Review and legacy anchors
 
-Design only: no findings, HYP/PoC acceptance or terminalization. Fixture details, applicability, source completeness and expressive-independence review remain open. Original designs/caveats stay in the private map; child-page routing is not required.
+These are designs, not findings or runtime results. Check the fixture and applicability for the assessed case, and keep source gaps visible.
 
 Legacy anchors are context, not accepted coverage:
 

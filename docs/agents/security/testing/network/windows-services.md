@@ -8,7 +8,7 @@
 <a id="family-sections"></a>
 <a id="windows-network-services"></a>
 
-Apply [method](../method/method.md)/[contract](experiment-contract.md) with all evidence, authorization, stop, recovery, and stage limits. Keep Samba/Linux/OMI/print distinct. Missing prerequisites/observers are inconclusive. Inspect first; use only owned synthetic fixtures and isolate relay/coercion/credential/race/fault/privileged effects. No real credentials/live tests. Accepted with limits: no runtime test; build currency, source independence, and applicability are case prerequisites.
+Apply [method](../method/method.md)/[contract](experiment-contract.md) with all evidence, authorization, stop, recovery, and stage limits. Keep Samba/Linux/OMI/print distinct. Missing prerequisites/observers are inconclusive. Inspect first; use only owned synthetic fixtures and isolate relay/coercion/credential/race/fault/privileged effects. No real credentials/live tests. These designs were not run. Check build, source provenance, and applicability for the assessed case.
 
 ## Listener identity and protocol admission
 

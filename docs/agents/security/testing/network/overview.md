@@ -61,7 +61,7 @@ After stating the observed decision completely, route repairs to
 [authorization](../../coding/authorization.md), [authentication](../../coding/authentication.md),
 [configuration](../../coding/configuration.md), [cryptography](../../coding/cryptography.md),
 [file handling](../../coding/file-handling.md), [untrusted execution](../../coding/untrusted-execution.md)
-or [deployment conventions](../../../coding/deployment-conventions.md), as applicable.
+or [deployment conventions](../../coding/deployment-conventions.md), as applicable.
 
 ## Analysis evidence and source-to-sink review
 
